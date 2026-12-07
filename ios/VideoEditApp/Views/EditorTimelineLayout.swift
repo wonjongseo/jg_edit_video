@@ -331,7 +331,6 @@ extension EditorView {
     }
 
     var visibleStudioLanes: [StudioLane] {
-        guard compoundInternalGroup == nil else { return [] }
         return studioLanes.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
     }
 

@@ -695,6 +695,7 @@ extension EditorView {
                 if snapshot.clips[index].compoundGroupID == group {
                     snapshot.clips[index].compoundAppearance = nil
                     snapshot.clips[index].compoundAudioGain = nil
+                    snapshot.clips[index].compoundAudioMuted = nil
                 }
                 if index + 1 < snapshot.clips.count,
                    (snapshot.clips[index].compoundGroupID == group) != (snapshot.clips[index + 1].compoundGroupID == group) {

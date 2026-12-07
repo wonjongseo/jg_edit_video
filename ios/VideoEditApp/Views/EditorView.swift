@@ -240,12 +240,14 @@ struct EditorView: View {
     @State var reframeKeyListClip: EditClip?
     @State var mosaicReviewClip: EditClip?
     @State var multicamPreviewClip: EditClip?
-    @State var multicamAlignment: MulticamAlignmentDraft?
+    @State var multicamCreation: MulticamCreationDraft?
     @State var stabilizationSettingsClip: EditClip?
     @State var p1Options: P1EditorOption?
     @State var p1PendingAction: (() -> Void)?
     @State var confirmStyledUngroup = false
     @State var compoundSelecting = false
+    @State var confirmCompoundAudioDetach = false
+    @State var compoundAudioReconnect: AudioCue?
     @State var compoundSelection: Set<UUID> = []
     @State var compoundInternalGroup: UUID?
     @State var compoundReturnViewport: CompoundReturnViewport?
@@ -951,7 +953,7 @@ struct EditorView: View {
 
     @inline(never)
     private func editorAudioLinkContent(_ content: AnyView) -> AnyView {
-        AnyView(content
+        var content = AnyView(content
         .background {
             Color.clear.frame(width: 1, height: 1)
                 .alert(AppString.linkOriginalAudio.localized, isPresented: $showAudioReconnectConfirmation, presenting: audioReconnectRequest) { request in
@@ -968,6 +970,23 @@ struct EditorView: View {
                 )) {
                     Button(AppString.ok.localized, role: .cancel) { audioLinkError = nil }
                 } message: { Text(FrameLocalization.text(audioLinkError ?? "")) }
+        })
+        content = AnyView(content.background {
+            Color.clear.frame(width: 1, height: 1).alert(AppString.unlink.localized, isPresented: $confirmCompoundAudioDetach) {
+                Button(AppString.cancel.localized, role: .cancel) {}
+                Button(AppString.unlink.localized) {
+                    if let group = selectedCompoundAudioGroup { detachCompoundAudio(group) }
+                }
+            } message: { Text(AppString.compoundAudioDetachHint.localized) }
+        })
+        return AnyView(content.background {
+            Color.clear.frame(width: 1, height: 1)
+                .alert(AppString.relink.localized, isPresented: Binding(
+                    get: { compoundAudioReconnect != nil }, set: { if !$0 { compoundAudioReconnect = nil } }),
+                    presenting: compoundAudioReconnect) { cue in
+                    Button(AppString.cancel.localized, role: .cancel) { compoundAudioReconnect = nil }
+                    Button(AppString.relink.localized) { reconnectCompoundAudio(cue); compoundAudioReconnect = nil }
+                } message: { _ in Text(AppString.compoundAudioReconnectHint.localized) }
         })
     }
 
@@ -1075,13 +1094,6 @@ struct EditorView: View {
         }) { option in
             p1Settings(option)
                 .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in tutorialGuideOverlay(anchors) }
-        }
-        .sheet(item: $multicamAlignment) { draft in
-            MulticamAlignmentPanel(clips:draft.clips) { offsets in
-                multicamAlignment=nil
-                guard let range=project.compoundSelectionRange(compoundSelection),Array(project.clips[range])==draft.clips else { return }
-                createMulticam(autoSync:false,manualOffsets:offsets)
-            } onCancel: {multicamAlignment=nil}
         }
         .sheet(item: $stabilizationSettingsClip) { clip in
             if let analysis=clip.stabilization {
@@ -1427,7 +1439,8 @@ struct EditorView: View {
     // GeometryReader의 실제 화면 구성도 각 렌더에서 별도 호출 프레임으로 평가합니다.
     @inline(never)
     private func editorScreenContent(size modeSize: CGSize) -> AnyView {
-        AnyView(AnyView(
+        if let draft = multicamCreation { return multicamCreationContent(draft) }
+        return AnyView(AnyView(
             // 일반 편집만 전체 타임라인을 소유합니다. 전용 조절 화면은
             // 필요한 경우 자체 선택 구간 탐색만 제공하고 화면 폭과 무관하게 복제하지 않습니다.
             VStack(spacing: 0) {

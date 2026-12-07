@@ -2990,7 +2990,7 @@
 "editor.p1.frame_interpolation" = "Interpolation d’images";
 "editor.p1.frame_blend" = "Fusion d’images (SDR/HLG/PQ)";
 "editor.p1.blend_unsupported" = "Choisissez une vidéo SDR, HLG ou PQ compatible et une cadence supérieure à la source.";
-"editor.p1.multicam" = "Créer un multicam";
+"editor.p1.multicam" = "Montage multicam";
 "editor.p1.multicam_description" = "Synchronisez 2 à 4 vidéos sur une durée commune. La timeline sera raccourcie.";
 "editor.p1.sync_audio" = "Synchronisation audio automatique";
 "editor.p1.sync_manual" = "Synchroniser aux débuts des coupes";
@@ -3129,3 +3129,47 @@
 "ui.settings_cursor_select_hint" = "Sélectionne le clip principal au déplacement du curseur ou à la pause. Conserve la sélection en édition détaillée ou lorsqu’un autre calque est sélectionné.";
 
 "ui.settings_reset_category_hint" = "Réinitialise uniquement les réglages de cette catégorie. Les projets et contenus enregistrés sont conservés.";
+
+"editor.compound_ux.multicam_select_two_four" = "Sélectionnez 2 à 4 vidéos consécutives.";
+
+"editor.compound_ux.multicam_same_source" = "Les clips issus de la même source ne forment pas un multicam. Choisissez différentes caméras.";
+
+"editor.compound_ux.multicam_unedited_sources" = "Seules les vidéos ordinaires non modifiées forment un multicam.";
+
+"editor.compound_ux.multicam_checking" = "Vérification des sources";
+
+"editor.compound_ux.multicam_no_audio" = "Chaque vidéo doit contenir du son original.";
+
+"editor.compound_ux.multicam_short_audio" = "La correspondance exige environ deux secondes de son par vidéo.";
+
+"editor.compound_ux.multicam_no_timecode" = "Une ou plusieurs vidéos n’ont pas de timecode intégré.";
+
+"editor.compound_ux.multicam_timecode_mismatch" = "Les normes d’image des timecodes ne correspondent pas.";
+
+"editor.compound_ux.multicam_no_overlap" = "Chevauchement insuffisant ou alignement hors plage.";
+
+"editor.compound_ux.multicam_apply_failed" = "Échec de l’enregistrement. Vérifiez le projet et réessayez.";
+
+"editor.compound_ux.multicam_purpose" = "Synchronisez différentes caméras d’une même scène. La durée est réduite à l’intervalle commun et la suite de la timeline est ajustée.";
+
+"editor.compound_ux.multicam_analyze" = "Analyser la synchronisation";
+
+"editor.compound_ux.multicam_no_reference" = "Sans son de référence";
+
+"editor.compound_ux.multicam_review" = "Vérifiez l’alignement et la durée en lecture avant de confirmer.";
+
+"editor.compound_ux.multicam_audio_hint" = "Alignement à partir du son enregistré commun.";
+
+"editor.compound_ux.multicam_manual_hint" = "Ajustez avec les vidéos et les formes d’onde.";
+
+"editor.compound_ux.multicam_read_failed" = "Impossible de lire les sources ou de préparer les aperçus.";
+
+"editor.compound_ux.multicam_audio_mismatch" = "Aucun son correspondant fiable. Vérifiez la scène ou synchronisez manuellement.";
+
+"editor.compound_ux.compound_audio" = "Audio fusionné";
+
+"editor.compound_ux.compound_more_scope" = "Édition par source · choisissez le clip interne.";
+
+"editor.compound_ux.compound_audio_detach_hint" = "Séparez le mix actuel en un fichier. Modifiez la hauteur, le bruit et les fondus indépendamment de la vidéo. Les originaux sont conservés.";
+
+"editor.compound_ux.compound_audio_reconnect_hint" = "Retirez l’audio séparé du projet et restaurez le son lié de chaque vidéo. Les modifications de l’audio séparé seront retirées.";

@@ -17,9 +17,11 @@ assert "compoundStaticChannel = channel" in video
 more = video.split("func compoundGroupMore", 1)[1].split("func ungroupCompound", 1)[0]
 assert "beginEffectMode" not in more and ".p1Ungroup" in more
 assert "style.baseMotion != nil" in read("Media/FrameRenderPipeline.swift")
-for panel in ["MosaicReviewPanel", "ReframeKeyListPanel", "MulticamAlignmentPanel", "StabilizationSettingsPanel"]:
+for panel in ["MosaicReviewPanel", "ReframeKeyListPanel", "StabilizationSettingsPanel"]:
     body = video.split("struct " + panel, 1)[1].split("\n}\n", 1)[0]
     assert "P1DetailWorkspace" in body and "EditorLayerValueSlider" in body and "NavigationStack" not in body
+creation = read("Views/EditorMulticamCreation.swift")
+assert "EditorWorkspaceHeader" in creation and "EditorLayerValueSlider" in creation and "NavigationStack" not in creation
 assert "pendingCanvas == canvasDraft" in video
 assert "tutorialTip != topic" in read("Views/EditorView.swift")
 print("QA-57 editor commit, compound static style, shared P1 controls and contextual tutorial route checks passed; SDK/device separate.")

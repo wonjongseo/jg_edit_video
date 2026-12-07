@@ -1529,7 +1529,8 @@ actor NeuralSpeechRenderer {
         reader.add(input)
         guard reader.startReading() else { throw reader.error ?? AudioPitchError.rendering }
         defer { reader.cancelReading() }
-        var file: AVAudioFile?
+        var file: ExtAudioFileRef?
+        defer { if let file { ExtAudioFileDispose(file) } }
         var format: AVAudioFormat?
         var written: Int64 = 0
         var target: Int64 = 0
@@ -1545,7 +1546,8 @@ actor NeuralSpeechRenderer {
                 for ch in 0..<Int(format.channelCount) {
                     for i in 0..<Int(count) { data[ch][i] = 0 }
                 }
-                try file.write(from: buffer)
+                let status = ExtAudioFileWrite(file, buffer.frameLength, buffer.audioBufferList)
+                guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
                 written += Int64(count); remaining -= Int64(count)
             }
         }
@@ -1567,13 +1569,24 @@ actor NeuralSpeechRenderer {
                 let required = target * Int64(channels) * 4
                 try VideoExporter.checkAvailableSpace(destination.deletingLastPathComponent(), minimum: required + 64 * 1024 * 1024)
                 format = pcm
-                // 고유 작업 디렉터리에서만 파일을 예약합니다. CAF writer가 없는
-                // 대상의 제거를 시도해 Cocoa 4 오류를 내는 경로를 피합니다.
-                guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
-                    throw AudioPitchError.rendering
+                // CAF는 Core Audio의 생성/닫기 계약을 사용합니다. 빈 파일을 먼저
+                // 만들거나 AVAudioFile이 존재하지 않는 파일을 제거하게 하지 않습니다.
+                guard let disk = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
+                    channels: stream.mChannelsPerFrame, interleaved: true) else { throw AudioPitchError.unsupported }
+                var created: ExtAudioFileRef?
+                var diskASBD = disk.streamDescription.pointee
+                let createStatus = ExtAudioFileCreateWithURL(destination as CFURL, kAudioFileCAFType,
+                    &diskASBD, nil, AudioFileFlags.eraseFile.rawValue, &created)
+                guard createStatus == noErr, let created else {
+                    throw NSError(domain: NSOSStatusErrorDomain, code: Int(createStatus))
                 }
-                file = try AVAudioFile(forWriting: destination, settings: PCMFileSettings.interleavedFloat32(pcm),
-                                       commonFormat: .pcmFormatFloat32, interleaved: false)
+                file = created
+                var clientASBD = pcm.streamDescription.pointee
+                let clientStatus = ExtAudioFileSetProperty(created, kExtAudioFileProperty_ClientDataFormat,
+                    UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &clientASBD)
+                guard clientStatus == noErr else {
+                    throw NSError(domain: NSOSStatusErrorDomain, code: Int(clientStatus))
+                }
             }
             guard let file, let format, abs(format.sampleRate - rate) < 0.01,
                   Int(format.channelCount) == channels else { throw AudioPitchError.unsupported }
@@ -1599,14 +1612,20 @@ actor NeuralSpeechRenderer {
             for ch in 0..<channels {
                 for i in 0..<count { let value = bytes[i * channels + ch]; data[ch][i] = value.isFinite ? value : 0 }
             }
-            try file.write(from: buffer); written += Int64(count)
+            let writeStatus = ExtAudioFileWrite(file, buffer.frameLength, buffer.audioBufferList)
+            guard writeStatus == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(writeStatus)) }
+            written += Int64(count)
         }
         try Task.checkCancellation()
         guard file != nil, written > 0, reader.status == .completed || written >= target else {
             throw reader.error ?? AudioPitchError.rendering
         }
         if written < target { try writeSilence(target - written) }
-        file = nil
+        if let open = file {
+            file = nil
+            let closeStatus = ExtAudioFileDispose(open)
+            guard closeStatus == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(closeStatus)) }
+        }
     }
 
     func render(source: URL, destination: URL, residual: Bool,

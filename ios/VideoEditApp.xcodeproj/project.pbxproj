@@ -74,6 +74,7 @@
 		80000000000000000000000F /* EditorTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000000F /* EditorTimeline.swift */; };
 		800000000000000000000010 /* EditorSpeedPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000010 /* EditorSpeedPanel.swift */; };
 		800000000000000000000011 /* EditorVideoEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000011 /* EditorVideoEditing.swift */; };
+		8000000000000000000000F1 /* EditorMulticamCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9000000000000000000000F1 /* EditorMulticamCreation.swift */; };
 		800000000000000000000012 /* EditorMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000012 /* EditorMotion.swift */; };
 		800000000000000000000013 /* EditorTransitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000013 /* EditorTransitions.swift */; };
 		800000000000000000000014 /* EditorEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000014 /* EditorEffects.swift */; };
@@ -201,6 +202,7 @@
 		90000000000000000000000F /* EditorTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTimeline.swift; sourceTree = "<group>"; };
 		900000000000000000000010 /* EditorSpeedPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSpeedPanel.swift; sourceTree = "<group>"; };
 		900000000000000000000011 /* EditorVideoEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorVideoEditing.swift; sourceTree = "<group>"; };
+		9000000000000000000000F1 /* EditorMulticamCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMulticamCreation.swift; sourceTree = "<group>"; };
 		900000000000000000000012 /* EditorMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMotion.swift; sourceTree = "<group>"; };
 		900000000000000000000013 /* EditorTransitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTransitions.swift; sourceTree = "<group>"; };
 		900000000000000000000014 /* EditorEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorEffects.swift; sourceTree = "<group>"; };
@@ -394,6 +396,7 @@
 				90000000000000000000000F /* EditorTimeline.swift */,
 				900000000000000000000010 /* EditorSpeedPanel.swift */,
 				900000000000000000000011 /* EditorVideoEditing.swift */,
+				9000000000000000000000F1 /* EditorMulticamCreation.swift */,
 				900000000000000000000012 /* EditorMotion.swift */,
 				900000000000000000000013 /* EditorTransitions.swift */,
 				900000000000000000000014 /* EditorEffects.swift */,
@@ -614,6 +617,7 @@
 				80000000000000000000000F /* EditorTimeline.swift in Sources */,
 				800000000000000000000010 /* EditorSpeedPanel.swift in Sources */,
 				800000000000000000000011 /* EditorVideoEditing.swift in Sources */,
+				8000000000000000000000F1 /* EditorMulticamCreation.swift in Sources */,
 				800000000000000000000012 /* EditorMotion.swift in Sources */,
 				800000000000000000000013 /* EditorTransitions.swift in Sources */,
 				800000000000000000000014 /* EditorEffects.swift in Sources */,

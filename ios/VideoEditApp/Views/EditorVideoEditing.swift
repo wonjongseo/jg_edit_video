@@ -253,7 +253,14 @@ extension EditorView {
         return .navigation
     }
 
+    var selectedCompoundAudioGroup: UUID? {
+        guard activeTool == .audio, case .cue(let id)? = selectedTrack, compoundInternalGroup == nil else { return nil }
+        ensureTimelineReadCache()
+        return timelineReadCache.compoundAudioRows[id] == nil ? nil : id
+    }
+
     var standardToolPanelMode: EditorStandardPanelLayout.Mode {
+        if selectedCompoundAudioGroup != nil { return .trackEditing }
         if advancedVisualDraft != nil || showLayerManagementPanel || contextualOption != nil { return .trackEditing }
         switch standardToolRoute {
         case .navigation:
@@ -267,6 +274,7 @@ extension EditorView {
     }
 
     var usesSingleRowTools: Bool {
+        if selectedCompoundAudioGroup != nil { return compoundAdjustment == nil }
         guard !compoundSelecting, !textMode, advancedVisualDraft == nil, !showLayerManagementPanel, contextualOption == nil else { return false }
         switch standardToolRoute {
         case .main(_, let tool): return tool == .actions
@@ -287,6 +295,7 @@ extension EditorView {
     }
 
     var usesDedicatedTrackWorkspace: Bool {
+        if selectedCompoundAudioGroup != nil { return compoundAdjustment != nil }
         guard !compoundSelecting, motionDraft == nil else { return false }
         if advancedVisualDraft != nil || showLayerManagementPanel || contextualOption != nil { return true }
         switch standardToolRoute {
@@ -379,6 +388,10 @@ extension EditorView {
     @inline(never)
     private func standardToolPanelContent() -> AnyView {
         if compoundSelecting { return compoundSelectionContent() }
+        if let group = selectedCompoundAudioGroup {
+            if let draft = compoundAdjustment, draft.group == group { return compoundAdjustmentContent(draft) }
+            return compoundAudioPanelContent(group)
+        }
         if let group = activeCompoundGroup {
             if let draft = compoundAdjustment, draft.group == group {
                 return compoundAdjustmentContent(draft)
@@ -392,6 +405,40 @@ extension EditorView {
         }
         let content = toolPanel()
         return standardRoutedToolContent(content, scroll: !(usesSingleRowTools || showLayerManagementPanel || contextualOption != nil))
+    }
+
+    @inline(never)
+    private func compoundAudioPanelContent(_ group: UUID) -> AnyView {
+        AnyView(EditorSingleRowActions(back: returnToGeneralToolsKeepingSelection, memory: browseMemory,
+            scope: EditorBrowseMemory.trackToolScope("audio", id: group)) {
+            HStack(spacing: EditorToolbarMetrics.spacing) {
+                mainClipAction(.volume, icon: "speaker.wave.2", applied: (project.compoundMembers(for: group).first?.groupGain ?? 1) != 1) {
+                    beginCompoundAdjustment(group, speed: false)
+                }.disabled(!project.canAdjustCompound(group))
+                mainClipAction(.p1EditMembers, icon: "square.stack") { beginCompoundWorkspace(group) }
+                mainClipAction(.unlink, icon: "link.badge.minus") { confirmCompoundAudioDetach = true }
+                    .disabled(!project.canAdjustCompound(group) || audioBusy ||
+                        !project.compoundMembers(for: group).contains {
+                            $0.originalAudioDetached != true && $0.compoundAudioMuted != true &&
+                            $0.originalAudioSettings?.muted != true && videoHasOriginalAudio($0)
+                        })
+                let allMuted = project.compoundMembers(for: group).first?.compoundAudioMuted == true
+                mainClipAction(allMuted ? .unmute : .mute, icon: allMuted ? "speaker.wave.2" : "speaker.slash") { toggleCompoundAudioMuted(group) }
+                    .disabled(!project.canAdjustCompound(group))
+            }
+        }.frame(height: EditorToolbarMetrics.rowHeight).accessibilityIdentifier("editor.compound.audio.actions"))
+    }
+
+    func toggleCompoundAudioMuted(_ group: UUID) {
+        guard !audioBusy, project.canAdjustCompound(group),
+              let first = project.compoundMembers(for: group).first else { return }
+        var next = project
+        let muted = first.compoundAudioMuted != true
+        for i in next.clips.indices where next.clips[i].compoundGroupID == group {
+            next.clips[i].compoundAudioMuted = muted ? true : nil
+        }
+        pausePlayback()
+        if commitEditorChange(next) { refreshPreview() }
     }
 
     @inline(never)
@@ -776,26 +823,26 @@ extension EditorView {
     }
 
     // 기본 행에 없는 고급 영상 조절만 더보기에 표시합니다.
-    func sharedVideoMoreControls(layer: VideoLayer? = nil) -> some View {
+    func sharedVideoMoreControls(layer: VideoLayer? = nil, prepare: @escaping () -> Void = {}) -> some View {
         EditorActionSection(title: AppString.advancedVideoAdjustments.rawValue) {
             ForEach(EditorVideoMenuCatalog.moreVisualTabs) { tab in
-                sharedVisualAction(tab, icon: tab == .chroma ? "eyedropper" : "person.crop.rectangle", layer: layer)
+                sharedVisualAction(tab, icon: tab == .chroma ? "eyedropper" : "person.crop.rectangle", layer: layer, prepare: prepare)
             }
             if layer == nil {
-                p1MosaicAction
-                p1StabilizationAction
+                p1MosaicAction(prepare: prepare)
+                p1StabilizationAction(prepare: prepare)
                 if selectedClip?.multicam != nil {
-                    mainClipAction(.p1SwitchCamera, icon: "video.and.waveform", applied: true) { p1Options = .camera }
+                    mainClipAction(.p1SwitchCamera, icon: "video.and.waveform", applied: true) { prepare(); p1Options = .camera }
                 }
             }
         }
     }
 
-    func sharedVisualAction(_ tab: AdvancedVisualTab, icon: String, layer: VideoLayer?) -> some View {
+    func sharedVisualAction(_ tab: AdvancedVisualTab, icon: String, layer: VideoLayer?, prepare: @escaping () -> Void = {}) -> some View {
         let clip = layer?.clip ?? selectedClip
         let applied = tab == .chroma ? (clip?.advancedChroma != nil || layer?.greenScreen == true) :
             (tab == .cutout && clip?.automaticCutout != nil)
-        return mainClipAction(tab.displayKey, icon: icon, applied: applied) { beginAdvancedVisual(tab, layer: layer) }
+        return mainClipAction(tab.displayKey, icon: icon, applied: applied) { prepare(); beginAdvancedVisual(tab, layer: layer) }
             .disabled(audioBusy || layer?.locked == true || layer?.hidden == true)
     }
 
@@ -842,36 +889,39 @@ extension EditorView {
         }.disabled(audioBusy)
     }
 
-    var mainClipMoreControls: some View {
+    var mainClipMoreControls: some View { mainClipMoreControls(prepare: {}) }
+
+    func mainClipMoreControls(prepare: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
-            sharedVideoMoreControls().id("visual")
+            sharedVideoMoreControls(prepare: prepare).id("visual")
             EditorActionSection(title: AppString.timeAndMotion.rawValue) {
-                p1InterpolationAction
+                p1InterpolationAction(prepare: prepare)
                 mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedClip?.mainPanRange != nil) {
-                    if let clip = selectedClip { beginPanZoomEditor(clip) }
+                    prepare(); if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
-                mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedClip?.derivedEditType == .curve) { beginAdvancedTime(.curve) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedClip?.derivedEditType == .curve) { prepare(); beginAdvancedTime(.curve) }.disabled(selectedClip?.isStillImage == true)
                     .tutorialHighlight(tutorialHighlightEnabled && tutorialStep == .curve)
-                mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditType == .reverse) { beginAdvancedTime(.reverse) }.disabled(selectedClip?.isStillImage == true)
-                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedClip?.derivedEditType == .freeze) { beginAdvancedTime(.freeze) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedClip?.derivedEditType == .reverse) { prepare(); beginAdvancedTime(.reverse) }.disabled(selectedClip?.isStillImage == true)
+                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedClip?.derivedEditType == .freeze) { prepare(); beginAdvancedTime(.freeze) }.disabled(selectedClip?.isStillImage == true)
             }.id("time")
             EditorActionSection(title: SmartClipEditMode.sectionTitle) {
-                mainClipAction(SmartClipEditMode.silence.displayKey, icon: "waveform.slash", multilineTitle: true) { beginSmartClipEdit(.silence) }
+                mainClipAction(SmartClipEditMode.silence.displayKey, icon: "waveform.slash", multilineTitle: true) { prepare(); beginSmartClipEdit(.silence) }
                     .disabled(selectedClip == nil)
-                mainClipAction(SmartClipEditMode.transients.displayKey, icon: "waveform.path", multilineTitle: true) { beginSmartClipEdit(.transients) }
+                mainClipAction(SmartClipEditMode.transients.displayKey, icon: "waveform.path", multilineTitle: true) { prepare(); beginSmartClipEdit(.transients) }
                     .disabled(selectedClip == nil)
-                mainClipAction(SmartClipEditMode.beats.displayKey, icon: "metronome", multilineTitle: true) { beginSmartClipEdit(.beats) }
+                mainClipAction(SmartClipEditMode.beats.displayKey, icon: "metronome", multilineTitle: true) { prepare(); beginSmartClipEdit(.beats) }
                     .disabled(selectedClip == nil)
-                mainClipAction(SmartClipEditMode.highlights.displayKey, icon: "sparkles", multilineTitle: true) { beginSmartClipEdit(.highlights) }
+                mainClipAction(SmartClipEditMode.highlights.displayKey, icon: "sparkles", multilineTitle: true) { prepare(); beginSmartClipEdit(.highlights) }
                     .disabled(selectedClip == nil)
             }.id("smart")
             // 연결/재연결은 오디오 행에서 실행합니다. 분리된 행까지 삭제된
             // 경우에만 메인 영상에서 원본 소리를 복원할 수 있습니다.
             if let clip = selectedClip, videoHasOriginalAudio(clip),
-               clip.originalAudioDetached == true, clip.multicam == nil, project.detachedOriginalAudio(for: clip.id).isEmpty {
+               clip.originalAudioDetached == true, clip.multicam == nil, project.compoundAudioExtraction(for: clip.id) == nil,
+               project.detachedOriginalAudio(for: clip.id).isEmpty {
                 EditorActionSection(title: AppString.originalAudio_dcb39d.rawValue) {
                     mainClipAction(.restoreAudio, icon: "link.badge.plus") {
-                        requestOriginalAudioReconnect(clipID: clip.id)
+                        prepare(); requestOriginalAudioReconnect(clipID: clip.id)
                     }.disabled(audioBusy).accessibilityIdentifier("editor.video.reconnectOriginal")
                 }.id("other")
             }
@@ -1679,14 +1729,19 @@ extension EditorView {
         compoundWorkspaceRange.map { $0.upperBound - $0.lowerBound } ?? editorDuration
     }
 
-    func beginCompoundWorkspace(_ group: UUID) {
-        guard let first = project.compoundMembers(for: group).first else { return }
+    func beginCompoundWorkspace(_ group: UUID, memberID: UUID? = nil) {
+        let members = project.compoundMembers(for: group)
+        guard let first = members.first else { return }
+        let target = members.first(where: { $0.id == memberID }) ?? first
         pausePlayback()
         compoundReturnViewport = CompoundReturnViewport(time: playhead, zoom: timelineZoom,
             fit: timelineFitActive, offset: timelineViewportOffset, pinned: timelineOverviewPinned)
         compoundInternalGroup = group
-        selectedClipID = first.id; mainClipTool = .actions
-        playhead = clipStart(first); timelineViewportOffset = 0; timelineOverviewPinned = true
+        selectedTrack = nil; activeTool = .trim; audioTimelineTool = nil
+        selectedClipID = target.id; mainClipTool = .actions
+        let start = clipStart(target)
+        if playhead < start || playhead >= start + target.duration || memberID == nil { playhead = start }
+        timelineViewportOffset = 0; timelineOverviewPinned = true
         timelineFitActive = true
         timelineZoom = TimelineZoomLayout.fit(duration: timelineScopeDuration, width: timelineViewportFrame.width)
         lastScale = timelineZoom
@@ -1706,6 +1761,7 @@ extension EditorView {
         guard let group = compoundInternalGroup else { return }
         pausePlayback()
         compoundInternalGroup = nil
+        selectedTrack = nil; activeTool = .trim; audioTimelineTool = nil
         if let saved = compoundReturnViewport {
             playhead = min(editorDuration, max(0, saved.time))
             timelineZoom = saved.zoom; lastScale = saved.zoom; timelineFitActive = saved.fit
@@ -1740,20 +1796,25 @@ extension EditorView {
             EditorWorkspaceHeader(title: AppString.p1MultiSelect.rawValue,
                 subtitle: AppString.selectedClipsValue.format(Int64(compoundSelection.count))) {
                 EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { cancelCompoundSelection() }
-            } trailing: {
-                EditorHeaderActionButton(.confirm, label: AppString.p1Merge.rawValue) {
+            } trailing: { EmptyView() }
+            Text(AppString.p1SelectAdjacent.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            HStack(spacing: EditorToolbarMetrics.spacing) {
+                mainClipAction(.p1Merge, icon: "link") {
                     var next = project
                     guard let group = next.groupMainClips(compoundSelection),
-                          let first = next.compoundMembers(for: group).first else { return }
-                    pushUndo(); project = next; selectedClipID = first.id; mainClipTool = .actions
-                    cancelCompoundSelection(); persist(); refreshPreview()
+                          let first = next.compoundMembers(for: group).first,
+                          commitEditorChange(next) else { return }
+                    selectedClipID = first.id; mainClipTool = .actions
+                    cancelCompoundSelection(); refreshPreview()
                 }.disabled(project.compoundSelectionRange(compoundSelection) == nil)
                     .accessibilityIdentifier("editor.compound.merge")
                     .tutorialHighlight(tutorialActionTarget(AppString.p1Merge.rawValue))
+                mainClipAction(.p1Multicam, icon: "video.badge.plus") { beginMulticamCreation() }
+                    .disabled(!canCreateMulticam).accessibilityIdentifier("editor.multicam.create")
             }
-            Text(AppString.p1SelectAdjacent.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
-            if canCreateMulticam {
-                mainClipAction(.p1Multicam, icon: "video.badge.plus") { p1Options = .multicam }
+            if let issue = project.multicamSelectionIssue(compoundSelection) {
+                Text(issue.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
             }
         }.accessibilityIdentifier("editor.compound.selection")
     }
@@ -1920,6 +1981,19 @@ extension EditorView {
         return VStack(spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMenuHeader(title: AppString.p1Compound.rawValue,
                 detail: AppString.selectedClipsValue.format(Int64(members.count)), more: true) { mainClipTool = .actions }
+            Text(AppString.compoundMoreScope.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            Picker(AppString.p1EditMembers.localized, selection: Binding(get: {
+                selectedClipID ?? members.first?.id ?? group
+            }, set: { selectedClipID = $0 })) {
+                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
+                    Text(AppString.clipValueValue_352193.format(String(index + 1), member.duration.timeLabel)).tag(member.id)
+                }
+            }.pickerStyle(.menu)
+            mainClipMoreControls(prepare: {
+                let memberID = selectedClipID
+                beginCompoundWorkspace(group, memberID: memberID)
+                mainClipTool = .more
+            })
             EditorActionSection(title: AppString.p1Compound.rawValue) {
                 mainClipAction(.p1Ungroup, icon: "link.badge.minus") {
                     if members.first?.compoundAppearance?.isEmpty == false { confirmStyledUngroup = true }
@@ -1994,21 +2068,21 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
-    var p1MosaicAction: some View {
+    func p1MosaicAction(prepare: @escaping () -> Void) -> some View {
         mainClipAction(.p1AutoMosaic, icon: "person.crop.rectangle", applied: selectedClip?.subjectMosaic != nil) {
-            p1Options = .mosaic
+            prepare(); p1Options = .mosaic
         }.disabled(selectedClip?.isStillImage != false).accessibilityIdentifier("editor.video.autoMosaic")
     }
 
-    var p1StabilizationAction: some View {
+    func p1StabilizationAction(prepare: @escaping () -> Void) -> some View {
         mainClipAction(.p1Stabilization, icon: "camera.shutter.button", applied: selectedClip?.stabilization != nil) {
-            p1Options = .stabilization
+            prepare(); p1Options = .stabilization
         }.disabled(selectedClip?.isStillImage != false).accessibilityIdentifier("editor.video.stabilization")
     }
 
-    var p1InterpolationAction: some View {
+    func p1InterpolationAction(prepare: @escaping () -> Void) -> some View {
         mainClipAction(.p1FrameInterpolation, icon: "film.stack", applied: selectedClip?.interpolationOriginalFile != nil) {
-            p1Options = .interpolation
+            prepare(); p1Options = .interpolation
         }.disabled(selectedClip?.isStillImage != false)
     }
 
@@ -2035,10 +2109,6 @@ extension EditorView {
                     case .stabilization: analyzeP1(.stabilize)
                     case .interpolation: applyFrameBlend(fps: fps, opticalFlow: opticalFlow)
                     case .reframe: startAutoReframe(ratio, all: all)
-                    case .multicam:
-                        if sync == 0 { createMulticam(autoSync: true) }
-                        else if sync == 1 { createMulticam(autoSync: false, timecodeSync: true) }
-                        else { openMulticamAlignment() }
                     case .camera: if let clip = selectedClip { switchMulticam(clip, to: sync) }
                     }
                 }
@@ -2085,7 +2155,7 @@ extension EditorView {
                             }
                         }
                     }
-                case .multicam: EmptyView()
+
                 }
             }
     }
@@ -2266,103 +2336,57 @@ extension EditorView {
 
 extension EditorView {
     var canCreateMulticam: Bool {
-        guard let range = project.compoundSelectionRange(compoundSelection), (2...4).contains(range.count) else { return false }
-        return project.clips[range].allSatisfy(\.canBecomeMulticamAngle)
+        project.multicamSelectionIssue(compoundSelection) == nil
     }
 
-    func openMulticamAlignment() {
-        guard canCreateMulticam,let range=project.compoundSelectionRange(compoundSelection) else { return }
-        multicamAlignment = MulticamAlignmentDraft(clips:Array(project.clips[range]))
-    }
-
-    func createMulticam(autoSync: Bool, manualOffsets: [Double]? = nil, timecodeSync:Bool = false) {
+    func beginMulticamCreation() {
         guard !audioBusy, !importing, advancedTask == nil, canCreateMulticam,
               let range = project.compoundSelectionRange(compoundSelection) else { return }
-        let originals = Array(project.clips[range])
-        let revisionState = editorProject
-        let revision = revisionState.project
-        guard let first = originals.first else { return }
-        let urls = originals.map { library.mediaURL(for: $0, projectID: revision.id) }
-        let position = clipStart(first)
         pausePlayback()
-        advancedProcessing = AppString.p1Multicam.localized; advancedProgress = 0
-        advancedTask = Task { @MainActor in
-            defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil }
-            do {
-                var offsets = manualOffsets ?? [Double](repeating: 0, count: originals.count)
-                guard offsets.count == originals.count, offsets.allSatisfy({$0.isFinite && abs($0)<=30}),offsets.first==0 else { throw AdvancedMediaError.multicamSync }
-                if timecodeSync {
-                    let reference=try await MulticamTimecode.read(url:urls[0])
-                    for index in originals.indices.dropFirst() {
-                        try Task.checkCancellation()
-                        let timecode=try await MulticamTimecode.read(url:urls[index])
-                        guard let offset=reference.offset(to:timecode,referenceStart:originals[0].start,otherStart:originals[index].start) else {throw AdvancedMediaError.multicamSync}
-                        offsets[index]=offset
-                        advancedProgress=Double(index+1)/Double(originals.count)
-                    }
-                } else if autoSync {
-                    var reference: AudioWaveform?
-                    var referencePCM: MulticamPCM?
-                    for (index, clip) in originals.enumerated() {
-                        try Task.checkCancellation()
-                        let end = min(clip.end, clip.start + 30)
-                        let waveform = try await AudioWaveform.read(url: urls[index],
-                            bins: max(100, Int((end-clip.start)*100)), sourceRange: clip.start..<end)
-                        let pcm = try await MulticamPCM.read(url:urls[index],range:clip.start..<end)
-                        if let reference, let referencePCM {
-                            guard let coarse = MulticamAudioSync.offset(reference: reference, other: waveform),
-                                  let offset = MulticamPCM.refine(reference:referencePCM,other:pcm,coarse:coarse) else {
-                                throw AdvancedMediaError.multicamSync
-                            }
-                            offsets[index] = offset
-                        } else { reference = waveform; referencePCM = pcm }
-                        advancedProgress = Double(index + 1) / Double(originals.count)
-                    }
-                }
-                let overlapStart = max(0, -(offsets.min() ?? 0))
-                let length = zip(originals, offsets).map { clip, shift in
-                    clip.end - (clip.start + overlapStart + shift)
-                }.min() ?? 0
-                guard length >= 0.3 else { throw AdvancedMediaError.multicamSync }
-                let angles = zip(originals, offsets).map { clip, shift in
-                    let start = clip.start + overlapStart + shift
-                    return MulticamAngle(file: clip.fileName, start: start, end: start + length,
-                                         sourceDuration: clip.sourceDuration)
-                }
-                var clip = first
-                clip.start = angles[0].start; clip.end = angles[0].end
-                clip.sourceStart = clip.start; clip.sourceDuration = clip.end
-                clip.originalAudioDetached = true
-                clip.multicam = MulticamClipSettings(id: UUID(), angles: angles, active: 0)
-                let referenceAsset = AVURLAsset(url: urls[0])
-                let audioTracks = try await referenceAsset.loadTracks(withMediaType: .audio)
-                var updated = revision
-                let removedEnd = position + originals.reduce(0) { $0 + $1.duration }
-                // User chose a single synchronized interval rather than serial footage.
-                updated.shiftLayers(afterRemoving: (position + length)..<removedEnd,
-                                    audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
-                updated.clips.replaceSubrange(range, with: [clip])
-                if !audioTracks.isEmpty {
-                    let cue = AudioCue(file: first.fileName, label: AppString.p1MulticamReference.rawValue,
-                                       start: position, sourceStart: angles[0].start, length: length,
-                                       multicamReferenceID: clip.multicam?.id, multicamReferenceAngle: 0,
-                                       kind: "extracted", trackID: UUID())
-                    updated.cues = (updated.cues ?? []) + [cue]
-                }
-                try Task.checkCancellation()
-                guard editorProject == revisionState else {
-                    advancedError = AppString.projectChangedDuringAnalysisAnalyzeAgain.rawValue; return
-                }
-                pushUndo(); project = updated
-                selectedClipID = clip.id; playhead = position; mainClipTool = .more
-                cancelCompoundSelection()
-                persist(); refreshPreview()
-            } catch is CancellationError {
-                return
-            } catch {
-                if !Task.isCancelled { advancedError = AppString.p1SyncFailed.rawValue }
-            }
+        let originals = Array(project.clips[range])
+        multicamCreation = MulticamCreationDraft(revision: editorProject, clips: originals,
+            urls: originals.map { library.mediaURL(for: $0, projectID: project.id) })
+    }
+
+    @inline(never)
+    func multicamCreationContent(_ draft: MulticamCreationDraft) -> AnyView {
+        AnyView(MulticamCreationWorkspace(draft: draft, onCancel: { multicamCreation = nil },
+            onApply: { plan, reference in commitMulticamCreation(draft, plan: plan, reference: reference) })
+            .id(draft.id))
+    }
+
+    // 분석과 확인 화면은 프로젝트 밖의 초안입니다. 명시적 확인에서만 한 번 저장합니다.
+    func commitMulticamCreation(_ draft: MulticamCreationDraft, plan: MulticamCreationPlan, reference: Int?) -> Bool {
+        guard editorProject == draft.revision, canCreateMulticam,
+              let range = project.compoundSelectionRange(compoundSelection),
+              Array(project.clips[range]) == draft.clips,
+              let first = draft.clips.first, let firstAngle = plan.angles.first,
+              plan.angles.count == draft.clips.count,
+              reference.map({ plan.angles.indices.contains($0) }) ?? true else { return false }
+        let position = clipStart(first)
+        var clip = first
+        clip.start = firstAngle.start; clip.end = firstAngle.end
+        clip.sourceStart = firstAngle.start; clip.sourceDuration = firstAngle.end
+        clip.originalAudioDetached = true
+        clip.multicam = MulticamClipSettings(id: UUID(), angles: plan.angles, active: 0)
+        var next = project
+        let removedEnd = position + draft.clips.reduce(0) { $0 + $1.duration }
+        next.shiftLayers(afterRemoving: (position + plan.duration)..<removedEnd,
+                         audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
+        next.clips.replaceSubrange(range, with: [clip])
+        if let reference {
+            let angle = plan.angles[reference]
+            let cue = AudioCue(file: angle.file, label: AppString.p1MulticamReference.rawValue,
+                start: position, sourceStart: angle.start, length: plan.duration,
+                multicamReferenceID: clip.multicam?.id, multicamReferenceAngle: reference,
+                kind: "extracted", trackID: UUID())
+            next.cues = (next.cues ?? []) + [cue]
         }
+        guard commitEditorChange(next) else { return false }
+        selectedClipID = clip.id; playhead = position; mainClipTool = .more
+        cancelCompoundSelection(); multicamCreation = nil
+        checkpointEditorCursor(force: true); refreshPreview()
+        return true
     }
 
     func changeMulticamReference(_ clip: EditClip, to angle: Int) {
@@ -2801,49 +2825,6 @@ struct ReframeKeyListPanel: View {
     }
 }
 
-struct MulticamAlignmentDraft: Identifiable {
-    let id=UUID()
-    let clips:[EditClip]
-}
-
-struct MulticamAlignmentPanel: View {
-    let clips:[EditClip]
-    let onApply: ([Double])->Void
-    let onCancel: ()->Void
-    @State private var offsets:[Double]
-
-    init(clips:[EditClip],onApply:@escaping([Double])->Void,onCancel:@escaping()->Void) {
-        self.clips=clips;self.onApply=onApply;self.onCancel=onCancel
-        _offsets=State(initialValue:Array(repeating:0,count:clips.count))
-    }
-    private var overlap:Double {
-        let start=max(0,-(offsets.min() ?? 0))
-        return zip(clips,offsets).map{$0.0.duration-start-$0.1}.min() ?? 0
-    }
-    var body:some View {
-        P1DetailWorkspace(title: AppString.p1SyncManual.rawValue, onCancel: onCancel,
-            canApply: overlap >= 0.3, onApply: { onApply(offsets) }) {
-            Text(AppString.p1AlignmentHint.localized).font(.footnote)
-            EditorResetRow { offsets = Array(repeating: 0, count: clips.count) }
-            ForEach(Array(clips.indices.dropFirst()), id: \.self) { index in
-                let title = AppString.p1Camera.format(Int64(index + 1))
-                EditorLayerValueSlider(title: title, value: offsets[index], range: -30...30,
-                    step: 0.001, format: "%+.3f", resetValue: 0) { offsets[index] = $0 }
-                HStack {
-                    Spacer()
-                    Button { offsets[index] = max(-30, offsets[index] - 0.001) } label: {
-                        Image(systemName: "minus.circle").frame(width: 44, height: 44)
-                    }.accessibilityLabel(AppString.p1SyncManual.localized + " −0.001")
-                    Button { offsets[index] = min(30, offsets[index] + 0.001) } label: {
-                        Image(systemName: "plus.circle").frame(width: 44, height: 44)
-                    }.accessibilityLabel(AppString.p1SyncManual.localized + " +0.001")
-                }.buttonStyle(.plain)
-            }
-            Text(AppString.duration.localized + " " + max(0, overlap).timeLabel).monospacedDigit()
-        }
-    }
-}
-
 struct StabilizationSettingsPanel: View {
     let onApply:(CameraMotionAnalysis)->Void
     let onCancel:()->Void
@@ -2866,7 +2847,7 @@ struct StabilizationSettingsPanel: View {
 }
 
 enum P1EditorOption: String, Identifiable {
-    case mosaic, stabilization, interpolation, reframe, multicam, camera
+    case mosaic, stabilization, interpolation, reframe, camera
     var id: String { rawValue }
     var title: AppString {
         switch self {
@@ -2874,7 +2855,6 @@ enum P1EditorOption: String, Identifiable {
         case .stabilization: return .p1Stabilization
         case .interpolation: return .p1FrameInterpolation
         case .reframe: return .p1AutoReframe
-        case .multicam: return .p1Multicam
         case .camera: return .p1SwitchCamera
         }
     }
@@ -2930,13 +2910,6 @@ struct P1EditorOptionsPanel<Actions: View>: View {
                         AllClipsScopeButton(isOn: all) { all.toggle() }
                     case .stabilization:
                         Text(AppString.p1StabilizationHint.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
-                    case .multicam:
-                        Text(AppString.p1MulticamDescription.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
-                        Picker(AppString.p1Multicam.localized, selection: $sync) {
-                            Text(AppString.p1SyncAudio.localized).tag(0)
-                            Text(AppString.p1SyncTimecode.localized).tag(1)
-                            Text(AppString.p1SyncManual.localized).tag(2)
-                        }.pickerStyle(.inline)
                     case .camera:
                         if let multicam = clip?.multicam {
                             Picker(AppString.p1SwitchCamera.localized, selection: $sync) {
@@ -2947,7 +2920,7 @@ struct P1EditorOptionsPanel<Actions: View>: View {
                             .onAppear { sync = multicam.active }
                         }
                     }
-                    if option != .multicam { EditorActionGrid { actions() } }
+                    EditorActionGrid { actions() }
                 }.padding(12)
             }
         }.background(AppTheme.background).foregroundStyle(AppTheme.primaryText)

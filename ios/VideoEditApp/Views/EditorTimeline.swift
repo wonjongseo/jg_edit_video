@@ -115,12 +115,13 @@ extension EditorView {
     // Revision identity is O(1); metadata dictionaries only change after actual loading.
     func ensureTimelineReadCache() {
         let cache = timelineReadCache
-        if cache.state == editorProject, cache.localeIdentifier == editorLocale.identifier, cache.audioStarts == audioSourceStarts,
+        if cache.state == editorProject, cache.internalGroup == compoundInternalGroup, cache.localeIdentifier == editorLocale.identifier, cache.audioStarts == audioSourceStarts,
            cache.audioEnds == audioSourceEnds, cache.audioDurations == audioDurations { return }
         let duration = editorDuration
         let projectChanged = cache.state != editorProject
         cache.duration = duration
         cache.state = editorProject
+        cache.internalGroup = compoundInternalGroup
         cache.localeIdentifier = editorLocale.identifier
         cache.audioStarts = audioSourceStarts
         cache.audioEnds = audioSourceEnds
@@ -168,6 +169,40 @@ extension EditorView {
                                     start: start, end: range?.end ?? start,
                                     editableEdges: cue.kind != "original" && audioSourceEnds[cue.file] != nil && range != nil, laneID: .cue(cue.laneID)))
         }
+        // 병합 영상과 연결된 원본 오디오만 표시 단위로 묶습니다.
+        // 실제 cue, 원본 파일, 믹스 및 ID는 변경하지 않습니다.
+        cache.compoundAudioRows = [:]
+        cache.compoundAudioLeaders = [:]
+        if let internalGroup = compoundInternalGroup {
+            let members = Set(project.compoundMembers(for: internalGroup).map(\.id))
+            rows = rows.filter { row in
+                guard case .cue(let id) = row.id, members.contains(id) else { return false }
+                return cache.cueByID[id]?.kind == "original"
+            }
+        } else {
+            let grouped = Dictionary(grouping: cache.mainSegments.filter { $0.clip.compoundGroupID != nil }) {
+                $0.clip.compoundGroupID!
+            }
+            let groupByMember = Dictionary(cache.mainSegments.compactMap { segment in
+                segment.clip.compoundGroupID.map { (segment.id, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+            var displayed: [StudioTrack] = []
+            for row in rows {
+                if case .cue(let id) = row.id, cache.cueByID[id]?.kind == "original",
+                   let group = groupByMember[id] {
+                    cache.compoundAudioRows[group, default: []].append(row)
+                } else { displayed.append(row) }
+            }
+            for (group, children) in cache.compoundAudioRows {
+                guard let members = grouped[group], let first = members.first, let last = members.last,
+                      !children.isEmpty else { continue }
+                cache.compoundAudioLeaders[group] = first.id
+                displayed.append(StudioTrack(id: .cue(group), title: AppString.compoundAudio.localized,
+                    icon: "link", color: AppTheme.audio, start: first.start,
+                    end: last.start + last.clip.duration, editableEdges: false, laneID: .cue(project.id)))
+            }
+            rows = displayed
+        }
         cache.tracks = rows
         cache.rowByID = Dictionary(rows.map { ($0.id,$0) }, uniquingKeysWith: { first, _ in first })
         let groups = Dictionary(grouping: rows, by: { $0.rowID })
@@ -192,6 +227,7 @@ extension EditorView {
     func isLinkedOriginalTrack(_ id: TrackKind) -> Bool {
         guard case .cue(let cueID) = id else { return false }
         ensureTimelineReadCache()
+        if timelineReadCache.compoundAudioRows[cueID] != nil { return true }
         guard let index = timelineReadCache.mainIndices[cueID] else { return false }
         return project.clips[index].originalAudioDetached != true
     }
@@ -265,7 +301,8 @@ extension EditorView {
                 let shifted = timelineReadCache.laneIndexes[lane.id]?.overlapping(from:center-half-plan.neighborShift,to:center+half-plan.neighborShift) ?? []
                 clips += shifted.filter { isLinkedOriginalTrack($0.id) && ids.insert($0.id).inserted }
             }
-            if let id = clipDragID, let row = timelineReadCache.rowByID[.cue(id)], row.rowID == lane.id,
+            if let id = clipDragID,
+               let row = timelineReadCache.rowByID[.cue(id)] ?? timelineReadCache.rowByID[.cue(project.clips.first(where: { $0.id == id })?.compoundGroupID ?? id)], row.rowID == lane.id,
                isLinkedOriginalTrack(row.id), ids.insert(row.id).inserted { clips.append(row) }
         }
         // 드래그 대상으로 선택된 클립의 동일 뷰와 제스처를 유지합니다.
@@ -755,7 +792,7 @@ extension EditorView {
     @inline(never)
     private func timelineLaneStack(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> AnyView {
         let center = timelineRenderCenter(width: width, pps: pps)
-        let allRows = compoundInternalGroup == nil ? studioLanes : []
+        let allRows = studioLanes
         let rows = allRows.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
         let rowIndices = timelineReadCache.lanePositions
         return AnyView(LazyVStack(spacing: trackLaneSpacing) {
@@ -1453,7 +1490,8 @@ extension EditorView {
     }
 
     func selectTrack(_ row: StudioTrack) {
-        guard !compoundSelecting, compoundInternalGroup == nil else { return }
+        guard !compoundSelecting else { return }
+        if compoundInternalGroup != nil && !isLinkedOriginalTrack(row.id) { return }
         if audioTimelineTool == .keyframe, audioKeyframeDraft != nil, selectedTrack != row.id { return }
         if motionDraft != nil && selectedTrack == row.id { return }
         discardMainClipRotationDraft()
@@ -1467,6 +1505,9 @@ extension EditorView {
         }
         selectedTrack = row.id
         overlaySelection = nil; pipSelection = nil
+        if case .cue(let id) = row.id, let leader = timelineReadCache.compoundAudioLeaders[id] {
+            selectedClipID = leader
+        }
         switch row.id {
         case .overlay(let id):
             overlaySelection = id
@@ -1484,7 +1525,7 @@ extension EditorView {
     func displayRange(_ row: StudioTrack) -> ClosedRange<Double> {
         let start = min(editorDuration, max(0, row.start)), end = max(start, min(editorDuration, row.end))
         if case .cue(let id) = row.id, isLinkedOriginalTrack(row.id), mainReorderPlan != nil {
-            let offset = mainDragShift(id)
+            let offset = mainDragShift(timelineReadCache.compoundAudioLeaders[id] ?? id)
             return (start + offset)...(end + offset)
         }
         guard let drag = trackDrag, drag.id == row.id else { return start...end }
@@ -1574,13 +1615,65 @@ extension EditorView {
     @ViewBuilder
     func timelineClip(_ row: StudioTrack, width: CGFloat, pps: CGFloat, laneHeight: CGFloat) -> some View {
         let display = displayRange(row)
-        if let media = timelineAudioMedia(row, display: display) {
+        if case .cue(let id) = row.id, let children = timelineReadCache.compoundAudioRows[id] {
+            if let slice = timelineAudioSlice(row, range: display, width: width, pps: pps) {
+                compoundAudioTimelineTile(row, children: children, slice: slice, width: width, pps: pps, laneHeight: laneHeight)
+            }
+        } else if let media = timelineAudioMedia(row, display: display) {
             if let slice = timelineAudioSlice(row, range: display, width: width, pps: pps) {
                 audioTimelineClip(row, media: media, slice: slice, pps: pps, laneHeight: laneHeight)
             }
         } else {
             standardTimelineClip(row, width: width, pps: pps, laneHeight: laneHeight)
         }
+    }
+
+    @inline(never)
+    func compoundAudioTimelineTile(_ row: StudioTrack, children: [StudioTrack], slice: TimelineAudioSlice,
+                                   width: CGFloat, pps: CGFloat, laneHeight: CGFloat) -> some View {
+        let height = max(1, laneHeight - 4)
+        let header = min(23, max(18, height * 0.4))
+        let selected = selectedTrack == row.id
+        let paired = selectedCompoundGroup.map { row.id == .cue($0) } == true
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: "link")
+                Text(verbatim: row.title).lineLimit(1)
+                Spacer(minLength: 0)
+            }.font(.system(size: 10, weight: .semibold))
+                .padding(.horizontal, 5).frame(height: header)
+                .foregroundStyle(row.color).background(row.color.opacity(0.16))
+            ZStack(alignment: .leading) {
+                ForEach(children) { child in
+                    if let media = timelineAudioMedia(child, display: displayRange(child)),
+                       let part = timelineAudioSlice(child, range: displayRange(child), width: width, pps: pps) {
+                        let gain = AudioWaveformGain(cue: waveformDisplayCue(media.cue), range: media.range,
+                            muted: media.cue?.muted == true)
+                        let fraction = part.endFraction - part.startFraction
+                        AudioWaveformView(url: library.projectFile(media.file, projectID: project.id),
+                            sourceStart: media.range.sourceStart + media.range.sourceLength * part.startFraction,
+                            sourceLength: media.range.sourceLength * fraction, tint: row.color, barSpacing: 2,
+                            gain: { gain.level(at: part.startFraction + fraction * $0) }, showsOriginalWithGain: false)
+                            .frame(width: part.width, height: max(1, height - header))
+                            .offset(x: part.x - slice.x)
+                    }
+                }
+            }.frame(width: slice.width, height: max(1, height - header), alignment: .leading)
+                .allowsHitTesting(false)
+        }.frame(width: slice.width, height: height)
+            .background(row.color.opacity(selected ? 0.20 : 0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6).strokeBorder(selected || paired ? AppTheme.accent : row.color.opacity(0.5),
+                    lineWidth: selected || paired ? 2 : 1).allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { if canSelectTimelineClipByTap { selectTrack(row) } })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AppString.compoundAudio.localized)
+            .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+            .accessibilityAction { selectTrack(row) }
+            .offset(x: slice.x)
     }
 
     func audioTimelineClip(_ row: StudioTrack, media: TimelineAudioMedia, slice: TimelineAudioSlice,

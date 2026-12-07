@@ -62,7 +62,7 @@ struct AudioWaveformGain {
     init(cue: AudioCue?, range: AudioEditorRange, muted: Bool) {
         self.range = range
         let base = Double(cue?.volume ?? 1)
-        volume = muted || !base.isFinite ? 0 : min(1, max(0, base))
+        volume = muted || cue?.muted == true || !base.isFinite ? 0 : min(1, max(0, base))
         points = (cue?.volumePoints ?? []).filter { $0.sourceTime.isFinite && $0.value.isFinite }.sorted { $0.sourceTime < $1.sourceTime }
         envelope = cue?.fadeEnvelope(for: range.duration)
     }

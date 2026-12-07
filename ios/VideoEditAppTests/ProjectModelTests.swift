@@ -8995,3 +8995,65 @@ extension ProjectModelTests {
         XCTAssertFalse(phases.contains(.analyzing))
     }
 }
+
+
+extension ProjectModelTests {
+    func testMulticamCreationRejectsSplitSourceAndKeepsAnalysisNonDestructive() throws {
+        let a = EditClip(fileName: "a.mov", sourceDuration: 20, end: 10)
+        let split = EditClip(fileName: "a.mov", sourceDuration: 20, start: 10, end: 20)
+        var project = EditProject(name: "multicam", clips: [a, split])
+        XCTAssertEqual(project.multicamSelectionIssue([a.id, split.id]), .multicamSameSource)
+        XCTAssertNil(MulticamCreationPlan.make(clips: [a, split], offsets: [0,0]))
+        let b = EditClip(fileName: "b.mov", sourceDuration: 20, start: 3, end: 13)
+        project.clips = [a,b]
+        let before = project.clips
+        XCTAssertNil(project.multicamSelectionIssue([a.id,b.id]))
+        let plan = try XCTUnwrap(MulticamCreationPlan.make(clips: before, offsets: [0,2]))
+        XCTAssertEqual(plan.duration, 8, accuracy: 0.00001)
+        XCTAssertEqual(plan.angles[1].start, 5, accuracy: 0.00001)
+        let negative = try XCTUnwrap(MulticamCreationPlan.make(clips: before, offsets: [0,-2]))
+        XCTAssertEqual(negative.angles[0].start, 2, accuracy: 0.00001)
+        XCTAssertEqual(negative.duration, 8, accuracy: 0.00001)
+        XCTAssertNil(MulticamCreationPlan.make(clips: before, offsets: [0,10]))
+        XCTAssertNil(MulticamCreationPlan.make(clips: before, offsets: [0,.nan]))
+        XCTAssertEqual(project.clips, before)
+    }
+
+    func testCompoundAudioGroupMuteAndExtractionReconnectPreserveSources() throws {
+        var a = EditClip(fileName: "a.mov", sourceDuration: 5, end: 5)
+        a.volume = 0.4
+        let b = EditClip(fileName: "b.mov", sourceDuration: 3, end: 3)
+        let independent = AudioCue(file: "music.m4a", label: "music", start: 0)
+        var project = EditProject(name: "compound audio", clips: [a,b], cues: [independent])
+        let group = try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        XCTAssertTrue(project.setCompoundGain(group, gain: 0.5))
+        project.clips[0].compoundAudioMuted = true
+        project.clips[1].compoundAudioMuted = true
+        let original = try XCTUnwrap(project.linkedOriginalAudioCues.first)
+        let rendered = project.clips[0].applyingCompoundGain(to: original)
+        XCTAssertEqual(rendered.volume, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(rendered.muted, true)
+        XCTAssertNil(original.muted)
+        project.clips[0].compoundAudioMuted = nil
+        project.clips[1].compoundAudioMuted = nil
+        XCTAssertNil(project.clips[0].applyingCompoundGain(to: original).muted)
+        let source = project.clips
+        XCTAssertTrue(project.disconnectOriginalAudio(id: a.id))
+        XCTAssertTrue(project.disconnectOriginalAudio(id: b.id))
+        let mix = AudioCue(file: "mix.m4a", label: AppString.compoundAudio.rawValue, start: 0, length: 8,
+            compoundAudioSourceIDs: [a.id,b.id], compoundAudioGroupID: group,
+            compoundAudioGroupMembers: [a.id,b.id], kind: "extracted")
+        project.cues = [independent, mix]
+        XCTAssertTrue(project.linkedOriginalAudioCues.isEmpty)
+        XCTAssertFalse(project.reconnectOriginalAudio(id: a.id))
+        var copy = mix; copy.id = UUID()
+        project.cues?.append(copy)
+        XCTAssertFalse(project.canReconnectCompoundAudio(mix))
+        project.cues?.removeAll { $0.id == copy.id }
+        let json = try JSONEncoder().encode(project)
+        var restored = try JSONDecoder().decode(EditProject.self, from: json)
+        XCTAssertTrue(restored.reconnectCompoundAudio(mix))
+        XCTAssertEqual(restored.clips, source)
+        XCTAssertEqual(restored.cues, [independent])
+    }
+}

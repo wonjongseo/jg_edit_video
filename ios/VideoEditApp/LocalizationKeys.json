@@ -12278,5 +12278,93 @@
   "이 카테고리의 설정만 기본값으로 되돌립니다. 프로젝트와 저장된 자료는 유지합니다.": {
     "key": "ui.settings_reset_category_hint",
     "member": "settingsResetCategoryHint"
+  },
+  "editor.compound_ux.multicam_select_two_four": {
+    "key": "editor.compound_ux.multicam_select_two_four",
+    "member": "multicamSelectTwoFour"
+  },
+  "editor.compound_ux.multicam_same_source": {
+    "key": "editor.compound_ux.multicam_same_source",
+    "member": "multicamSameSource"
+  },
+  "editor.compound_ux.multicam_unedited_sources": {
+    "key": "editor.compound_ux.multicam_unedited_sources",
+    "member": "multicamUneditedSources"
+  },
+  "editor.compound_ux.multicam_checking": {
+    "key": "editor.compound_ux.multicam_checking",
+    "member": "multicamChecking"
+  },
+  "editor.compound_ux.multicam_no_audio": {
+    "key": "editor.compound_ux.multicam_no_audio",
+    "member": "multicamNoAudio"
+  },
+  "editor.compound_ux.multicam_short_audio": {
+    "key": "editor.compound_ux.multicam_short_audio",
+    "member": "multicamShortAudio"
+  },
+  "editor.compound_ux.multicam_no_timecode": {
+    "key": "editor.compound_ux.multicam_no_timecode",
+    "member": "multicamNoTimecode"
+  },
+  "editor.compound_ux.multicam_timecode_mismatch": {
+    "key": "editor.compound_ux.multicam_timecode_mismatch",
+    "member": "multicamTimecodeMismatch"
+  },
+  "editor.compound_ux.multicam_no_overlap": {
+    "key": "editor.compound_ux.multicam_no_overlap",
+    "member": "multicamNoOverlap"
+  },
+  "editor.compound_ux.multicam_apply_failed": {
+    "key": "editor.compound_ux.multicam_apply_failed",
+    "member": "multicamApplyFailed"
+  },
+  "editor.compound_ux.multicam_purpose": {
+    "key": "editor.compound_ux.multicam_purpose",
+    "member": "multicamPurpose"
+  },
+  "editor.compound_ux.multicam_analyze": {
+    "key": "editor.compound_ux.multicam_analyze",
+    "member": "multicamAnalyze"
+  },
+  "editor.compound_ux.multicam_no_reference": {
+    "key": "editor.compound_ux.multicam_no_reference",
+    "member": "multicamNoReference"
+  },
+  "editor.compound_ux.multicam_review": {
+    "key": "editor.compound_ux.multicam_review",
+    "member": "multicamReview"
+  },
+  "editor.compound_ux.multicam_audio_hint": {
+    "key": "editor.compound_ux.multicam_audio_hint",
+    "member": "multicamAudioHint"
+  },
+  "editor.compound_ux.multicam_manual_hint": {
+    "key": "editor.compound_ux.multicam_manual_hint",
+    "member": "multicamManualHint"
+  },
+  "editor.compound_ux.multicam_read_failed": {
+    "key": "editor.compound_ux.multicam_read_failed",
+    "member": "multicamReadFailed"
+  },
+  "editor.compound_ux.multicam_audio_mismatch": {
+    "key": "editor.compound_ux.multicam_audio_mismatch",
+    "member": "multicamAudioMismatch"
+  },
+  "editor.compound_ux.compound_audio": {
+    "key": "editor.compound_ux.compound_audio",
+    "member": "compoundAudio"
+  },
+  "editor.compound_ux.compound_more_scope": {
+    "key": "editor.compound_ux.compound_more_scope",
+    "member": "compoundMoreScope"
+  },
+  "editor.compound_ux.compound_audio_detach_hint": {
+    "key": "editor.compound_ux.compound_audio_detach_hint",
+    "member": "compoundAudioDetachHint"
+  },
+  "editor.compound_ux.compound_audio_reconnect_hint": {
+    "key": "editor.compound_ux.compound_audio_reconnect_hint",
+    "member": "compoundAudioReconnectHint"
   }
 }

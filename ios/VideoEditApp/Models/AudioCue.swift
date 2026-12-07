@@ -74,6 +74,10 @@ struct AudioCue: Identifiable, Codable, Equatable {
     var neuralSpeechMode: String? = nil
     var multicamReferenceID: UUID? = nil
     var multicamReferenceAngle: Int? = nil
+    // 명시적으로 한 파일로 분리한 병합 오디오의 원본 멤버. 일반 오디오와 구형 JSON은 nil입니다.
+    var compoundAudioSourceIDs: [UUID]? = nil
+    var compoundAudioGroupID: UUID? = nil
+    var compoundAudioGroupMembers: [UUID]? = nil
     var pitchSemitones: Double? = nil
     var noiseReduction: Double? = nil
     var fadeOutDuration: Double? = nil
@@ -143,7 +147,7 @@ struct AudioCue: Identifiable, Codable, Equatable {
             return kind == "originalDetached" ? title + AppString.detachedSuffix.localized(language: requested) : title
         }
         let key = FrameLocalization.canonicalKey(for: label)
-        if [AppString.p1MulticamReference.rawValue, AppString.p1AINoise.rawValue, AppString.p1SpeechResidual.rawValue].contains(key) {
+        if [AppString.p1MulticamReference.rawValue, AppString.p1AINoise.rawValue, AppString.p1SpeechResidual.rawValue, AppString.compoundAudio.rawValue].contains(key) {
             return FrameLocalization.text(key, language: requested)
         }
         if kind == "voice", key == AppString.voiceNarration.rawValue || key == AppString.narration.rawValue {

@@ -2990,7 +2990,7 @@
 "editor.p1.frame_interpolation" = "帧插值";
 "editor.p1.frame_blend" = "帧混合 (SDR/HLG/PQ)";
 "editor.p1.blend_unsupported" = "请选择受支持的 SDR、HLG 或 PQ 视频及高于源帧率的帧率。";
-"editor.p1.multicam" = "创建多机位";
+"editor.p1.multicam" = "多机位编辑";
 "editor.p1.multicam_description" = "将所选2至4段视频同步至共同拍摄区间。时间线将缩短。";
 "editor.p1.sync_audio" = "自动音频同步";
 "editor.p1.sync_manual" = "按当前裁剪起点同步";
@@ -3129,3 +3129,47 @@
 "ui.settings_cursor_select_hint" = "移动播放头或暂停播放时自动选择主轨片段。详细编辑或选中其他图层时保持当前选择。";
 
 "ui.settings_reset_category_hint" = "仅将此类别的设置恢复为默认值。保留项目和已保存的内容。";
+
+"editor.compound_ux.multicam_select_two_four" = "请选择相邻的2至4段视频。";
+
+"editor.compound_ux.multicam_same_source" = "同一源文件的分割片段无法创建多机位，请选择不同相机的录像。";
+
+"editor.compound_ux.multicam_unedited_sources" = "仅支持未编辑的普通视频创建多机位。";
+
+"editor.compound_ux.multicam_checking" = "正在检查源文件信息";
+
+"editor.compound_ux.multicam_no_audio" = "所有视频均须包含原始音频。";
+
+"editor.compound_ux.multicam_short_audio" = "音频匹配要求每段视频至少约两秒音频。";
+
+"editor.compound_ux.multicam_no_timecode" = "部分视频没有内嵌时间码。";
+
+"editor.compound_ux.multicam_timecode_mismatch" = "时间码帧标准不一致。";
+
+"editor.compound_ux.multicam_no_overlap" = "共同拍摄区间不足或超出对齐范围。";
+
+"editor.compound_ux.multicam_apply_failed" = "无法保存，请检查项目并重试。";
+
+"editor.compound_ux.multicam_purpose" = "同步不同相机拍摄的同一场景。视频缩短为共同区间，后续时间线将调整。";
+
+"editor.compound_ux.multicam_analyze" = "开始同步分析";
+
+"editor.compound_ux.multicam_no_reference" = "无参考音频";
+
+"editor.compound_ux.multicam_review" = "播放并检查对齐结果和时长后，点击勾选确认。";
+
+"editor.compound_ux.multicam_audio_hint" = "通过共同录制的声音对齐。";
+
+"editor.compound_ux.multicam_manual_hint" = "查看视频和波形并手动对齐。";
+
+"editor.compound_ux.multicam_read_failed" = "无法读取源视频或准备预览。";
+
+"editor.compound_ux.multicam_audio_mismatch" = "未找到可靠匹配的音频。请检查场景或手动同步。";
+
+"editor.compound_ux.compound_audio" = "合并音频";
+
+"editor.compound_ux.compound_more_scope" = "按源片段高级编辑 · 请选择内部片段。";
+
+"editor.compound_ux.compound_audio_detach_hint" = "将当前合并音频混音分离为一个文件。之后可独立于视频编辑变声、降噪、淡入淡出等。保留原始文件。";
+
+"editor.compound_ux.compound_audio_reconnect_hint" = "从项目移除分离音频并恢复每个视频原先关联的音频。分离音频上的编辑将被移除。";
