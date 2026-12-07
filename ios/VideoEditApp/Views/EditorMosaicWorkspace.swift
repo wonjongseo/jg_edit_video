@@ -64,11 +64,13 @@ private struct MosaicFrameKey:Equatable {
     let time:Double
     let version:Int
     let original:Bool
+    let exact:Bool
 }
 
-private struct MosaicDisplayedFrame: @unchecked Sendable {
+struct MosaicDisplayedFrame: @unchecked Sendable {
     let image:CGImage
     let requested:Double
+    let exact:Bool
     let original:Bool
     let actual:Double
     let size:CGSize
@@ -91,18 +93,19 @@ struct MosaicWorkspaceLayout {
 }
 
 // 같은 시간의 스타일 수정은 디코더를 다시 요청하지 않습니다.
-private actor MosaicFramePreview {
+actor MosaicFramePreview {
     var url:URL
     let context=CIContext(options:[.cacheIntermediates:false])
     private var generator:AVAssetImageGenerator?
     private var raw:CGImage?
     private var lastRequested:Double?
+    private var lastExact=false
     private var actual=0.0
     private var size=CGSize.zero
     private var transform=CGAffineTransform.identity
     init(url:URL){self.url=url}
 
-    func frame(time:Double,set:MosaicTrackSet,pendingAnchors:Set<UUID>,original:Bool,sourceURL:URL,sourceDomain:ClosedRange<Double>) async throws -> MosaicDisplayedFrame {
+    func frame(time:Double,set:MosaicTrackSet,pendingAnchors:Set<UUID>,original:Bool,sourceURL:URL,sourceDomain:ClosedRange<Double>,exact:Bool=true) async throws -> MosaicDisplayedFrame {
         if url != sourceURL { url=sourceURL;generator=nil;raw=nil;lastRequested=nil }
         if generator==nil {
             let asset=AVURLAsset(url:sourceURL)
@@ -118,22 +121,24 @@ private actor MosaicFramePreview {
         }
         guard let generator,let orientation=FaceMosaicSampling.orientation(transform) else{throw AdvancedMediaError.unavailable}
         let frame:CGImage,pts:Double
-        if let raw,lastRequested==time {frame=raw;pts=actual}
+        if let raw,lastRequested==time,(!exact || lastExact) {frame=raw;pts=actual}
         else {
+            let tolerance=exact ? CMTime.zero:CMTime(seconds:0.1,preferredTimescale:60000)
+            generator.requestedTimeToleranceBefore=tolerance;generator.requestedTimeToleranceAfter=tolerance
             let result=try await generator.image(at:CMTime(seconds:time,preferredTimescale:60000))
             try Task.checkCancellation()
             guard url==sourceURL else{throw CancellationError()}
             frame=result.0;pts=result.1.seconds.isFinite ? result.1.seconds:time
-            raw=frame;lastRequested=time;actual=pts
+            raw=frame;lastRequested=time;lastExact=exact;actual=pts
         }
         try Task.checkCancellation()
         let input=CIImage(cgImage:frame)
         let effectivePTS=min(sourceDomain.upperBound-min(0.000001,(sourceDomain.upperBound-sourceDomain.lowerBound)/2),max(sourceDomain.lowerBound,pts))
         let coverage=set.coverage(at:effectivePTS,pendingAnchors:pendingAnchors)
-        let rendered=original ? input:FrameRenderPipeline.renderMosaic(input,coverage:coverage)
+        let rendered=original ? input:FrameRenderPipeline.renderMosaic(input,coverage:coverage,protectUncertain:false)
         let output=rendered.oriented(orientation)
         guard let image=context.createCGImage(output,from:output.extent.integral) else{throw AdvancedMediaError.unavailable}
-        return MosaicDisplayedFrame(image:image,requested:time,original:original,actual:effectivePTS,size:size,transform:transform,coverage:coverage)
+        return MosaicDisplayedFrame(image:image,requested:time,exact:exact,original:original,actual:effectivePTS,size:size,transform:transform,coverage:coverage)
     }
 }
 
@@ -157,6 +162,7 @@ struct MosaicWorkspace:View {
     @State private var redo:[MosaicDraftSnapshot]=[]
     @State private var sliderStart:MosaicDraftSnapshot?
     @State private var cachedGaps:[MosaicTimeSpan]
+    @State private var cachedReviewTargets:Set<UUID>
     @State private var selected:UUID?
     @State private var correcting:UUID?
     @State private var time:Double
@@ -167,6 +173,10 @@ struct MosaicWorkspace:View {
     @State private var previewError=false
     @State private var version=0
     @State private var playing=false
+    @State private var scrubbing=false
+    @State private var pendingFrameKey:MosaicFrameKey?
+    @State private var previewWorker:Task<Void,Never>?
+    @State private var previewGeneration=UUID()
     @State private var task:Task<Void,Never>?
     @State private var progress:FaceMosaicAnalysisProgress?
     @State private var generation=UUID()
@@ -190,6 +200,7 @@ struct MosaicWorkspace:View {
         _initialState=State(initialValue:initial)
         _state=State(initialValue:initial)
         _cachedGaps=State(initialValue:Self.reviewGaps(draft,set:set,owners:owners))
+        _cachedReviewTargets=State(initialValue:Self.reviewTargets(set))
         _time=State(initialValue:min(draft.clip.end-0.002,max(draft.clip.start,draft.time)))
         _original=State(initialValue:draft.segments.allSatisfy{$0.clip.subjectMosaic==nil})
         _selected=State(initialValue:set.tracks.first?.id)
@@ -208,7 +219,11 @@ struct MosaicWorkspace:View {
               time>=segment.offset,time<segment.end else{return nil}
         return draft.track(track,segment:segment,toSource:true).editableBox(at:draft.sourceTime(time,segment:segment))
     }
-    private var frameValid:Bool{answer?.requested==time}
+    private var frameRequest:MosaicFrameKey{.init(time:time,version:version,original:original,exact:!scrubbing)}
+    private var frameValid:Bool{!scrubbing && answer?.exact == true && answer?.requested==time}
+    private var canApply:Bool{
+        MosaicWorkspaceApplyPolicy.canApply(hasChanges:state != initialState,dirty:!state.dirty.isEmpty,gaps:cachedGaps)
+    }
     private var actualTime:Double{min(draft.clip.end-0.0000001,max(draft.clip.start,(frameValid ? answer?.actual : nil) ?? time))}
     private var busy:Bool{task != nil}
     private var manualCount:Int{
@@ -223,8 +238,16 @@ struct MosaicWorkspace:View {
             }
         }
     }
+    private static func reviewTargets(_ set:MosaicTrackSet)->Set<UUID> {
+        Set(set.tracks.filter{!$0.automatic && !$0.anchors.isEmpty && !$0.gaps.isEmpty}.map(\.id))
+    }
+    private var analysisTargets:Set<UUID> {
+        // 예전에 저장된 미확인 수동 추적도 불필요한 영역 수정 없이 재분석할 수 있습니다.
+        state.dirty.union(cachedReviewTargets)
+    }
     private var canAnalyze:Bool {
-        let pending=state.set.tracks.filter{state.dirty.contains($0.id)}
+        let ids=analysisTargets
+        let pending=state.set.tracks.filter{ids.contains($0.id)}
         return !pending.isEmpty && pending.allSatisfy{!$0.anchors.isEmpty && $0.end>$0.start}
     }
     var body:some View {
@@ -238,10 +261,13 @@ struct MosaicWorkspace:View {
         }
         .background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
         .accessibilityIdentifier("editor.mosaic.workspace")
-        .task(id:MosaicFrameKey(time:time,version:version,original:original)){await loadFrame()}
+        .onChange(of:frameRequest,initial:true){_,key in requestPreview(key)}
         .task(id:playing){await reviewPlayback()}
-        .onDisappear{cancelAnalysis();playing=false}
-        .onChange(of:scenePhase){_,phase in if phase != .active{playing=false;cancelAnalysis()}}
+        .onDisappear{cancelAnalysis();cancelPreview();playing=false}
+        .onChange(of:scenePhase){_,phase in
+            if phase != .active {playing=false;scrubbing=false;cancelAnalysis();cancelPreview()}
+            else {requestPreview(frameRequest)}
+        }
         .alert(AppString.reset.localized,isPresented:$confirmReset){
             Button(AppString.cancel.localized,role:.cancel){}
             Button(AppString.reset.localized,role:.destructive){modify{ $0.set=MosaicTrackSet(appearance:.manualDefaults);$0.dirty=[];$0.owners=[:] };selected=nil;allStyle=true}
@@ -265,17 +291,9 @@ struct MosaicWorkspace:View {
             EditorHeaderActionButton(.cancel,label:AppString.cancel.rawValue){playing=false;cancelAnalysis();onCancel()}
         } trailing:{
             EditorHeaderActionButton(.confirm,label:AppString.apply.rawValue){
-                playing=false
-                if state==initialState{onCancel();return}
-                let clear=state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty
-                let applied:Bool
-                if let onApplyGroup {
-                    let sets=Dictionary(uniqueKeysWithValues:draft.segments.map{($0.clip.id,draft.sourceSet(state.set,owners:state.owners,segment:$0))})
-                    applied=onApplyGroup(sets)
-                }else{applied=onApply(clear ? nil:state.set)}
-                if !applied{error=AppString.projectChangedDuringAnalysisAnalyzeAgain.localized}
-            }.disabled(busy || !state.dirty.isEmpty)
-                .tutorialHighlight(tutorialStep == .mosaic && !busy && !state.set.tracks.isEmpty && state.dirty.isEmpty, priority: 10)
+                applyChanges()
+            }.disabled(busy || !canApply)
+                .tutorialHighlight(tutorialStep == .mosaic && !busy && !state.set.tracks.isEmpty && canApply, priority: 10)
         }
     }
 
@@ -300,11 +318,10 @@ struct MosaicWorkspace:View {
 
     @inline(never) private func preview()->AnyView {
         AnyView(VStack(spacing:4){
-            transport()
-            if let answer, let segment=draft.segment(at:actualTime) {
+            if let answer, answer.original == original, let segment=draft.segment(at:answer.requested) {
                 let local=draft.sourceSet(state.set,owners:state.owners,segment:segment)
                 MosaicSelectionSurface(frame:answer,tracks:local.tracks,selected:selected,correcting:correcting,
-                    time:draft.sourceTime(actualTime,segment:segment),enabled:frameValid && !busy && !playing,showMarkers:!playing,
+                    time:draft.sourceTime(answer.actual,segment:segment),enabled:frameValid && !busy && !playing,showMarkers:frameValid && !playing,
                     onSelect:{selected=$0;correcting=nil},onPlace:{id,box in place(id:id,display:box)})
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     .background(Color.black)
@@ -312,6 +329,7 @@ struct MosaicWorkspace:View {
             } else if previewError {
                 Text(AppString.cannotReadOriginalVideoTrack.localized).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity)}
+            transport().padding(.bottom,12)
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
             .background(AppTheme.surface,in:RoundedRectangle(cornerRadius:12))
             .accessibilityIdentifier("editor.mosaic.previewPane"))
@@ -327,7 +345,8 @@ struct MosaicWorkspace:View {
                     .tutorialHighlight(tutorialStep == .mosaicReview && !busy && !playing && answer != nil, priority: 10)
                 VStack(spacing:0) {
                     Slider(value:Binding(get:{time},set:{playing=false;time=$0;correcting=nil}),
-                           in:draft.clip.start...max(draft.clip.start+0.001,draft.clip.end-0.002))
+                           in:draft.clip.start...max(draft.clip.start+0.001,draft.clip.end-0.002),
+                           onEditingChanged:{scrubbing=$0;if $0{playing=false;correcting=nil}})
                         .tint(AppTheme.accent).disabled(busy)
                         .accessibilityIdentifier("editor.mosaic.timeSlider")
                     HStack {
@@ -342,7 +361,7 @@ struct MosaicWorkspace:View {
                     .font(.caption).toggleStyle(.switch).disabled(busy)
                 if !original,answer?.original == false,answer?.coverage.uncertain == true {
                     Image(systemName:"exclamationmark.shield.fill").foregroundStyle(.orange)
-                        .accessibilityLabel(AppString.mosaicProtected.localized)
+                        .accessibilityLabel(AppString.mosaicUncertainPreview.localized)
                 }
             }
         }.padding(.horizontal,8))
@@ -374,8 +393,9 @@ struct MosaicWorkspace:View {
                     }
                 }
                 if !state.dirty.isEmpty{Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)}
+                else if !cachedGaps.isEmpty{Text(AppString.mosaicAnalysisNeedsReview.localized).font(.caption).foregroundStyle(.orange)}
                 if !original,answer?.original == false,answer?.coverage.uncertain == true {
-                    Label(AppString.mosaicProtected.localized,systemImage:"exclamationmark.shield")
+                    Label(AppString.mosaicUncertainPreview.localized,systemImage:"exclamationmark.shield")
                         .font(.caption).foregroundStyle(.orange)
                 }
                 appearanceControls()
@@ -554,7 +574,7 @@ struct MosaicWorkspace:View {
         guard next != state else{return}
         if sliderStart==nil{undo.append(state);if undo.count>30{undo.removeFirst()}}
         redo=[];state=next
-        if recomputeGaps{cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners)}
+        if recomputeGaps{cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners);cachedReviewTargets=Self.reviewTargets(next.set)}
         version+=1
     }
     private func sliderEditing(_ editing:Bool){
@@ -569,7 +589,7 @@ struct MosaicWorkspace:View {
         else if !undoing,let next=redo.popLast(){undo.append(state);state=next}
         else{return}
         if selectedIndex==nil{selected=state.set.tracks.first?.id}
-        correcting=nil;cachedGaps=Self.reviewGaps(draft,set:state.set,owners:state.owners);version+=1
+        correcting=nil;cachedGaps=Self.reviewGaps(draft,set:state.set,owners:state.owners);cachedReviewTargets=Self.reviewTargets(state.set);version+=1
     }
     private func remove(_ id:UUID){
         modify{$0.set.tracks.removeAll{$0.id==id};$0.dirty.remove(id);$0.owners.removeValue(forKey:id)}
@@ -605,7 +625,7 @@ struct MosaicWorkspace:View {
             }
             allStyle=empty;selected=track.id
         }
-        correcting=nil;error=nil
+        correcting=nil;error=nil;original=false
     }
     private func changeRange(_ id:UUID,start:Double,end:Double){
         guard let index=state.set.tracks.firstIndex(where:{$0.id==id}) else{return}
@@ -626,6 +646,7 @@ struct MosaicWorkspace:View {
                 value.dirty.insert(id)
             }
         }
+        original=false
     }
     private func changeStyle(_ edit:(inout MosaicAppearance)->Void){
         modify(recomputeGaps:false){value in
@@ -647,12 +668,26 @@ struct MosaicWorkspace:View {
         original=false
     }
 
+    // 확인 버튼과 성공한 분석은 같은 저장/Undo/리비전 검증 경로를 사용합니다.
+    private func applyChanges(){
+        guard !busy,canApply else{return}
+        playing=false
+        if state==initialState{onCancel();return}
+        let clear=state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty
+        let applied:Bool
+        if let onApplyGroup {
+            let sets=Dictionary(uniqueKeysWithValues:draft.segments.map{($0.clip.id,draft.sourceSet(state.set,owners:state.owners,segment:$0))})
+            applied=onApplyGroup(sets)
+        }else{applied=onApply(clear ? nil:state.set)}
+        if !applied{error=AppString.projectChangedDuringAnalysisAnalyzeAgain.localized}
+    }
+
     private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;progress=nil}
     private func analyze(automatic:Bool){
         guard !busy,automatic || canAnalyze else{return}
         playing=false;correcting=nil;error=nil;progress=nil
         let token=UUID();generation=token
-        let snapshot=state
+        let snapshot=state,requestedIDs=analysisTargets
         task=Task{@MainActor in
             defer{if generation==token{task=nil;progress=nil}}
             do {
@@ -679,7 +714,7 @@ struct MosaicWorkspace:View {
                         draft.append(set,segment:segment,to:&aggregate,owners:&owners)
                         next.set=aggregate;next.owners=owners
                     }else{
-                        let dirty=snapshot.set.tracks.filter{snapshot.dirty.contains($0.id) && (draft.compound==nil || snapshot.owners[$0.id]==clip.id)}
+                        let dirty=snapshot.set.tracks.filter{requestedIDs.contains($0.id) && (draft.compound==nil || snapshot.owners[$0.id]==clip.id)}
                         var replacements:[UUID:MosaicTrack]=[:]
                         for start in stride(from:0,to:dirty.count,by:8){
                             let batch=Array(dirty[start..<min(dirty.count,start+8)]).map{draft.track($0,segment:segment,toSource:true)}
@@ -697,26 +732,53 @@ struct MosaicWorkspace:View {
                 guard generation==token,state==snapshot else{return}
                 modify{$0=next};original=false
                 if selectedIndex==nil{selected=state.set.tracks.first?.id}
-                if state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty{error=AppString.p1NoSubject.localized}
+                let gaps=Self.reviewGaps(draft,set:next.set,owners:next.owners)
+                if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:!next.set.tracks.isEmpty,dirty:!next.dirty.isEmpty,gaps:gaps){
+                    task=nil;progress=nil
+                    applyChanges()
+                }else if next.set.tracks.isEmpty && gaps.isEmpty{
+                    error=AppString.p1NoSubject.localized
+                }else{
+                    error=AppString.mosaicAnalysisNeedsReview.localized
+                }
             }catch is CancellationError{}
             catch{if generation==token{self.error=error.localizedDescription}}
         }
     }
-    private func loadFrame() async {
-        let requested=time,stamp=version,raw=original
+    // 진행 중인 디코딩은 취소하지 않고, 대기 요청만 최신 값으로 교체합니다.
+    // 조작 중에도 완료된 프레임을 표시하며 손을 놓으면 정확한 PTS로 다시 디코딩합니다.
+    private func requestPreview(_ key:MosaicFrameKey){
+        guard scenePhase == .active else{return}
+        pendingFrameKey=key
+        guard previewWorker==nil else{return}
+        let token=UUID();previewGeneration=token
+        previewWorker=Task{@MainActor in
+            defer{if previewGeneration==token{previewWorker=nil}}
+            while !Task.isCancelled,previewGeneration==token,pendingFrameKey != nil{
+                let request=frameRequest
+                pendingFrameKey=nil
+                await loadFrame(request,token:token)
+            }
+        }
+    }
+    private func cancelPreview(){
+        previewGeneration=UUID();previewWorker?.cancel();previewWorker=nil;pendingFrameKey=nil
+    }
+    private func loadFrame(_ request:MosaicFrameKey,token:UUID) async {
+        let requested=request.time,raw=request.original
         guard let segment=draft.segment(at:requested) else{return}
         let set=draft.sourceSet(state.set,owners:state.owners,segment:segment)
         let pending=state.dirty
         do{
             let source=min(segment.clip.end-0.002,max(segment.clip.start,draft.sourceTime(requested,segment:segment)))
-            let frame=try await loader.frame(time:source,set:set,pendingAnchors:pending,original:raw,sourceURL:draft.sourceURL(segment),sourceDomain:segment.clip.start...segment.clip.end)
-            let image=MosaicDisplayedFrame(image:frame.image,requested:requested,original:frame.original,
+            let frame=try await loader.frame(time:source,set:set,pendingAnchors:pending,original:raw,sourceURL:draft.sourceURL(segment),sourceDomain:segment.clip.start...segment.clip.end,exact:request.exact)
+            let image=MosaicDisplayedFrame(image:frame.image,requested:requested,exact:frame.exact,original:frame.original,
                 actual:draft.localTime(frame.actual,segment:segment),size:frame.size,transform:frame.transform,coverage:frame.coverage)
             try Task.checkCancellation()
-            guard time==requested,version==stamp,original==raw else{return}
+            guard previewGeneration==token,original==raw else{return}
             answer=image;previewError=false
         }catch is CancellationError{}
-        catch{if !Task.isCancelled,time==requested{answer=nil;previewError=true}}
+        catch{if !Task.isCancelled,previewGeneration==token,frameRequest==request{answer=nil;previewError=true}}
     }
     private func reviewPlayback() async {
         guard playing else{return}
@@ -761,7 +823,7 @@ private struct MosaicSelectionSurface:View {
             let size=CGSize(width:CGFloat(frame.image.width)*factor,height:CGFloat(frame.image.height)*factor)
             ZStack(alignment:.topLeading){
                 Image(decorative:frame.image,scale:1).resizable().frame(width:size.width,height:size.height)
-                if showMarkers && !frame.original && !frame.coverage.uncertain {
+                if showMarkers && !frame.original {
                     ForEach(Array(frame.coverage.regions.enumerated()),id:\.offset){_,region in
                         if let footprint=region.footprint,
                            let box=MosaicGeometry.display(footprint,size:frame.size,transform:frame.transform,clipped:false) {

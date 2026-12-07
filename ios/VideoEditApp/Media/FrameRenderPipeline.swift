@@ -240,11 +240,11 @@ enum FrameRenderPipeline {
     }
 
     // 새 모자이크 편집과 재생/내보내기가 동일한 원본 좌표 및 픽셀 처리 경로를 사용합니다.
-    static func renderMosaic(_ image: CIImage, coverage: MosaicCoverage) -> CIImage {
+    static func renderMosaic(_ image: CIImage, coverage: MosaicCoverage, protectUncertain: Bool = true) -> CIImage {
         let extent=image.extent
         guard extent.width>0,extent.height>0 else{return image}
         var result=image
-        if coverage.uncertain {
+        if coverage.uncertain && protectUncertain {
             // 실패 구간은 약한 블러가 아닌 강한 전체 픽셀 보호. 원본을 그대로 반환하지 않습니다.
             let scale=max(16,min(extent.width,extent.height)*0.10)
             return image.applyingFilter("CIPixellate",parameters:[kCIInputScaleKey:scale]).cropped(to:extent)

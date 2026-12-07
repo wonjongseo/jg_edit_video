@@ -12451,6 +12451,14 @@
     "key": "editor.mosaic.protected",
     "member": "mosaicProtected"
   },
+  "editor.mosaic.preview_uncertain": {
+    "key": "editor.mosaic.preview_uncertain",
+    "member": "mosaicUncertainPreview"
+  },
+  "editor.mosaic.analysis_needs_review": {
+    "key": "editor.mosaic.analysis_needs_review",
+    "member": "mosaicAnalysisNeedsReview"
+  },
   "editor.mosaic.actual_boundary": {
     "key": "editor.mosaic.actual_boundary",
     "member": "mosaicActualBoundary"

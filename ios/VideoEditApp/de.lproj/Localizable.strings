@@ -3196,6 +3196,8 @@
 "editor.mosaic.ellipse" = "Ellipse";
 "editor.mosaic.show_original" = "Original anzeigen";
 "editor.mosaic.protected" = "Tracking unsicher: Vollbildschutz";
+"editor.mosaic.preview_uncertain" = "Tracking unbestätigt: Vorschau nur bestätigter Bereiche";
+"editor.mosaic.analysis_needs_review" = "Einige Trackingabschnitte sind ungeprüft. Korrigieren Sie Bereiche oder prüfen Sie Lücken vor der Analyse oder Anwendung.";
 "editor.mosaic.actual_boundary" = "Die orange gestrichelte Linie zeigt den tatsächlichen Mosaikbereich. Neue manuelle Auswahlen haben standardmäßig 0 % Rand.";
 "editor.mosaic.reset_hint" = "Alle Motive und Einstellungen löschen. Das Projekt bleibt bis zur Bestätigung unverändert.";
 "editor.mosaic.auto_replace" = "Ersetzt Entwurfsmotive durch automatische Ergebnisse. Bestehende Motive bleiben bis zum erfolgreichen Abschluss erhalten.";

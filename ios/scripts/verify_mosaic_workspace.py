@@ -57,3 +57,22 @@ for name in ['testManualMosaicExactBoundsAndPendingAnchor','testMosaicLayoutAndC
     assert name in workflow
     assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift'))
 print('QA-68 exact mosaic footprint, pending anchor/PTS, fixed transport and compact selection bar: static OK; SDK/device separate.')
+
+# QA-71: 편집 미리보기와 기존 저장 데이터 보호의 분리, 단일 최신 요청 및 자동 확정.
+preview = workspace.split('private func preview()->AnyView',1)[1].split('private func transport()',1)[0]
+assert preview.index('MosaicSelectionSurface(') < preview.index('transport().padding(.bottom,12)')
+assert '.onChange(of:frameRequest,initial:true)' in workspace and '.task(id:MosaicFrameKey' not in workspace
+assert 'pendingFrameKey=key' in workspace and 'guard previewWorker==nil else{return}' in workspace
+assert 'let tolerance=exact ? CMTime.zero' in workspace and '(!exact || lastExact)' in workspace
+assert '!scrubbing && answer?.exact == true && answer?.requested==time' in workspace
+assert 'previewGeneration==token,original==raw' in workspace
+assert 'protectUncertain:false' in workspace and 'protectUncertain: Bool = true' in render
+assert 'coverage.uncertain && protectUncertain' in render
+assert workspace.count('applyChanges()') == 3 # 정의, 확인 버튼, 분석 완료
+assert 'guard generation==token,state==snapshot else{return}' in workspace
+assert 'hasTargets && !dirty && gaps.isEmpty' in model
+assert 'start < first.time-0.025' in model and 'end > last.time+0.025' in model
+for name in ['testMosaicRegionalPreviewAndAutoApplyPolicy','testMosaicPreviewScrubThenExactFrame']:
+    assert name in workflow
+    assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift'))
+print('QA-71 bottom transport, coalesced frame decode, regional-only workspace preview, verified auto apply: static OK; SDK/device separate.')

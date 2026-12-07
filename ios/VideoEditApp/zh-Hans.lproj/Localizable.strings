@@ -3196,6 +3196,8 @@
 "editor.mosaic.ellipse" = "椭圆";
 "editor.mosaic.show_original" = "显示原始视频";
 "editor.mosaic.protected" = "跟踪不确定：全画面保护中";
+"editor.mosaic.preview_uncertain" = "跟踪未确认：仅预览已确认的区域";
+"editor.mosaic.analysis_needs_review" = "存在未确认的跟踪区间。请修正区域或检查区间后再分析或应用。";
 "editor.mosaic.actual_boundary" = "橙色虚线表示实际马赛克范围。新建手动选区的默认边距为 0%。";
 "editor.mosaic.reset_hint" = "清除所有目标和设置。应用前不会更改项目。";
 "editor.mosaic.auto_replace" = "用自动检测结果替换草稿目标。分析成功前保留现有目标。";

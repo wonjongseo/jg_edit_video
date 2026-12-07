@@ -3196,6 +3196,8 @@
 "editor.mosaic.ellipse" = "Ellipse";
 "editor.mosaic.show_original" = "Show original";
 "editor.mosaic.protected" = "Tracking uncertain: full-frame protection";
+"editor.mosaic.preview_uncertain" = "Tracking uncertain: preview shows confirmed regions only";
+"editor.mosaic.analysis_needs_review" = "Some tracking intervals need review. Correct regions or review gaps before analyzing or applying.";
 "editor.mosaic.actual_boundary" = "The orange dashed line shows the actual mosaic area. New manual selections default to 0% margin.";
 "editor.mosaic.reset_hint" = "Clear all subjects and mosaic settings. The project stays unchanged until you apply.";
 "editor.mosaic.auto_replace" = "Replace draft subjects with auto-detection results. Current subjects are kept until analysis succeeds.";

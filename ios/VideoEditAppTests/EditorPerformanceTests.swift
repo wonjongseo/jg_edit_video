@@ -2036,6 +2036,28 @@ final class EditorPerformanceTests: XCTestCase {
     }
 
     @MainActor
+    func testMosaicPreviewScrubThenExactFrame() async throws {
+        let url=try XCTUnwrap(Bundle.main.url(forResource:"EffectSample",withExtension:"mp4"))
+        let duration=try await AVURLAsset(url:url).load(.duration).seconds
+        let preview=MosaicFramePreview(url:url)
+        let t=min(0.5,duration/2)
+        let box=CGRect(x:0.25,y:0.25,width:0.5,height:0.5)
+        var set=MosaicTrackSet(tracks:[MosaicTrack(start:0,end:duration,samples:[.init(time:t,box:box)])],appearance:.manualDefaults)
+        let quick=try await preview.frame(time:t,set:set,pendingAnchors:[],original:false,sourceURL:url,sourceDomain:0...duration,exact:false)
+        XCTAssertFalse(quick.exact)
+        let settled=try await preview.frame(time:t,set:set,pendingAnchors:[],original:true,sourceURL:url,sourceDomain:0...duration)
+        XCTAssertTrue(settled.exact)
+        XCTAssertEqual(settled.requested,t)
+        XCTAssertTrue(settled.original)
+        set.appearance.strength=0.3
+        let style=try await preview.frame(time:t,set:set,pendingAnchors:[],original:false,sourceURL:url,sourceDomain:0...duration)
+        XCTAssertTrue(style.exact)
+        XCTAssertEqual(style.actual,settled.actual)
+        XCTAssertEqual(style.image.width,settled.image.width)
+        XCTAssertEqual(style.image.height,settled.image.height)
+    }
+
+    @MainActor
     func testMosaicWorkspaceRuntimeMount() async throws {
         let url=try XCTUnwrap(Bundle.main.url(forResource:"EffectSample",withExtension:"mp4"))
         let duration=try await AVURLAsset(url:url).load(.duration).seconds

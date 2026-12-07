@@ -3196,6 +3196,8 @@
 "editor.mosaic.ellipse" = "Ellipse";
 "editor.mosaic.show_original" = "Afficher l’original";
 "editor.mosaic.protected" = "Suivi incertain : protection de toute l’image";
+"editor.mosaic.preview_uncertain" = "Suivi incertain : aperçu des zones confirmées uniquement";
+"editor.mosaic.analysis_needs_review" = "Des intervalles restent à vérifier. Corrigez les zones ou vérifiez les intervalles avant de lancer une analyse ou d’appliquer.";
 "editor.mosaic.actual_boundary" = "La ligne orange en pointillés indique la zone réelle de mosaïque. Les nouvelles sélections manuelles ont une marge initiale de 0 %.";
 "editor.mosaic.reset_hint" = "Efface tous les sujets et réglages. Le projet ne change qu’à la validation.";
 "editor.mosaic.auto_replace" = "Remplace les sujets du brouillon par les résultats automatiques. Les sujets actuels sont conservés jusqu’au succès.";

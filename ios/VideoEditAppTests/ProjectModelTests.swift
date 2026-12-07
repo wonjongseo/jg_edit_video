@@ -9282,6 +9282,54 @@ extension ProjectModelTests {
         XCTAssertNotEqual(try pixels(protected,outside),try pixels(input,outside))
     }
 
+    func testMosaicRegionalPreviewAndAutoApplyPolicy() throws {
+        let bounds=CGRect(x:0,y:0,width:200,height:120)
+        let input=try XCTUnwrap(CIFilter(name:"CICheckerboardGenerator",parameters:["inputWidth":2,"inputSharpness":1])?.outputImage).cropped(to:bounds)
+        let region=CGRect(x:0.25,y:0.25,width:0.5,height:0.5)
+        let known=MosaicTrack(start:1,end:1.2,samples:[.init(time:1.01,box:region),.init(time:1.18,box:region)])
+        let lost=MosaicTrack(start:1,end:1.2,samples:[.init(time:1,box:nil),.init(time:1.2,box:nil)])
+        let set=MosaicTrackSet(tracks:[known,lost],appearance:.manualDefaults)
+        XCTAssertTrue(known.gaps.isEmpty)
+        XCTAssertEqual(known.box(at:1),region)
+        XCTAssertEqual(known.box(at:1.2),region)
+        let coverage=set.coverage(at:1.1)
+        XCTAssertTrue(coverage.uncertain)
+        XCTAssertEqual(coverage.regions.count,1)
+        let context=CIContext(options:[.useSoftwareRenderer:true])
+        func pixels(_ image:CIImage,_ rect:CGRect) throws -> Data {
+            let cg=try XCTUnwrap(context.createCGImage(image,from:rect))
+            return try XCTUnwrap(cg.dataProvider?.data) as Data
+        }
+        let center=CGRect(x:88,y:48,width:24,height:24),outside=CGRect(x:10,y:10,width:20,height:20)
+        let preview=FrameRenderPipeline.renderMosaic(input,coverage:coverage,protectUncertain:false)
+        XCTAssertNotEqual(try pixels(preview,center),try pixels(input,center))
+        XCTAssertEqual(try pixels(preview,outside),try pixels(input,outside))
+        let protected=FrameRenderPipeline.renderMosaic(input,coverage:coverage)
+        XCTAssertNotEqual(try pixels(protected,outside),try pixels(input,outside))
+        let pending=MosaicTrack(start:1,end:1.2,anchors:[.init(time:1.1,box:region)])
+        let dirty=MosaicTrackSet(tracks:[pending,lost],appearance:.manualDefaults)
+        let anchored=dirty.coverage(at:1.1,pendingAnchors:[pending.id])
+        XCTAssertEqual(anchored.regions.count,1)
+        XCTAssertTrue(anchored.uncertain)
+        XCTAssertEqual(try pixels(FrameRenderPipeline.renderMosaic(input,coverage:anchored,protectUncertain:false),outside),try pixels(input,outside))
+        let unknown=dirty.coverage(at:1.15,pendingAnchors:[pending.id])
+        XCTAssertTrue(unknown.regions.isEmpty)
+        XCTAssertEqual(try pixels(FrameRenderPipeline.renderMosaic(input,coverage:unknown,protectUncertain:false),bounds),try pixels(input,bounds))
+        XCTAssertTrue(MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:true,dirty:false,gaps:[]))
+        XCTAssertFalse(MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:true,dirty:true,gaps:[]))
+        XCTAssertFalse(MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:true,dirty:false,gaps:set.gaps))
+        XCTAssertFalse(MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:false,dirty:false,gaps:[]))
+        XCTAssertFalse(MosaicWorkspaceApplyPolicy.canApply(hasChanges:true,dirty:false,gaps:set.gaps))
+        XCTAssertTrue(MosaicWorkspaceApplyPolicy.canApply(hasChanges:false,dirty:false,gaps:set.gaps))
+        XCTAssertTrue(MosaicWorkspaceApplyPolicy.canApply(hasChanges:true,dirty:false,gaps:[]))
+        var uncovered=known;uncovered.start=0.9
+        XCTAssertFalse(uncovered.gaps.isEmpty)
+        XCTAssertNil(uncovered.box(at:0.9))
+        var invalid=known;invalid.samples[0].box = .zero
+        XCTAssertFalse(invalid.gaps.isEmpty)
+        XCTAssertTrue(MosaicTrackSet(tracks:[invalid]).coverage(at:1.01).uncertain)
+    }
+
     func testManualMosaicExactBoundsAndPendingAnchor() throws {
         // A real checker image: compare pixels on every side of a user selection, not just far away.
         let bounds=CGRect(x:0,y:0,width:200,height:120)

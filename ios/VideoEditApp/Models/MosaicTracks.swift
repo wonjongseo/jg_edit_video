@@ -58,6 +58,8 @@ struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
     func box(at time: Double, conservative: Bool = true) -> CGRect? {
         guard active(at: time), let first = samples.first, let last = samples.last,
               time >= first.time - 0.025, time <= last.time + 0.025 else { return nil }
+        if time <= first.time { return first.box }
+        if time >= last.time { return last.box }
         var low = 0, high = samples.count-1
         while low < high {
             let mid = (low+high)/2
@@ -98,12 +100,15 @@ struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
                 result[result.count-1] = last.lowerBound...max(last.upperBound,r)
             } else { result.append(l...r) }
         }
-        if let first = samples.first, first.time > start { append(start,first.time) }
-        for (a,b) in zip(samples,samples.dropFirst()) where a.box == nil || b.box == nil || b.time-a.time > 0.2 {
+        func confirmed(_ sample:MosaicTrackSample)->Bool {
+            sample.box.flatMap(MosaicGeometry.valid) != nil
+        }
+        if let first = samples.first, !confirmed(first) || start < first.time-0.025 { append(start,first.time) }
+        for (a,b) in zip(samples,samples.dropFirst()) where !confirmed(a) || !confirmed(b) || b.time-a.time > 0.2 {
             append(a.time,b.time)
         }
         if let last = samples.last {
-            if last.box == nil || last.time < end { append(last.time,end) }
+            if !confirmed(last) || end > last.time+0.025 { append(last.time,end) }
         }
         return result
     }
@@ -133,6 +138,16 @@ struct MosaicRenderRegion {
 struct MosaicCoverage {
     let regions: [MosaicRenderRegion]
     let uncertain: Bool
+}
+
+// 미확인 구간을 새 프로젝트 편집으로 확정하지 않습니다. 기존 저장 데이터는 별도 보호 경로 유지.
+enum MosaicWorkspaceApplyPolicy {
+    static func canApply(hasChanges:Bool,dirty:Bool,gaps:[MosaicTimeSpan])->Bool {
+        !dirty && (!hasChanges || gaps.isEmpty)
+    }
+    static func canAutoApply(hasTargets:Bool,dirty:Bool,gaps:[MosaicTimeSpan])->Bool {
+        hasTargets && !dirty && gaps.isEmpty
+    }
 }
 
 struct MosaicTrackSet: Codable, Equatable, Sendable {
