@@ -59,21 +59,26 @@ final class EditorPerformanceTests: XCTestCase {
             let time = probe("time", width: 110, height: 16)
             host.rootView = AnyView(WorkspacePlaybackToolbarLayout(layout: layout, buttonHeight: target,
                 leading: lead, center: center, trailing: right, time: time)
-                .frame(width: width, height: target + 16)
+                .frame(width: width, height: target + 16 + EditorAdaptiveLayout.workspaceTimeBottomPadding)
+                .background(GeometryReader { geo in
+                    Color.clear.preference(key: PlaybackToolbarFrames.self, value: ["toolbar": geo.frame(in: .named("playbackQA"))])
+                })
                 .coordinateSpace(name: "playbackQA")
                 .onPreferenceChange(PlaybackToolbarFrames.self) { frames = $0 })
             for _ in 0..<30 {
                 host.view.setNeedsLayout(); host.view.layoutIfNeeded()
-                if frames["play"] != nil && frames["time"] != nil && frames["settings"] != nil && (!selected || frames["keys"] != nil) { break }
+                if frames["play"] != nil && frames["time"] != nil && frames["settings"] != nil && frames["toolbar"] != nil && (!selected || frames["keys"] != nil) { break }
                 try await Task.sleep(for: .milliseconds(100))
             }
             XCTAssertTrue(host.view.window === window)
             let play = try XCTUnwrap(frames["play"])
             let readout = try XCTUnwrap(frames["time"])
             let settings = try XCTUnwrap(frames["settings"])
+            let toolbar = try XCTUnwrap(frames["toolbar"])
             XCTAssertEqual(play.midX, width / 2, accuracy: 0.5)
             XCTAssertEqual(readout.midX, play.midX, accuracy: 0.5)
             XCTAssertEqual(readout.minY, play.maxY, accuracy: 0.5)
+            XCTAssertEqual(toolbar.maxY - readout.maxY, 6, accuracy: 0.5)
             XCTAssertEqual(settings.midY, play.midY, accuracy: 0.5)
             XCTAssertGreaterThanOrEqual(settings.minX + 0.5, play.maxX)
             if selected {

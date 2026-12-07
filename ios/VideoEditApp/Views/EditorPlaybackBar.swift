@@ -285,6 +285,7 @@ struct WorkspacePlaybackToolbarLayout: View {
             }
             time.frame(maxWidth: .infinity, alignment: .center)
                 .frame(height: 16)
+                .padding(.bottom, EditorAdaptiveLayout.workspaceTimeBottomPadding)
         }
     }
 }

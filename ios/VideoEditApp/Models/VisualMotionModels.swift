@@ -241,7 +241,20 @@ struct VisualMotionTracks: Codable, Equatable {
         // 빈 채널에서 중간에 첫 값을 바꾸면 앞부분의 기존 상태를 보존합니다.
         if points.isEmpty, abs(time-anchor) > 0.000001 {
             points.append(MotionPoint(time:anchor,x:initial.x,y:initial.y))
+            self[channel] = points
         }
+        setKey(channel, time: time, point: point)
+    }
+
+    // 실제 사용자가 지정한 시각만 기록합니다. 기존 키 및 보간은 그대로 유지합니다.
+    mutating func setKey(_ channel: VisualMotionChannel, time: Double, point: CGPoint) {
+        guard time.isFinite, point.x.isFinite, point.y.isFinite else { return }
+        if channel == .position, hasIndependentPosition {
+            setKey(.positionX, time: time, point: CGPoint(x: point.x, y: 0))
+            setKey(.positionY, time: time, point: CGPoint(x: point.y, y: 0))
+            return
+        }
+        var points = self[channel] ?? []
         let previous = points.first { abs($0.time-time) < 0.000001 }
         points.removeAll { abs($0.time-time) < 0.000001 }
         points.append(MotionPoint(time:time,x:point.x,y:point.y,easing:previous?.easing ?? "linear"))
@@ -619,6 +632,31 @@ struct VisualMotionDraft: Equatable {
         return candidates.min(by:{abs($0-time)<abs($1-time)}).flatMap {
             abs($0-time)<0.5*frameDuration*rate ? $0 : nil
         }
+    }
+
+    // 속성 조절/미리보기 핸들의 자동 키는 커서에만 생성합니다.
+    // 첫 키 이전/마지막 키 이후에는 기존 첫/끝 키 유지 보간을 사용합니다.
+    @discardableResult
+    mutating func setPropertyKey(_ channel: VisualMotionChannel, point: CGPoint, at global: Double,
+                                 frameDuration: Double, autoKey: Bool) -> Double? {
+        guard contains(global), point.x.isFinite, point.y.isFinite else { return nil }
+        let existing: Double?
+        if channel == .position, tracks.hasIndependentPosition {
+            let x = key(at: global, frameDuration: frameDuration, channel: .positionX)
+            let y = key(at: global, frameDuration: frameDuration, channel: .positionY)
+            existing = x.flatMap { first in
+                y.flatMap { abs(first - $0) < 0.000001 ? first : nil }
+            }
+        } else {
+            existing = key(at: global, frameDuration: frameDuration, channel: channel)
+        }
+        guard autoKey || existing != nil else { return nil }
+        let time = existing ?? snappedStorageTime(global, frameDuration: frameDuration)
+        tracks.setKey(channel, time: time, point: point)
+        if ([.position, .positionX, .positionY, .scale] + VisualMotionChannel.extraTransformChannels).contains(channel) {
+            panRange = nil
+        }
+        return time
     }
 
     // 미리보기 옆 버튼은 현재 시간에만 추가/삭제합니다. 다른 시점이나 채널은 변경하지 않습니다.

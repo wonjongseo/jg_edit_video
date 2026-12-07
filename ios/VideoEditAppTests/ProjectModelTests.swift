@@ -2831,6 +2831,75 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertTrue(draft.hasChanges)
     }
 
+    func testQA75PropertySliderCreatesOnlyCursorKeyAcrossTargets() throws {
+        // 메인 원본 트림/배속, PIP 상대 시간, 오버레이 프로젝트 시간, 병합 정규화 시간.
+        let cases: [(VisualMotionTarget, Double, Double, Double)] = [
+            (.main(UUID()), 3, 2, 10), (.pip(UUID()), 0, 1, 4),
+            (.overlay(UUID()), 5, 1, 9), (.main(UUID()), 0.2, 0.15, 0.8)
+        ]
+        for (target, origin, rate, end) in cases {
+            for channel in [VisualMotionChannel.position, .scale, .rotation, .opacity, .anchorX, .brightness] {
+                var draft = VisualMotionDraft(target: target, label: "QA75", timelineStart: 5, duration: 4,
+                    origin: origin, rate: rate, fallback: VisualMotionValue(), tracks: VisualMotionTracks(), storageEnd: end)
+                let first = draft.storageTime(7)
+                let second = draft.storageTime(8)
+                let initial = channel.point(draft.fallback)
+                let direction: CGFloat = channel == .opacity || channel == .anchorX ? -1 : 1
+                let changed = CGPoint(x: initial.x + 0.2 * direction, y: initial.y)
+                let later = CGPoint(x: initial.x + 0.4 * direction, y: initial.y)
+                XCTAssertNil(draft.setPropertyKey(channel, point: changed, at: 7, frameDuration: 1.0/30, autoKey: false))
+                XCTAssertFalse(draft.hasChanges)
+                XCTAssertEqual(draft.setPropertyKey(channel, point: changed, at: 7, frameDuration: 1.0/30, autoKey: true), first)
+                XCTAssertEqual(draft.times, [first])
+                XCTAssertEqual(draft.tracks[channel]?.count, 1)
+                XCTAssertEqual(channel.point(draft.value(at: 5)).x, changed.x, accuracy: 0.000001)
+                XCTAssertEqual(channel.point(draft.value(at: 9)).x, changed.x, accuracy: 0.000001)
+                // 반복 슬라이더/숫자 조절은 같은 키를 수정하며 끝점은 생성하지 않습니다.
+                XCTAssertEqual(draft.setPropertyKey(channel, point: changed, at: 7, frameDuration: 1.0/30, autoKey: false), first)
+                XCTAssertEqual(draft.times, [first])
+                XCTAssertNil(draft.setPropertyKey(channel, point: later, at: 8, frameDuration: 1.0/30, autoKey: false))
+                XCTAssertNil(draft.setPropertyKey(channel, point: later, at: 4, frameDuration: 1.0/30, autoKey: true))
+                XCTAssertEqual(draft.setPropertyKey(channel, point: later, at: 8, frameDuration: 1.0/30, autoKey: true), second)
+                XCTAssertEqual(draft.times, [first, second])
+                XCTAssertEqual(channel.point(draft.value(at: 7.5)).x, (changed.x + later.x) / 2, accuracy: 0.000001)
+                let decoded = try JSONDecoder().decode(VisualMotionTracks.self, from: JSONEncoder().encode(draft.tracks))
+                XCTAssertEqual(decoded, draft.tracks)
+                XCTAssertEqual(decoded.times(in: draft.storageRange), [first, second])
+            }
+        }
+    }
+
+    func testQA75PropertySliderPreservesExistingAndHiddenKeysAndIndependentAxes() throws {
+        let hidden = MotionPoint(time: 0, x: 0.1, y: 0, easing: "hold")
+        let existing = MotionPoint(time: 4, x: 0.4, y: 0, easing: "easeInOut")
+        let other = MotionPoint(time: 6, x: 2, y: 0, easing: "hold")
+        let tracks = VisualMotionTracks(scale: [other], positionX: [hidden, existing])
+        var draft = VisualMotionDraft(target: .main(UUID()), label: "XY", timelineStart: 10, duration: 6,
+            origin: 2, rate: 1, fallback: VisualMotionValue(), tracks: tracks)
+        XCTAssertTrue(draft.tracks.hasIndependentPosition)
+        // Y 채널이 비어 있어도 새 Y 키는 커서에만 추가, X 및 다른 채널 원형 보존.
+        XCTAssertEqual(draft.setPropertyKey(.positionY, point: CGPoint(x: 0.7, y: 0), at: 13,
+            frameDuration: 1.0/30, autoKey: true), 5)
+        XCTAssertEqual(draft.tracks.positionY?.map(\.time), [5])
+        XCTAssertEqual(draft.tracks.positionX, [hidden, existing])
+        XCTAssertEqual(draft.tracks.scale, [other])
+        let before = draft
+        XCTAssertNil(draft.setPropertyKey(.position, point: CGPoint(x: 0.5, y: 0.5), at: 13,
+            frameDuration: 1.0/30, autoKey: false))
+        XCTAssertEqual(draft, before)
+        XCTAssertEqual(draft.setPropertyKey(.position, point: CGPoint(x: 0.5, y: 0.5), at: 13,
+            frameDuration: 1.0/30, autoKey: true), 5)
+        XCTAssertEqual(draft.tracks.positionX?.map(\.time), [0, 4, 5])
+        XCTAssertEqual(draft.tracks.positionY?.map(\.time), [5])
+        XCTAssertEqual(draft.tracks.positionX?.first, hidden)
+        XCTAssertEqual(draft.tracks.positionX?[1], existing)
+        XCTAssertEqual(draft.tracks.scale, [other])
+        XCTAssertEqual(draft.setPropertyKey(.positionX, point: CGPoint(x: 0.6, y: 0), at: 12,
+            frameDuration: 1.0/30, autoKey: false), 4)
+        XCTAssertEqual(draft.tracks.positionX?[1].easing, "easeInOut")
+        XCTAssertFalse(draft.times.contains(2))
+    }
+
     func testInlineMotionPresetPreservesOtherChannelsAndTrimmedKeys() {
         let target = VisualMotionTarget.main(UUID())
         var tracks = VisualMotionTracks()

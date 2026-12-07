@@ -628,32 +628,14 @@ extension EditorView {
             updatePanZoom(settings)
             return
         }
-        if channel == .position, draft.tracks.hasIndependentPosition {
-            let x = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionX)
-            let y = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: .positionY)
-            let sameKey = x.flatMap { first in y.map { abs(first - $0) < 0.000001 } } ?? false
-            guard motionAutoKeyEnabled || sameKey else {
-                motionManageMessage = AppString.autoKeyIsOffAddXYKeysAtTheSameTimeFirst.rawValue
-                return
-            }
-            let time = (sameKey ? x : nil) ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
-            let initial = draft.tracks.value(at: draft.storageRange.lowerBound, fallback: draft.fallback)
-            draft.tracks.set(.position, time: time, point: point, anchor: draft.storageRange.lowerBound, initial: initial.position)
-            draft.panRange = nil
-            replaceMotionDraft(draft, group: "property:\(channel.rawValue):\(time)"); motionSelectedTime = time; playhead = draft.globalTime(time)
-            motionManageMessage = nil; updateMotionStill()
+        let independentPair = channel == .position && draft.tracks.hasIndependentPosition
+        guard independentPair || motionAllowedChannels.contains(channel) else { return }
+        guard let time = draft.setPropertyKey(channel, point: point, at: playhead,
+                                              frameDuration: motionFrameDuration, autoKey: motionAutoKeyEnabled) else {
+            motionManageMessage = independentPair ? AppString.autoKeyIsOffAddXYKeysAtTheSameTimeFirst.rawValue
+                                                  : AppString.autoKeyIsOffAddAKeyForThisPropertyFirst.rawValue
             return
         }
-        guard motionAllowedChannels.contains(channel) else { return }
-        let existing = draft.key(at: playhead, frameDuration: motionFrameDuration, channel: channel)
-        guard motionAutoKeyEnabled || existing != nil else {
-            motionManageMessage = AppString.autoKeyIsOffAddAKeyForThisPropertyFirst.rawValue
-            return
-        }
-        let time = existing ?? draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
-        let initial = draft.tracks.value(at:draft.storageRange.lowerBound,fallback:draft.fallback)
-        draft.tracks.set(channel,time:time,point:point,anchor:draft.storageRange.lowerBound,initial:channel.point(initial))
-        if ([.position, .positionX, .positionY, .scale] + VisualMotionChannel.extraTransformChannels).contains(channel) { draft.panRange = nil }
         replaceMotionDraft(draft, group: "property:\(channel.rawValue):\(time)"); motionSelectedTime = time; playhead = draft.globalTime(time)
         motionManageMessage = nil
         updateMotionStill()
@@ -1483,7 +1465,7 @@ extension EditorView {
             } else {
                 let time = draft.snappedStorageTime(playhead, frameDuration: motionFrameDuration)
                 let point = channel.point(draft.value(at: draft.globalTime(time)))
-                draft.tracks.set(channel, time: time, point: point, anchor: time, initial: point)
+                draft.tracks.setKey(channel, time: time, point: point)
                 motionKeySelection = [MotionKeyReference(channel: channel, time: time)]
                 playhead = draft.globalTime(time)
             }
