@@ -42,7 +42,7 @@ assert 'guard ProcessInfo.processInfo.systemUptime < deadline' in fixture
 assert 'guard writer.status == .writing' in fixture
 
 # QA-68: timeline transport owns no scrolling parent; settings use their own bounded viewport.
-assert 'let settings=AnyView(ScrollView(.vertical)' in workspace
+assert 'let settings=AnyView(ScrollViewReader' in workspace and 'ScrollView(.vertical) { controls().padding(10) }' in workspace
 assert 'preview.frame(width:layout.previewWidth,height:layout.previewHeight)' in workspace
 assert 'transport()' in workspace and 'editor.mosaic.timeSlider' in workspace
 assert 'appearanceControls()\n                Divider()\n                targetControls()' in workspace
@@ -115,3 +115,17 @@ assert 'recoverable:' in engine and 'dense:Bool=false' in engine
 assert 'testMosaicTargetedRetryRecoveryAndReviewedApproval' in workflow
 assert 'testMosaicTargetedRetryRecoveryAndReviewedApproval' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
 print('QA-80 targeted recovery, interval reanalysis, distinct review approvals: static OK; SDK/device separate.')
+
+# QA-83: 미확인 구간 자동 스크롤 및 실제 프레임 준비 전 승인 금지.
+for token in ['ScrollViewReader', 'proxy.scrollTo("editor.mosaic.reviewSection",anchor:.top)',
+              '.id("editor.mosaic.reviewSection")', '.task(id:reviewScrollRequest)',
+              'reviewScrollRequest=nil', 'reviewSelection==review', 'reviewAction(review) == .approve',
+              'frameReady:frameValid && answer?.original==true', 'actualInside:review.span.contains(actualTime)',
+              'case .navigate:navigateReview(review)', 'case .approve:gapToClear=review',
+              'mosaicNavigateGap', 'mosaicReviewAbsence', 'action == .waiting', 'showReviewNeeded()']:
+    assert token in workspace,token
+assert workspace.count('task=nil;progress=nil;showReviewNeeded()') == 2
+assert 'MosaicReviewNavigationAction' in model and 'actualInside ? .approve:.navigate' in model
+assert 'testMosaicReviewNavigationRequiresSelectedExactOriginalFrame' in workflow
+assert 'testMosaicReviewNavigationRequiresSelectedExactOriginalFrame' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
+print('QA-83 one-shot review scroll, selected original-frame navigation/approval and SDK registration: static OK; SDK/device separate.')

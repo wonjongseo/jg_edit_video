@@ -3257,3 +3257,6 @@
 "editor.mosaic.revoke_reviews" = "Revoke review approvals";
 "editor.mosaic.retry_gap" = "Retry interval";
 "ui.built_in_offline_audio" = "Built-in · offline";
+
+"editor.mosaic.navigate_gap" = "Go to interval";
+"editor.mosaic.review_absence" = "Review absence";

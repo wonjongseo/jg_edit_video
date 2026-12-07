@@ -248,6 +248,21 @@ struct MosaicCoverage {
     let uncertain: Bool
 }
 
+// 구간 탐색과 실제 승인을 구분합니다. 선택한 구간의 정확한 원본 프레임이
+// 준비되기 전에는 어떤 승인 동작도 실행할 수 없습니다.
+enum MosaicReviewNavigationAction: Equatable {
+    case navigate, waiting, approve
+
+    static func resolve(selected:Bool,original:Bool,playing:Bool,scrubbing:Bool,
+                        requestedInside:Bool,frameReady:Bool,actualInside:Bool,
+                        previewFailed:Bool)->Self {
+        guard selected,original,!playing,!scrubbing,requestedInside else{return .navigate}
+        if previewFailed{return .navigate}
+        if frameReady{return actualInside ? .approve:.navigate}
+        return .waiting
+    }
+}
+
 // 미확인 구간을 새 프로젝트 편집으로 확정하지 않습니다. 기존 저장 데이터는 별도 보호 경로 유지.
 enum MosaicWorkspaceApplyPolicy {
     enum Confirmation: Equatable { case apply, manual, automatic, review }

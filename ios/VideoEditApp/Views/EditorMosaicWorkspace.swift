@@ -156,7 +156,7 @@ private struct MosaicDraftSnapshot:Equatable {
     var owners:[UUID:UUID]=[:]
 }
 
-private struct MosaicGapReview {
+private struct MosaicGapReview:Equatable {
     let span:MosaicTimeSpan
     let target:UUID? // nil: 현재 결과로 명시적 승인, 값 있음: 특정 수동 대상의 실제 부재 확인
 }
@@ -169,6 +169,7 @@ struct MosaicWorkspace:View {
     let onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?
     let tutorialStep: TutorialStep?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var initialState:MosaicDraftSnapshot
     @State private var state:MosaicDraftSnapshot
     @State private var undo:[MosaicDraftSnapshot]=[]
@@ -197,6 +198,8 @@ struct MosaicWorkspace:View {
     @State private var confirmReset=false
     @State private var confirmAuto=false
     @State private var gapToClear:MosaicGapReview?
+    @State private var reviewSelection:MosaicGapReview?
+    @State private var reviewScrollRequest:UUID?
     @State private var loader:MosaicFramePreview
 
     init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void,onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?=nil,tutorialStep:TutorialStep?=nil) {
@@ -311,7 +314,8 @@ struct MosaicWorkspace:View {
             Button(AppString.cancel.localized,role:.cancel){}
             Button((review.target == nil ? AppString.mosaicApproveReview:AppString.mosaicMarkOffscreen).localized,role:.destructive){
                 let gap=review.span
-                guard frameValid,original,answer?.original == true,gap.contains(actualTime),!playing,!busy else {gapToClear=nil;return}
+                guard frameValid,original,answer?.original == true,gap.contains(actualTime),!playing,!busy,
+                      reviewSelection==review,reviewAction(review) == .approve else {gapToClear=nil;return}
                 if let target=review.target {
                     guard let index=state.set.tracks.firstIndex(where:{$0.id==target}),
                           !state.dirty.contains(target),cachedManualGaps[target]?.contains(gap)==true,
@@ -345,11 +349,23 @@ struct MosaicWorkspace:View {
 
     @inline(never) private func workspace(_ layout:MosaicWorkspaceLayout)->AnyView {
         let preview=preview()
-        let settings=AnyView(ScrollView(.vertical) { controls().padding(10) }
-            .tutorialTargetViewport().scrollIndicators(.visible)
-            .frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(AppTheme.surface,in:RoundedRectangle(cornerRadius:12))
-            .accessibilityIdentifier("editor.mosaic.settingsScroll"))
+        let settings=AnyView(ScrollViewReader { proxy in
+            ScrollView(.vertical) { controls().padding(10) }
+                .tutorialTargetViewport().scrollIndicators(.visible)
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                .background(AppTheme.surface,in:RoundedRectangle(cornerRadius:12))
+                .accessibilityIdentifier("editor.mosaic.settingsScroll")
+                .task(id:reviewScrollRequest) {
+                    guard let request=reviewScrollRequest,!busy,!cachedGaps.isEmpty else{return}
+                    // 진행 표시가 검토 목록으로 교체되고 레이아웃이 갱신된 뒤 한 번만 이동합니다.
+                    try? await Task.sleep(for:.milliseconds(80))
+                    guard !Task.isCancelled,reviewScrollRequest==request,!busy,!cachedGaps.isEmpty else{return}
+                    withAnimation(reduceMotion ? nil:.easeInOut(duration:0.25)){
+                        proxy.scrollTo("editor.mosaic.reviewSection",anchor:.top)
+                    }
+                    reviewScrollRequest=nil
+                }
+        })
         if layout.wide {
             return AnyView(HStack(alignment:.top,spacing:12) {
                 preview.frame(width:layout.previewWidth,height:layout.previewHeight)
@@ -434,9 +450,11 @@ struct MosaicWorkspace:View {
                 Divider()
                 targetControls()
                 Divider()
-                reviewControls()
+                reviewControls().id("editor.mosaic.reviewSection")
             }
-            if let error{Text(verbatim:error).font(.footnote).foregroundStyle(.orange)}
+            if let error,cachedGaps.isEmpty || error != AppString.mosaicAnalysisNeedsReview.localized {
+                Text(verbatim:error).font(.footnote).foregroundStyle(.orange)
+            }
         }.frame(maxWidth:.infinity,alignment:.leading))
     }
     private var progressControls:some View {
@@ -571,6 +589,7 @@ struct MosaicWorkspace:View {
             Text(AppString.p1ReviewGaps.localized).font(.subheadline.weight(.semibold))
             Text(AppString.p1ReviewMosaic.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
             if !gaps.isEmpty {
+                Text(AppString.mosaicAnalysisNeedsReview.localized).font(.caption).foregroundStyle(.orange)
                 Text(AppString.mosaicGapSummary.format(Int64(gaps.count),gaps.reduce(0.0){$0+max(0,$1.end-$1.start)}.timeLabel))
                     .font(.caption).foregroundStyle(.orange)
             }
@@ -591,41 +610,89 @@ struct MosaicWorkspace:View {
             }.frame(height:16).background(AppTheme.elevated)
             if gaps.isEmpty{Text(AppString.p1NoGaps.localized).font(.caption)}
             LazyVStack(alignment:.leading){
-                ForEach(Array(gaps.enumerated()),id:\.offset){_,gap in
+                ForEach(Array(gaps.enumerated()),id:\.offset){index,gap in
+                    let review=MosaicGapReview(span:gap,target:nil)
                     VStack(alignment:.leading,spacing:4){
-                        Button{
-                            time=min(draft.clip.end-0.002,max(draft.clip.start,gap.start));playing=false;original=true
-                            selected=state.set.tracks.first(where:{$0.active(at:time) && $0.observation(at:time) == .uncertain})?.id ?? selected
-                            onReview()
-                        }label:{Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel).frame(minHeight:44)}
+                        Button{navigateReview(review,fromStart:true)}label:{
+                            Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel)
+                                .frame(minHeight:44)
+                        }
                         HStack{
-                            Button{retryGaps([gap])}label:{Label(AppString.mosaicRetryGap.localized,systemImage:"arrow.clockwise")}
-                            Button{
-                                let target=min(draft.clip.end-0.002,max(draft.clip.start,(gap.start+gap.end)/2))
-                                if frameValid && original && answer?.original==true && gap.contains(actualTime) && !playing {
-                                    gapToClear = .init(span:gap,target:nil)
-                                }else{time=target;original=true;playing=false}
-                            }label:{Label(AppString.mosaicApproveReview.localized,systemImage:"checkmark.shield")}
+                            Button{retryGaps([gap])}label:{
+                                Label(AppString.mosaicRetryGap.localized,systemImage:"arrow.clockwise").frame(minHeight:44)
+                            }
+                            reviewButton(review)
+                                .accessibilityIdentifier("editor.mosaic.reviewAction.\(index)")
                         }.font(.caption).buttonStyle(.bordered).disabled(!state.dirty.isEmpty)
                     }.padding(.vertical,4)
                 }
-                // 선택한 수동 대상에 대해서만 명시적인 부재 검토를 제공합니다.
+                // 수동 대상의 화면 밖 판정에도 탐색/확정의 두 단계를 동일하게 적용합니다.
                 if let selected,!state.dirty.contains(selected),let ownGaps=cachedManualGaps[selected] {
                     ForEach(Array(ownGaps.filter{gap in cachedGaps.contains{$0.intersects(gap)}}.enumerated()),id:\.offset){_,gap in
-                        Button{
-                            let target=min(draft.clip.end-0.002,max(draft.clip.start,(gap.start+gap.end)/2))
-                            if frameValid && gap.contains(actualTime) && original && answer?.original == true && !playing {
-                                gapToClear = .init(span:gap,target:selected)
-                            }else{time=target;original=true;playing=false}
-                        }label:{
-                            Label(AppString.mosaicMarkOffscreen.localized+" · "+(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel,systemImage:"person.crop.rectangle.badge.minus")
-                                .font(.caption).frame(minHeight:44)
-                        }
-                        .accessibilityIdentifier("editor.mosaic.markOffscreen")
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel)
+                            reviewButton(.init(span:gap,target:selected))
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("editor.mosaic.markOffscreen")
+                        }.font(.caption)
                     }
                 }
             }
         })
+    }
+
+    private func reviewAction(_ review:MosaicGapReview)->MosaicReviewNavigationAction {
+        MosaicReviewNavigationAction.resolve(selected:reviewSelection==review,original:original,
+            playing:playing,scrubbing:scrubbing,requestedInside:review.span.contains(time),
+            frameReady:frameValid && answer?.original==true,actualInside:review.span.contains(actualTime),
+            previewFailed:previewError)
+    }
+
+    private func navigateReview(_ review:MosaicGapReview,fromStart:Bool=false){
+        let oldRequest=frameRequest
+        reviewSelection=review
+        playing=false;scrubbing=false;original=true;correcting=nil
+        let gap=review.span
+        time=min(draft.clip.end-0.002,max(draft.clip.start,fromStart ? gap.start:(gap.start+gap.end)/2))
+        if let target=review.target {selected=target}
+        else {
+            selected=state.set.tracks.first(where:{
+                $0.active(at:time) && $0.observation(at:time) == .uncertain &&
+                (draft.compound==nil || state.owners[$0.id]==draft.segment(at:time)?.clip.id)
+            })?.id ?? selected
+        }
+        if oldRequest==frameRequest && (previewError || !frameValid || answer?.original != true) {
+            requestPreview(frameRequest)
+        }
+        onReview()
+    }
+
+    private func reviewButton(_ review:MosaicGapReview)->some View {
+        let action=reviewAction(review)
+        let title:AppString = action == .approve
+            ? (review.target==nil ? .mosaicApproveReview:.mosaicMarkOffscreen)
+            : (action == .waiting ? .loadingVideoFrame:(review.target==nil ? .mosaicNavigateGap:.mosaicReviewAbsence))
+        let symbol=action == .approve
+            ? (review.target==nil ? "checkmark.shield":"person.crop.rectangle.badge.minus")
+            : (action == .waiting ? "hourglass":"location")
+        return Button{
+            // 실제 클릭 시에도 다시 확인하여 이전 프레임/다른 구간 승인을 차단합니다.
+            switch reviewAction(review){
+            case .navigate:navigateReview(review)
+            case .waiting:break
+            case .approve:gapToClear=review
+            }
+        }label:{
+            Label(title.localized,systemImage:symbol).frame(minHeight:44)
+        }.disabled(action == .waiting)
+    }
+
+    private func showReviewNeeded(){
+        error=AppString.mosaicAnalysisNeedsReview.localized
+        if !cachedGaps.isEmpty {
+            reviewSelection=nil
+            reviewScrollRequest=UUID()
+        }
     }
 
     private func modify(recomputeGaps:Bool=true,invalidateReviews:Bool=true,_ change:(inout MosaicDraftSnapshot)->Void){
@@ -637,7 +704,7 @@ struct MosaicWorkspace:View {
         guard next != state else{return}
         if sliderStart==nil{undo.append(state);if undo.count>30{undo.removeFirst()}}
         redo=[];state=next
-        if recomputeGaps{cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners);cachedManualGaps=Self.manualReviewGaps(draft,set:next.set,owners:next.owners)}
+        if recomputeGaps{reviewSelection=nil;cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners);cachedManualGaps=Self.manualReviewGaps(draft,set:next.set,owners:next.owners)}
         version+=1
     }
     private func sliderEditing(_ editing:Bool){
@@ -653,7 +720,7 @@ struct MosaicWorkspace:View {
         else{return}
         if selectedIndex==nil{selected=state.set.tracks.first?.id}
         autoMode=state.set.automatic && state.set.tracks.allSatisfy{$0.automatic} && state.dirty.isEmpty
-        correcting=nil;cachedGaps=Self.reviewGaps(draft,set:state.set,owners:state.owners);cachedManualGaps=Self.manualReviewGaps(draft,set:state.set,owners:state.owners);version+=1
+        correcting=nil;reviewSelection=nil;cachedGaps=Self.reviewGaps(draft,set:state.set,owners:state.owners);cachedManualGaps=Self.manualReviewGaps(draft,set:state.set,owners:state.owners);version+=1
     }
     private func remove(_ id:UUID){
         modify{$0.set.tracks.removeAll{$0.id==id};$0.dirty.remove(id);$0.owners.removeValue(forKey:id)}
@@ -747,7 +814,7 @@ struct MosaicWorkspace:View {
         case .automatic:
             if state.set.tracks.contains(where:{!$0.automatic}) {confirmAuto=true}
             else {analyze(automatic:true)}
-        case .review:error=AppString.mosaicAnalysisNeedsReview.localized
+        case .review:showReviewNeeded()
         }
     }
 
@@ -828,7 +895,7 @@ struct MosaicWorkspace:View {
 
     private func retryGaps(_ gaps:[MosaicTimeSpan]){
         guard !busy,state.dirty.isEmpty,!gaps.isEmpty,gaps.allSatisfy({cachedGaps.contains($0)}) else{return}
-        playing=false;correcting=nil;error=nil;progress=nil
+        playing=false;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil;progress=nil
         let token=UUID();generation=token
         let snapshot=state
         task=Task{@MainActor in
@@ -842,16 +909,16 @@ struct MosaicWorkspace:View {
                 if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:!next.set.tracks.isEmpty,dirty:false,gaps:cachedGaps){
                     task=nil;progress=nil;applyChanges()
                 } else if cachedGaps.isEmpty {error=AppString.p1NoSubject.localized}
-                else{error=AppString.mosaicAnalysisNeedsReview.localized}
+                else{task=nil;progress=nil;showReviewNeeded()}
             }catch is CancellationError{}
             catch{if generation==token{self.error=error.localizedDescription}}
         }
     }
 
-    private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;progress=nil}
+    private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;progress=nil;reviewScrollRequest=nil}
     private func analyze(automatic:Bool){
         guard !busy,automatic || canAnalyze else{return}
-        playing=false;correcting=nil;error=nil;progress=nil
+        playing=false;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil;progress=nil
         let token=UUID();generation=token
         let snapshot=state,requestedIDs=analysisTargets
         task=Task{@MainActor in
@@ -920,7 +987,7 @@ struct MosaicWorkspace:View {
                 }else if next.set.tracks.isEmpty && gaps.isEmpty{
                     error=AppString.p1NoSubject.localized
                 }else{
-                    error=AppString.mosaicAnalysisNeedsReview.localized
+                    task=nil;progress=nil;showReviewNeeded()
                 }
             }catch is CancellationError{}
             catch{if generation==token{self.error=error.localizedDescription}}

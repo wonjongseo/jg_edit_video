@@ -12686,5 +12686,13 @@
   "앱 내장 · 오프라인": {
     "key": "ui.built_in_offline_audio",
     "member": "builtInOfflineAudio"
+  },
+  "editor.mosaic.navigate_gap": {
+    "key": "editor.mosaic.navigate_gap",
+    "member": "mosaicNavigateGap"
+  },
+  "editor.mosaic.review_absence": {
+    "key": "editor.mosaic.review_absence",
+    "member": "mosaicReviewAbsence"
   }
 }

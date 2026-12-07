@@ -3257,3 +3257,6 @@
 "editor.mosaic.revoke_reviews" = "承認を取り消す";
 "editor.mosaic.retry_gap" = "区間を再解析";
 "ui.built_in_offline_audio" = "アプリ内蔵・オフライン";
+
+"editor.mosaic.navigate_gap" = "区間へ移動";
+"editor.mosaic.review_absence" = "画面外か確認";

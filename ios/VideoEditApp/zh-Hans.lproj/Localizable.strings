@@ -3257,3 +3257,6 @@
 "editor.mosaic.revoke_reviews" = "撤销检查批准";
 "editor.mosaic.retry_gap" = "重新分析区间";
 "ui.built_in_offline_audio" = "应用内置 · 离线";
+
+"editor.mosaic.navigate_gap" = "跳转到区间";
+"editor.mosaic.review_absence" = "检查是否在画面外";

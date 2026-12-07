@@ -9850,6 +9850,25 @@ extension ProjectModelTests {
         XCTAssertEqual(ambiguous.samples[3].observation,.uncertain)
     }
 
+    func testMosaicReviewNavigationRequiresSelectedExactOriginalFrame() {
+        func action(selected:Bool=true,original:Bool=true,playing:Bool=false,scrubbing:Bool=false,
+                    requestedInside:Bool=true,frameReady:Bool=true,actualInside:Bool=true,previewFailed:Bool=false)
+            -> MosaicReviewNavigationAction {
+            .resolve(selected:selected,original:original,playing:playing,scrubbing:scrubbing,
+                     requestedInside:requestedInside,frameReady:frameReady,actualInside:actualInside,previewFailed:previewFailed)
+        }
+        XCTAssertEqual(action(selected:false),.navigate) // 같은 시각의 다른 행은 승인할 수 없습니다.
+        XCTAssertEqual(action(frameReady:false),.waiting)
+        XCTAssertEqual(action(),.approve)
+        XCTAssertEqual(action(actualInside:false),.navigate) // 요청 시각과 실제 PTS가 다를 수 있습니다.
+        XCTAssertEqual(action(requestedInside:false),.navigate)
+        XCTAssertEqual(action(original:false),.navigate)
+        XCTAssertEqual(action(playing:true),.navigate)
+        XCTAssertEqual(action(scrubbing:true),.navigate)
+        XCTAssertEqual(action(frameReady:false,previewFailed:true),.navigate)
+        XCTAssertEqual(action(previewFailed:true),.navigate)
+    }
+
     func testMosaicTargetedRetryRecoveryAndReviewedApproval() throws {
         let a=CGRect(x:0.2,y:0.3,width:0.15,height:0.2),b=a.offsetBy(dx:0.01,dy:0)
         let style=MosaicAppearance(blur:true,ellipse:false,strength:0.7,padding:0,boundedSelection:true)

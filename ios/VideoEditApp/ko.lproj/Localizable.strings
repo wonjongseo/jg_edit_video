@@ -3257,3 +3257,6 @@
 "editor.mosaic.revoke_reviews" = "검토 승인 취소";
 "editor.mosaic.retry_gap" = "구간 재분석";
 "ui.built_in_offline_audio" = "앱 내장 · 오프라인";
+
+"editor.mosaic.navigate_gap" = "구간으로 이동";
+"editor.mosaic.review_absence" = "화면 밖 확인";

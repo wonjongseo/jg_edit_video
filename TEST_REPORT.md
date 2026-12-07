@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-08 — QA-83 모자이크 검토 탐색 및 자동 스크롤
+
+- 기준 main `f4c36b3` (QA-82 Pan & Zoom 및 QA-81 녹음 효과음 포함). 선택/비선택, 정확 프레임 준비, 요청/실제 PTS, 원본 비교, 재생/스크럽, 실패 분기 모델 XCTest 신규 등록, 기존 QA-79/80 유지. Apple SDK 컴파일 및 실제 스크롤·미리보기·버튼 조작은 환경에 SDK/기기 없음으로 미검증.
+- 최신 main 재통합 후 Linux 전체 정적 회귀 exit 0 (3174 UI 키 × 7개 언어), 모자이크 QA-83 및 Pan & Zoom QA-82 계약 검사 통과. Sheets 17 모자이크 #3/4/9/12 F:I 갱신 및 재조회 일치, 기존 행·검증/WRAP 보존 확인.
+
 ## 2026-12-08 — QA-82 Pan & Zoom 조작 명칭 및 최근 사용
 
 - 기준 main `12cd521`(QA-81 녹음 효과음 포함). Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3,172 키 및 QA-76/78/82 계약 통과. 신규 모델 XCTest `testQA82PanZoomExchangeDoesNotRecordRecentPreset` 및 기존 좁은/넓은 화면 호스트 테스트 iPhone/iPad CI 등록. Apple SDK/실기기 및 영상 출력 미실행.
