@@ -3197,10 +3197,10 @@
 "editor.mosaic.show_original" = "원본 보기";
 "editor.mosaic.protected" = "추적 불확실: 전체 화면 보호 중";
 "editor.mosaic.preview_uncertain" = "추적 미확인: 확인된 영역만 미리보기 중";
-"editor.mosaic.analysis_needs_review" = "자동 복구 후에도 확인되지 않은 구간이 남았습니다. 구간별 재분석, 위치 보정 또는 원본 전체 구간 검토 후 승인을 선택하세요.";
+"editor.mosaic.analysis_needs_review" = "자동 복구 후에도 확인되지 않은 구간이 남았습니다. 구간별 재분석, 프레임별 보정 또는 원본 전체 구간 검토 후 승인을 선택하세요.";
 "editor.mosaic.actual_boundary" = "자동 감지의 테두리와 수동 지정의 주황색 점선은 실제 적용 범위입니다. 신규 대상의 기본 여백은 0%입니다.";
 "editor.mosaic.reset_hint" = "모든 대상과 모자이크 설정을 초기화합니다. 확인 전 프로젝트는 변경되지 않습니다.";
-"editor.mosaic.auto_replace" = "자동 분석 결과로 현재 초안의 대상을 교체합니다. 분석 성공 전에는 기존 대상을 유지합니다.";
+"editor.mosaic.auto_replace" = "자동 분석 결과로 현재 초안의 대상과 프레임별 보정을 교체합니다. 분석 성공 전에는 기존 초안을 유지합니다.";
 "editor.mosaic.mark_offscreen" = "화면 밖 구간으로 표시";
 "editor.mosaic.mark_offscreen_hint" = "원본 영상에서 이 대상이 미확인 구간 전체에 나타나지 않는 것을 검토한 경우에만 표시하세요. 확인된 모자이크 영역은 유지됩니다. 잘못 표시하면 대상이 노출될 수 있습니다.";
 "editor.mosaic.reviewed" = "자동 실패 구간 확인";
@@ -3264,3 +3264,20 @@
 "ui.subject_tracking_read_failed_at" = "%@의 영상 프레임을 읽지 못했습니다. 영상 구간을 확인한 후 다시 시도하세요. 추적 결과는 저장되지 않았습니다.";
 "ui.subject_tracking_stalled_at" = "%@에서 추적 분석이 응답하지 않습니다. 다시 시도하세요. 추적 결과는 저장되지 않았습니다.";
 "ui.subject_tracking_worker_stopping" = "이전 추적을 정리하고 있습니다. 잠시 후 다시 시도하세요. 계속되면 앱을 재실행하세요.";
+
+// QA-85: frame correction
+"editor.mosaic.frame_correction" = "프레임별 보정";
+"editor.mosaic.frame_correction_hint" = "원본에서 놓친 모든 영역을 직접 그리세요. 기존에 확인된 영역은 유지됩니다. 프레임을 저장하면 해당 프레임만 확정됩니다. 원본 보기 스위치로 결과를 확인하세요.";
+"editor.mosaic.frame_position" = "프레임 %lld / %lld";
+"editor.mosaic.frame_time" = "%.3f초";
+"editor.mosaic.frame_saved" = "보정 저장됨";
+"editor.mosaic.frame_saved_ranges" = "수동 보정 구간";
+"editor.mosaic.frame_copy_previous" = "이전 보정 영역 복사";
+"editor.mosaic.frame_save" = "현재 프레임 저장";
+"editor.mosaic.frame_interpolate" = "이전 보정 지점부터 보간";
+"editor.mosaic.frame_interpolate_hint" = "같은 영역의 위치와 크기를 두 보정 프레임 사이에서 보간하여 저장합니다. 자동 추적 결과가 아니므로 중간 프레임에서 가림이 충분한지 확인하세요.";
+"editor.mosaic.frame_absent" = "추가 가림 대상 없음";
+"editor.mosaic.frame_absent_hint" = "이 원본 프레임에서 추가로 가릴 대상이 없는지 직접 확인했나요? 기존 확인 영역만 유지하고 현재 프레임의 미확인을 해제합니다.";
+"editor.mosaic.frame_discard_hint" = "저장하지 않은 현재 프레임 변경만 버립니다. 이미 저장한 보정은 유지됩니다.";
+"editor.mosaic.frame_remove" = "현재 프레임 보정 제거";
+"editor.mosaic.frame_recheck" = "대상 변경으로 다시 확인 필요";

@@ -3197,10 +3197,10 @@
 "editor.mosaic.show_original" = "Original anzeigen";
 "editor.mosaic.protected" = "Tracking unsicher: Vollbildschutz";
 "editor.mosaic.preview_uncertain" = "Tracking unbestätigt: Vorschau nur bestätigter Bereiche";
-"editor.mosaic.analysis_needs_review" = "Nach der Wiederherstellung bleiben ungeprüfte Abschnitte. Analysieren Sie den Abschnitt erneut, korrigieren Sie den Bereich oder geben Sie ihn nach vollständiger Prüfung des Originals frei.";
+"editor.mosaic.analysis_needs_review" = "Nach der Wiederherstellung bleiben ungeprüfte Abschnitte. Analysieren Sie den Abschnitt erneut, korrigieren Sie Einzelbilder oder bestätigen Sie nach Prüfung des gesamten Originalabschnitts.";
 "editor.mosaic.actual_boundary" = "Automatische Umrisse und manuelle orange gestrichelte Linien zeigen den tatsächlichen Bereich. Neue Motive haben standardmäßig 0 % Rand.";
 "editor.mosaic.reset_hint" = "Alle Motive und Einstellungen löschen. Das Projekt bleibt bis zur Bestätigung unverändert.";
-"editor.mosaic.auto_replace" = "Ersetzt Entwurfsmotive durch automatische Ergebnisse. Bestehende Motive bleiben bis zum erfolgreichen Abschluss erhalten.";
+"editor.mosaic.auto_replace" = "Entwurfsziele und Einzelbildkorrekturen durch automatische Erkennung ersetzen. Der aktuelle Entwurf bleibt bis zum erfolgreichen Abschluss der Analyse erhalten.";
 "editor.mosaic.mark_offscreen" = "Motiv außerhalb des Bildes markieren";
 "editor.mosaic.mark_offscreen_hint" = "Nur markieren, wenn Sie im Original geprüft haben, dass das Motiv im gesamten ungeprüften Abschnitt fehlt. Bestätigte Mosaikbereiche bleiben unverändert. Falsches Markieren kann das Motiv offenlegen.";
 "editor.mosaic.reviewed" = "Automatische Lücke als geprüft markieren";
@@ -3264,3 +3264,20 @@
 "ui.subject_tracking_read_failed_at" = "Bei %@ konnte kein Videobild gelesen werden. Prüfe den Videoabschnitt und versuche es erneut. Kein Verfolgungsergebnis wurde gespeichert.";
 "ui.subject_tracking_stalled_at" = "Die Verfolgung reagiert bei %@ nicht mehr. Versuche es erneut. Kein Ergebnis wurde gespeichert.";
 "ui.subject_tracking_worker_stopping" = "Die vorherige Verfolgung wird noch beendet. Warte kurz und versuche es erneut. Starte die App neu, falls das Problem bestehen bleibt.";
+
+// QA-85: frame correction
+"editor.mosaic.frame_correction" = "Einzelbildkorrektur";
+"editor.mosaic.frame_correction_hint" = "Markieren Sie alle fehlenden Bereiche im Original. Bestätigte Bereiche bleiben erhalten. Das Speichern bestätigt nur dieses Bild. Schalten Sie die Originalansicht für die Vorschau aus.";
+"editor.mosaic.frame_position" = "Bild %lld / %lld";
+"editor.mosaic.frame_time" = "%.3f s";
+"editor.mosaic.frame_saved" = "Korrektur gespeichert";
+"editor.mosaic.frame_saved_ranges" = "Manuell korrigierte Abschnitte";
+"editor.mosaic.frame_copy_previous" = "Vorherige Korrektur kopieren";
+"editor.mosaic.frame_save" = "Dieses Bild speichern";
+"editor.mosaic.frame_interpolate" = "Ab vorheriger Korrektur interpolieren";
+"editor.mosaic.frame_interpolate_hint" = "Position und Größe derselben Bereiche zwischen den beiden Korrekturbildern interpolieren und speichern. Dies ist keine automatische Verfolgung. Prüfen Sie die Abdeckung der Zwischenbilder.";
+"editor.mosaic.frame_absent" = "Kein zusätzlicher Bereich nötig";
+"editor.mosaic.frame_absent_hint" = "Haben Sie geprüft, dass in diesem Originalbild kein weiterer Bereich verdeckt werden muss? Bestätigte Bereiche bleiben erhalten und nur dieses Bild gilt als geprüft.";
+"editor.mosaic.frame_discard_hint" = "Nur nicht gespeicherte Änderungen an diesem Bild verwerfen. Gespeicherte Korrekturen bleiben erhalten.";
+"editor.mosaic.frame_remove" = "Korrektur dieses Bildes entfernen";
+"editor.mosaic.frame_recheck" = "Nach Zieländerung erneut prüfen";

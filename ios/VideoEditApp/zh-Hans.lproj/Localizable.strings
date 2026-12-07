@@ -3197,10 +3197,10 @@
 "editor.mosaic.show_original" = "显示原始视频";
 "editor.mosaic.protected" = "跟踪不确定：全画面保护中";
 "editor.mosaic.preview_uncertain" = "跟踪未确认：仅预览已确认的区域";
-"editor.mosaic.analysis_needs_review" = "自动恢复后仍有未确认的区间。请重新分析区间、修正位置，或检查整个原视频区间后批准。";
+"editor.mosaic.analysis_needs_review" = "自动恢复后仍有未确认的区间。请重新分析区间、逐帧修正，或在查看整个原始区间后批准。";
 "editor.mosaic.actual_boundary" = "自动检测的轮廓与手动选区的橙色虚线均表示实际马赛克范围。新目标的默认边距为0%。";
 "editor.mosaic.reset_hint" = "清除所有目标和设置。应用前不会更改项目。";
-"editor.mosaic.auto_replace" = "用自动检测结果替换草稿目标。分析成功前保留现有目标。";
+"editor.mosaic.auto_replace" = "使用自动检测结果替换当前草稿中的目标和逐帧修正。分析成功前保留当前草稿。";
 "editor.mosaic.mark_offscreen" = "标记为目标在画面外";
 "editor.mosaic.mark_offscreen_hint" = "仅在检查原始视频并确认该目标在整个未确认区间都不在画面中时标记。已确认的马赛克区域保持不变。错误标记可能导致目标暴露。";
 "editor.mosaic.reviewed" = "标记自动检测失败区间已检查";
@@ -3264,3 +3264,20 @@
 "ui.subject_tracking_read_failed_at" = "无法读取 %@ 的视频帧。请检查视频片段后重试。跟踪结果未保存。";
 "ui.subject_tracking_stalled_at" = "跟踪分析在 %@ 无响应。请重试。跟踪结果未保存。";
 "ui.subject_tracking_worker_stopping" = "上一次跟踪分析正在停止。请稍后重试。如果持续出现，请重新启动应用。";
+
+// QA-85: frame correction
+"editor.mosaic.frame_correction" = "逐帧修正";
+"editor.mosaic.frame_correction_hint" = "在原始画面中绘制所有遗漏区域。已确认的区域将保留。保存仅确认当前帧。关闭原始画面显示即可预览结果。";
+"editor.mosaic.frame_position" = "帧 %lld / %lld";
+"editor.mosaic.frame_time" = "%.3f 秒";
+"editor.mosaic.frame_saved" = "修正已保存";
+"editor.mosaic.frame_saved_ranges" = "手动修正区间";
+"editor.mosaic.frame_copy_previous" = "复制上次修正区域";
+"editor.mosaic.frame_save" = "保存当前帧";
+"editor.mosaic.frame_interpolate" = "从上一修正点插值";
+"editor.mosaic.frame_interpolate_hint" = "在两个修正帧之间对相同区域的位置和大小进行插值并保存。这不是自动跟踪，请确认中间帧遮挡充分。";
+"editor.mosaic.frame_absent" = "无需额外遮挡";
+"editor.mosaic.frame_absent_hint" = "是否已确认此原始帧没有其他需要遮挡的区域？保留已有确认区域，仅解除当前帧的未确认状态。";
+"editor.mosaic.frame_discard_hint" = "仅放弃当前帧未保存的更改。已保存的修正将保留。";
+"editor.mosaic.frame_remove" = "删除当前帧修正";
+"editor.mosaic.frame_recheck" = "目标更改后需重新确认";

@@ -157,26 +157,42 @@ struct MosaicPatchFrame {
 
     // 잘려 보이는 재등장도 찾기 위해 원래 템플릿 중 화면에 보이는 격자만 비교합니다.
     // 유사 후보가 여러 개이거나 외형이 약하면 "없음"이 아니라 "미확인"입니다.
-    private func score(_ template:MosaicPatch,box:CGRect)->Double? {
+    // 전체 격자의 textured 조건은 reacquire가 먼저 검사합니다.
+    func score(_ template:MosaicPatch,box:CGRect,threshold:Double)->Double? {
         guard template.values.count==108,box.width*CGFloat(width)>=4,box.height*CGFloat(height)>=4 else{return nil}
-        var difference=0,count=0
-        var sum=0.0,squares=0.0
-        for y in 0..<6 {for x in 0..<6 {
-            let nx=box.minX+(CGFloat(x)+0.5)/6*box.width
-            let ny=box.maxY-(CGFloat(y)+0.5)/6*box.height
-            guard nx>=0,nx<1,ny>0,ny<=1 else{continue}
-            let px=min(width-1,Int(nx*CGFloat(width))),py=min(height-1,Int((1-ny)*CGFloat(height)))
-            let j=(py*width+px)*4,k=(y*6+x)*3
-            let r=Int(template.values[k]),g=Int(template.values[k+1]),b=Int(template.values[k+2])
-            difference+=abs(Int(bytes[j])-r)+abs(Int(bytes[j+1])-g)+abs(Int(bytes[j+2])-b)
-            // 최고 허용 점수보다 이미 큰 누적 오차는 전체 격자를 검사해도 후보가 될 수 없습니다.
-            if difference>6058{return nil}
-            let value=Double(r+g+b)/3;sum+=value;squares+=value*value;count+=1
-        }}
-        guard count>=12 else{return nil}
-        let n=Double(count),variance=max(0,squares/n-(sum/n)*(sum/n))
-        guard variance>=49 else{return nil}
-        return Double(difference)/(n*765)+(36-n)/36*0.018
+        // 36회마다 반복하던 좌표 변환을 축별 6회로 줄입니다. 동일 격자/RGB/후보 임계값 유지.
+        return withUnsafeTemporaryAllocation(of:Int.self,capacity:12){ grid -> Double? in
+            var columns=0,rows=0
+            for x in 0..<6 {
+                let nx=box.minX+(CGFloat(x)+0.5)/6*box.width
+                if nx>=0,nx<1{grid[x]=min(width-1,Int(nx*CGFloat(width)))*4;columns+=1}
+                else{grid[x] = -1}
+            }
+            for y in 0..<6 {
+                let ny=box.maxY-(CGFloat(y)+0.5)/6*box.height
+                if ny>0,ny<=1{grid[6+y]=min(height-1,Int((1-ny)*CGFloat(height)))*width*4;rows+=1}
+                else{grid[6+y] = -1}
+            }
+            let count=columns*rows
+            guard count>=12 else{return nil}
+            let n=Double(count),penalty=(36-n)/36*0.018
+            // 보이는 샘플 수를 먼저 알기 때문에 탈락이 수학적으로 확정된 후보만 즉시 중단.
+            let limit=Int(ceil((threshold-penalty)*n*765))
+            var difference=0,sum=0,squares=0
+            for y in 0..<6 where grid[6+y]>=0 {
+                let row=grid[6+y]
+                for x in 0..<6 where grid[x]>=0{
+                    let j=row+grid[x],k=(y*6+x)*3
+                    let r=Int(template.values[k]),g=Int(template.values[k+1]),b=Int(template.values[k+2])
+                    difference+=abs(Int(bytes[j])-r)+abs(Int(bytes[j+1])-g)+abs(Int(bytes[j+2])-b)
+                    if difference>limit{return nil}
+                    // 전체 격자는 reacquire의 textured 검사에서 이미 81 초과를 확인했습니다.
+                    if count<36{let value=r+g+b;sum+=value;squares+=value*value}
+                }
+            }
+            if count<36,squares*count-sum*sum<441*count*count{return nil}
+            return Double(difference)/(n*765)+penalty
+        }
     }
 
     func reacquire(template: MosaicPatch, last: CGRect, referenceSize: CGSize, global: Bool, excluding: [CGRect]) -> MosaicPatchMatch {
@@ -184,7 +200,7 @@ struct MosaicPatchFrame {
         var conflictingCandidate=false
         var best:[(box:CGRect,score:Double,stepX:CGFloat,stepY:CGFloat)]=[]
         func evaluate(_ box:CGRect,_ sx:CGFloat,_ sy:CGFloat,_ threshold:Double=0.22) {
-            guard let visible=MosaicGeometry.valid(box),let value=score(template,box:box),value<threshold else{return}
+            guard let value=score(template,box:box,threshold:threshold),value<threshold,let visible=MosaicGeometry.valid(box) else{return}
             if excluding.contains(where:{MosaicGeometry.overlap($0,visible)>0.45}){
                 if value<0.17{conflictingCandidate=true}
                 return
@@ -584,6 +600,7 @@ actor ManualMosaicAnalyzer {
         for i in result.indices{result[i].samples=[]}
         let began=ProcessInfo.processInfo.systemUptime
         var index=0,resumed=lower
+        var cachedUnresolved=false
         var progress=0.0
         func report(_ phase:FaceMosaicAnalysisProgress.Phase,_ time:Double) async {
             progress=min(0.99,max(progress,(time-lower)/(upper-lower)*0.99))
@@ -615,7 +632,7 @@ actor ManualMosaicAnalyzer {
                         zip(observations,observations.dropFirst()).contains{$0.1.time-$0.0.time>0.2} ||
                         (result[i].samples.last.map{first.time-$0.time>0.2} ?? false)
                 }
-                if unresolved{break}
+                if unresolved{cachedUnresolved=true;break}
             }
             append(chunk);index+=1;resumed=range.upperBound
         }
@@ -631,7 +648,8 @@ actor ManualMosaicAnalyzer {
                 let job=MosaicChunkJob<ManualMosaicChunk>(start:range.lowerBound)
                 active=job
                 let prior=states
-                let path=retryUnresolved ? 1-attempt:attempt
+                // 새로운 보정 창은 가속 경로 우선. 동일 캐시를 실제로 재시도할 때만 다른 백엔드 우선.
+                let path=cachedUnresolved ? 1-attempt:attempt
                 let cpuVision=path>0
                 let hardwareContext=self.context
                 let final=range.upperBound==upper
@@ -653,7 +671,7 @@ actor ManualMosaicAnalyzer {
                             throw AdvancedMediaError.subjectAnalysisStalled
                         }
                         await report(attempt==0 ? .analyzing:.retrying,position)
-                        try await Task.sleep(for:.milliseconds(400))
+                        try await Task.sleep(for:.milliseconds(200))
                     }
                 }catch is CancellationError{job.cancel();throw CancellationError()}
                 catch{

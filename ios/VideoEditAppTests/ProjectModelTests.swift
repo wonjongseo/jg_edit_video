@@ -9994,6 +9994,185 @@ extension ProjectModelTests {
         XCTAssertEqual(action(previewFailed:true),.navigate)
     }
 
+    @MainActor
+    func testMosaicPatchScoreKeepsEligibleCandidates() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
+        let image=UIGraphicsImageRenderer(size:CGSize(width:96,height:96),format:format).image{ctx in
+            for y in 0..<12 {for x in 0..<12 {
+                let level=CGFloat((x*31+y*17)%101)/100
+                UIColor(red:level,green:1-level,blue:level*0.8,alpha:1).setFill()
+                ctx.fill(CGRect(x:CGFloat(x*8),y:CGFloat(y*8),width:8,height:8))
+            }}
+        }
+        let frame=try XCTUnwrap(MosaicPatchFrame(try XCTUnwrap(image.cgImage)))
+        let template=try XCTUnwrap(frame.descriptor(CGRect(x:0.2,y:0.25,width:0.5,height:0.5)))
+        XCTAssertTrue(template.textured)
+        func oldScore(_ box:CGRect)->Double? {
+            var difference=0,count=0,sum=0.0,squares=0.0
+            for y in 0..<6 {for x in 0..<6{
+                let nx=box.minX+(CGFloat(x)+0.5)/6*box.width,ny=box.maxY-(CGFloat(y)+0.5)/6*box.height
+                guard nx>=0,nx<1,ny>0,ny<=1 else{continue}
+                let px=min(frame.width-1,Int(nx*CGFloat(frame.width))),py=min(frame.height-1,Int((1-ny)*CGFloat(frame.height)))
+                let j=(py*frame.width+px)*4,k=(y*6+x)*3
+                let r=Int(template.values[k]),g=Int(template.values[k+1]),b=Int(template.values[k+2])
+                difference+=abs(Int(frame.bytes[j])-r)+abs(Int(frame.bytes[j+1])-g)+abs(Int(frame.bytes[j+2])-b)
+                let level=Double(r+g+b)/3;sum+=level;squares+=level*level;count+=1
+            }}
+            guard count>=12 else{return nil}
+            let n=Double(count)
+            guard max(0,squares/n-(sum/n)*(sum/n))>=49 else{return nil}
+            return Double(difference)/(n*765)+(36-n)/36*0.018
+        }
+        var eligible=0
+        for size in [CGFloat(0.3),0.5,0.7] {
+            for y in stride(from:CGFloat(-0.25),through:0.8,by:0.05) {
+                for x in stride(from:CGFloat(-0.25),through:0.8,by:0.05) {
+                    let box=CGRect(x:x,y:y,width:size,height:size)
+                    let old=oldScore(box),new=frame.score(template,box:box,threshold:0.22)
+                    let a=old.map{$0<0.22} ?? false,b=new.map{$0<0.22} ?? false
+                    XCTAssertEqual(a,b,"Candidate eligibility must not change")
+                    if a,let old,let new{eligible+=1;XCTAssertEqual(old,new,accuracy:0.000000001)}
+                }
+            }
+        }
+        XCTAssertGreaterThan(eligible,0)
+    }
+
+    func testMosaicManualFrameRepairsExactCoverageAndRoundTrip() throws {
+        let visible=CGRect(x:0.1,y:0.1,width:0.2,height:0.2)
+        let missing=CGRect(x:0.65,y:0.6,width:0.2,height:0.25)
+        let track=MosaicTrack(start:1,end:1.2,samples:[.init(time:1,box:visible),.init(time:1.2,box:visible)])
+        let gap=MosaicTimeSpan(start:1,end:1.2)
+        var set=MosaicTrackSet(tracks:[track],appearance:.manualDefaults,automaticGaps:[gap],automatic:true)
+        let old=set
+        let frame=MosaicFrameRepair(start:1,end:1.04,regions:[.init(box:missing)])
+        XCTAssertTrue(set.replaceFrameRepairs([frame]))
+        XCTAssertEqual(set.tracks,old.tracks)
+        XCTAssertEqual(set.automaticGaps,old.automaticGaps)
+        XCTAssertNil(set.reviewedGaps)
+        XCTAssertFalse(set.coverage(at:1).uncertain)
+        XCTAssertEqual(set.coverage(at:1.039).regions.map(\.box),[visible,missing])
+        XCTAssertTrue(set.coverage(at:1.04).uncertain)
+        XCTAssertEqual(set.unreviewedGaps,[.init(start:1.04,end:1.2)])
+        XCTAssertTrue(set.coverage(at:1,pendingAnchors:[track.id]).uncertain)
+        let empty=MosaicFrameRepair(start:1.04,end:Double(1.2).nextUp,regions:[])
+        XCTAssertTrue(set.replaceFrameRepairs([empty]))
+        XCTAssertTrue(set.unreviewedGaps.isEmpty)
+        XCTAssertEqual(set.coverage(at:1.05).regions.map(\.box),[visible])
+        XCTAssertEqual(try JSONDecoder().decode(MosaicTrackSet.self,from:JSONEncoder().encode(set)),set)
+        XCTAssertNil(try JSONDecoder().decode(MosaicTrackSet.self,from:JSONEncoder().encode(old)).frameRepairs)
+        let trimmed=set.clipped(to:1.02...1.1)
+        XCTAssertFalse(trimmed.coverage(at:1.02).uncertain)
+        XCTAssertEqual(trimmed.frameRepair(at:1.02)?.regions.map(\.box),[missing])
+        XCTAssertTrue(trimmed.unreviewedGaps.isEmpty)
+        // Geometry changes retain the mask, but no longer resolve newly uncertain observations.
+        set.invalidateFrameRepairs(in:1...1.03)
+        XCTAssertTrue(set.coverage(at:1.02).uncertain)
+        XCTAssertEqual(set.coverage(at:1.02).regions.map(\.box),[visible,missing])
+        XCTAssertFalse(set.coverage(at:1.04).uncertain)
+        let prior=set
+        set.removeFrameRepair(frame)
+        XCTAssertNil(set.frameRepair(at:1.02));XCTAssertEqual(set.frameRepair(at:1.04),empty)
+        XCTAssertEqual(prior.frameRepair(at:1.02)?.confirmed,false)
+    }
+
+    func testMosaicManualInterpolationAndRetryBatch() throws {
+        let id=UUID()
+        let a=MosaicFrameRepair(start:0,end:0.04,regions:[.init(id:id,box:CGRect(x:0.1,y:0.1,width:0.2,height:0.2))])
+        let b=MosaicFrameRepair(start:0.12,end:0.16,regions:[.init(id:id,box:CGRect(x:0.4,y:0.4,width:0.3,height:0.3))])
+        let mid=try XCTUnwrap(MosaicFrameRepair.interpolate(a,b,at:0.06,end:0.09))
+        XCTAssertEqual(mid.regions[0].box.minX,0.25,accuracy:0.000001)
+        XCTAssertEqual(mid.regions[0].box.width,0.25,accuracy:0.000001)
+        var mismatch=b;mismatch.regions[0].id=UUID()
+        XCTAssertNil(MosaicFrameRepair.interpolate(a,mismatch,at:0.06,end:0.09))
+        var set=MosaicTrackSet(automaticGaps:[.init(start:0,end:Double(0.16).nextDown)])
+        XCTAssertTrue(set.replaceFrameRepairs([a,b]))
+        XCTAssertTrue(set.coverage(at:0.06).uncertain)
+        let intermediate=try XCTUnwrap(MosaicFrameRepair.interpolate(a,b,at:0.04,end:0.12))
+        XCTAssertTrue(set.replaceFrameRepairs([intermediate]))
+        XCTAssertTrue(set.unreviewedGaps.isEmpty)
+        XCTAssertEqual(set.previousFrameRepair(before:b.start),intermediate)
+        XCTAssertFalse(set.replaceFrameRepairs([a,.init(start:0.02,end:0.05,regions:[])]))
+        XCTAssertEqual(set.frameRepair(at:0.12),b)
+        let gaps=[MosaicTimeSpan(start:1,end:1.2),.init(start:1.6,end:1.8),.init(start:4,end:4.4)]
+        let batches=MosaicRetryBatch.make(gaps,padding:0.3,domain:0...5)
+        XCTAssertEqual(batches.count,2)
+        XCTAssertEqual(batches[0].gaps,Array(gaps.prefix(2)))
+        XCTAssertEqual(batches[0].window.start,0.7,accuracy:0.000001)
+        XCTAssertEqual(batches[0].window.end,2.1,accuracy:0.000001)
+        let separate=gaps.reduce(0.0){$0+$1.end-$1.start+0.6}
+        let merged=batches.reduce(0.0){$0+$1.window.end-$1.window.start}
+        XCTAssertLessThan(merged,separate)
+    }
+
+    func testMosaicManualFrameRepairsCompoundSourceMapping() throws {
+        var a=EditClip(fileName:"a.mov",sourceDuration:8,end:6);a.start=2;a.speed=2
+        var b=EditClip(fileName:"b.mov",sourceDuration:8,end:6);b.start=2;b.speed=0.5
+        var project=EditProject(name:"Mosaic frame repairs",clips:[a,b])
+        let group=try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        let scope=try XCTUnwrap(project.compoundEditScope(group))
+        let draft=MosaicWorkspaceDraft(revision:EditorProjectState(project:project),clip:scope.displayClip,
+            url:URL(fileURLWithPath:"/tmp/a.mov"),time:0,compound:scope)
+        let r=MosaicRepairRegion(box:CGRect(x:0.2,y:0.2,width:0.4,height:0.4))
+        let one=MosaicFrameRepair(start:3,end:3.125,regions:[r])
+        var source=MosaicTrackSet(appearance:.manualDefaults,automaticGaps:[.init(start:3,end:Double(3.125).nextDown)])
+        XCTAssertTrue(source.replaceFrameRepairs([one]))
+        var aggregate=MosaicTrackSet(appearance:.manualDefaults),owners:[UUID:UUID]=[:]
+        for segment in scope.segments{draft.append(source,segment:segment,to:&aggregate,owners:&owners)}
+        XCTAssertEqual(aggregate.frameRepairs?.count,2)
+        for segment in scope.segments {
+            let restored=draft.sourceSet(aggregate,owners:owners,segment:segment)
+            XCTAssertEqual(restored.frameRepairs,[one])
+            XCTAssertFalse(restored.coverage(at:3.0625).uncertain)
+        }
+    }
+
+    @MainActor
+    func testMosaicCorrectionTimingUsesActualFramePTS() async throws {
+        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:dir)}
+        let url=dir.appendingPathComponent("vfr.mp4"),width=64,height=64
+        let writer=try AVAssetWriter(outputURL:url,fileType:.mp4)
+        let input=AVAssetWriterInput(mediaType:.video,outputSettings:[AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height])
+        let adaptor=AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[
+            kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
+            kCVPixelBufferIOSurfacePropertiesKey as String:[:] as [String:Any]])
+        guard writer.canAdd(input) else{throw AdvancedMediaError.encoding}
+        writer.add(input);guard writer.startWriting() else{throw writer.error ?? AdvancedMediaError.encoding}
+        defer{if writer.status == .writing{writer.cancelWriting()}}
+        writer.startSession(atSourceTime:.zero)
+        let context=CIContext(options:[.useSoftwareRenderer:true])
+        let ticks:[Int64]=[0,24,66,90,174]
+        for (i,tick) in ticks.enumerated(){
+            let pool=try XCTUnwrap(adaptor.pixelBufferPool)
+            var buffer:CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault,pool,&buffer),kCVReturnSuccess)
+            let pixel=try XCTUnwrap(buffer)
+            context.render(CIImage(color:CIColor(red:CGFloat(i)/5,green:0.2,blue:0.3)).cropped(to:CGRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height))),to:pixel)
+            let deadline=ProcessInfo.processInfo.systemUptime+15
+            while !input.isReadyForMoreMediaData{
+                guard writer.status == .writing,ProcessInfo.processInfo.systemUptime<deadline else{throw AdvancedMediaError.encoding}
+                try await Task.sleep(for:.milliseconds(10))
+            }
+            guard adaptor.append(pixel,withPresentationTime:CMTime(value:tick,timescale:600)) else{throw AdvancedMediaError.encoding}
+        }
+        input.markAsFinished();writer.endSession(atSourceTime:CMTime(value:216,timescale:600));await writer.finishWriting()
+        guard writer.status == .completed else{throw writer.error ?? AdvancedMediaError.encoding}
+        let duration=try await AVURLAsset(url:url).load(.duration).seconds
+        let frames=try await MosaicCorrectionTiming.index(url:url,domain:0...duration,gap:.init(start:0,end:duration))
+        XCTAssertEqual(frames.count,ticks.count)
+        let preview=MosaicFramePreview(url:url)
+        for (frame,tick) in zip(frames,ticks){
+            XCTAssertEqual(frame.pts,Double(tick)/600,accuracy:0.000001)
+            let image=try await preview.frame(time:frame.pts,set:MosaicTrackSet(),pendingAnchors:[],original:true,
+                sourceURL:url,sourceDomain:0...duration,sourceTimestamp:frame.timestamp)
+            XCTAssertEqual(image.sourcePTS,frame.pts,accuracy:0.000001)
+        }
+        XCTAssertTrue(zip(frames,frames.dropFirst()).allSatisfy{$0.0.end<=$0.1.start})
+    }
+
     func testMosaicTargetedRetryRecoveryAndReviewedApproval() throws {
         let a=CGRect(x:0.2,y:0.3,width:0.15,height:0.2),b=a.offsetBy(dx:0.01,dy:0)
         let style=MosaicAppearance(blur:true,ellipse:false,strength:0.7,padding:0,boundedSelection:true)

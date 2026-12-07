@@ -3197,10 +3197,10 @@
 "editor.mosaic.show_original" = "元の映像を表示";
 "editor.mosaic.protected" = "追跡が不確実：画面全体を保護中";
 "editor.mosaic.preview_uncertain" = "追跡未確認：確認済みの領域のみプレビュー";
-"editor.mosaic.analysis_needs_review" = "自動復旧後も未確認の区間が残っています。区間の再解析、位置修正、または元映像の区間全体を確認して承認してください。";
+"editor.mosaic.analysis_needs_review" = "自動復旧後も未確認の区間があります。区間の再分析、フレーム補正、または原本の区間全体を確認してから承認してください。";
 "editor.mosaic.actual_boundary" = "自動検出の枠と手動指定のオレンジ色の破線は実際の適用範囲です。新規対象の初期余白は0%です。";
 "editor.mosaic.reset_hint" = "すべての対象と設定を初期化します。確定するまでプロジェクトは変わりません。";
-"editor.mosaic.auto_replace" = "自動検出結果で現在の下書きの対象を置き換えます。解析成功まで既存の対象を保持します。";
+"editor.mosaic.auto_replace" = "現在の下書きの対象とフレーム補正を自動検出結果で置き換えます。分析が成功するまでは下書きを保持します。";
 "editor.mosaic.mark_offscreen" = "画面外の区間としてマーク";
 "editor.mosaic.mark_offscreen_hint" = "元の映像で、この対象が未確認区間全体に映っていないことを確認した場合のみマークしてください。確認済みのモザイク領域は維持されます。誤ってマークすると対象が映る可能性があります。";
 "editor.mosaic.reviewed" = "自動検出失敗区間を確認済みにする";
@@ -3264,3 +3264,20 @@
 "ui.subject_tracking_read_failed_at" = "%@の映像フレームを読み込めませんでした。映像区間を確認して再試行してください。追跡結果は保存されていません。";
 "ui.subject_tracking_stalled_at" = "%@で追跡分析が応答しなくなりました。再試行してください。追跡結果は保存されていません。";
 "ui.subject_tracking_worker_stopping" = "前回の追跡を終了処理中です。しばらく待って再試行してください。続く場合はアプリを再起動してください。";
+
+// QA-85: frame correction
+"editor.mosaic.frame_correction" = "フレーム補正";
+"editor.mosaic.frame_correction_hint" = "原本上で見落とした領域をすべて指定してください。確認済みの領域は維持され、保存したフレームだけが確定します。原本表示をオフにして結果を確認できます。";
+"editor.mosaic.frame_position" = "フレーム %lld / %lld";
+"editor.mosaic.frame_time" = "%.3f秒";
+"editor.mosaic.frame_saved" = "補正済み";
+"editor.mosaic.frame_saved_ranges" = "手動補正区間";
+"editor.mosaic.frame_copy_previous" = "前の補正領域をコピー";
+"editor.mosaic.frame_save" = "このフレームを保存";
+"editor.mosaic.frame_interpolate" = "前の補正点から補間";
+"editor.mosaic.frame_interpolate_hint" = "同じ領域の位置と大きさを2つの補正フレーム間で補間して保存します。自動追跡ではないため、中間フレームが十分に隠れているか確認してください。";
+"editor.mosaic.frame_absent" = "追加の隠す対象なし";
+"editor.mosaic.frame_absent_hint" = "この原本フレームに追加で隠す対象がないことを確認しましたか？既存の確認済み領域を保持し、このフレームの未確認状態を解除します。";
+"editor.mosaic.frame_discard_hint" = "現在のフレームの未保存変更のみ破棄します。保存済みの補正は維持されます。";
+"editor.mosaic.frame_remove" = "このフレームの補正を削除";
+"editor.mosaic.frame_recheck" = "対象変更後に再確認が必要";
