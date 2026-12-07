@@ -34,7 +34,8 @@ assert "pcmDiskSettings(" not in media
 caption = media.split("enum CaptionAudioConditioner {", 1)[1].split("\n}\n", 1)[0]
 neural = media.split("actor NeuralSpeechRenderer {", 1)[1].split("\n}\n", 1)[0]
 assert caption.count("PCMFileSettings.interleavedFloat32(") == 1
-assert neural.count("PCMFileSettings.interleavedFloat32(") == 3
+assert neural.count("PCMFileSettings.interleavedFloat32(") == 2
+assert "ExtAudioFileCreateWithURL" in neural and "ExtAudioFileWrite" in neural and "ExtAudioFileDispose" in neural
 assert "AVLinearPCMIsNonInterleaved: false" in media
 assert "AVLinearPCMIsFloatKey: true" in media
 root = app.parents[1]

@@ -788,7 +788,12 @@ final class EditorPerformanceTests: XCTestCase {
         for (i, source) in [audioURL, movie].enumerated() {
             for residual in [false, true] {
                 let output = folder.appendingPathComponent("out-\(i)-\(residual).caf")
-                try await NeuralSpeechRenderer.shared.render(source: source, destination: output, residual: residual, progress: { _ in })
+                do {
+                    try await NeuralSpeechRenderer.shared.render(source: source, destination: output, residual: residual, progress: { _ in })
+                } catch {
+                    XCTFail("RNNoise source=\(source.lastPathComponent), residual=\(residual): \(error)")
+                    throw error
+                }
                 let rendered = try AVAudioFile(forReading: output)
                 XCTAssertEqual(rendered.processingFormat.sampleRate, 48_000)
                 XCTAssertEqual(rendered.processingFormat.channelCount, 2)
@@ -1760,6 +1765,38 @@ final class EditorPerformanceTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertNotNil(host.view.window)
+    }
+
+    @MainActor
+    func testMulticamCreationWorkspaceRuntimeMount() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let duration = try await AVURLAsset(url: url).load(.duration).seconds
+        XCTAssertGreaterThan(duration, 0.3)
+        let clips = ["camera-a.mp4", "camera-b.mp4"].map {
+            EditClip(fileName: $0, sourceDuration: duration, end: duration)
+        }
+        let project = EditProject(name: "Multicam QA", clips: clips, canvas: "16:9")
+        let draft = MulticamCreationDraft(revision: EditorProjectState(project: project), clips: clips, urls: [url, url])
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AnyView(Color.clear))
+        window.rootViewController = host; window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        var mounted = false, applied = false
+        host.rootView = AnyView(MulticamCreationWorkspace(draft: draft, onCancel: {}, onApply: { _, _ in
+            applied = true; return true
+        }).onAppear { mounted = true })
+        for _ in 0..<20 {
+            host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(mounted)
+        XCTAssertFalse(applied)
+        host.rootView = AnyView(Color.clear)
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(applied)
     }
 
     func testMainClipTimeIndexMatchesLongTimelineAndRepeatedSourceCorrection() {

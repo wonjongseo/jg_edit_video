@@ -529,6 +529,9 @@ final class EditorInteractionMetrics {
 }
 
 final class TimelineReadCache {
+    var internalGroup: UUID?
+    var compoundAudioRows: [UUID: [StudioTrack]] = [:]
+    var compoundAudioLeaders: [UUID: UUID] = [:]
     var state: EditorProjectState?
     var localeIdentifier = ""
     var audioStarts: [String: Double] = [:]

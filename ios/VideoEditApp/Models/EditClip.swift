@@ -68,16 +68,18 @@ struct EditClip: Identifiable, Codable, Equatable {
     var compoundAppearance: CompoundAppearance? = nil
     var compoundPlaybackRate: Double? = nil
     var compoundAudioGain: Double? = nil
+    var compoundAudioMuted: Bool? = nil
 
     var groupRate: Double { compoundPlaybackRate ?? 1 }
     var groupGain: Double { compoundAudioGain ?? 1 }
-    var hasCompoundAdjustments: Bool { compoundAppearance?.isEmpty == false || groupRate != 1 || groupGain != 1 }
+    var hasCompoundAdjustments: Bool { compoundAppearance?.isEmpty == false || groupRate != 1 || groupGain != 1 || compoundAudioMuted == true }
 
     // Keep the editor's source-volume values independent from the group fader.
     func applyingCompoundGain(to original: AudioCue) -> AudioCue {
         var cue = original
         let gain = min(1, max(0, groupGain))
         cue.volume *= Float(gain)
+        if compoundAudioMuted == true { cue.muted = true }
         return cue
     }
 
@@ -86,7 +88,14 @@ struct EditClip: Identifiable, Codable, Equatable {
             let gain = groupGain
             volume = (volume ?? 1) * Float(gain)
         }
+        if originalAudioDetached != true, !isStillImage, compoundAudioMuted == true {
+            var cue = AudioCue(file: fileName, label: "", start: 0)
+            originalAudioSettings?.apply(to: &cue)
+            cue.muted = true
+            originalAudioSettings = LinkedOriginalAudioSettings(cue: cue)
+        }
         compoundAudioGain = nil
+        compoundAudioMuted = nil
         compoundPlaybackRate = nil
     }
     var subjectMosaic: SubjectMotionAnalysis? = nil
@@ -548,10 +557,12 @@ extension EditProject {
                 let style = members.compactMap { clips[$0].compoundAppearance }.first
                 let rate = clips[members[0]].compoundPlaybackRate
                 let gain = clips[members[0]].compoundAudioGain
+                let muted = clips[members[0]].compoundAudioMuted
                 for index in members {
                     clips[index].compoundAppearance = style?.isEmpty == false ? style : nil
                     clips[index].compoundPlaybackRate = rate
                     clips[index].compoundAudioGain = gain
+                    clips[index].compoundAudioMuted = muted
                 }
             }
         }
@@ -747,5 +758,36 @@ extension EditClip {
                                 start: start, end: end, speed: speed, stillImage: stillImage)
         original.sourceStart = sourceStart
         return original == self
+    }
+}
+
+// 멀티캠 분석 결과는 실제 공통 원본 시간 구간만 사용하며 적용 전에는 프로젝트를 바꾸지 않습니다.
+struct MulticamCreationPlan: Equatable {
+    let angles: [MulticamAngle]
+    let duration: Double
+
+    static func make(clips: [EditClip], offsets: [Double]) -> Self? {
+        guard (2...4).contains(clips.count), clips.count == offsets.count,
+              Set(clips.map(\.fileName)).count == clips.count,
+              clips.allSatisfy(\.canBecomeMulticamAngle), offsets.first == 0,
+              offsets.allSatisfy({ $0.isFinite && abs($0) <= 30 }) else { return nil }
+        let sharedStart = max(0, -(offsets.min() ?? 0))
+        let length = zip(clips, offsets).map { $0.0.end - ($0.0.start + sharedStart + $0.1) }.min() ?? 0
+        guard length.isFinite, length >= 0.3 else { return nil }
+        let angles = zip(clips, offsets).map { clip, offset in
+            let start = clip.start + sharedStart + offset
+            return MulticamAngle(file: clip.fileName, start: start, end: start + length, sourceDuration: clip.sourceDuration)
+        }
+        return Self(angles: angles, duration: length)
+    }
+}
+
+extension EditProject {
+    func multicamSelectionIssue(_ ids: Set<UUID>) -> AppString? {
+        guard let range = compoundSelectionRange(ids), (2...4).contains(range.count) else { return .multicamSelectTwoFour }
+        let selected = Array(clips[range])
+        guard Set(selected.map(\.fileName)).count == selected.count else { return .multicamSameSource }
+        guard selected.allSatisfy(\.canBecomeMulticamAngle) else { return .multicamUneditedSources }
+        return nil
     }
 }

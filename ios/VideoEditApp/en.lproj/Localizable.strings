@@ -2990,7 +2990,7 @@
 "editor.p1.frame_interpolation" = "Frame interpolation";
 "editor.p1.frame_blend" = "Frame blend (SDR/HLG/PQ)";
 "editor.p1.blend_unsupported" = "Choose supported SDR, HLG or PQ video and a frame rate above the original.";
-"editor.p1.multicam" = "Create multicam";
+"editor.p1.multicam" = "Multicam editing";
 "editor.p1.multicam_description" = "Synchronize 2–4 selected videos into one common interval. The timeline will become shorter.";
 "editor.p1.sync_audio" = "Auto audio sync";
 "editor.p1.sync_manual" = "Sync at current trim starts";
@@ -3129,3 +3129,47 @@
 "ui.settings_cursor_select_hint" = "Selects the main clip when moving the playhead or pausing playback. Keeps the current selection in detailed editing or when another layer is selected.";
 
 "ui.settings_reset_category_hint" = "Only resets settings in this category. Projects and saved content are retained.";
+
+"editor.compound_ux.multicam_select_two_four" = "Select 2–4 adjacent videos.";
+
+"editor.compound_ux.multicam_same_source" = "Split clips from the same source cannot form a multicam. Select recordings from different cameras.";
+
+"editor.compound_ux.multicam_unedited_sources" = "Only unedited regular video clips can form a multicam.";
+
+"editor.compound_ux.multicam_checking" = "Checking source information";
+
+"editor.compound_ux.multicam_no_audio" = "All videos need source audio.";
+
+"editor.compound_ux.multicam_short_audio" = "Audio matching needs at least about two seconds of audio in each video.";
+
+"editor.compound_ux.multicam_no_timecode" = "One or more videos lack embedded timecode.";
+
+"editor.compound_ux.multicam_timecode_mismatch" = "The timecode frame standards do not match.";
+
+"editor.compound_ux.multicam_no_overlap" = "There is insufficient overlap or the alignment exceeds the supported range.";
+
+"editor.compound_ux.multicam_apply_failed" = "Could not save. Check the project and try again.";
+
+"editor.compound_ux.multicam_purpose" = "Sync recordings of the same scene from different cameras. The videos become one shared interval and the following timeline adjusts.";
+
+"editor.compound_ux.multicam_analyze" = "Analyze synchronization";
+
+"editor.compound_ux.multicam_no_reference" = "No reference audio";
+
+"editor.compound_ux.multicam_review" = "Play and review alignment and duration before confirming with the checkmark.";
+
+"editor.compound_ux.multicam_audio_hint" = "Align using matching recorded sound.";
+
+"editor.compound_ux.multicam_manual_hint" = "Adjust while viewing video and waveforms.";
+
+"editor.compound_ux.multicam_read_failed" = "Could not read source videos or prepare previews.";
+
+"editor.compound_ux.multicam_audio_mismatch" = "No reliable matching audio found. Check the scene or use manual synchronization.";
+
+"editor.compound_ux.compound_audio" = "Merged audio";
+
+"editor.compound_ux.compound_more_scope" = "Source-specific advanced editing · choose the member to edit.";
+
+"editor.compound_ux.compound_audio_detach_hint" = "Separate the current merged audio mix into one file. Edit pitch, noise reduction, fades and more independently of the video. Originals are retained.";
+
+"editor.compound_ux.compound_audio_reconnect_hint" = "Remove the separated audio from the project and restore each video’s previously linked audio. Edits to the separated audio will be removed.";

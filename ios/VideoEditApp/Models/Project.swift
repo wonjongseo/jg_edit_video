@@ -40,6 +40,29 @@ struct EditProject: Identifiable, Codable, Hashable {
         return result
     }
 
+    func compoundAudioExtraction(for memberID: UUID) -> AudioCue? {
+        (cues ?? []).first { $0.compoundAudioSourceIDs?.contains(memberID) == true }
+    }
+
+    func canReconnectCompoundAudio(_ cue: AudioCue) -> Bool {
+        guard cue.locked != true, let ids = cue.compoundAudioSourceIDs, !ids.isEmpty,
+              let group = cue.compoundAudioGroupID, let original = cue.compoundAudioGroupMembers,
+              compoundMembers(for: group).map(\.id) == original,
+              Set(ids).count == ids.count, cues?.contains(cue) == true,
+              (cues ?? []).filter({ $0.compoundAudioSourceIDs?.contains(where: { ids.contains($0) }) == true }).count == 1 else { return false }
+        return ids.allSatisfy { id in
+            clips.contains { $0.id == id && $0.originalAudioDetached == true && $0.originalAudioSettings?.locked != true }
+        }
+    }
+
+    // 분리된 파일을 폐기해도 Undo와 원본 복구를 위해 디스크의 미디어는 유지합니다.
+    mutating func reconnectCompoundAudio(_ cue: AudioCue) -> Bool {
+        guard canReconnectCompoundAudio(cue), let ids = cue.compoundAudioSourceIDs else { return false }
+        for i in clips.indices where ids.contains(clips[i].id) { clips[i].originalAudioDetached = nil }
+        cues?.removeAll { $0.id == cue.id }
+        return true
+    }
+
     // 이전 버전의 기준 오디오는 내부 표시 키만 있었고 그룹 UUID가 없었다.
     // 출처·원본 구간·타임라인의 대응이 정확하고 후보 그룹이 하나일 때만 복원한다.
     // 조회 중 저장 데이터를 바꾸지 않으며 사용자가 기준 변경을 확정할 때 메타데이터를 함께 기록한다.
@@ -135,7 +158,7 @@ struct EditProject: Identifiable, Codable, Hashable {
     mutating func reconnectOriginalAudio(id clipID: UUID, preferredCueID: UUID? = nil,
                                          sourceOffset: Double? = nil) -> Bool {
         guard let index = clips.firstIndex(where: { $0.id == clipID && $0.originalAudioDetached == true }),
-              originalAudioCandidate(id: clipID) != nil else { return false }
+              originalAudioCandidate(id: clipID) != nil, compoundAudioExtraction(for: clipID) == nil else { return false }
         let related = detachedOriginalAudio(for: clipID)
         let ids = Set(related.map(\.id))
         guard !related.contains(where: { $0.locked == true }),
@@ -379,6 +402,7 @@ struct EditProject: Identifiable, Codable, Hashable {
                 newClips[i].compoundGroupID = internalGroup
                 newClips[i].compoundAppearance = style
                 newClips[i].compoundAudioGain = member?.compoundAudioGain
+                newClips[i].compoundAudioMuted = member?.compoundAudioMuted
                 newClips[i].compoundPlaybackRate = member?.compoundPlaybackRate
                 var draft = MainClipSpeedDraft(clip: newClips[i])
                 draft.selectRate(newClips[i].speed * (member?.groupRate ?? 1))

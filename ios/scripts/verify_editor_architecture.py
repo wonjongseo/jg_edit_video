@@ -223,7 +223,7 @@ stages = ("editorPlayerLifecycleContent", "editorTextLifecycleContent", "editorT
 # 실제 자식 View의 생성과 각 modifier 묶음의 적용을 순차 호출로 분리한다.
 for stage in stages:
     signature = f"@inline(never)\n    private func {stage}(_ content: AnyView) -> AnyView"
-    assert signature + " {\n        AnyView(content" in editor, stage
+    assert signature + " {\n        AnyView(content" in editor or (stage == "editorAudioLinkContent" and signature + " {\n        var content = AnyView(content" in editor), stage
     assert f"var {stage}:" not in editor, stage
     assert editor.count(f"{stage}(content)") == 1, stage
 composition = between(editor, "private func makeEditorContent() -> AnyView {", "\n    }")

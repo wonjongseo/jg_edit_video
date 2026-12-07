@@ -761,7 +761,10 @@ extension EditorView {
                     .disabled(locked || audioBusy)
             }
         case .extra(.relink):
-            if !linked, let owner = project.detachedOriginalOwner(for: cue) {
+            if !linked, cue.compoundAudioSourceIDs != nil {
+                audioQuickButton(AppString.relink.rawValue, icon: "link.badge.plus") { compoundAudioReconnect = cue }
+                    .disabled(locked || audioBusy || !project.canReconnectCompoundAudio(cue))
+            } else if !linked, let owner = project.detachedOriginalOwner(for: cue) {
                 audioQuickButton(AppString.relink.rawValue, icon: "link.badge.plus") { requestOriginalAudioReconnect(clipID: owner, preferredCueID: cue.id) }
                     .disabled(locked || audioBusy || project.detachedOriginalAudio(for: owner).contains(where: { $0.locked == true }))
             }
@@ -852,7 +855,7 @@ extension EditorView {
                             start: project.musicStart ?? 0, volume: 0.25, kind: "music")
         }
         if project.isLinkedOriginalAudio(cue.id),
-           let clip = project.clips.first(where: { $0.id == cue.id }) {
+           let clip = project.clips.first(where: { $0.id == cue.id }), compoundInternalGroup == nil {
             return clip.applyingCompoundGain(to: cue)
         }
         return cue
@@ -1100,9 +1103,12 @@ extension EditorView {
     func applyAudioClipVolume(_ cue: AudioCue, value: Double) {
         guard !audioBusy, value.isFinite, let current = audioCue(id: cue.id), current.locked != true else { return }
         let linked = project.isLinkedOriginalAudio(cue.id)
-        let candidates = audioVolumeApplyAll ? editorAudioCues.filter {
-            linked ? project.isLinkedOriginalAudio($0.id) :
-                (!project.isLinkedOriginalAudio($0.id) && $0.laneID == current.laneID)
+        let candidates = audioVolumeApplyAll ? editorAudioCues.filter { candidate in
+            if linked {
+                return project.isLinkedOriginalAudio(candidate.id) &&
+                    (compoundInternalGroup == nil || project.clips.contains { clip in clip.id == candidate.id && clip.compoundGroupID == compoundInternalGroup })
+            }
+            return !project.isLinkedOriginalAudio(candidate.id) && candidate.laneID == current.laneID
         } : [current]
         let volume = Float(min(1, max(0, value)))
         let changed = candidates.filter { $0.locked != true && $0.volume != volume }
@@ -1457,6 +1463,74 @@ extension EditorView {
         }
         if selectedRelated { selectOriginalAudioWithoutSeeking(request.clipID) }
         persist(); refreshPreview()
+    }
+
+    // 병합 오디오의 현재 실제 믹스를 독립 클립 한 개로 분리합니다.
+    // 원본 영상/자막/PIP/독립 음악은 건드리지 않고, 분리 후 기존 음성·페이드 도구를 그대로 사용합니다.
+    func detachCompoundAudio(_ group: UUID) {
+        guard !audioBusy, advancedTask == nil, project.canAdjustCompound(group) else { return }
+        let members = project.compoundMembers(for: group)
+        guard let first = members.first else { return }
+        let linked = members.filter { $0.originalAudioDetached != true && videoHasOriginalAudio($0) }
+        guard !linked.isEmpty else { return }
+        let revision = editorProject
+        let start = clipStart(first)
+        let duration = members.reduce(0.0) { $0 + $1.duration }
+        let name = "compound_audio_\(UUID().uuidString).m4a"
+        let destination = library.projectFile(name, projectID: project.id)
+        var audioProject = project
+        audioProject.clips = members
+        audioProject.cues = nil; audioProject.musicFile = nil; audioProject.musicStart = nil
+        audioProject.videoLayers = nil; audioProject.overlays = nil
+        pausePlayback(); stopAudioAudition()
+        advancedProcessing = AppString.compoundAudio.localized; advancedProgress = nil
+        advancedTask = Task { @MainActor in
+            var keep = false
+            defer {
+                if !keep { try? FileManager.default.removeItem(at: destination) }
+                advancedTask = nil; advancedProcessing = nil; advancedProgress = nil
+            }
+            do {
+                try await OnDeviceCaptions.exportMixedAudio(project: audioProject, library: library,
+                    to: destination, start: 0, duration: duration)
+                let asset = AVURLAsset(url: destination)
+                guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+                    throw ProjectError.cannotReadSelectedMedia
+                }
+                let range = try await track.load(.timeRange)
+                try Task.checkCancellation()
+                guard editorProject == revision, range.start.seconds.isFinite, range.duration.seconds.isFinite,
+                    abs(range.duration.seconds - duration) <= 0.05 else { throw AudioPitchError.changed }
+                var next = project
+                for clip in linked {
+                    guard next.disconnectOriginalAudio(id: clip.id) else { throw AudioPitchError.changed }
+                }
+                let cue = AudioCue(file: name, label: AppString.compoundAudio.rawValue, start: start,
+                    sourceStart: max(0, range.start.seconds), length: min(duration, range.duration.seconds),
+                    compoundAudioSourceIDs: linked.map(\.id), compoundAudioGroupID: group,
+                    compoundAudioGroupMembers: members.map(\.id), kind: "extracted", trackID: UUID())
+                next.cues = (next.cues ?? []) + [cue]
+                guard commitEditorChange(next) else { return }
+                keep = true
+                audioSourceStarts[name] = max(0, range.start.seconds)
+                audioSourceEnds[name] = range.end.seconds; audioDurations[name] = range.duration.seconds
+                selectedTrack = .cue(cue.id); activeTool = .audio; inspectorOpen = true
+                audioTimelineTool = nil; mainClipTool = nil
+                refreshPreview()
+            } catch is CancellationError { return }
+            catch { if !Task.isCancelled { advancedError = error.localizedDescription } }
+        }
+    }
+
+    func reconnectCompoundAudio(_ cue: AudioCue) {
+        guard !audioBusy else { return }
+        var next = project
+        guard next.reconnectCompoundAudio(cue) else { return }
+        pausePlayback()
+        guard commitEditorChange(next) else { return }
+        selectedTrack = nil; activeTool = .trim; mainClipTool = .actions
+        selectedClipID = cue.compoundAudioGroupMembers?.first
+        refreshPreview()
     }
 
     func detachOriginalAudio(_ cue: AudioCue) {

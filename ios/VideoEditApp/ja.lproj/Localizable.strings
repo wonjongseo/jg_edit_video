@@ -2990,7 +2990,7 @@
 "editor.p1.frame_interpolation" = "フレーム補間";
 "editor.p1.frame_blend" = "フレームブレンド (SDR/HLG/PQ)";
 "editor.p1.blend_unsupported" = "対応するSDR、HLG、PQ動画と元より高いフレームレートを選択してください。";
-"editor.p1.multicam" = "マルチカムを作成";
+"editor.p1.multicam" = "マルチカム編集";
 "editor.p1.multicam_description" = "選択した2〜4本の動画を共通の撮影区間に同期します。タイムラインは短くなります。";
 "editor.p1.sync_audio" = "音声で自動同期";
 "editor.p1.sync_manual" = "現在のトリム開始点で同期";
@@ -3129,3 +3129,47 @@
 "ui.settings_cursor_select_hint" = "タイムラインの移動や再生停止時にメインクリップを自動選択します。詳細編集や他のレイヤー選択中は選択を維持します。";
 
 "ui.settings_reset_category_hint" = "このカテゴリの設定だけを既定値に戻します。プロジェクトと保存済みのデータは保持されます。";
+
+"editor.compound_ux.multicam_select_two_four" = "連続する動画を2〜4本選択してください。";
+
+"editor.compound_ux.multicam_same_source" = "同じ素材を分割したクリップはマルチカムにできません。異なるカメラの映像を選択してください。";
+
+"editor.compound_ux.multicam_unedited_sources" = "未編集の通常の動画のみマルチカムにできます。";
+
+"editor.compound_ux.multicam_checking" = "素材情報を確認中";
+
+"editor.compound_ux.multicam_no_audio" = "すべての動画に元の音声が必要です。";
+
+"editor.compound_ux.multicam_short_audio" = "音声照合には各動画に約2秒以上の音声が必要です。";
+
+"editor.compound_ux.multicam_no_timecode" = "内蔵タイムコードのない動画があります。";
+
+"editor.compound_ux.multicam_timecode_mismatch" = "タイムコードのフレーム基準が一致しません。";
+
+"editor.compound_ux.multicam_no_overlap" = "共通撮影区間が不足しているか、同期範囲外です。";
+
+"editor.compound_ux.multicam_apply_failed" = "保存できませんでした。プロジェクトを確認して再試行してください。";
+
+"editor.compound_ux.multicam_purpose" = "同じ場面を別のカメラで撮影した動画を同期します。共通区間に短縮され、後続のタイムラインも調整されます。";
+
+"editor.compound_ux.multicam_analyze" = "同期分析を開始";
+
+"editor.compound_ux.multicam_no_reference" = "基準音声なし";
+
+"editor.compound_ux.multicam_review" = "再生して同期結果と長さを確認し、チェックで確定してください。";
+
+"editor.compound_ux.multicam_audio_hint" = "共通して録音された音を基準に同期します。";
+
+"editor.compound_ux.multicam_manual_hint" = "映像と波形を見ながら直接同期します。";
+
+"editor.compound_ux.multicam_read_failed" = "素材動画の読み込みまたはプレビュー準備に失敗しました。";
+
+"editor.compound_ux.multicam_audio_mismatch" = "一致する音声が見つかりません。同じ場面か確認するか手動同期を利用してください。";
+
+"editor.compound_ux.compound_audio" = "結合オーディオ";
+
+"editor.compound_ux.compound_more_scope" = "素材別の高度な編集・編集する内部クリップを選択してください。";
+
+"editor.compound_ux.compound_audio_detach_hint" = "結合音声の現在のミックスを1ファイルに分離します。以降は動画とは独立して音声変調・ノイズ低減・フェードなどを編集できます。元の素材は保持されます。";
+
+"editor.compound_ux.compound_audio_reconnect_hint" = "分離した音声をプロジェクトから除き、各動画の元のリンク音声を復元します。分離音声に適用した編集は解除されます。";

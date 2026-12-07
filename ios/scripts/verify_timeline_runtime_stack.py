@@ -43,7 +43,8 @@ stack = section("private func timelineLaneStack(", "private func timelineMainLan
 ordered(stack, "LazyVStack(spacing: trackLaneSpacing)", "timelineMainLane(", '.id("motion-main-lane")',
         "ForEach(Array(rows.enumerated()), id: \\.element.id)", "timelineAuxiliaryLane(", ".id(row.id)",
         "if isDraggingTextBetweenRows", "timelineNewLaneFooter(", '.coordinateSpace(name: "timeline.trackContent")')
-assert "compoundInternalGroup == nil ? studioLanes : []" in stack
+assert "let allRows = studioLanes" in stack
+assert "cache.internalGroup == compoundInternalGroup" in timeline and "cache.compoundAudioRows" in timeline
 assert "timelineCollapsedGroups.contains(timelineGroup($0))" in stack
 assert "AnyView(content.background(alignment: .topLeading) { bridge })" in timeline
 assert "func timelineInteractionBridge(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> TimelineTrackHeaderHoldBridge" in timeline

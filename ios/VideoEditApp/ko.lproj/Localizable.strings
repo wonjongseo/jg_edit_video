@@ -2990,7 +2990,7 @@
 "editor.p1.frame_interpolation" = "프레임 보간";
 "editor.p1.frame_blend" = "프레임 블렌드 (SDR/HLG/PQ)";
 "editor.p1.blend_unsupported" = "지원되는 SDR, HLG 또는 PQ 영상과 원본보다 높은 프레임 속도를 선택하세요.";
-"editor.p1.multicam" = "멀티캠 만들기";
+"editor.p1.multicam" = "멀티캠 편집";
 "editor.p1.multicam_description" = "선택한 2~4개 영상을 공통 촬영 구간 하나로 동기화합니다. 타임라인 길이가 줄어듭니다.";
 "editor.p1.sync_audio" = "오디오 자동 동기화";
 "editor.p1.sync_manual" = "현재 트림 시작점 기준 동기화";
@@ -3129,3 +3129,47 @@
 "ui.settings_cursor_select_hint" = "타임라인 이동 또는 재생 정지 시 메인 영상을 자동 선택합니다. 상세 편집 및 다른 레이어 선택 중에는 선택을 유지합니다.";
 
 "ui.settings_reset_category_hint" = "이 카테고리의 설정만 기본값으로 되돌립니다. 프로젝트와 저장된 자료는 유지합니다.";
+
+"editor.compound_ux.multicam_select_two_four" = "연속 영상 2~4개를 선택하세요.";
+
+"editor.compound_ux.multicam_same_source" = "같은 원본의 분할 클립은 멀티캠으로 만들 수 없습니다. 서로 다른 카메라 영상을 선택하세요.";
+
+"editor.compound_ux.multicam_unedited_sources" = "편집되지 않은 일반 동영상만 멀티캠으로 만들 수 있습니다.";
+
+"editor.compound_ux.multicam_checking" = "원본 정보 확인 중";
+
+"editor.compound_ux.multicam_no_audio" = "모든 영상에 원본 오디오가 있어야 합니다.";
+
+"editor.compound_ux.multicam_short_audio" = "공통 소리 분석에는 각 영상에 최소 약 2초 이상의 오디오가 필요합니다.";
+
+"editor.compound_ux.multicam_no_timecode" = "내장 타임코드가 없는 영상이 있습니다.";
+
+"editor.compound_ux.multicam_timecode_mismatch" = "타임코드의 프레임 기준이 일치하지 않습니다.";
+
+"editor.compound_ux.multicam_no_overlap" = "공통 촬영 구간이 부족하거나 정렬 범위를 벗어납니다.";
+
+"editor.compound_ux.multicam_apply_failed" = "저장하지 못했습니다. 프로젝트 상태를 확인하고 다시 시도하세요.";
+
+"editor.compound_ux.multicam_purpose" = "같은 장면을 여러 카메라로 촬영한 영상을 동기화합니다. 영상은 공통 구간으로 짧아지며 후속 타임라인도 조정됩니다.";
+
+"editor.compound_ux.multicam_analyze" = "동기화 분석 시작";
+
+"editor.compound_ux.multicam_no_reference" = "기준 음성 없음";
+
+"editor.compound_ux.multicam_review" = "재생하며 정렬 결과와 길이를 확인한 후 체크 버튼으로 확정하세요.";
+
+"editor.compound_ux.multicam_audio_hint" = "공통으로 녹음된 소리를 찾아 정렬합니다.";
+
+"editor.compound_ux.multicam_manual_hint" = "영상과 파형을 확인하며 직접 정렬합니다.";
+
+"editor.compound_ux.multicam_read_failed" = "원본 영상 정보를 읽거나 미리보기를 준비하지 못했습니다.";
+
+"editor.compound_ux.multicam_audio_mismatch" = "일치하는 소리를 찾지 못했습니다. 같은 장면인지 확인하거나 수동 동기화를 이용하세요.";
+
+"editor.compound_ux.compound_audio" = "병합 오디오";
+
+"editor.compound_ux.compound_more_scope" = "원본별 고급 편집 · 적용할 내부 클립을 선택하세요.";
+
+"editor.compound_ux.compound_audio_detach_hint" = "병합 오디오의 현재 믹스를 한 파일로 분리합니다. 이후 영상과 독립적으로 음성 변조·소음 제거·페이드 등을 편집할 수 있습니다. 원본은 유지됩니다.";
+
+"editor.compound_ux.compound_audio_reconnect_hint" = "분리한 오디오를 프로젝트에서 제거하고 각 영상의 기존 연결 오디오를 복원합니다. 분리한 오디오에 적용한 편집은 해제됩니다.";

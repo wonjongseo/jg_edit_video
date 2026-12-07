@@ -2990,7 +2990,7 @@
 "editor.p1.frame_interpolation" = "Interpolación de fotogramas";
 "editor.p1.frame_blend" = "Mezcla de fotogramas (SDR/HLG/PQ)";
 "editor.p1.blend_unsupported" = "Elija vídeo SDR, HLG o PQ compatible y una frecuencia superior a la original.";
-"editor.p1.multicam" = "Crear multicámara";
+"editor.p1.multicam" = "Edición multicámara";
 "editor.p1.multicam_description" = "Sincroniza 2–4 vídeos seleccionados en un intervalo común. La línea de tiempo se acortará.";
 "editor.p1.sync_audio" = "Sincronización automática de audio";
 "editor.p1.sync_manual" = "Sincronizar al inicio del recorte actual";
@@ -3129,3 +3129,47 @@
 "ui.settings_cursor_select_hint" = "Selecciona el clip principal al mover el cursor o pausar. Mantiene la selección durante la edición detallada o al seleccionar otra capa.";
 
 "ui.settings_reset_category_hint" = "Solo restablece los ajustes de esta categoría. Se conservan los proyectos y el contenido guardado.";
+
+"editor.compound_ux.multicam_select_two_four" = "Selecciona 2–4 vídeos contiguos.";
+
+"editor.compound_ux.multicam_same_source" = "Los clips divididos de una misma fuente no forman una multicámara. Selecciona cámaras diferentes.";
+
+"editor.compound_ux.multicam_unedited_sources" = "Solo los vídeos normales sin editar pueden formar una multicámara.";
+
+"editor.compound_ux.multicam_checking" = "Comprobando fuentes";
+
+"editor.compound_ux.multicam_no_audio" = "Todos los vídeos requieren audio original.";
+
+"editor.compound_ux.multicam_short_audio" = "La coincidencia requiere unos dos segundos de audio por vídeo.";
+
+"editor.compound_ux.multicam_no_timecode" = "Uno o más vídeos no tienen código de tiempo integrado.";
+
+"editor.compound_ux.multicam_timecode_mismatch" = "Los estándares de fotogramas del código de tiempo no coinciden.";
+
+"editor.compound_ux.multicam_no_overlap" = "Solapamiento insuficiente o alineación fuera del rango.";
+
+"editor.compound_ux.multicam_apply_failed" = "No se guardó. Comprueba el proyecto e inténtalo de nuevo.";
+
+"editor.compound_ux.multicam_purpose" = "Sincroniza cámaras de la misma escena. La duración se reduce al intervalo común y se ajusta la línea de tiempo posterior.";
+
+"editor.compound_ux.multicam_analyze" = "Analizar sincronización";
+
+"editor.compound_ux.multicam_no_reference" = "Sin audio de referencia";
+
+"editor.compound_ux.multicam_review" = "Reproduce y comprueba la alineación y duración antes de confirmar.";
+
+"editor.compound_ux.multicam_audio_hint" = "Alinea según el sonido común grabado.";
+
+"editor.compound_ux.multicam_manual_hint" = "Ajusta con vídeo y formas de onda.";
+
+"editor.compound_ux.multicam_read_failed" = "No se pudieron leer las fuentes o preparar la vista previa.";
+
+"editor.compound_ux.multicam_audio_mismatch" = "No se encontró audio coincidente fiable. Comprueba la escena o sincroniza manualmente.";
+
+"editor.compound_ux.compound_audio" = "Audio combinado";
+
+"editor.compound_ux.compound_more_scope" = "Edición por fuente · elige el clip interno.";
+
+"editor.compound_ux.compound_audio_detach_hint" = "Separa la mezcla actual en un archivo. Podrás editar el tono, el ruido y los fundidos independientemente del vídeo. Se conservan los originales.";
+
+"editor.compound_ux.compound_audio_reconnect_hint" = "Elimina el audio separado del proyecto y restaura el audio vinculado de cada vídeo. Se descartan las ediciones del audio separado.";
