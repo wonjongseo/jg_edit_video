@@ -874,7 +874,7 @@
 "ui.edit_custom_bezier" = "Eigene Bézierkurve bearbeiten";
 "ui.edit_freely_without_a_preset_style" = "Frei ohne Stilvorlage bearbeiten";
 "ui.edit_keyframes_after_saving" = "Keyframes nach dem Speichern bearbeiten";
-"ui.edit_keys" = "Keys bearbeiten";
+"ui.edit_keys" = "Keyframes bearbeiten";
 "ui.edit_mask" = "Maske bearbeiten";
 "ui.edit_more" = " Bearbeiten · mehr";
 "ui.edit_music" = "Musik bearbeiten";
@@ -3203,3 +3203,18 @@
 "editor.mosaic.target_limit" = "Bis zu 8 manuelle Motive. Am Ende ein früheres Bild wählen.";
 "editor.mosaic.review_play" = "Bilder prüfen (stumm)";
 "editor.mosaic.interpolation_hint" = "Erzeugt Zwischenbilder für flüssigere Bewegung. Schnelle Bewegungen können Artefakte verursachen.";
+"ui.collapse_track_controls" = "Spursteuerung einklappen";
+"ui.expand_track_controls" = "Spursteuerung ausklappen";
+"ui.hide_track_content" = "Alle Spurinhalte ausblenden";
+"ui.lock_track" = "Ganze Spur sperren";
+"ui.mixed_track_state" = "Teilweise angewendet";
+"ui.mute_track" = "Ganze Spur stummschalten";
+"ui.preview_settings" = "Vorschaueinstellungen";
+"ui.show_track_content" = "Alle Spurinhalte anzeigen";
+"ui.timeline_display_settings" = "Zeitleistenanzeige";
+"ui.timeline_group_display" = "Gruppenanzeige der Zeitleiste";
+"ui.timeline_track_height" = "Spurhöhe";
+"ui.timeline_zoom_controls" = "Zeitleistenzoom";
+"ui.track_controls" = "Spursteuerung";
+"ui.unlock_track" = "Ganze Spur entsperren";
+"ui.unmute_track" = "Stummschaltung der ganzen Spur aufheben";

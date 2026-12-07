@@ -22,7 +22,13 @@ extension EditorView {
     }
 
     func laneHeight(_ lane: StudioLane) -> CGFloat {
-        isAudioLane(lane.id) ? (audioLaneHeights[lane.id] ?? timelineDensity).points : trackLaneHeight
+        if isAudioLane(lane.id) { return (audioLaneHeights[lane.id] ?? timelineDensity).points }
+        guard timelineHeaderActualWidth >= TimelineTrackHeaderLayout.expandedWidth else { return trackLaneHeight }
+        switch timelineDensity {
+        case .compact: return 44
+        case .standard: return 52
+        case .expanded: return max(44, trackLaneHeight)
+        }
     }
 
     func setAudioLaneHeight(_ value: TimelineAudioLaneHeight, lane: StudioLane) {
@@ -373,6 +379,7 @@ extension EditorView {
     }
 
     func updateTimelineViewport(_ frame: CGRect, labelWidth: CGFloat) {
+        if timelineHeaderActualWidth != labelWidth { timelineHeaderActualWidth = labelWidth }
         let value = CGRect(x: frame.minX + labelWidth, y: frame.minY, width: max(0, frame.width - labelWidth), height: frame.height)
         if timelineViewportFrame != value {
             let widthChanged = abs(timelineViewportFrame.width - value.width) > 0.5
@@ -429,19 +436,6 @@ extension EditorView {
     var timelineManager: some View {
         NavigationStack {
             List {
-                Section(AppString.showGroups.localized) {
-                    ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
-                        let count = studioLanes.filter { timelineGroup($0) == group }.count
-                        Toggle(AppString.valueValue_a2eaf3.format( group.titleKey.localized, String(count)), isOn: Binding(
-                            get: { !timelineCollapsedGroups.contains(group) },
-                            set: { visible in
-                                if visible { timelineCollapsedGroups.remove(group) }
-                                else { timelineCollapsedGroups.insert(group) }
-                            }))
-                    }
-                    Text(AppString.collapsedGroupsAreHiddenOnlyOnTheTimelineCompositionAndExpor_787b70.localized)
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
                 Section(AppString.track.localized) {
                     HStack {
                         Label(timelineTrackName("main", fallback: AppString.mainVideo.localized), systemImage: "film.fill")
@@ -450,14 +444,29 @@ extension EditorView {
                             .buttonStyle(.borderless).accessibilityLabel(AppString.renameMainVideo.localized)
                     }
                     ForEach(Array(project.clips.enumerated()), id: \.element.id) { index, clip in
-                        HStack {
-                            Text(AppString.videoValueValue.format( Int64(index + 1), clip.duration.timeLabel)).font(.caption)
-                            Spacer()
-                            Button { duplicateClip(clip) } label: { Image(systemName: "plus.square.on.square") }
-                                .accessibilityLabel(AppString.duplicateMainClip.localized)
-                            Button(role: .destructive) { removeClip(clip) } label: { Image(systemName: "trash") }
-                                .disabled(project.clips.count <= 1).accessibilityLabel(AppString.deleteMainClip.localized)
-                        }.buttonStyle(.borderless)
+                        if compoundInternalGroup == nil, let group = clip.compoundGroupID {
+                            if project.compoundMembers(for: group).first?.id == clip.id {
+                                HStack {
+                                    Text(AppString.p1Compound.localized).font(.caption)
+                                    Spacer()
+                                    Button { duplicateCompound(group) } label: { Image(systemName: "plus.square.on.square") }
+                                        .accessibilityLabel(AppString.duplicateMainClip.localized)
+                                    Button(role: .destructive) { deleteCompound(group) } label: { Image(systemName: "trash") }
+                                        .disabled(project.clips.count <= project.compoundMembers(for: group).count ||
+                                            project.compoundMembers(for: group).contains { $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true })
+                                        .accessibilityLabel(AppString.deleteMainClip.localized)
+                                }.buttonStyle(.borderless)
+                            }
+                        } else if compoundInternalGroup == nil || clip.compoundGroupID == compoundInternalGroup {
+                            HStack {
+                                Text(AppString.videoValueValue.format(Int64(index + 1), clip.duration.timeLabel)).font(.caption)
+                                Spacer()
+                                Button { duplicateClip(clip) } label: { Image(systemName: "plus.square.on.square") }
+                                    .accessibilityLabel(AppString.duplicateMainClip.localized)
+                                Button(role: .destructive) { removeClip(clip) } label: { Image(systemName: "trash") }
+                                    .disabled(project.clips.count <= 1).accessibilityLabel(AppString.deleteMainClip.localized)
+                            }.buttonStyle(.borderless)
+                        }
                     }
                     let lanes = studioLanes
                     ForEach(Array(lanes.enumerated()), id: \.element.id) { index, lane in
@@ -473,6 +482,9 @@ extension EditorView {
                                 Button { renameTimelineTrack(lane.id.storageID, fallback: lane.title) } label: { Image(systemName: "pencil") }
                                     .accessibilityLabel(AppString.renameTrack.localized)
                             }.buttonStyle(.borderless)
+                            if lane.clips.count > 1 {
+                                Menu(AppString.trackControls.localized) { managedLaneStateMenu(lane) }
+                            }
                             ForEach(lane.clips) { clip in
                                 timelineManagerClip(clip, showTitle: lane.clips.count > 1)
                             }
@@ -505,66 +517,113 @@ extension EditorView {
 
     @ViewBuilder
     func timelineManagerClip(_ row: StudioTrack, showTitle: Bool) -> some View {
+        let state = managedTrackState([row.id])
         HStack(spacing: 12) {
             if showTitle { Text(verbatim: row.title).font(.caption).lineLimit(1) }
             Spacer(minLength: 0)
-            if row.id != .music {
+            if state.count > 0 {
                 Button { toggleManagedTrackLock(row.id) } label: {
-                    Image(systemName: isTrackLocked(row.id) ? "lock.fill" : "lock.open")
-                }.accessibilityLabel(isTrackLocked(row.id) ? AppString.unlock.localized : AppString.lock.localized)
+                    Image(systemName: state.allLocked ? "lock.fill" : "lock.open")
+                        .foregroundStyle(state.lockedCount > 0 ? AppTheme.accent : AppTheme.primaryText)
+                }.accessibilityLabel(state.allLocked ? AppString.unlock.localized : AppString.lock.localized)
+                    .accessibilityValue(trackStateValue(active: state.lockedCount, total: state.count))
                 Button { toggleManagedTrackVisibility(row.id) } label: {
                     Image(systemName: isAudioLane(row.id)
-                          ? (isTrackHidden(row.id) ? "speaker.slash" : "speaker.wave.2")
-                          : (isTrackHidden(row.id) ? "eye.slash" : "eye"))
-                }.disabled(isTrackLocked(row.id)).accessibilityLabel(isAudioLane(row.id) ? AppString.toggleMute.localized : AppString.toggleVisibility.localized)
+                          ? (state.allHidden ? "speaker.slash" : "speaker.wave.2")
+                          : (state.allHidden ? "eye.slash" : "eye"))
+                        .foregroundStyle(state.hiddenCount > 0 ? AppTheme.accent : AppTheme.primaryText)
+                }.disabled(!state.canChangeVisibility)
+                    .accessibilityLabel(isAudioLane(row.id) ? AppString.toggleMute.localized : AppString.toggleVisibility.localized)
+                    .accessibilityValue(trackStateValue(active: state.hiddenCount, total: state.count))
                 if !isLinkedOriginalTrack(row.id) {
                     Button { duplicateManagedTrack(row.id) } label: { Image(systemName: "plus.square.on.square") }
-                        .disabled(isTrackLocked(row.id)).accessibilityLabel(AppString.duplicateClip.localized)
+                        .disabled(state.lockedCount > 0).accessibilityLabel(AppString.duplicateClip.localized)
                     Button(role: .destructive) { deleteManagedTrack(row.id) } label: { Image(systemName: "trash") }
-                        .disabled(isTrackLocked(row.id)).accessibilityLabel(AppString.deleteClip.localized)
+                        .disabled(state.lockedCount > 0).accessibilityLabel(AppString.deleteClip.localized)
                 }
-            } else {
+            } else if row.id == .music {
                 Button(role: .destructive) {
-                    pushUndo()
-                    project.musicFile = nil
-                    project.musicStart = nil
-                    if selectedTrack == .music { selectedTrack = nil }
-                    persist(); refreshPreview()
+                    var next = project
+                    next.musicFile = nil; next.musicStart = nil
+                    if commitEditorChange(next) {
+                        if selectedTrack == .music { clearTimelineSelection() }
+                        refreshPreview()
+                    }
                 } label: { Image(systemName: "trash") }
                     .accessibilityLabel(AppString.removeBackgroundMusic.localized)
             }
         }.buttonStyle(.borderless)
     }
 
-    func toggleManagedTrackLock(_ id: TrackKind) {
-        switch id {
-        case .overlay(let id):
-            guard let i = project.canvasOverlays.firstIndex(where: { $0.id == id }) else { return }
-            var items = project.canvasOverlays
-            items[i].locked = items[i].locked != true
-            pushUndo(); project.overlays = items; persist()
-        case .pip(let id):
-            guard let i = project.videoLayers?.firstIndex(where: { $0.id == id }) else { return }
-            let locked = project.videoLayers?[i].locked == true
-            pushUndo(); project.videoLayers?[i].locked = !locked; persist()
-        case .cue(let id): updateAudioCue(id, allowLocked: true, refresh: false) { $0.locked = $0.locked != true }
-        case .music: break
+    func managedTrackTargets(_ ids: [TrackKind]) -> [TimelineManagedTrackTarget] {
+        ensureTimelineReadCache()
+        return ids.compactMap { id in
+            switch id {
+            case .overlay(let id): return .overlay(id)
+            case .pip(let id): return .pip(id)
+            case .cue(let id): return timelineReadCache.compoundAudioRows[id] == nil ? .cue(id) : .compoundAudio(id)
+            case .music: return nil
+            }
         }
     }
 
+    func managedTrackState(_ ids: [TrackKind]) -> TimelineManagedTrackState {
+        var locked = 0, hidden = 0, count = 0
+        for target in managedTrackTargets(ids) {
+            switch target {
+            case .compoundAudio(let group):
+                // 접힌 병합 그룹의 모든 연결 소리를 함께 읽습니다(별도 분리 음원 제외).
+                if let state = timelineReadCache.compoundAudioStates[group] {
+                    count += state.count; locked += state.lockedCount; hidden += state.hiddenCount
+                }
+            case .overlay(let id):
+                count += 1
+                if isTrackLocked(.overlay(id)) { locked += 1 }
+                if isTrackHidden(.overlay(id)) { hidden += 1 }
+            case .pip(let id):
+                count += 1
+                if isTrackLocked(.pip(id)) { locked += 1 }
+                if isTrackHidden(.pip(id)) { hidden += 1 }
+            case .cue(let id):
+                count += 1
+                if isTrackLocked(.cue(id)) { locked += 1 }
+                if isTrackHidden(.cue(id)) { hidden += 1 }
+            }
+        }
+        return TimelineManagedTrackState(count: count, lockedCount: locked, hiddenCount: hidden)
+    }
+
+    func changeManagedTrackState(_ ids: [TrackKind], property: TimelineManagedTrackProperty, enabled: Bool) {
+        guard !timelineHeaderInteractionBlocked,
+              let next = project.applyingTimelineTrackState(managedTrackTargets(ids), property: property, enabled: enabled) else { return }
+        pausePlayback()
+        if commitEditorChange(next), property == .hidden { refreshPreview() }
+    }
+
+    func toggleManagedTrackLock(_ id: TrackKind) {
+        changeManagedTrackState([id], property: .locked, enabled: !managedTrackState([id]).allLocked)
+    }
+
     func toggleManagedTrackVisibility(_ id: TrackKind) {
-        guard !isTrackLocked(id) else { return }
-        switch id {
-        case .overlay(let id):
-            guard let i = project.canvasOverlays.firstIndex(where: { $0.id == id }) else { return }
-            var items = project.canvasOverlays
-            items[i].hidden = items[i].hidden != true
-            pushUndo(); project.overlays = items; persist(); refreshPreview()
-        case .pip(let id):
-            guard let layer = project.videoLayers?.first(where: { $0.id == id }) else { return }
-            editLayer(layer) { $0.hidden = $0.hidden != true }
-        case .cue(let id): updateAudioCue(id) { $0.muted = $0.muted != true }
-        case .music: break
+        changeManagedTrackState([id], property: .hidden, enabled: !managedTrackState([id]).allHidden)
+    }
+
+    @ViewBuilder
+    func managedLaneStateMenu(_ row: StudioLane) -> some View {
+        let ids = row.clips.map(\.id)
+        let state = managedTrackState(ids)
+        if state.count > 0 {
+            Section(AppString.trackControls.localized) {
+                Button { changeManagedTrackState(ids, property: .locked, enabled: !state.allLocked) } label: {
+                    Label(state.allLocked ? AppString.unlockTrack.localized : AppString.lockTrack.localized,
+                          systemImage: state.allLocked ? "lock.open" : "lock")
+                }
+                Button { changeManagedTrackState(ids, property: .hidden, enabled: !state.allHidden) } label: {
+                    Label(isAudioLane(row.id) ? (state.allHidden ? AppString.unmuteTrack.localized : AppString.muteTrack.localized) :
+                              (state.allHidden ? AppString.showTrackContent.localized : AppString.hideTrackContent.localized),
+                          systemImage: isAudioLane(row.id) ? "speaker.wave.2" : "eye")
+                }.disabled(!state.canChangeVisibility)
+            }
         }
     }
 
@@ -1216,5 +1275,23 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     }
     static func dismantleUIView(_ uiView: Probe, coordinator: Coordinator) {
         uiView.onAttach = nil; coordinator.detach()
+    }
+}
+
+// 가용 창 폭으로 결정합니다. 사용자가 접은 상태를 회전/분할 창에서 임의로 초기화하지 않습니다.
+struct TimelineTrackHeaderLayout: Equatable {
+    static let expandedWidth: CGFloat = 176
+    static let expandedMinimumViewport: CGFloat = 144
+    let expanded: Bool
+    let width: CGFloat
+
+    init(available: CGFloat, compact: Bool, preference: Bool?) {
+        let safe = available.isFinite ? max(0, available) : 0
+        expanded = safe >= Self.expandedWidth + Self.expandedMinimumViewport && (preference ?? (safe >= 680))
+        width = expanded ? (safe >= 680 ? 220 : Self.expandedWidth) : min(compact ? 78 : 94, max(0, safe - 1))
+    }
+
+    static func selectionWidth(headerWidth: CGFloat) -> CGFloat {
+        headerWidth >= expandedWidth ? headerWidth - 132 : max(0, headerWidth - 28)
     }
 }

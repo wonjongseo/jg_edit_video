@@ -874,7 +874,7 @@
 "ui.edit_custom_bezier" = "Modifier Bézier personnalisée";
 "ui.edit_freely_without_a_preset_style" = "Montez librement sans style prédéfini";
 "ui.edit_keyframes_after_saving" = "Modifier les images clés après l’enregistrement";
-"ui.edit_keys" = "Modifier les clés";
+"ui.edit_keys" = "Éditer les images clés";
 "ui.edit_mask" = "Modifier le masque";
 "ui.edit_more" = " Modifier · plus";
 "ui.edit_music" = "Modifier la musique";
@@ -3203,3 +3203,18 @@
 "editor.mosaic.target_limit" = "Jusqu’à 8 sujets manuels. Vers la fin, choisissez une image précédente.";
 "editor.mosaic.review_play" = "Vérifier les images (sans son)";
 "editor.mosaic.interpolation_hint" = "Génère des images intermédiaires pour fluidifier le mouvement. Des mouvements rapides peuvent créer des artefacts.";
+"ui.collapse_track_controls" = "Réduire les commandes de piste";
+"ui.expand_track_controls" = "Développer les commandes de piste";
+"ui.hide_track_content" = "Masquer tout le contenu de la piste";
+"ui.lock_track" = "Verrouiller toute la piste";
+"ui.mixed_track_state" = "Partiellement appliqué";
+"ui.mute_track" = "Couper le son de toute la piste";
+"ui.preview_settings" = "Réglages de l’aperçu";
+"ui.show_track_content" = "Afficher tout le contenu de la piste";
+"ui.timeline_display_settings" = "Affichage de la timeline";
+"ui.timeline_group_display" = "Affichage des groupes de la timeline";
+"ui.timeline_track_height" = "Hauteur de piste";
+"ui.timeline_zoom_controls" = "Zoom de la timeline";
+"ui.track_controls" = "Commandes de piste";
+"ui.unlock_track" = "Déverrouiller toute la piste";
+"ui.unmute_track" = "Rétablir le son de toute la piste";

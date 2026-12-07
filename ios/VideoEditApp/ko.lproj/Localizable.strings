@@ -874,7 +874,7 @@
 "ui.edit_custom_bezier" = "사용자 지정 베지어 편집";
 "ui.edit_freely_without_a_preset_style" = "별도 스타일 없이 자유롭게 편집";
 "ui.edit_keyframes_after_saving" = "저장 후 키프레임 편집";
-"ui.edit_keys" = "키 편집";
+"ui.edit_keys" = "키프레임 편집";
 "ui.edit_mask" = "마스크 편집";
 "ui.edit_more" = " 편집 · 더보기";
 "ui.edit_music" = "음악 편집";
@@ -3203,3 +3203,18 @@
 "editor.mosaic.target_limit" = "직접 지정은 최대 8개입니다. 영상 끝에서는 앞쪽 프레임을 선택하세요.";
 "editor.mosaic.review_play" = "프레임 검토 재생 (무음)";
 "editor.mosaic.interpolation_hint" = "중간 프레임을 생성하여 움직임을 부드럽게 만듭니다. 빠른 움직임에서는 왜곡이 생길 수 있습니다.";
+"ui.collapse_track_controls" = "트랙 제어 접기";
+"ui.expand_track_controls" = "트랙 제어 펼치기";
+"ui.hide_track_content" = "트랙 전체 콘텐츠 숨기기";
+"ui.lock_track" = "트랙 전체 잠그기";
+"ui.mixed_track_state" = "일부 적용됨";
+"ui.mute_track" = "트랙 전체 음소거";
+"ui.preview_settings" = "미리보기 설정";
+"ui.show_track_content" = "트랙 전체 콘텐츠 표시";
+"ui.timeline_display_settings" = "타임라인 표시 설정";
+"ui.timeline_group_display" = "타임라인 그룹 표시";
+"ui.timeline_track_height" = "트랙 높이";
+"ui.timeline_zoom_controls" = "타임라인 확대·축소";
+"ui.track_controls" = "트랙 제어";
+"ui.unlock_track" = "트랙 전체 잠금 해제";
+"ui.unmute_track" = "트랙 전체 음소거 해제";

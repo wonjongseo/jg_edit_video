@@ -173,6 +173,7 @@ extension EditorView {
         // 실제 cue, 원본 파일, 믹스 및 ID는 변경하지 않습니다.
         cache.compoundAudioRows = [:]
         cache.compoundAudioLeaders = [:]
+        cache.compoundAudioStates = [:]
         if let internalGroup = compoundInternalGroup {
             let members = Set(project.compoundMembers(for: internalGroup).map(\.id))
             rows = rows.filter { row in
@@ -197,6 +198,10 @@ extension EditorView {
                 guard let members = grouped[group], let first = members.first, let last = members.last,
                       !children.isEmpty else { continue }
                 cache.compoundAudioLeaders[group] = first.id
+                let linked = members.map(\.clip).filter { $0.originalAudioDetached != true && !$0.isStillImage }
+                cache.compoundAudioStates[group] = TimelineManagedTrackState(count: linked.count,
+                    lockedCount: linked.filter { $0.originalAudioSettings?.locked == true }.count,
+                    hiddenCount: linked.filter { $0.compoundAudioMuted == true || $0.originalAudioSettings?.muted == true }.count)
                 displayed.append(StudioTrack(id: .cue(group), title: AppString.compoundAudio.localized,
                     icon: "link", color: AppTheme.audio, start: first.start,
                     end: last.start + last.clip.duration, editableEdges: false, laneID: .cue(project.id)))
@@ -403,7 +408,8 @@ extension EditorView {
         AnyView(
             GeometryReader { proxy in
                 let rulerHeight: CGFloat = compact || streamlined ? EditorAdaptiveLayout.compactTimelineRulerHeight : 26
-                let labelWidth: CGFloat = compact ? 78 : 94
+                let header = TimelineTrackHeaderLayout(available: proxy.size.width, compact: compact, preference: timelineHeaderExpandedPreference)
+                let labelWidth = header.width
                 let width = max(1, proxy.size.width - labelWidth)
                 let zoom = (timelineHeldClip != nil || timelinePanTrim != nil) ? timelineZoom :
                     TimelineZoomLayout.resolvedZoom(duration: timelineScopeDuration, width: width,
@@ -412,7 +418,7 @@ extension EditorView {
                 let center = timelineRenderCenter(width: width, pps: pps)
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).frame(width: labelWidth)
+                        timelineHeaderOptions(header: header, available: proxy.size.width).frame(width: labelWidth)
                         studioRuler(width: width, pps: pps)
                     }.frame(height: rulerHeight)
                     ZStack(alignment: .topLeading) {
@@ -423,6 +429,9 @@ extension EditorView {
                                     .onAppear { updateTimelineViewport(geometry.frame(in: .global), labelWidth: labelWidth) }
                                     .onChange(of: geometry.frame(in: .global)) { _, frame in
                                         updateTimelineViewport(frame, labelWidth: labelWidth)
+                                    }
+                                    .onChange(of: labelWidth) { _, next in
+                                        updateTimelineViewport(geometry.frame(in: .global), labelWidth: next)
                                     }
                             })
                         let cursorWidth: CGFloat = timelineKeyframeSnap.latched == nil ? 2 : 4
@@ -722,19 +731,62 @@ extension EditorView {
         if hadMainTrim, !previewLoading { seekPreview(immediateStill: true) }
     }
 
-    var timelineSettingsMenu: some View {
-        Menu {
-            Section(AppString.tracksValueValue.format( String(describing: visibleStudioLanes.count + 1), String(describing: studioLanes.count + 1))) {
-                Button { pausePlayback(); showTimelineManager = true } label: {
-                    Label(AppString.manageTracks.localized, systemImage: "list.bullet")
-                }
+    @ViewBuilder
+    func timelineZoomActions() -> some View {
+        Button { zoomTimeline(by: 1 / 1.5) } label: { Label(AppString.zoomOut_69d1c5.localized, systemImage: "minus.magnifyingglass") }
+        Button { zoomTimeline(by: 1.5) } label: { Label(AppString.zoomIn_11c2e8.localized, systemImage: "plus.magnifyingglass") }
+        Button { zoomTimeline(by: 1, fit: true) } label: { Label(AppString.fitTimeline.localized, systemImage: "arrow.left.and.right") }
+    }
+
+    @inline(never)
+    func timelineHeaderOptions(header: TimelineTrackHeaderLayout, available: CGFloat) -> AnyView {
+        AnyView(Menu {
+            Button { timelineHeaderExpandedPreference = !header.expanded } label: {
+                Label(header.expanded ? AppString.collapseTrackControls.localized : AppString.expandTrackControls.localized,
+                      systemImage: header.expanded ? "sidebar.left" : "sidebar.right")
+            }.disabled(available < TimelineTrackHeaderLayout.expandedWidth + TimelineTrackHeaderLayout.expandedMinimumViewport || timelineHeaderInteractionBlocked)
+            Button { pausePlayback(); showTimelineManager = true } label: {
+                Label(AppString.manageTracks.localized, systemImage: "list.bullet")
+            }.disabled(timelineHeaderInteractionBlocked)
+        } label: {
+            Image(systemName: header.expanded ? "sidebar.left" : "sidebar.right")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(AppString.trackControls.localized)
+            .accessibilityValue(header.expanded ? AppString.on.localized : AppString.off.localized)
+            .accessibilityIdentifier("editor.timeline.trackControls"))
+    }
+
+    @inline(never)
+    var timelineZoomMenu: AnyView {
+        AnyView(Menu { timelineZoomActions() } label: {
+            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(AppString.timelineZoomControls.localized)
+            .accessibilityIdentifier("editor.timeline.zoom"))
+    }
+
+    @inline(never)
+    func timelineSettingsMenu(showZoom: Bool) -> AnyView {
+        AnyView(Menu {
+            Section(AppString.timelineDisplaySettings.localized) {
                 Button { toggleTimelineFocus() } label: {
                     Label(timelineFocused ? AppString.defaultView.localized : AppString.zoomInTimeline.localized, systemImage: "arrow.up.left.and.arrow.down.right")
                 }
-                ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
-                    Button { setTimelineDensity(value) } label: {
-                        Label(FrameLocalization.text(value.title), systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
+                Menu(AppString.timelineTrackHeight.localized) {
+                    ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
+                        Button { setTimelineDensity(value) } label: {
+                            Label(FrameLocalization.text(value.title), systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
+                        }
                     }
+                }
+                Menu(AppString.timelineGroupDisplay.localized) {
+                    ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
+                        Button { toggleTimelineGroup(group) } label: {
+                            Label(group.titleKey.localized, systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
+                        }
+                    }
+                    Text(AppString.collapsedGroupsAreHiddenOnlyOnTheTimelineCompositionAndExpor_787b70.localized)
                 }
             }
             Section(AppString.timeAxis.localized) {
@@ -746,22 +798,18 @@ extension EditorView {
                         Text(FrameLocalization.text(strength.title)).tag(strength)
                     }
                 }.disabled(!keyframeSnapEnabled)
-                Text(AppString.currentValueTotalValue_c7d7d4.format( playhead.timeLabel, editorDuration.timeLabel))
-                Button { zoomTimeline(by: 1 / 1.5) } label: { Label(AppString.zoomOut_69d1c5.localized, systemImage: "minus.magnifyingglass") }
-                Button { zoomTimeline(by: 1.5) } label: { Label(AppString.zoomIn_11c2e8.localized, systemImage: "plus.magnifyingglass") }
-                Button { zoomTimeline(by: 1, fit: true) } label: { Label(AppString.fitTimeline.localized, systemImage: "arrow.left.and.right") }
+                Text(AppString.currentValueTotalValue_c7d7d4.format(playhead.timeLabel, editorDuration.timeLabel))
+                if showZoom { timelineZoomActions() }
             }
-            Section(AppString.showGroups.localized) {
-                ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
-                    Button { toggleTimelineGroup(group) } label: {
-                        Label(group.titleKey.localized, systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
-                    }
-                }
+            Section(AppString.trackControls.localized) {
+                Button { timelineHeaderExpandedPreference = timelineHeaderActualWidth < TimelineTrackHeaderLayout.expandedWidth } label: {
+                    Label(timelineHeaderActualWidth >= TimelineTrackHeaderLayout.expandedWidth ? AppString.collapseTrackControls.localized : AppString.expandTrackControls.localized, systemImage: "sidebar.left")
+                }.disabled(timelineHeaderInteractionBlocked || timelineViewportFrame.width + timelineHeaderActualWidth < TimelineTrackHeaderLayout.expandedWidth + TimelineTrackHeaderLayout.expandedMinimumViewport)
             }
         } label: {
             Image(systemName: "slider.horizontal.3").font(.system(size: 15, weight: .semibold))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(AppString.timelineAndTrackSettings.localized)
+        }.buttonStyle(.plain).accessibilityLabel(AppString.timelineAndTrackSettings.localized))
     }
 
     // 실제 반환 타입과 호출 스택을 모두 제한합니다. LazyVStack의 ID/레이아웃,
@@ -1104,8 +1152,8 @@ extension EditorView {
         let height = laneHeight(row)
         return VStack(spacing: 0) {
             trackOrderButton(row, index: index, count: count, width: width,
-                             height: isAudioLane(row.id) ? height - 25 : height)
-            if isAudioLane(row.id) {
+                             height: isAudioLane(row.id) && width < TimelineTrackHeaderLayout.expandedWidth ? height - 25 : height)
+            if isAudioLane(row.id) && width < TimelineTrackHeaderLayout.expandedWidth {
                 let value = audioLaneHeights[row.id] ?? timelineDensity
                 Button {
                     setAudioLaneHeight(value.next, lane: row)
@@ -1137,39 +1185,91 @@ extension EditorView {
             .background(AppTheme.background.opacity(0.55))
     }
 
-    func trackOrderButton(_ row: StudioLane, index: Int, count: Int, width: CGFloat, height: CGFloat) -> some View {
-        let locked = row.clips.contains { isTrackLocked($0.id) }
-        let hidden = row.clips.contains { isTrackHidden($0.id) }
-        return HStack(spacing: 0) {
+    @inline(never)
+    func trackOrderButton(_ row: StudioLane, index: Int, count: Int, width: CGFloat, height: CGFloat) -> AnyView {
+        let expanded = width >= TimelineTrackHeaderLayout.expandedWidth
+        let state = managedTrackState(row.clips.map(\.id))
+        let name = timelineTrackName(row.id.storageID, fallback: row.title)
+        return AnyView(HStack(spacing: 0) {
             Button { selectLane(row) } label: {
                 VStack(spacing: 2) {
                     HStack(spacing: 3) {
                         Image(systemName: row.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(row.color)
-                        if locked { Image(systemName: "lock.fill").font(.system(size: 9)) }
-                        if hidden { Image(systemName: isAudioLane(row.id) ? "speaker.slash" : "eye.slash").font(.system(size: 9)) }
-                        if count > 1 { Image(systemName: "line.3.horizontal").font(.system(size: 10)) }
+                        if !expanded {
+                            if state.lockedCount > 0 { Image(systemName: "lock.fill").font(.system(size: 9)) }
+                            if state.hiddenCount > 0 { Image(systemName: isAudioLane(row.id) ? "speaker.slash" : "eye.slash").font(.system(size: 9)) }
+                            if count > 1 { Image(systemName: "line.3.horizontal").font(.system(size: 10)) }
+                        }
                     }.foregroundStyle(AppTheme.secondaryText)
-                    Text(verbatim: timelineTrackName(row.id.storageID, fallback: row.title))
-                        .font(.system(size: 9, weight: .medium)).lineLimit(1)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                    Text(verbatim: name).font(.system(size: 9, weight: .medium)).lineLimit(1)
+                }.frame(width: TimelineTrackHeaderLayout.selectionWidth(headerWidth: width), height: height)
+                    .contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel(AppString.selectTrackValue.format( row.title))
+                .accessibilityLabel(AppString.selectTrackValue.format(name))
                 .accessibilityHint(AppString.swipeVerticallyToScrollHoldAndMoveToReorder.localized)
+                .accessibilityAction(named: Text(AppString.moveUp.localized)) { if !timelineHeaderInteractionBlocked { moveTrackRow(row.id, to: index - 1) } }
+                .accessibilityAction(named: Text(AppString.moveDown.localized)) { if !timelineHeaderInteractionBlocked { moveTrackRow(row.id, to: index + 1) } }
+            if expanded {
+                if state.count > 0 {
+                    trackHeaderStateButtons(row, state: state, height: height)
+                } else {
+                    Color.clear.frame(width: 88, height: height).accessibilityHidden(true)
+                }
+            }
             Menu {
-                trackHeaderMenu(row, index: index, count: count)
+                trackHeaderMenu(row, index: index, count: count, showState: !expanded)
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
-                    .frame(width: 28, height: height).contentShape(Rectangle())
-            }.accessibilityLabel(AppString.manageValueTrack.format( row.title))
-                .disabled(trackRowGestureActive)
+                    .frame(width: expanded ? 44 : 28, height: height).contentShape(Rectangle())
+            }.accessibilityLabel(AppString.manageValueTrack.format(name))
+                .disabled(timelineHeaderInteractionBlocked)
         }.frame(width: width, height: height)
             .background(AppTheme.background.opacity(0.55))
             .background(GeometryReader { proxy in
                 Color.clear.preference(key: TimelineTrackHeaderFramesKey.self,
                     value: [row.id: proxy.frame(in: .named("timeline.trackContent"))])
-            })
-            .accessibilityAction(named: Text(AppString.moveUp.localized)) { moveTrackRow(row.id, to: index - 1) }
-            .accessibilityAction(named: Text(AppString.moveDown.localized)) { moveTrackRow(row.id, to: index + 1) }
+            }))
+    }
+
+    @inline(never)
+    func trackHeaderStateButtons(_ row: StudioLane, state: TimelineManagedTrackState, height: CGFloat) -> AnyView {
+        let ids = row.clips.map(\.id)
+        let audio = isAudioLane(row.id)
+        let lockLabel = state.allLocked ? AppString.unlockTrack : AppString.lockTrack
+        let visibilityLabel = audio ? (state.allHidden ? AppString.unmuteTrack : AppString.muteTrack)
+                                    : (state.allHidden ? AppString.showTrackContent : AppString.hideTrackContent)
+        return AnyView(HStack(spacing: 0) {
+            Button { changeManagedTrackState(ids, property: .locked, enabled: !state.allLocked) } label: {
+                Image(systemName: state.allLocked ? "lock.fill" : "lock.open")
+                    .foregroundStyle(state.lockedCount > 0 ? AppTheme.accent : AppTheme.secondaryText)
+                    .frame(width: 44, height: height).contentShape(Rectangle())
+            }.accessibilityLabel(lockLabel.localized)
+                .accessibilityValue(trackStateValue(active: state.lockedCount, total: state.count))
+                .accessibilityIdentifier("editor.track.lock.\(row.id.storageID)")
+            Button { changeManagedTrackState(ids, property: .hidden, enabled: !state.allHidden) } label: {
+                Image(systemName: audio ? (state.allHidden ? "speaker.slash" : "speaker.wave.2") : (state.allHidden ? "eye.slash" : "eye"))
+                    .foregroundStyle(state.hiddenCount > 0 ? AppTheme.accent : AppTheme.secondaryText)
+                    .frame(width: 44, height: height).contentShape(Rectangle())
+            }.disabled(!state.canChangeVisibility)
+                .accessibilityLabel(visibilityLabel.localized)
+                .accessibilityValue(trackStateValue(active: state.hiddenCount, total: state.count))
+                .accessibilityIdentifier("editor.track.visibility.\(row.id.storageID)")
+        }.buttonStyle(.plain).disabled(timelineHeaderInteractionBlocked))
+    }
+
+    func trackStateValue(active: Int, total: Int) -> String {
+        if active == 0 { return AppString.off.localized }
+        if active == total { return AppString.on.localized }
+        return AppString.mixedTrackState.localized
+    }
+
+    var timelineHeaderInteractionBlocked: Bool {
+        audioBusy || importing || advancedTask != nil || textMode || motionDraft != nil || advancedVisualDraft != nil || overlayDraftMode ||
+            canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || audioMode ||
+            previewObjectDraft != nil || contextualOption != nil || mainClipTool == .speed || mainClipTool == .rotation ||
+            audioTimelineTool != nil || compoundSelecting || trackRowGestureActive || trackRowDrag != nil ||
+            trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil || scrubStart != nil ||
+            timelineScrubActive || timelineZoomGestureActive || trimDragClipID != nil || clipDragID != nil
     }
 
     var canBeginTrackHeaderReorder: Bool {
@@ -1180,7 +1280,7 @@ extension EditorView {
     }
 
     func trackHeaderRow(at point: CGPoint, labelWidth: CGFloat) -> StudioLane? {
-        guard point.x >= 0, point.x < labelWidth - 28, point.y.isFinite else { return nil }
+        guard point.x >= 0, point.x < TimelineTrackHeaderLayout.selectionWidth(headerWidth: labelWidth), point.y.isFinite else { return nil }
         // Use the real visible header frame, not the estimated heights of a
         // lazy stack. Audio lane density and collapsed groups may differ.
         return visibleStudioLanes.first { row in
@@ -1225,14 +1325,26 @@ extension EditorView {
     }
 
     @ViewBuilder
-    func trackHeaderMenu(_ row: StudioLane, index: Int, count: Int) -> some View {
+    func trackHeaderMenu(_ row: StudioLane, index: Int, count: Int, showState: Bool = true) -> some View {
         Button { renameTimelineTrack(row.id.storageID, fallback: row.title) } label: { Label(AppString.rename.localized, systemImage: "pencil") }
         if row.clips.count == 1, let clip = row.clips.first {
-            trackClipManagementMenu(clip)
+            trackClipManagementMenu(clip, showState: showState)
         } else {
-            // Audio lanes may contain several distinct clips. Make the scope explicit.
+            // 한 행에 여러 클립이 있으면 행 전체와 개별 클립 조작을 명확히 분리합니다.
+            if showState {
+                managedLaneStateMenu(row)
+            }
             ForEach(row.clips) { clip in
                 Menu(clip.title + " · " + clip.start.timeLabel) { trackClipManagementMenu(clip) }
+            }
+        }
+        if isAudioLane(row.id) && !showState {
+            Menu(AppString.timelineTrackHeight.localized) {
+                ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
+                    Button { setAudioLaneHeight(value, lane: row) } label: {
+                        Label(FrameLocalization.text(value.title), systemImage: (audioLaneHeights[row.id] ?? timelineDensity) == value ? "checkmark" : "arrow.up.and.down")
+                    }
+                }
             }
         }
         Section(AppString.timelineOrder.localized) {
@@ -1244,9 +1356,10 @@ extension EditorView {
     }
 
     @ViewBuilder
-    func trackClipManagementMenu(_ row: StudioTrack) -> some View {
-        let locked = isTrackLocked(row.id)
-        let hidden = isTrackHidden(row.id)
+    func trackClipManagementMenu(_ row: StudioTrack, showState: Bool = true) -> some View {
+        let state = managedTrackState([row.id])
+        let locked = state.lockedCount > 0
+        let hidden = state.allHidden
         if row.id == .music {
             Button(role: .destructive) {
                 pushUndo(); project.musicFile = nil; project.musicStart = nil
@@ -1254,11 +1367,13 @@ extension EditorView {
                 persist(); refreshPreview()
             } label: { Label(AppString.delete.localized, systemImage: "trash") }
         } else {
-            Button { toggleManagedTrackLock(row.id) } label: { Label(locked ? AppString.unlock.localized : AppString.lock.localized, systemImage: locked ? "lock.open" : "lock") }
+            if showState {
+            Button { toggleManagedTrackLock(row.id) } label: { Label(state.allLocked ? AppString.unlock.localized : AppString.lock.localized, systemImage: state.allLocked ? "lock.open" : "lock") }
             Button { toggleManagedTrackVisibility(row.id) } label: {
                 Label(isAudioLane(row.id) ? (hidden ? AppString.unmute.localized : AppString.mute.localized) : (hidden ? AppString.show.localized : AppString.hide.localized),
                       systemImage: isAudioLane(row.id) ? (hidden ? "speaker.wave.2" : "speaker.slash") : (hidden ? "eye" : "eye.slash"))
             }.disabled(locked)
+            }
             if case .overlay(let id) = row.id,
                project.canvasOverlays.contains(where: { $0.id == id && $0.text != nil }) {
                 Menu(AppString.moveTextTrack.localized) {
@@ -1286,8 +1401,9 @@ extension EditorView {
 
     @inline(never)
     func mainTrackHeader(width: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            laneLabel(timelineTrackName("main", fallback: AppString.mainVideo.localized), icon: "film.fill", color: AppTheme.video, width: width - 28)
+        let menuWidth: CGFloat = width >= TimelineTrackHeaderLayout.expandedWidth ? 44 : 28
+        return HStack(spacing: 0) {
+            laneLabel(timelineTrackName("main", fallback: AppString.mainVideo.localized), icon: "film.fill", color: AppTheme.video, width: max(0, width - menuWidth))
             Menu {
                 Button { openMainMediaPickerAtPlayhead() } label: { Label(AppString.addMediaAtTheCurrentClipBoundary.localized, systemImage: "plus.rectangle") }
                 Button { openMainMediaPicker() } label: { Label(AppString.addMediaAtEnd.localized, systemImage: "plus") }
@@ -1303,8 +1419,8 @@ extension EditorView {
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
-                    .frame(width: 28, height: mainTimelineLaneHeight)
-            }.accessibilityLabel(AppString.manageMainVideoTrack.localized)
+                    .frame(width: menuWidth, height: mainTimelineLaneHeight).contentShape(Rectangle())
+            }.accessibilityLabel(AppString.manageMainVideoTrack.localized).disabled(timelineHeaderInteractionBlocked)
         }.frame(width: width, height: mainTimelineLaneHeight)
             .background(AppTheme.background.opacity(0.55))
     }
@@ -2386,7 +2502,10 @@ extension EditorView {
         switch track {
         case .overlay(let id): return editorProject.overlayByID[id]?.hidden == true
         case .pip(let id): return editorProject.pipByID[id]?.hidden == true
-        case .cue(let id): return audioCue(id: id)?.muted == true
+        case .cue(let id):
+            ensureTimelineReadCache()
+            if timelineReadCache.compoundAudioRows[id] != nil { return managedTrackState([track]).allHidden }
+            return audioCue(id: id)?.muted == true
         case .music: return false
         }
     }
@@ -2395,7 +2514,10 @@ extension EditorView {
         switch track {
         case .overlay(let id): return editorProject.overlayByID[id]?.locked == true
         case .pip(let id): return editorProject.pipByID[id]?.locked == true
-        case .cue(let id): return audioCue(id: id)?.locked == true
+        case .cue(let id):
+            ensureTimelineReadCache()
+            if timelineReadCache.compoundAudioRows[id] != nil { return managedTrackState([track]).lockedCount > 0 }
+            return audioCue(id: id)?.locked == true
         case .music: return false
         }
     }

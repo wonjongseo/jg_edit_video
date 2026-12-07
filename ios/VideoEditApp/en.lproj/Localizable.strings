@@ -874,7 +874,7 @@
 "ui.edit_custom_bezier" = "Edit custom Bézier";
 "ui.edit_freely_without_a_preset_style" = "Edit freely without a preset style";
 "ui.edit_keyframes_after_saving" = "Edit keyframes after saving";
-"ui.edit_keys" = "Edit keys";
+"ui.edit_keys" = "Edit keyframes";
 "ui.edit_mask" = "Edit mask";
 "ui.edit_more" = " Edit · more";
 "ui.edit_music" = "Edit music";
@@ -3203,3 +3203,18 @@
 "editor.mosaic.target_limit" = "Up to 8 manually selected subjects. Near the end, choose an earlier frame.";
 "editor.mosaic.review_play" = "Review frames (muted)";
 "editor.mosaic.interpolation_hint" = "Creates intermediate frames for smoother motion. Fast movement may cause artifacts.";
+"ui.collapse_track_controls" = "Collapse track controls";
+"ui.expand_track_controls" = "Expand track controls";
+"ui.hide_track_content" = "Hide all track content";
+"ui.lock_track" = "Lock entire track";
+"ui.mixed_track_state" = "Partially applied";
+"ui.mute_track" = "Mute entire track";
+"ui.preview_settings" = "Preview settings";
+"ui.show_track_content" = "Show all track content";
+"ui.timeline_display_settings" = "Timeline display";
+"ui.timeline_group_display" = "Timeline group display";
+"ui.timeline_track_height" = "Track height";
+"ui.timeline_zoom_controls" = "Timeline zoom";
+"ui.track_controls" = "Track controls";
+"ui.unlock_track" = "Unlock entire track";
+"ui.unmute_track" = "Unmute entire track";

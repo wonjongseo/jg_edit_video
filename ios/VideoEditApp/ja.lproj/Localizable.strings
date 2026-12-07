@@ -874,7 +874,7 @@
 "ui.edit_custom_bezier" = "カスタムベジェを編集";
 "ui.edit_freely_without_a_preset_style" = "スタイルなしで自由に編集";
 "ui.edit_keyframes_after_saving" = "保存してからキーフレームを編集";
-"ui.edit_keys" = "キー編集";
+"ui.edit_keys" = "キーフレーム編集";
 "ui.edit_mask" = "マスク編集";
 "ui.edit_more" = " 編集 · その他";
 "ui.edit_music" = "音楽編集";
@@ -3203,3 +3203,18 @@
 "editor.mosaic.target_limit" = "手動指定は最大8件です。動画末尾では手前のフレームを選んでください。";
 "editor.mosaic.review_play" = "フレームを確認再生（無音）";
 "editor.mosaic.interpolation_hint" = "中間フレームを生成して動きを滑らかにします。速い動きでは歪みが生じる場合があります。";
+"ui.collapse_track_controls" = "トラック操作を折りたたむ";
+"ui.expand_track_controls" = "トラック操作を展開";
+"ui.hide_track_content" = "トラック全体の内容を非表示";
+"ui.lock_track" = "トラック全体をロック";
+"ui.mixed_track_state" = "一部に適用済み";
+"ui.mute_track" = "トラック全体をミュート";
+"ui.preview_settings" = "プレビュー設定";
+"ui.show_track_content" = "トラック全体の内容を表示";
+"ui.timeline_display_settings" = "タイムライン表示";
+"ui.timeline_group_display" = "タイムラインのグループ表示";
+"ui.timeline_track_height" = "トラックの高さ";
+"ui.timeline_zoom_controls" = "タイムラインの拡大・縮小";
+"ui.track_controls" = "トラック操作";
+"ui.unlock_track" = "トラック全体のロックを解除";
+"ui.unmute_track" = "トラック全体のミュートを解除";

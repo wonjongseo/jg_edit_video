@@ -22,11 +22,16 @@ extension EditorView {
             if showTimelineSettings {
                 GeometryReader { proxy in
                     let layout = EditorCenteredTransportLayout(width: proxy.size.width, precision: precision)
+                    let quickZoom = layout.sideWidth >= 88 && trackDrag == nil
+                    let showKeys = showWorkspaceKeyframeControl
                     HStack(spacing: 0) {
                         HStack(spacing: 0) {
-                            if showWorkspaceKeyframeControl {
+                            if showKeys {
                                 workspaceKeyframeControl(buttonWidth: layout.historyButtonWidth)
                                     .frame(maxWidth: min(88, layout.sideWidth))
+                            }
+                            if !showKeys || layout.sideWidth >= 160 {
+                                workspaceTimeDisplay.frame(maxWidth: .infinity, alignment: .leading)
                             }
                             Spacer(minLength: 0)
                         }.frame(width: layout.sideWidth, height: 44, alignment: .leading)
@@ -41,7 +46,8 @@ extension EditorView {
                                     .accessibilityLabel(AppString.clipStart.localized)
                             }
                             Spacer(minLength: 0)
-                            timelineSettingsMenu
+                            if quickZoom { timelineZoomMenu }
+                            timelineSettingsMenu(showZoom: !quickZoom)
                         }.frame(width: layout.sideWidth, alignment: .trailing)
                     }.frame(height: 44)
                 }.frame(height: 44)
@@ -62,6 +68,18 @@ extension EditorView {
         }.buttonStyle(.plain).font(.system(size: EditorPlatformUI.label(14))).foregroundStyle(AppTheme.primaryText)
             .padding(.horizontal, showTimelineSettings ? 4 : 8).padding(.vertical, compact ? 0 : 2)
             .background(AppTheme.surface)
+    }
+
+    private var workspaceTimeDisplay: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: (playhead - timelineScopeStart).timeLabel)
+                .font(.system(size: EditorPlatformUI.label(12), weight: .semibold, design: .monospaced))
+            Text(verbatim: "/ " + timelineScopeDuration.timeLabel)
+                .font(.system(size: EditorPlatformUI.label(10), design: .monospaced))
+                .foregroundStyle(AppTheme.secondaryText)
+        }.lineLimit(1).minimumScaleFactor(0.65)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AppString.currentValueTotalValue_4b426b.format((playhead - timelineScopeStart).timeLabel, timelineScopeDuration.timeLabel))
     }
 
     func playbackTransportButtons(precision: Bool, extraDisabled: Bool, buttonWidth: CGFloat = 44) -> some View {
@@ -107,7 +125,7 @@ extension EditorView {
 
     // 일반 작업 공간의 시간축 관련 기능은 재생 제어 왼쪽에 고정합니다.
     var showWorkspaceKeyframeControl: Bool {
-        advancedVisualDraft == nil && !overlayDraftMode && !showFullPreview &&
+        hasContextualKeyframeControl && !compoundSelecting && advancedVisualDraft == nil && !overlayDraftMode && !showFullPreview &&
             !canvasMode && transitionDraft == nil && colorDraft == nil && effectDraft == nil && !audioMode &&
             motionDraft == nil && contextualOption == nil && !showLayerManagementPanel &&
             mainClipTool != .speed && mainClipTool != .rotation &&
@@ -143,9 +161,6 @@ extension EditorView {
                     activeTool = .audio; inspectorOpen = true
                     toggleAudioTimelineTool(.keyframe)
                 })
-        } else {
-            workspaceKeyframeButtons(hasKey: false, canToggle: false, canOpen: false,
-                buttonWidth: buttonWidth, toggle: {}, open: {})
         }
     }
 
@@ -166,8 +181,8 @@ extension EditorView {
                 VStack(spacing: 1) {
                     Image(systemName: "slider.horizontal.below.rectangle")
                         .font(.system(size: EditorPlatformUI.label(16), weight: .semibold))
-                    Text(AppString.editKeys.localized).font(.system(size: EditorPlatformUI.label(9), weight: .medium)).lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                    Text(AppString.editKeys.localized).font(.system(size: EditorPlatformUI.label(9), weight: .medium)).lineLimit(2)
+                        .multilineTextAlignment(.center).minimumScaleFactor(0.7)
                 }.frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(!canOpen).opacity(canOpen ? 1 : 0.35)
                 .accessibilityLabel(AppString.detailedKeyframeEditing.localized)
@@ -179,7 +194,7 @@ extension EditorView {
     var hasContextualKeyframeControl: Bool {
         guard !showFullPreview, advancedVisualDraft == nil, !textMode else { return false }
         return contextualMotionDraft != nil || (!audioMode && motionDraft == nil && audioTimelineTool == nil &&
-            selectedAudioCue != nil && selectedAudioCue?.locked != true)
+            selectedAudioCue.map { $0.locked != true && audioRange($0) != nil } == true)
     }
 
     @ViewBuilder

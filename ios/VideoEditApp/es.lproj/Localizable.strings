@@ -874,7 +874,7 @@
 "ui.edit_custom_bezier" = "Editar Bézier personalizada";
 "ui.edit_freely_without_a_preset_style" = "Edita libremente sin estilo predefinido";
 "ui.edit_keyframes_after_saving" = "Editar fotogramas clave después de guardar";
-"ui.edit_keys" = "Editar claves";
+"ui.edit_keys" = "Editar fotogramas clave";
 "ui.edit_mask" = "Editar máscara";
 "ui.edit_more" = " Editar · más";
 "ui.edit_music" = "Editar música";
@@ -3203,3 +3203,18 @@
 "editor.mosaic.target_limit" = "Hasta 8 sujetos manuales. Cerca del final, elige un fotograma anterior.";
 "editor.mosaic.review_play" = "Revisar fotogramas (sin sonido)";
 "editor.mosaic.interpolation_hint" = "Genera fotogramas intermedios para suavizar el movimiento. Los movimientos rápidos pueden causar artefactos.";
+"ui.collapse_track_controls" = "Contraer controles de pista";
+"ui.expand_track_controls" = "Expandir controles de pista";
+"ui.hide_track_content" = "Ocultar todo el contenido de la pista";
+"ui.lock_track" = "Bloquear toda la pista";
+"ui.mixed_track_state" = "Aplicado parcialmente";
+"ui.mute_track" = "Silenciar toda la pista";
+"ui.preview_settings" = "Ajustes de vista previa";
+"ui.show_track_content" = "Mostrar todo el contenido de la pista";
+"ui.timeline_display_settings" = "Vista de la línea de tiempo";
+"ui.timeline_group_display" = "Vista de grupos en la línea de tiempo";
+"ui.timeline_track_height" = "Altura de pista";
+"ui.timeline_zoom_controls" = "Zoom de la línea de tiempo";
+"ui.track_controls" = "Controles de pista";
+"ui.unlock_track" = "Desbloquear toda la pista";
+"ui.unmute_track" = "Restaurar sonido de toda la pista";

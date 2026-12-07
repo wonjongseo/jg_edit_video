@@ -8278,6 +8278,65 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(ProjectLibrary.boundedEditorCursor(10, duration: 0), 0)
     }
 
+    func testQA68TrackHeaderLayoutKeepsTimeAxisAndHitTargets() {
+        for width: CGFloat in [0, 120, 280, 319, 320, 375, 600, 680, 1024, 1440] {
+            for compact in [true, false] {
+                for preference: Bool? in [nil, true, false] {
+                    let layout = TimelineTrackHeaderLayout(available: width, compact: compact, preference: preference)
+                    XCTAssertLessThanOrEqual(layout.width, width)
+                    if layout.expanded {
+                        XCTAssertGreaterThanOrEqual(width - layout.width, 144)
+                        XCTAssertGreaterThanOrEqual(TimelineTrackHeaderLayout.selectionWidth(headerWidth: layout.width), 44)
+                        XCTAssertEqual(TimelineTrackHeaderLayout.selectionWidth(headerWidth: layout.width) + 132, layout.width)
+                    }
+                    if width < 320 || preference == false { XCTAssertFalse(layout.expanded) }
+                    if width >= 680 && preference != false { XCTAssertTrue(layout.expanded) }
+                }
+            }
+        }
+    }
+
+    func testQA68ManagedTrackAtomicScopeAndProtection() throws {
+        let clip = EditClip(fileName: "source.mov", sourceDuration: 10, end: 10)
+        let a = CanvasOverlay(text: "A", x: 0.5, y: 0.5)
+        let b = CanvasOverlay(text: "B", x: 0.4, y: 0.5)
+        let music = AudioCue(file: "music.m4a", label: "independent", start: 0, volume: 0.5)
+        let project = EditProject(name: "tracks", clips: [clip], cues: [music], overlays: [a,b])
+        let targets: [TimelineManagedTrackTarget] = [.overlay(a.id), .overlay(b.id)]
+        let locked = try XCTUnwrap(project.applyingTimelineTrackState(targets, property: .locked, enabled: true))
+        XCTAssertTrue(locked.canvasOverlays.allSatisfy { $0.locked == true })
+        XCTAssertNil(locked.applyingTimelineTrackState(targets, property: .hidden, enabled: true))
+        XCTAssertNil(project.applyingTimelineTrackState([.overlay(a.id), .overlay(UUID())], property: .hidden, enabled: true))
+        let unlocked = try XCTUnwrap(locked.applyingTimelineTrackState(targets, property: .locked, enabled: false))
+        let hidden = try XCTUnwrap(unlocked.applyingTimelineTrackState(targets, property: .hidden, enabled: true))
+        XCTAssertTrue(hidden.canvasOverlays.allSatisfy { $0.hidden == true })
+        XCTAssertEqual(hidden.clips, project.clips)
+        XCTAssertEqual(hidden.cues, project.cues)
+        let restored = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(hidden))
+        XCTAssertTrue(restored.canvasOverlays.allSatisfy { $0.hidden == true })
+        let shown = try XCTUnwrap(restored.applyingTimelineTrackState(targets, property: .hidden, enabled: false))
+        XCTAssertEqual(shown.canvasOverlays, project.canvasOverlays)
+        XCTAssertEqual(TimelineManagedTrackState(count: 2, lockedCount: 1, hiddenCount: 1).canChangeVisibility, false)
+    }
+
+    func testQA68LinkedAndCompoundTrackMutePreservesIndependentAudio() throws {
+        let a = EditClip(fileName: "a.mov", sourceDuration: 6, end: 6)
+        let b = EditClip(fileName: "b.mov", sourceDuration: 4, end: 4)
+        let music = AudioCue(file: "music.m4a", label: "music", start: 0, volume: 0.4)
+        var project = EditProject(name: "group", clips: [a,b], cues: [music])
+        let group = try XCTUnwrap(project.groupMainClips([a.id,b.id]))
+        XCTAssertTrue(project.setCompoundGain(group, gain: 0.5))
+        let locked = try XCTUnwrap(project.applyingTimelineTrackState([.cue(b.id)], property: .locked, enabled: true))
+        XCTAssertNil(locked.applyingTimelineTrackState([.compoundAudio(group), .cue(music.id)], property: .hidden, enabled: true))
+        let muted = try XCTUnwrap(project.applyingTimelineTrackState([.compoundAudio(group)], property: .hidden, enabled: true))
+        XCTAssertTrue(muted.clips.allSatisfy { $0.compoundAudioMuted == true })
+        XCTAssertEqual(muted.clips.map(\.groupGain), project.clips.map(\.groupGain))
+        XCTAssertEqual(muted.cues, project.cues)
+        let unmuted = try XCTUnwrap(muted.applyingTimelineTrackState([.compoundAudio(group)], property: .hidden, enabled: false))
+        XCTAssertEqual(unmuted.clips, project.clips)
+        XCTAssertEqual(unmuted.cues, project.cues)
+    }
+
     func testCenteredTransportKeepsPlaybackAtExactCenter() {
         for precision in [false, true] {
             for width: CGFloat in [0, 80, 132, 240, 282, 308, 320, 440, 768] {

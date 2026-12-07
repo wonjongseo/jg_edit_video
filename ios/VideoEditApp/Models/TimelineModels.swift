@@ -560,3 +560,92 @@ enum TimelineWorkspaceMath {
         return d * (180 + 1020 * abs(d)) * min(elapsed, 0.08) / Double(pps)
     }
 }
+
+// 트랙 헤더 조작은 표시 행 ID와 실제 저장 대상 ID를 분리합니다.
+enum TimelineManagedTrackTarget: Hashable {
+    case overlay(UUID), pip(UUID), cue(UUID), compoundAudio(UUID)
+}
+
+enum TimelineManagedTrackProperty: Equatable {
+    case locked, hidden
+}
+
+struct TimelineManagedTrackState {
+    let count: Int
+    let lockedCount: Int
+    let hiddenCount: Int
+
+    var allLocked: Bool { count > 0 && lockedCount == count }
+    var allHidden: Bool { count > 0 && hiddenCount == count }
+    var canChangeVisibility: Bool { count > 0 && lockedCount == 0 }
+}
+
+extension EditProject {
+    // 원본 연결 오디오의 메타데이터는 기존 storeAudioCueSettings 경로를 사용합니다.
+    // 병합 음원은 접힌 그룹 전체가 대상이며 내부 클립/분리 음원은 별도 대상입니다.
+    func applyingTimelineTrackState(_ targets: [TimelineManagedTrackTarget],
+                                    property: TimelineManagedTrackProperty, enabled: Bool) -> EditProject? {
+        guard !targets.isEmpty else { return nil }
+        var next = self
+        let audio = Dictionary((linkedOriginalAudioCues + (cues ?? [])).map { ($0.id, $0) },
+                               uniquingKeysWith: { _, latest in latest })
+        // 연결 오디오 상태 저장 시 선택하지 않은 원본 음량의 nil/명시값도 그대로 보존합니다.
+        func storeFlags(_ cue: AudioCue, in project: inout EditProject) {
+            if let index = project.clips.firstIndex(where: { $0.id == cue.id && $0.originalAudioDetached != true }),
+               project.cues?.contains(where: { $0.id == cue.id }) != true {
+                let volume = project.clips[index].volume
+                project.storeAudioCueSettings(cue)
+                project.clips[index].volume = volume
+            } else {
+                project.storeAudioCueSettings(cue)
+            }
+        }
+        let unique = Set(targets)
+        for target in unique {
+            if case .compoundAudio(let group) = target,
+               clips.contains(where: { $0.compoundGroupID == group && unique.contains(.cue($0.id)) }) { return nil }
+        }
+        for target in unique {
+            switch target {
+            case .overlay(let id):
+                var items = next.canvasOverlays
+                guard let i = items.firstIndex(where: { $0.id == id }),
+                      property == .locked || items[i].locked != true else { return nil }
+                if property == .locked { items[i].locked = enabled ? true : nil }
+                else { items[i].hidden = enabled ? true : nil }
+                next.overlays = items
+            case .pip(let id):
+                guard let i = next.videoLayers?.firstIndex(where: { $0.id == id }),
+                      property == .locked || next.videoLayers?[i].locked != true else { return nil }
+                if property == .locked { next.videoLayers?[i].locked = enabled ? true : nil }
+                else { next.videoLayers?[i].hidden = enabled ? true : nil }
+            case .cue(let id):
+                guard var cue = audio[id], property == .locked || cue.locked != true else { return nil }
+                if property == .locked { cue.locked = enabled ? true : nil }
+                else { cue.muted = enabled ? true : nil }
+                storeFlags(cue, in: &next)
+            case .compoundAudio(let group):
+                let members = clips.filter { $0.compoundGroupID == group }
+                let linked = members.compactMap { member -> AudioCue? in
+                    guard member.originalAudioDetached != true, !member.isStillImage else { return nil }
+                    return audio[member.id]
+                }
+                guard !linked.isEmpty, property == .locked || !linked.contains(where: { $0.locked == true }) else { return nil }
+                if property == .hidden {
+                    for i in next.clips.indices where next.clips[i].compoundGroupID == group {
+                        next.clips[i].compoundAudioMuted = enabled ? true : nil
+                    }
+                }
+                // 전체 음소거 해제는 해당 그룹의 연결 소리만 해제합니다. 음량·페이드·키는 보존합니다.
+                if property == .locked || !enabled {
+                    for var cue in linked {
+                        if property == .locked { cue.locked = enabled ? true : nil }
+                        else { cue.muted = nil }
+                        if let original = audio[cue.id], cue != original { storeFlags(cue, in: &next) }
+                    }
+                }
+            }
+        }
+        return next == self ? nil : next
+    }
+}

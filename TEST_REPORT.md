@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-68
+
+- 기준 main 06436b0. 전체 정적 회귀 및 7개 언어 3135키 검사 통과; QA-68 전용 정적 계약, 4803개 헤더 폭 산술 검사 및 XCTest 등록 검사 통과. 모델/헤더 XCTest 3개를 iPhone/iPad 최적화 SDK CI 대상에 등록. 로컬 Apple SDK 없음; 실제 SDK/기기 결과는 미검증.
+- Google Sheets 03 #2/#4, 04 #1/#5/#10/#11, 15 #1 총 7행 갱신·읽기 검증 완료. 9개 열, 상태 드롭다운/WRAP 보존 확인, 실제 화면 렌더 검증 별도. Android 변경 없음.
+
 ## 2026-12-07 — QA-67
 
 - 기준 main cb26668. 속도(일반/병합/PIP) 진입·복귀, 팁 화면/선택 범위, 독립 시트, 노출 75%·우선순위·안전 배치·강조 OFF 및 명시적 실습 fallback 회귀 추가. 전체 정적 검사 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0. 7개 언어 정적 계약 통과.

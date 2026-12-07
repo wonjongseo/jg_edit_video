@@ -12478,5 +12478,65 @@
   "editor.mosaic.interpolation_hint": {
     "key": "editor.mosaic.interpolation_hint",
     "member": "frameInterpolationHint"
+  },
+  "ui.collapse_track_controls": {
+    "key": "ui.collapse_track_controls",
+    "member": "collapseTrackControls"
+  },
+  "ui.expand_track_controls": {
+    "key": "ui.expand_track_controls",
+    "member": "expandTrackControls"
+  },
+  "ui.hide_track_content": {
+    "key": "ui.hide_track_content",
+    "member": "hideTrackContent"
+  },
+  "ui.lock_track": {
+    "key": "ui.lock_track",
+    "member": "lockTrack"
+  },
+  "ui.mixed_track_state": {
+    "key": "ui.mixed_track_state",
+    "member": "mixedTrackState"
+  },
+  "ui.mute_track": {
+    "key": "ui.mute_track",
+    "member": "muteTrack"
+  },
+  "ui.preview_settings": {
+    "key": "ui.preview_settings",
+    "member": "previewSettings"
+  },
+  "ui.show_track_content": {
+    "key": "ui.show_track_content",
+    "member": "showTrackContent"
+  },
+  "ui.timeline_display_settings": {
+    "key": "ui.timeline_display_settings",
+    "member": "timelineDisplaySettings"
+  },
+  "ui.timeline_group_display": {
+    "key": "ui.timeline_group_display",
+    "member": "timelineGroupDisplay"
+  },
+  "ui.timeline_track_height": {
+    "key": "ui.timeline_track_height",
+    "member": "timelineTrackHeight"
+  },
+  "ui.timeline_zoom_controls": {
+    "key": "ui.timeline_zoom_controls",
+    "member": "timelineZoomControls"
+  },
+  "ui.track_controls": {
+    "key": "ui.track_controls",
+    "member": "trackControls"
+  },
+  "ui.unlock_track": {
+    "key": "ui.unlock_track",
+    "member": "unlockTrack"
+  },
+  "ui.unmute_track": {
+    "key": "ui.unmute_track",
+    "member": "unmuteTrack"
   }
 }

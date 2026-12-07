@@ -88,6 +88,8 @@ struct EditorView: View {
     @State var timelineTextDropTarget: TimelineTextDropTarget?
     var trackRowGestureActive: Bool { trackRowGestureID != nil }
     @State var timelineDensity: TimelineAudioLaneHeight = .standard
+    @State var timelineHeaderExpandedPreference: Bool? = nil
+    @State var timelineHeaderActualWidth: CGFloat = 94
     @State var timelineCollapsedGroups: Set<TimelineLaneGroup> = []
     @State var timelineKnownLaneIDs: Set<TrackKind>?
     @State var timelineScrubDirectionRejected = false
@@ -1636,17 +1638,19 @@ struct EditorView: View {
             workspaceHistoryButtons(buttonWidth: 44)
                 .fixedSize(horizontal: true, vertical: false)
             Menu {
-                Button {
-                    previewProxiesEnabled.toggle()
-                    if previewProxiesEnabled { preparePreviewProxies() }
-                    else { refreshPreview() }
-                } label: {
-                    Label(previewProxiesEnabled ? AppString.previewOriginals.localized : AppString.preparingProxyPreview.localized, systemImage: "film")
-                }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
-                if previewProxiesEnabled {
-                    Button { preparePreviewProxies() } label: {
-                        Label(AppString.prepareProxiesAgain.localized, systemImage: "arrow.clockwise")
+                Menu(AppString.previewSettings.localized) {
+                    Button {
+                        previewProxiesEnabled.toggle()
+                        if previewProxiesEnabled { preparePreviewProxies() }
+                        else { refreshPreview() }
+                    } label: {
+                        Label(previewProxiesEnabled ? AppString.previewOriginals.localized : AppString.preparingProxyPreview.localized, systemImage: "film")
                     }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
+                    if previewProxiesEnabled {
+                        Button { preparePreviewProxies() } label: {
+                            Label(AppString.prepareProxiesAgain.localized, systemImage: "arrow.clockwise")
+                        }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
+                    }
                 }
                 Button {
                     pausePlayback(); showEditorPreferences = true
