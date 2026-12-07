@@ -319,6 +319,22 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(EditorToolOrder(data: Data("broken".utf8)).items(.global), defaults.items(.global))
     }
 
+    func testQA78StickerTrackingOrderMigration() throws {
+        let defaults = EditorToolOrder()
+        let ids = defaults.items(.sticker).map(\.id)
+        XCTAssertEqual(ids, ["changeSticker", "transformSticker", "animateSticker", "trackSticker", "duplicate", "delete", "more"])
+        let legacy = ["delete", "more", "animateSticker", "changeSticker", "duplicate", "transformSticker"]
+        let stored = try JSONEncoder().encode(["sticker": legacy])
+        let upgraded = EditorToolOrder(data: stored)
+        XCTAssertEqual(upgraded.items(.sticker).map(\.id), legacy + ["trackSticker"])
+        XCTAssertEqual(upgraded.items(.text), defaults.items(.text))
+        let reordered = ["trackSticker"] + legacy
+        let saved = try XCTUnwrap(upgraded.data(replacing: .sticker, with: reordered))
+        XCTAssertEqual(EditorToolOrder(data: saved).items(.sticker).map(\.id), reordered)
+        let reset = try XCTUnwrap(EditorToolOrder(data: saved).data(replacing: .sticker, with: nil))
+        XCTAssertEqual(EditorToolOrder(data: reset).items(.sticker), defaults.items(.sticker))
+    }
+
     func testToolOrderRemovesUnknownAndDuplicateIDsAndAppendsAddedTools() {
         let catalog = EditorToolOrderCatalog.items(.global)
         let last = catalog[catalog.count - 1]

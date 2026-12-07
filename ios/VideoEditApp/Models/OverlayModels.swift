@@ -462,6 +462,14 @@ struct OverlaySubjectTracking: Codable, Equatable {
 extension CanvasOverlay {
     var subjectTrackingApplied: Bool { subjectTracking?.isApplied(to: visualTracks) == true }
 
+    // 선택 영역을 실제로 볼 수 있는 커서 위치에서만 새 추적을 시작합니다.
+    func subjectTrackingRange(at time: Double, duration: Double) -> ClosedRange<Double>? {
+        guard time.isFinite, duration.isFinite, duration > 0, locked != true, hidden != true else { return nil }
+        let visible = interval(duration: duration)
+        guard time >= visible.lowerBound, visible.upperBound > time + 0.05 else { return nil }
+        return time...visible.upperBound
+    }
+
     mutating func clearSubjectTracking(duration: Double) {
         guard let subjectTracking else { return }
         visualTracks = subjectTracking.removing(from: visualTracks)

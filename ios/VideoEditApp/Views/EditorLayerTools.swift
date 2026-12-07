@@ -97,10 +97,8 @@ extension EditorView {
     }
 
     func trackOverlay(_ item: CanvasOverlay, boxSize: Double) {
-        guard !trackingOverlay, item.locked != true else { return }
-        let interval = item.interval(duration: project.duration)
-        let start = max(interval.lowerBound, playhead)
-        guard interval.upperBound > start + 0.05 else { return }
+        guard !trackingOverlay, let range = item.subjectTrackingRange(at: playhead, duration: project.duration) else { return }
+        let start = range.lowerBound
         let snapshot = project
         let initial = item.motionValue(at: start).position
         pausePlayback(); trackingOverlay = true
@@ -112,13 +110,13 @@ extension EditorView {
                 let composition = try await CompositionBuilder.make(project: scene, library: library, quality: .p480)
                 let positions = try await Task.detached(priority: .userInitiated) {
                     try ObjectTracker.positions(asset: composition.composition, videoComposition: composition.videoComposition,
-                                                from: start, to: interval.upperBound, center: initial, boxSize: boxSize)
+                                                from: start, to: range.upperBound, center: initial, boxSize: boxSize)
                 }.value
                 guard project.id == snapshot.id, project.clips == snapshot.clips, project.canvas == snapshot.canvas,
                       let index = project.overlays?.firstIndex(where: { $0.id == item.id }), project.overlays?[index] == item else { throw ObjectTrackingError.changed }
                 guard !positions.isEmpty else { return }
                 var next = project
-                next.overlays?[index].applySubjectTracking(positions, range: start...interval.upperBound, duration: snapshot.duration)
+                next.overlays?[index].applySubjectTracking(positions, range: range, duration: snapshot.duration)
                 guard commitEditorChange(next) else { return }
                 refreshPreview()
                 showEditorSnackbar(AppString.subjectTrackingApplied.rawValue, icon: "checkmark.circle.fill")
@@ -563,6 +561,8 @@ extension EditorView {
             mainClipAction(.transform, icon: "arrow.up.left.and.arrow.down.right") { beginStickerMode(item, tab: .stickerAdjust) }.disabled(!editable)
         case .extra(.animateSticker):
             mainClipAction(.animation, icon: "sparkles", applied: item.hasAppliedOverlayAnimation) { beginStickerMode(item, tab: .animation) }.disabled(!editable)
+        case .extra(.trackSticker):
+            overlayTrackingButton(item)
         default: EmptyView()
         }
     }
@@ -600,6 +600,27 @@ extension EditorView {
         }
     }
 
+    private func overlayTrackingButton(_ item: CanvasOverlay) -> some View {
+        contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? AppString.tracking.rawValue : AppString.subjectTracking.rawValue, applied: item.subjectTrackingApplied)
+            .disabled(item.locked == true || item.hidden == true || trackingOverlay ||
+                (item.subjectTracking == nil && item.subjectTrackingRange(at: playhead, duration: project.duration) == nil))
+            .accessibilityIdentifier(item.text == nil ? "editor.sticker.subjectTracking" : "editor.text.subjectTracking")
+    }
+
+    private func removeOverlayTracking(_ item: CanvasOverlay) {
+        guard !trackingOverlay, var overlays = project.overlays,
+              let index = overlays.firstIndex(where: { $0.id == item.id }),
+              overlays[index].locked != true, overlays[index].hidden != true,
+              overlays[index].subjectTracking != nil else { return }
+        overlays[index].clearSubjectTracking(duration: project.duration)
+        var next = project
+        next.overlays = overlays
+        if commitEditorChange(next) {
+            contextualOption = nil
+            refreshPreview()
+        }
+    }
+
     func contextualOptionsPanel(_ option: ContextualLayerOption, item: CanvasOverlay? = nil, layer: VideoLayer? = nil) -> some View {
         VStack(spacing: 0) {
             EditorWorkspaceHeader(title: option.displayKey) {
@@ -626,15 +647,14 @@ extension EditorView {
                         case .tracking:
                             if item.subjectTracking != nil {
                                 mainClipAction(.removeTracking, icon: "xmark.circle", destructive: true) {
-                                    editOverlay(item) { $0.clearSubjectTracking(duration: project.duration) }
-                                    contextualOption = nil
-                                }
+                                    removeOverlayTracking(item)
+                                }.disabled(trackingOverlay || item.hidden == true)
                             }
                             trackingChoices { size in
                                 guard let current = project.canvasOverlays.first(where: { $0.id == item.id }) else { return }
                                 contextualOption = nil; trackOverlay(current, boxSize: size)
                             }
-                                .disabled(trackingOverlay || playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))
+                                .disabled(trackingOverlay || item.subjectTrackingRange(at: playhead, duration: project.duration) == nil)
                         case .timing:
                             mainClipAction(.showFromPlayhead, icon: "arrow.right.to.line") { editOverlay(item) { $0.visibleFrom = playhead; $0.animationReference = nil } }
                                 .disabled(playhead >= (item.visibleUntil ?? project.duration))
@@ -691,15 +711,11 @@ extension EditorView {
             }
                 }.id("text")
             }
-            EditorActionSection(title: AppString.motionAndAdjustments.rawValue) {
-            contextualOptionButton(.tracking, icon: "viewfinder", title: trackingOverlay ? AppString.tracking.rawValue : AppString.subjectTracking.rawValue, applied: item.subjectTrackingApplied)
-                .disabled(item.locked == true || item.hidden == true || trackingOverlay ||
-                    (item.subjectTracking == nil && (playhead < (item.visibleFrom ?? 0) || playhead >= (item.visibleUntil ?? project.duration))))
             if item.text != nil {
-                overlayTransformMenu(item)
-            }
-            }.id("motion")
-            if item.text != nil {
+                EditorActionSection(title: AppString.motionAndAdjustments.rawValue) {
+                    overlayTrackingButton(item)
+                    overlayTransformMenu(item)
+                }.id("motion")
                 EditorActionSection(title: AppString.advanced.rawValue) {
                     ForEach([SharedTextTool.outline, .shadow, .spacing, .placement, .advanced]) { tool in
                         orderedOverlayAction(.text(tool), item: item, editable: item.locked != true && item.hidden != true)

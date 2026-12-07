@@ -35,7 +35,7 @@ assert ".pipVideo: [photoDuration] + video" in catalog
 assert ".text: Array(textTools.prefix(1)) + [extra(.splitText, .split," in catalog and "+ Array(textTools.dropFirst()) + [duplicate, delete, more]" in catalog
 expected = {
     "textCreation": ["autoCaptions", "translateCaptions"],
-    "sticker": ["changeSticker", "transformSticker", "animateSticker"],
+    "sticker": ["changeSticker", "transformSticker", "animateSticker", "trackSticker"],
     "audio": ["splitAudio", "speedAudio", "volumeAudio", "fadeAudio", "unlink", "relink", "voiceNoise"],
     "videoLayer": ["addPip", "layout", "manageLayers"],
 }

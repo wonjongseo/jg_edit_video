@@ -6947,6 +6947,65 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(item.hasAppliedOverlayAnimation)
     }
 
+    func testQA78StickerTrackingUsesSharedPipelineAndRestoresKeys() throws {
+        for gif in [false, true] {
+            var sticker = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 8)
+            sticker.shape = gif ? nil : "arrow"
+            sticker.gifFile = gif ? "sticker.gif" : nil
+            sticker.animationIn = "pop"
+            sticker.stickerFlipX = true
+            var tracks = sticker.visualTracks
+            let before = MotionPoint(time: 1, x: 0.2, y: 0.3)
+            let prior = MotionPoint(time: 3, x: 0.4, y: 0.5)
+            let after = MotionPoint(time: 9, x: 0.8, y: 0.9)
+            tracks.position = [before, prior, after]
+            tracks.scale = [MotionPoint(time: 4, x: 1.2, y: 0)]
+            tracks.rotation = [MotionPoint(time: 5, x: 12, y: 0)]
+            tracks.opacity = [MotionPoint(time: 6, x: 0.5, y: 0)]
+            if gif {
+                tracks[.positionX] = [MotionPoint(time: 3, x: 0.4, y: 0)]
+                tracks[.positionY] = [MotionPoint(time: 3, x: 0.5, y: 0)]
+            }
+            sticker.visualTracks = tracks
+            sticker.refreshAnimationKeyframes(duration: 10)
+            let original = sticker
+            XCTAssertNil(sticker.subjectTrackingRange(at: 0, duration: 10))
+            XCTAssertNil(sticker.subjectTrackingRange(at: 7.99, duration: 10))
+            XCTAssertNil(sticker.subjectTrackingRange(at: 8, duration: 10))
+            sticker.locked = true
+            XCTAssertNil(sticker.subjectTrackingRange(at: 2, duration: 10))
+            sticker = original
+            sticker.hidden = true
+            XCTAssertNil(sticker.subjectTrackingRange(at: 2, duration: 10))
+            sticker = original
+
+            let range = try XCTUnwrap(sticker.subjectTrackingRange(at: 2, duration: 10))
+            XCTAssertEqual(range, 2...8)
+            let positions = [MotionPoint(time: 2, x: 0.4, y: 0.5), MotionPoint(time: 3, x: 0.6, y: 0.7)]
+            sticker.applySubjectTracking([], range: range, duration: 10)
+            XCTAssertEqual(sticker, original)
+            sticker.applySubjectTracking(positions, range: range, duration: 10)
+            XCTAssertTrue(sticker.subjectTrackingApplied)
+            XCTAssertEqual(sticker.motionValue(at: 3).position.x, 0.6, accuracy: 0.000001)
+            XCTAssertEqual(sticker.motionValue(at: 3).position.y, 0.7, accuracy: 0.000001)
+            XCTAssertEqual(sticker.visualTracks.scale, tracks.scale)
+            XCTAssertEqual(sticker.visualTracks.rotation, tracks.rotation)
+            XCTAssertEqual(sticker.visualTracks.opacity, tracks.opacity)
+            XCTAssertEqual(sticker.gifFile, original.gifFile)
+            XCTAssertEqual(sticker.animationIn, original.animationIn)
+            XCTAssertEqual(sticker.stickerFlipX, original.stickerFlipX)
+            var restored = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(sticker))
+            XCTAssertEqual(restored, sticker)
+            XCTAssertTrue(restored.subjectTrackingApplied)
+            // 재추적은 기존 생성 키를 먼저 걷고 최초 수동 키의 복원 정보를 유지한다.
+            restored.applySubjectTracking([MotionPoint(time: 2, x: 0.7, y: 0.8)], range: range, duration: 10)
+            XCTAssertTrue(restored.subjectTrackingApplied)
+            restored.clearSubjectTracking(duration: 10)
+            XCTAssertEqual(restored, original)
+            XCTAssertFalse(restored.subjectTrackingApplied)
+        }
+    }
+
     func testTrackingRemovalPreservesManualKeys() {
         var item = CanvasOverlay(text: "FRAME", x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: 7)
         let prior = MotionPoint(time: 2, x: 0.1, y: 0.2)

@@ -394,7 +394,7 @@ struct MosaicWorkspace:View {
                     Image(systemName:"exclamationmark.shield.fill").foregroundStyle(.orange)
                         .accessibilityLabel(AppString.mosaicUncertainPreview.localized)
                 }
-            }
+            }.padding(.top,8)
         }.padding(.horizontal,8))
     }
 
