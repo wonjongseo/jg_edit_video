@@ -39,7 +39,7 @@ extension EditorView {
         return stoppedAt.flatMap { $0.isFinite ? $0 : nil }
     }
 
-    func seek(by delta: Double) { seek(to: playhead + delta) }
+    func seek(by delta: Double) { seek(to: playhead + delta, followCursorSelection: true) }
 
     // 커서는 디코딩 완료를 기다리지 않고 손가락 위치를 즉시 반영합니다.
     func updateSeekPosition(_ value: Double) {
@@ -61,10 +61,41 @@ extension EditorView {
         }
     }
 
-    func seek(to value: Double, immediateStill: Bool = false) {
+    // 타임라인 사용자 탐색과 실제 정지에서만 선택을 변경합니다. 내부 seek, 프레임 재생 및 초안에는 적용하지 않습니다.
+    func followCursorMainSelection() {
+        guard cursorClipAutoSelection, !wantsPlayback, selectedTrack == nil,
+              overlaySelection == nil, pipSelection == nil, activeTool == .trim,
+              mainClipTool == nil || mainClipTool == .actions,
+              !compoundSelecting, compoundInternalGroup == nil,
+              !textMode, !stickerMode, !canvasMode, !audioMode, !usesDedicatedTrackWorkspace,
+              motionDraft == nil, advancedVisualDraft == nil, effectDraft == nil, colorDraft == nil,
+              transitionDraft == nil, cropEditingClip == nil, canvasDraft == nil,
+              mainClipSpeedDraft == nil, mainClipRotationDraft == nil, compoundAdjustment == nil,
+              previewObjectDraft == nil, !previewObjectMoveActive, !previewObjectTransformActive,
+              !importing, !audioBusy, !generatingCaptions, advancedProcessing == nil,
+              recorder == nil, !preparingRecording, !showExport, !showFullPreview,
+              !showEditorPreferences, scenePhase == .active,
+              timelineHeldClip == nil, timelinePanTrim == nil, trackDrag == nil,
+              trackRowDrag == nil, trimDragClipID == nil, clipDragID == nil,
+              let next = editorProject.mainClipIndex.cursorSelectionID(at: playhead, preserving: selectedClipID),
+              next != selectedClipID else { return }
+        // 이미 펼쳐진 기본 도구 행만 연속 탐색 위치를 이어받습니다.
+        // 수동 선택은 기존 대상별 스크롤 정책을 그대로 유지합니다.
+        if rememberToolScroll, mainClipTool == .actions, let previous = selectedClipID {
+            let before = EditorBrowseMemory.trackToolScope("main", id: previous)
+            let after = EditorBrowseMemory.trackToolScope("main", id: next)
+            browseMemory.rememberToolOffset(browseMemory.toolOffset(for: before), for: after)
+        }
+        if !isTutorialPractice { tutorialTip = nil }
+        cursorAutoSelectedClipID = next
+        selectedClipID = next
+    }
+
+    func seek(to value: Double, immediateStill: Bool = false, followCursorSelection: Bool = false) {
         if scrubStart != nil { stopTimelineScrub() }
         pausePlayback()
         updateSeekPosition(value)
+        if followCursorSelection { followCursorMainSelection() }
         guard !previewLoading, previewError == nil else { return }
         seekPreview(immediateStill: immediateStill)
     }
@@ -220,6 +251,7 @@ extension EditorView {
 
     func updateTimelineContentScrub(_ target: Double, translation: CGFloat, pps: CGFloat) {
         updateSeekPosition(target)
+        followCursorMainSelection()
         if let initialCenter = timelineScrubInitialCenter, let start = scrubStart {
             let center = TimelineZoomLayout.fittedDragCenter(initialCenter: initialCenter - timelineScopeStart, initialPlayhead: start - timelineScopeStart,
                 target: playhead - timelineScopeStart, translation: translation, pps: timelineScrubPPS ?? pps, duration: timelineScopeDuration)
@@ -231,7 +263,7 @@ extension EditorView {
         let fittedOffset = timelineScrubInitialCenter != nil ? timelineViewportOffset : nil
         stopTimelineScrub()
         // 손을 뗄 때는 원래의 정밀 seek/합성 렌더러로 최종 프레임을 요청합니다.
-        seek(to: target, immediateStill: true)
+        seek(to: target, immediateStill: true, followCursorSelection: true)
         advanceTutorialAfterScrub(target)
         if let fittedOffset { timelineViewportOffset = fittedOffset }
     }
@@ -404,6 +436,7 @@ extension EditorView {
                 player.currentItem?.cancelPendingSeeks()
                 seekPreview(immediateStill: true)
             }
+            followCursorMainSelection()
             checkpointEditorCursor(force: true)
         } else {
             guard player.currentItem != nil, !previewLoading, previewError == nil, recorder == nil, !preparingRecording,

@@ -3109,3 +3109,23 @@
 "ui.tutorial_guide_color" = "打开滤镜 > 调整，修改自然饱和度等高级色彩参数并确认。";
 
 "ui.tracking_selection_guide" = "1. 将预览中的文字、贴纸或画中画移动到主体中心。\n2. 选择小、中或大，使主体位于虚线框内。\n3. 点击应用，从当前播放位置开始跟踪。";
+
+"ui.settings_data_management" = "数据管理";
+
+"ui.settings_support" = "支持";
+
+"ui.settings_editing_tools" = "编辑工具";
+
+"ui.settings_all" = "全部设置";
+
+"ui.settings_reset_category" = "重置设置";
+
+"ui.settings_tutorial_practice" = "练习";
+
+"ui.settings_cursor_select_clip" = "自动选择播放头处的片段";
+
+"ui.settings_auto_open_clip_tools" = "点按片段时打开编辑工具";
+
+"ui.settings_cursor_select_hint" = "移动播放头或暂停播放时自动选择主轨片段。详细编辑或选中其他图层时保持当前选择。";
+
+"ui.settings_reset_category_hint" = "仅将此类别的设置恢复为默认值。保留项目和已保存的内容。";

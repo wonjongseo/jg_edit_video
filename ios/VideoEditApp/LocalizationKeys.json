@@ -12238,5 +12238,45 @@
   "ui.tracking_selection_guide": {
     "key": "ui.tracking_selection_guide",
     "member": "trackingSelectionGuide"
+  },
+  "데이터 관리": {
+    "key": "ui.settings_data_management",
+    "member": "settingsDataManagement"
+  },
+  "지원": {
+    "key": "ui.settings_support",
+    "member": "settingsSupport"
+  },
+  "편집 도구": {
+    "key": "ui.settings_editing_tools",
+    "member": "settingsEditingTools"
+  },
+  "전체 설정": {
+    "key": "ui.settings_all",
+    "member": "settingsAll"
+  },
+  "설정 초기화": {
+    "key": "ui.settings_reset_category",
+    "member": "settingsResetCategory"
+  },
+  "실습": {
+    "key": "ui.settings_tutorial_practice",
+    "member": "settingsTutorialPractice"
+  },
+  "커서 위치에 따른 영상 자동 선택": {
+    "key": "ui.settings_cursor_select_clip",
+    "member": "settingsCursorSelectClip"
+  },
+  "영상 선택 시 편집 도구 자동 열기": {
+    "key": "ui.settings_auto_open_clip_tools",
+    "member": "settingsAutoOpenClipTools"
+  },
+  "타임라인 이동 또는 재생 정지 시 메인 영상을 자동 선택합니다. 상세 편집 및 다른 레이어 선택 중에는 선택을 유지합니다.": {
+    "key": "ui.settings_cursor_select_hint",
+    "member": "settingsCursorSelectHint"
+  },
+  "이 카테고리의 설정만 기본값으로 되돌립니다. 프로젝트와 저장된 자료는 유지합니다.": {
+    "key": "ui.settings_reset_category_hint",
+    "member": "settingsResetCategoryHint"
   }
 }

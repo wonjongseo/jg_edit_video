@@ -277,6 +277,8 @@ struct EditorView: View {
     @GestureState var previewObjectTransformActive = false
     @AppStorage("editor.preview.aspectLocked") var previewAspectLocked = true
     @AppStorage("editor.clip.tapOpensTools") var clipTapOpensTools = false
+    @AppStorage(CursorClipSelectionPreference.key) var cursorClipAutoSelection = CursorClipSelectionPreference.defaultEnabled
+    @State var cursorAutoSelectedClipID: UUID?
     @AppStorage("editor.tools.rememberScroll") var rememberToolScroll = true
     @AppStorage(EditorToolOrder.preferenceKey) var toolOrderData = Data()
     @State var toolOrder = EditorToolOrder(data: UserDefaults.standard.data(forKey: EditorToolOrder.preferenceKey) ?? Data())
@@ -641,6 +643,7 @@ struct EditorView: View {
                 }
             }
             .onChange(of: selectedClipID) { _, id in
+                if cursorAutoSelectedClipID != id { cursorAutoSelectedClipID = nil }
                 if let draft = mainClipRotationDraft, draft.original.id != id { discardMainClipRotationDraft() }
                 if let draft = compoundAdjustment, !draft.original.contains(where: { $0.id == id }) {
                     compoundAdjustment = nil
@@ -681,6 +684,7 @@ struct EditorView: View {
         }
         pausePlayback()
         playhead = end
+        followCursorMainSelection()
         schedulePreviewStill(item: item, logicalTime: playhead)
     }
 
@@ -1320,7 +1324,7 @@ struct EditorView: View {
         AnyView(content
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
-                FrameSettingsView().toolbar {
+                FrameEditingPreferencesView(fromEditor: true).toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(AppString.close.localized) { showEditorPreferences = false } }
                 }
             }
@@ -1462,6 +1466,7 @@ struct EditorView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             })
             .onChange(of: selectedTrack) { _, value in
+                if value != nil { cursorAutoSelectedClipID = nil }
                 if !isTutorialPractice { tutorialTip = nil }
                 contextualOption = nil
                 if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }

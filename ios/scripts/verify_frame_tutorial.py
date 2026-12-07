@@ -71,7 +71,7 @@ assert "showEditorSnackbar(topic.detail" not in editor
 assert "TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)" in editor
 assert "tutorialAutoIntro && !tutorialIntroSeen && idleHome" in home
 assert "TutorialWelcomeView { tutorialIntroSeen = true; showTutorialIntro = false }" in home
-assert "if tutorialHomeVisible" in home and "TutorialLessonCenter()" in home and "TutorialSettingsView()" in home
+assert "if tutorialHomeVisible" in home and "TutorialLessonCenter()" in home and "TutorialSettingsView(includeLessonCenter: true)" in home
 assert "for key in [introSeen, completed, seenTips]" in swift
 assert all(f"@AppStorage(TutorialPreferences.{key})" in swift for key in ("autoIntro", "home", "tips", "highlights"))
 assert "enabled: !isTutorialPractice && !showExport && !showFullPreview && !textSoftwareKeyboardVisible" in editor

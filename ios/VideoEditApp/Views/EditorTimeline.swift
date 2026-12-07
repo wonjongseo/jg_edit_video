@@ -430,7 +430,7 @@ extension EditorView {
             let upper = max(lower, detailPlaybackRange?.upperBound ?? editorDuration)
             let target = TimelineKeyboardPolicy.steppedTime(playhead, direction: key.key == .leftArrow ? -1 : 1,
                 frameDuration: motionFrameDuration, bounds: lower...upper)
-            seek(to: target)
+            seek(to: target, followCursorSelection: true)
             advanceTutorialAfterScrub(target)
             return .handled
         }
@@ -927,6 +927,8 @@ extension EditorView {
                 // 앵커를 강제하지 않아 이미 보이는 행은 그대로 둡니다.
                 scrollProxy.scrollTo(lane.id)
             } else if target == nil, let clipID = selectedClipID {
+                // 커서 자동 선택은 수직 스크롤 위치를 강제로 이동하지 않습니다.
+                guard cursorAutoSelectedClipID != clipID else { return }
                 await Task.yield()
                 guard !Task.isCancelled, selectedTrack == nil, selectedClipID == clipID else { return }
                 scrollProxy.scrollTo("motion-main-lane")
@@ -1369,7 +1371,7 @@ extension EditorView {
                 var snap = makeTimelineKeyframeSnap(includeOtherTracks: true, width: width)
                 let target = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: keyframeSnapEnabled)
                 if snap.latched != nil { UISelectionFeedbackGenerator().selectionChanged() }
-                seek(to: target)
+                seek(to: target, followCursorSelection: true)
                 advanceTutorialAfterScrub(target)
             }))
     }
@@ -1417,6 +1419,7 @@ extension EditorView {
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)
         contextualMoreTrack = nil
+        cursorAutoSelectedClipID = nil
         selectedClipID = nil; selectedTrack = nil
         overlaySelection = nil; pipSelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil
@@ -1441,6 +1444,7 @@ extension EditorView {
         }
         if wantsPlayback { pausePlayback() }
         contextualMoreTrack = nil
+        cursorAutoSelectedClipID = nil
         selectedClipID = clip.id; selectedTrack = nil
         pipSelection = nil; overlaySelection = nil
         audioTimelineTool = nil; audioSpeedDraft = nil

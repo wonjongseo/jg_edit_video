@@ -3109,3 +3109,23 @@
 "ui.tutorial_guide_color" = "フィルター > 調整で自然な彩度などの高度な色調整値を変更し、確定します。";
 
 "ui.tracking_selection_guide" = "1. プレビュー上のテキスト、ステッカーまたはPIPを被写体の中心へ移動します。\n2. 小・中・大から選び、被写体を点線枠に収めます。\n3. 適用を押すと現在の再生位置から追跡します。";
+
+"ui.settings_data_management" = "データ管理";
+
+"ui.settings_support" = "サポート";
+
+"ui.settings_editing_tools" = "編集ツール";
+
+"ui.settings_all" = "すべての設定";
+
+"ui.settings_reset_category" = "設定をリセット";
+
+"ui.settings_tutorial_practice" = "実践練習";
+
+"ui.settings_cursor_select_clip" = "再生ヘッド位置のクリップを自動選択";
+
+"ui.settings_auto_open_clip_tools" = "クリップをタップすると編集ツールを開く";
+
+"ui.settings_cursor_select_hint" = "タイムラインの移動や再生停止時にメインクリップを自動選択します。詳細編集や他のレイヤー選択中は選択を維持します。";
+
+"ui.settings_reset_category_hint" = "このカテゴリの設定だけを既定値に戻します。プロジェクトと保存済みのデータは保持されます。";

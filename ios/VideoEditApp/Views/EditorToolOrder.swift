@@ -139,8 +139,7 @@ struct EditorToolOrderSettingsView: View {
                 Button(AppString.resetAll.localized) { stored = Data() }
             }
         }
-        .navigationTitle(AppString.toolOrder.localized)
-        .navigationBarTitleDisplayMode(.inline)
+        .frameSettingsPage(.toolOrder)
     }
 }
 
@@ -156,7 +155,7 @@ private struct EditorToolOrderGroupView: View {
         List {
             Section {
                 ForEach(items) { item in
-                    Label(item.title.localized, systemImage: item.icon)
+                    FrameSettingsLabel(item.title, icon: item.icon)
                         .accessibilityAction(named: Text(AppString.moveUp.localized)) { move(item, by: -1) }
                         .accessibilityAction(named: Text(AppString.moveDown.localized)) { move(item, by: 1) }
                 }.onMove { from, to in
@@ -172,8 +171,7 @@ private struct EditorToolOrderGroupView: View {
             }
         }
         .environment(\.editMode, .constant(.active))
-        .navigationTitle(group.title.localized)
-        .navigationBarTitleDisplayMode(.inline)
+        .frameSettingsPage(group.title)
     }
 
     private func move(_ item: EditorToolbarItem, by delta: Int) {

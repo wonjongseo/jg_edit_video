@@ -735,57 +735,175 @@ private struct HomeBackupRoute: Identifiable {
 struct FrameSettingsView: View {
     @AppStorage(FrameLocalization.preferenceKey) private var appLanguage = FrameLocalization.system
     @AppStorage("appearanceMode") private var appearance = "dark"
-    @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultID = ProjectTemplateChoice.askID
-    @AppStorage(ProjectTemplateChoice.titleKey) private var defaultIntro = false
-    @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
-    @AppStorage("defaultExportQuality") private var exportQuality = "source"
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let _ = locale
+        Form {
+            Section(AppString.general.localized) {
+                Picker(selection: $appLanguage) {
+                    Text(AppString.systemLanguage.localized).tag(FrameLocalization.system)
+                    ForEach(FrameLocalization.supportedLanguages, id: \.self) { code in
+                        Text(verbatim: FrameLocalization.displayName(for: code)).tag(code)
+                    }
+                } label: { FrameSettingsLabel(.language, icon: "globe") }
+                Picker(selection: $appearance) {
+                    Text(AppString.systemSettings.localized).tag("system")
+                    Text(AppString.light.localized).tag("light")
+                    Text(AppString.dark.localized).tag("dark")
+                } label: { FrameSettingsLabel(.appearance, icon: "circle.lefthalf.filled") }
+                if appLanguage != FrameLocalization.system || appearance != "dark" {
+                    FramePreferenceResetRow {
+                        appLanguage = FrameLocalization.system; appearance = "dark"
+                    }
+                }
+            }
+            Section(AppString.edit.localized) {
+                NavigationLink { FrameEditingPreferencesView() } label: {
+                    FrameSettingsLabel(.editingPreferences, icon: "slider.horizontal.3")
+                }
+                NavigationLink { FrameTemplatePreferencesView() } label: {
+                    FrameSettingsLabel(.template, icon: "rectangle.stack")
+                }
+                NavigationLink { FrameExportPreferencesView() } label: {
+                    FrameSettingsLabel(.export, icon: "arrow.up.right.video")
+                }
+            }
+            Section(AppString.settingsDataManagement.localized) {
+                NavigationLink { ProjectSyncView() } label: {
+                    FrameSettingsLabel(.deviceSync, icon: "arrow.triangle.2.circlepath.icloud")
+                }
+                NavigationLink { ProjectBackupView() } label: {
+                    FrameSettingsLabel(.backupAndRestore, icon: "icloud")
+                }
+            }
+            Section(AppString.settingsSupport.localized) {
+                NavigationLink { TutorialSettingsView(includeLessonCenter: true) } label: {
+                    FrameSettingsLabel(.tutorialTitle, icon: "graduationcap")
+                }
+                NavigationLink { FrameAboutPreferencesView() } label: {
+                    FrameSettingsLabel(.about, icon: "info.circle")
+                }
+            }
+        }
+        .frameSettingsPage(.settings)
+        .toolbar(.visible, for: .navigationBar)
+    }
+}
+
+// 설정 내비게이션과 하위 구성 모두 동일한 아이콘 폭·정렬을 사용하며 글자 크기는 접근성 설정을 따릅니다.
+struct FrameSettingsLabel: View {
+    let title: AppString
+    let icon: String
+    init(_ title: AppString, icon: String) { self.title = title; self.icon = icon }
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: EditorPlatformUI.label(17)))
+                .frame(width: EditorPlatformUI.control(24, 30))
+                .foregroundStyle(AppTheme.accent).accessibilityHidden(true)
+            Text(title.localized)
+        }
+        .frame(minHeight: 32, alignment: .leading)
+    }
+}
+
+extension View {
+    func frameSettingsPage(_ title: AppString) -> some View {
+        self.scrollContentBackground(.hidden).background(AppTheme.background)
+            .navigationTitle(title.localized).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// 카테고리의 기본 설정만 초기화합니다. 사용자 자료·프로젝트·다른 카테고리에는 접근하지 않습니다.
+struct FramePreferenceResetRow: View {
+    let action: () -> Void
+    @State private var confirming = false
+    var body: some View {
+        Button(role: .destructive) { confirming = true } label: {
+            Text(AppString.settingsResetCategory.localized)
+        }
+        .confirmationDialog(AppString.settingsResetCategory.localized, isPresented: $confirming, titleVisibility: .visible) {
+            Button(AppString.reset.localized, role: .destructive, action: action)
+            Button(AppString.cancel.localized, role: .cancel) {}
+        } message: { Text(AppString.settingsResetCategoryHint.localized) }
+    }
+}
+
+struct FrameEditingPreferencesView: View {
+    var fromEditor = false
+    @AppStorage(CursorClipSelectionPreference.key) private var cursorClipAutoSelection = CursorClipSelectionPreference.defaultEnabled
     @AppStorage("editor.clip.tapOpensTools") private var clipTapOpensTools = false
     @AppStorage(TimelineKeyframeSnap.preferenceKey) private var keyframeSnap = TimelineKeyframeSnap.defaultEnabled
     @AppStorage(TimelineKeyframeSnapStrength.preferenceKey) private var keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
     @AppStorage("editor.preview.aspectLocked") private var aspectLocked = true
     @AppStorage("editor.tools.rememberScroll") private var rememberToolScroll = true
-    @State private var showDefaults = false
-    @State private var showManage = false
-
-    private var defaultName: String {
-        ProjectTemplateChoice.resolve(defaultID, users: ProjectTemplateChoice.decodeUsers(userData))?.displayName() ?? AppString.askEveryTime.localized
-    }
-    private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0" }
+    @Environment(\.locale) private var locale
 
     var body: some View {
+        let _ = locale
         Form {
-            Section(AppString.general.localized) {
-                Picker(AppString.language.localized, selection: $appLanguage) {
-                    Text(AppString.systemLanguage.localized).tag(FrameLocalization.system)
-                    ForEach(FrameLocalization.supportedLanguages, id: \.self) { code in
-                        Text(verbatim: FrameLocalization.displayName(for: code)).tag(code)
-                    }
-                }
-                Picker(selection: $appearance) {
-                    Text(AppString.systemSettings.localized).tag("system")
-                    Text(AppString.light.localized).tag("light")
-                    Text(AppString.dark.localized).tag("dark")
-                } label: { Label(AppString.appearance.localized, systemImage: "circle.lefthalf.filled") }
-            }
-            Section(AppString.editingPreferences.localized) {
-                Picker(AppString.tapVideoOrVideoLayer.localized, selection: $clipTapOpensTools) {
-                    Text(AppString.selectClipOnly.localized).tag(false)
-                    Text(AppString.showEditingToolsAutomatically.localized).tag(true)
-                }
+            Section {
+                Toggle(isOn: $cursorClipAutoSelection) {
+                    Text(AppString.settingsCursorSelectClip.localized)
+                }.accessibilityIdentifier("settings.cursorClipAutoSelection")
+                Toggle(AppString.settingsAutoOpenClipTools.localized, isOn: $clipTapOpensTools)
                 Toggle(AppString.keyframeSnapping.localized, isOn: $keyframeSnap)
                 Picker(AppString.keyframeSnapStrength.localized, selection: $keyframeSnapStrength) {
                     ForEach(TimelineKeyframeSnapStrength.allCases) { strength in
                         Text(FrameLocalization.text(strength.title)).tag(strength)
                     }
                 }.disabled(!keyframeSnap)
+            } header: { Text(AppString.timeline.localized) }
+            footer: { Text(AppString.settingsCursorSelectHint.localized) }
+            Section(AppString.preview.localized) {
                 Toggle(AppString.lockAspectRatio.localized, isOn: $aspectLocked)
+            }
+            Section(AppString.settingsEditingTools.localized) {
                 Toggle(AppString.rememberToolScrollPosition.localized, isOn: $rememberToolScroll)
                 NavigationLink { EditorToolOrderSettingsView() } label: {
-                    Label(AppString.toolOrder.localized, systemImage: "list.bullet")
+                    FrameSettingsLabel(.toolOrder, icon: "list.bullet")
                 }
+            }
+            Section {
+                FramePreferenceResetRow {
+                    cursorClipAutoSelection = CursorClipSelectionPreference.defaultEnabled
+                    clipTapOpensTools = false
+                    keyframeSnap = TimelineKeyframeSnap.defaultEnabled
+                    keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
+                    aspectLocked = true; rememberToolScroll = true
+                }
+            }
+            if fromEditor {
+                Section {
+                    NavigationLink { AnyView(FrameSettingsView()) } label: {
+                        FrameSettingsLabel(.settingsAll, icon: "gearshape")
+                    }
+                }
+            }
+        }
+        .frameSettingsPage(.editingPreferences)
+    }
+}
+
+private struct FrameTemplatePreferencesView: View {
+    @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultID = ProjectTemplateChoice.askID
+    @AppStorage(ProjectTemplateChoice.titleKey) private var defaultIntro = false
+    @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userData = Data()
+    @Environment(\.locale) private var locale
+    @State private var showDefaults = false
+    @State private var showManage = false
+
+    private var defaultName: String {
+        ProjectTemplateChoice.resolve(defaultID, users: ProjectTemplateChoice.decodeUsers(userData))?.displayName() ?? AppString.askEveryTime.localized
+    }
+
+    var body: some View {
+        let _ = locale
+        Form {
+            Section {
                 Button { showDefaults = true } label: {
                     HStack {
-                        Label(AppString.defaultTemplate.localized, systemImage: "rectangle.stack")
+                        FrameSettingsLabel(.defaultTemplate, icon: "rectangle.stack")
                         Spacer()
                         Text(verbatim: defaultName).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppTheme.secondaryText)
@@ -793,42 +911,21 @@ struct FrameSettingsView: View {
                 }.buttonStyle(.plain)
                 Button { showManage = true } label: {
                     HStack {
-                        Label(AppString.manageMyTemplates.localized, systemImage: "folder")
+                        FrameSettingsLabel(.manageMyTemplates, icon: "folder")
                         Spacer()
-                        Text(AppString.valueItems_5d13e9.format( String(describing: ProjectTemplateChoice.decodeUsers(userData).count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Text(AppString.valueItems_5d13e9.format(String(describing: ProjectTemplateChoice.decodeUsers(userData).count)))
+                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppTheme.secondaryText)
                     }
                 }.buttonStyle(.plain)
-                Picker(selection: $exportQuality) {
-                    Text(AppString.original.localized).tag("source")
-                    ForEach(ExportQuality.allCases) { quality in
-                        Text(FrameLocalization.text(quality.title)).tag(quality.rawValue)
-                    }
-                } label: { Label(AppString.defaultExportQuality.localized, systemImage: "arrow.up.right.video") }
             }
-            Section(AppString.tutorialTitle.localized) {
-                NavigationLink { TutorialLessonCenter() } label: { Label(AppString.tutorialTitle.localized, systemImage: "graduationcap") }
-                NavigationLink { TutorialSettingsView() } label: { Label(AppString.tutorialSettings.localized, systemImage: "gearshape") }
-            }
-            Section(AppString.deviceSync.localized) {
-                NavigationLink { ProjectSyncView() } label: { Label(AppString.deviceSync.localized, systemImage: "arrow.triangle.2.circlepath.icloud") }
-            }
-            Section(AppString.backupAndRestore.localized) {
-                NavigationLink { ProjectBackupView() } label: {
-                    Label(AppString.backupAndRestore.localized, systemImage: "icloud")
-                }
-            }
-            Section(AppString.about.localized) {
-                FrameAdPrivacySettings()
-                HStack {
-                    Label("FRAME", systemImage: "viewfinder")
-                    Spacer(); Text(verbatim: version).foregroundStyle(AppTheme.secondaryText)
+            Section {
+                FramePreferenceResetRow {
+                    defaultID = ProjectTemplateChoice.askID; defaultIntro = false
                 }
             }
         }
-        .scrollContentBackground(.hidden).background(AppTheme.background)
-        .navigationTitle(AppString.settings.localized).navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .frameSettingsPage(.template)
         .sheet(isPresented: $showDefaults) {
             EditingTemplatesPanel(mode: .defaults,
                 initialID: ProjectTemplateChoice.resolve(defaultID, users: ProjectTemplateChoice.decodeUsers(userData)) == nil ? ProjectTemplateChoice.askID : defaultID,
@@ -840,6 +937,44 @@ struct FrameSettingsView: View {
         .sheet(isPresented: $showManage) {
             EditingTemplatesPanel(mode: .manage) { _ in showManage = false }
         }
+    }
+}
+
+private struct FrameExportPreferencesView: View {
+    @AppStorage("defaultExportQuality") private var exportQuality = "source"
+    @Environment(\.locale) private var locale
+    var body: some View {
+        let _ = locale
+        Form {
+            Section {
+                Picker(selection: $exportQuality) {
+                    Text(AppString.original.localized).tag("source")
+                    ForEach(ExportQuality.allCases) { quality in
+                        Text(FrameLocalization.text(quality.title)).tag(quality.rawValue)
+                    }
+                } label: { FrameSettingsLabel(.defaultExportQuality, icon: "arrow.up.right.video") }
+            }
+            Section { FramePreferenceResetRow { exportQuality = "source" } }
+        }
+        .frameSettingsPage(.export)
+    }
+}
+
+private struct FrameAboutPreferencesView: View {
+    private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0" }
+    @Environment(\.locale) private var locale
+    var body: some View {
+        let _ = locale
+        Form {
+            Section {
+                HStack {
+                    Label("FRAME", systemImage: "viewfinder")
+                    Spacer(); Text(verbatim: version).foregroundStyle(AppTheme.secondaryText)
+                }
+                FrameAdPrivacySettings()
+            }
+        }
+        .frameSettingsPage(.about)
     }
 }
 

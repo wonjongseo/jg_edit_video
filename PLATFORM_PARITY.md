@@ -517,3 +517,9 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-60 — 공통 오디오 PCM 컴파일
 - iPhone/iPad/Mac Catalyst 공유 EditorMediaServices.swift의 자막 및 RNNoise 공통 설정 접근 범위 수정. Android 코드 변경 없음. 정적 회귀와 Apple SDK/실기기 검증 분리.
+
+
+### QA-61 / TL-001 / SETTINGS-001 (2026-12-07)
+
+- iPhone/iPad/Mac Catalyst: Apple 공통 커서 추종 및 카테고리 설정 코드 반영. 7개 언어 정적 검사 통과, 최적화 iPad 모델/화면 mount CI 대상 등록. SDK/실기기 검수 별도.
+- Android: 사용자 보류에 따라 미변경. 향후 동일한 시간 선택 경계/레이어 보호·설정 분류/초기화 의미 적용.

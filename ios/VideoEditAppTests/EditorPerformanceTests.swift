@@ -1664,6 +1664,61 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(snapshot.time, 10)
     }
 
+    func testCursorSelectionResolvesRightBoundaryEndAndCompound() {
+        let first = EditClip(fileName: "first.mp4", sourceDuration: 18, end: 18)
+        var middle = EditClip(fileName: "middle.mp4", sourceDuration: 320, end: 320)
+        var child = EditClip(fileName: "child.mp4", sourceDuration: 4, end: 4)
+        let last = EditClip(fileName: "last.mp4", sourceDuration: 10, end: 10)
+        let group = UUID()
+        middle.compoundGroupID = group; child.compoundGroupID = group
+        let index = MainClipTimeIndex(clips: [first, middle, child, last])
+        XCTAssertEqual(index.cursorSelectionID(at: 0, preserving: nil), first.id)
+        XCTAssertEqual(index.cursorSelectionID(at: 17.999, preserving: last.id), first.id)
+        XCTAssertEqual(index.cursorSelectionID(at: 18, preserving: first.id), middle.id)
+        XCTAssertEqual(index.cursorSelectionID(at: 22, preserving: first.id), middle.id)
+        XCTAssertEqual(index.cursorSelectionID(at: 338, preserving: middle.id), middle.id)
+        XCTAssertEqual(index.cursorSelectionID(at: 340, preserving: first.id), middle.id)
+        XCTAssertEqual(index.cursorSelectionID(at: 20, preserving: child.id), child.id)
+        XCTAssertEqual(index.cursorSelectionID(at: 342, preserving: middle.id), last.id)
+        XCTAssertEqual(index.cursorSelectionID(at: index.duration, preserving: first.id), last.id)
+        XCTAssertNil(index.cursorSelectionID(at: .nan, preserving: first.id))
+        XCTAssertNil(index.cursorSelectionID(at: -1, preserving: first.id))
+        XCTAssertNil(index.cursorSelectionID(at: 353, preserving: first.id))
+        XCTAssertNil(MainClipTimeIndex(clips: []).cursorSelectionID(at: 0, preserving: nil))
+        XCTAssertTrue(CursorClipSelectionPreference.defaultEnabled)
+    }
+
+    // 실제 SwiftUI 설정 루트와 편집기 진입 화면을 최적화 iPad 앱 호스트에서 평가합니다.
+    @MainActor
+    func testSettingsRoutesRuntimeMount() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AnyView(Color.clear))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let library = ProjectLibrary(documentsDirectory: directory)
+        window.rootViewController = host; window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        for root in [AnyView(FrameSettingsView()), AnyView(FrameEditingPreferencesView()),
+                     AnyView(FrameEditingPreferencesView(fromEditor: true)), AnyView(TutorialSettingsView(includeLessonCenter: true))] {
+            var mounted = false
+            host.rootView = AnyView(NavigationStack { root.onAppear { mounted = true } }
+                .environmentObject(library).id(UUID()))
+            for _ in 0..<30 {
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                if mounted { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertTrue(mounted)
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertNotNil(host.view.window)
+    }
+
     func testMainClipTimeIndexMatchesLongTimelineAndRepeatedSourceCorrection() {
         let clips = (0..<10_000).map { index in
             EditClip(fileName: "file-\(index / 2).mp4", sourceDuration: 2, end: 2)
