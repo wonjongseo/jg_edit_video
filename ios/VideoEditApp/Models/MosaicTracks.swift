@@ -26,6 +26,14 @@ struct MosaicAppearance: Codable, Equatable, Sendable {
         return result
     }
 
+    // 새 자동 감지에도 사용자 지정 여백을 그대로 적용합니다. 기존 저장 여백은 보존합니다.
+    func detectedFaceSelection() -> Self {
+        var result = self
+        result.padding = effectivePadding
+        result.boundedSelection = true
+        return result
+    }
+
     var effectivePadding: Double {
         min(1, max(boundedSelection == true ? 0 : 0.2, padding.isFinite ? padding : (boundedSelection == true ? 0 : 0.35)))
     }
@@ -178,6 +186,15 @@ struct MosaicCoverage {
 
 // 미확인 구간을 새 프로젝트 편집으로 확정하지 않습니다. 기존 저장 데이터는 별도 보호 경로 유지.
 enum MosaicWorkspaceApplyPolicy {
+    enum Confirmation: Equatable { case apply, manual, automatic, review }
+    static func confirmation(autoMode:Bool,automaticResult:Bool,hasManualWork:Bool,canAnalyze:Bool,
+                             hasChanges:Bool,dirty:Bool,gaps:[MosaicTimeSpan])->Confirmation {
+        if autoMode && (!automaticResult || (!gaps.isEmpty && !hasManualWork)) { return .automatic }
+        if hasManualWork && canAnalyze { return .manual }
+        if canApply(hasChanges:hasChanges,dirty:dirty,gaps:gaps) { return .apply }
+        return .review
+    }
+
     static func canApply(hasChanges:Bool,dirty:Bool,gaps:[MosaicTimeSpan])->Bool {
         !dirty && (!hasChanges || gaps.isEmpty)
     }
@@ -294,6 +311,70 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
                 result.automaticGaps[result.automaticGaps.count-1].end=max(last.end,gap.end)
             }else{result.automaticGaps.append(gap)}
         }
+        return result
+    }
+
+    // 새 얼굴 감지는 프레임별 검출 범위를 기준으로 합니다. ID 변경/출입/컷은 검출 실패가 아닙니다.
+    // 실제 관측이 없는 구간만 미확인으로 보존하고, 인접 관측 사이에는 보수적으로 보호합니다.
+    static func fromDetectedFaces(_ analysis:SubjectMotionAnalysis,range:ClosedRange<Double>,appearance:MosaicAppearance)->Self {
+        var result=Self(appearance:appearance,automatic:true)
+        var live:[Int]=[]
+        var previous:Double?
+        var previousConfirmed=false
+        func gap(_ a:Double,_ b:Double) {
+            let start=max(range.lowerBound,a),end=min(range.upperBound,b)
+            if start<=end { result.automaticGaps.append(.init(start:start,end:end)) }
+        }
+        for sample in analysis.samples where sample.time>=range.lowerBound-0.025 && sample.time<=range.upperBound {
+            let t=sample.time
+            guard t.isFinite,previous.map({t>$0}) ?? true else {continue}
+            let boxes=sample.boxes.compactMap(MosaicGeometry.valid)
+            let confirmed=sample.incomplete != true && boxes.count==sample.boxes.count && (!boxes.isEmpty || sample.verifiedEmpty==true)
+            let adjacent=previous.map{t-$0<=0.2} ?? false
+            let bridge=adjacent && previousConfirmed && confirmed
+            if let prior=previous {
+                if !bridge {gap(prior,t)}
+            }else if !confirmed || t-range.lowerBound>0.025 {gap(range.lowerBound,t)}
+            let candidates=bridge && sample.discontinuity != true ? live:[]
+            var used=Set<Int>(),next:[Int]=[]
+            for (index,box) in boxes.enumerated() {
+                let ranked=candidates.compactMap{i -> (Int,CGFloat)? in
+                    guard !used.contains(i),let old=result.tracks[i].samples.last?.box else{return nil}
+                    let score=MosaicGeometry.overlap(old,box)
+                    return score>=0.12 ? (i,score):nil
+                }.sorted{$0.1>$1.1}
+                let match=ranked.first.flatMap{best -> Int? in
+                    guard ranked.count==1 || best.1-ranked[1].1>0.06,
+                          let old=result.tracks[best.0].samples.last?.box else{return nil}
+                    let alternative=boxes.enumerated().filter{$0.offset != index}.map{MosaicGeometry.overlap(old,$0.element)}.max() ?? 0
+                    return best.1-alternative>0.06 ? best.0:nil
+                }
+                if let i=match {
+                    used.insert(i);next.append(i)
+                    result.tracks[i].samples.append(.init(time:t,box:box));result.tracks[i].end=t
+                }else{
+                    var observations:[MosaicTrackSample]=[]
+                    if bridge,let prior=previous {observations.append(.init(time:prior,box:nil,offscreen:true))}
+                    observations.append(.init(time:t,box:box))
+                    let start=observations[0].time
+                    result.tracks.append(.init(start:max(range.lowerBound,previous==nil && t-range.lowerBound<=0.025 ? range.lowerBound:start),
+                                               end:max(range.lowerBound,t),samples:observations,automatic:true))
+                    next.append(result.tracks.count-1)
+                }
+            }
+            if bridge {
+                for i in live where !used.contains(i) {
+                    result.tracks[i].samples.append(.init(time:t,box:nil,offscreen:true));result.tracks[i].end=t
+                }
+            }
+            live=next;previous=t;previousConfirmed=confirmed
+        }
+        if let last=previous {
+            if !previousConfirmed || range.upperBound-last>0.025 {gap(last,range.upperBound)}
+            else {for i in live {result.tracks[i].end=range.upperBound}}
+        }else{gap(range.lowerBound,range.upperBound)}
+        // 저장 시에도 정렬/병합된 구간을 보존합니다.
+        result.automaticGaps=result.gaps
         return result
     }
 

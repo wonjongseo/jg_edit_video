@@ -336,6 +336,24 @@ enum FaceMosaicSampling {
         !hasTracks || !reliable || motion > 8 || elapsed >= 0.25
     }
 
+    // 연속된 실제 음성 검출 3회만 부재로 확정합니다. 실패/시간 누락은 연결하지 않습니다.
+    // 마지막 복제 경계는 실제 검출 횟수에 포함하지 않습니다.
+    static func confirmNegativeRuns(_ input:[SubjectMotionSample],rangeEnd:Double?)->[SubjectMotionSample] {
+        var output=input
+        var start=0
+        while start<output.count {
+            guard output[start].boxes.isEmpty,output[start].verifiedEmpty != nil,
+                  output[start].incomplete != true else{start+=1;continue}
+            var end=start+1
+            while end<output.count,output[end].boxes.isEmpty,output[end].verifiedEmpty != nil,
+                  output[end].incomplete != true,output[end].time-output[end-1].time<=0.2 {end+=1}
+            let actual=end-start-(rangeEnd==output[end-1].time ? 1:0)
+            for i in start..<end {output[i].verifiedEmpty=actual>=3}
+            start=end
+        }
+        return output
+    }
+
     static func isStalled(lastActivity: Double, now: Double) -> Bool {
         now-lastActivity > stallSeconds
     }
@@ -576,11 +594,11 @@ private enum FaceMosaicSequentialDecoder {
                 try job.performVision([detector], at: time) { try handler.perform([detector]) }
                 lastDetection = time
                 let observations = detector.results ?? []
-                let detected = observations.filter { $0.confidence >= 0.35 }.map(\.boundingBox)
-                let lowConfidence = observations.contains { $0.confidence < 0.35 }
-                let boxes = detected.map(rawBox).filter { !$0.isNull && !$0.isEmpty }
+                let detected = observations.map(\.boundingBox)
+                let validDetections=detected.filter{MosaicGeometry.valid(rawBox($0)) != nil}
+                let boxes=validDetections.compactMap{MosaicGeometry.valid(rawBox($0))}
                 let hadTracks = !tracks.isEmpty
-                resetTracking(detected)
+                resetTracking(validDetections)
                 if !tracks.isEmpty {
                     do {
                         try job.performVision(tracks, at: time) { try sequence.perform(tracks, on: frame) }
@@ -591,9 +609,9 @@ private enum FaceMosaicSequentialDecoder {
                         }
                     } catch { resetTracking([]) }
                 }
-                if boxes.count != detected.count || lowConfidence || (!boxes.isEmpty && !reliable && !tracked.isEmpty) {
+                if boxes.count != detected.count {
                     negativeCount = 0
-                    return SubjectMotionSample(time: time, boxes: [], discontinuity: true)
+                    return SubjectMotionSample(time: time, boxes: boxes, discontinuity: true,incomplete:true)
                 }
                 if !boxes.isEmpty {
                     negativeCount = 0
@@ -628,16 +646,6 @@ private enum FaceMosaicSequentialDecoder {
                 return
             }
             let result = analyze(frame, time: time)
-            // 연속 세 번의 성공한 음성 검출로 확인하되, 추적 손실/장면 전환 직전의 불확실성은 보존한다.
-            if result.verifiedEmpty == true, negativeCount == 3 {
-                var cursor = samples.count
-                while cursor > 0 && samples.count-cursor < 2 {
-                    let index = cursor-1
-                    guard samples[index].verifiedEmpty == false, samples[index].discontinuity != true else { break }
-                    samples[index].verifiedEmpty = true
-                    cursor -= 1
-                }
-            }
             samples.append(result)
             processed += 1
             job.heartbeat(time)
@@ -679,7 +687,7 @@ private enum FaceMosaicSequentialDecoder {
         }
         if final, range.upperBound-lastPTS > 0.000001 {
             if let last = samples.last, lastDecodedEnd >= range.upperBound-0.005, range.upperBound-last.time <= 0.2 {
-                samples.append(SubjectMotionSample(time: range.upperBound, boxes: last.boxes, verifiedEmpty: last.verifiedEmpty))
+                samples.append(SubjectMotionSample(time: range.upperBound, boxes: last.boxes, verifiedEmpty: last.verifiedEmpty,incomplete:last.incomplete))
             } else {
                 samples.append(SubjectMotionSample(time: range.upperBound, boxes: [], discontinuity: true))
             }
@@ -706,11 +714,11 @@ actor AdvancedSubjectAnalyzer {
         try handle.seek(toOffset: UInt64(max(0, size-65536)))
         let last = try handle.read(upToCount: 65536) ?? Data()
         var hash = SHA256()
-        hash.update(data: Data("face-mosaic-v4|\(url.standardizedFileURL.path)|\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(clip.start)|\(clip.end)".utf8))
+        hash.update(data: Data("face-mosaic-v5|\(url.standardizedFileURL.path)|\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(clip.start)|\(clip.end)".utf8))
         hash.update(data: first); hash.update(data: last)
         let name = hash.finalize().map { String(format: "%02x", $0) }.joined()
         let root = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("FRAME-FaceMosaic-v4", isDirectory: true)
+            .appendingPathComponent("FRAME-FaceMosaic-v5", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let directory = root.appendingPathComponent(name, isDirectory: true)
         // 오래된 분석을 제거하고 가장 최근 분석을 우선 보존한다. 원본/프로젝트 파일에는 접근하지 않는다.
@@ -736,7 +744,7 @@ actor AdvancedSubjectAnalyzer {
         return directory
     }
 
-    private func automaticFaces(url: URL, clip: EditClip, blur: Bool,
+    private func automaticFaces(url: URL, clip: EditClip, blur: Bool,retryUnresolved:Bool,
                                 progress: @Sendable (Double) async -> Void,
                                 detail: (@Sendable (FaceMosaicAnalysisProgress) async -> Void)?) async throws -> SubjectMotionAnalysis {
         guard !faceAnalysisRunning, activeFaceJob?.snapshot().0 != nil || activeFaceJob == nil else {
@@ -774,6 +782,12 @@ actor AdvancedSubjectAnalyzer {
                   let saved = try? JSONDecoder().decode(FaceMosaicCheckpoint.self, from: data),
                   let checked = saved.validated(for: range),
                   samples.last.map({ $0.time < checked[0].time }) ?? true else { break }
+            if retryUnresolved {
+                let checkedRuns=FaceMosaicSampling.confirmNegativeRuns(checked,rangeEnd:range.upperBound==clip.end ? clip.end:nil)
+                if checkedRuns.contains(where:{$0.incomplete==true || ($0.boxes.isEmpty && $0.verifiedEmpty != true)}) ||
+                    zip(checkedRuns,checkedRuns.dropFirst()).contains(where:{$0.1.time-$0.0.time>0.2}) ||
+                    (samples.last.map{checkedRuns[0].time-$0.time>0.2} ?? false) {break}
+            }
             samples.append(contentsOf: checked)
             index += 1; resumedThrough = range.upperBound
             if index % 8 == 0 { await report(.resuming, position: resumedThrough) }
@@ -794,9 +808,10 @@ actor AdvancedSubjectAnalyzer {
                 try Task.checkCancellation()
                 let job = FaceMosaicChunkJob(start: range.lowerBound)
                 activeFaceJob = job
-                let format = FaceMosaicSampling.facePixelFormat(attempt: attempt)
+                let path = retryUnresolved ? 1-attempt:attempt
+                let format = FaceMosaicSampling.facePixelFormat(attempt: path)
                 let final = range.upperBound == clip.end
-                let cpuVision = FaceMosaicSampling.cpuVision(attempt: attempt)
+                let cpuVision = FaceMosaicSampling.cpuVision(attempt: path)
                 let hardwareContext = faceRenderContext
                 Task.detached(priority: .utility) {
                     do {
@@ -850,9 +865,9 @@ actor AdvancedSubjectAnalyzer {
             await report(.analyzing, position: range.upperBound)
         }
         try Task.checkCancellation()
-        guard !samples.isEmpty, samples.contains(where: { !$0.boxes.isEmpty || $0.verifiedEmpty == true }) else {
-            throw AdvancedMediaError.noSubject
-        }
+        samples=FaceMosaicSampling.confirmNegativeRuns(samples,rangeEnd:clip.end)
+        // 실제 검출 실패만 존재해도 무얼굴 성공과 섞지 않고 미확인 구간을 반환합니다.
+        guard !samples.isEmpty else {throw AdvancedMediaError.unavailable}
         await report(.finishing, position: clip.end)
         guard try faceCheckpointDirectory(url: url, clip: clip) == directory else { throw AdvancedMediaError.unavailable }
         // 전체 시간 범위가 확정된 이후에만 프로젝트에 적용된다.
@@ -883,9 +898,9 @@ actor AdvancedSubjectAnalyzer {
 
     func subjects(url: URL, clip: EditClip, facesOnly: Bool, blur: Bool, seed: CGRect? = nil, seeds: [CGRect] = [],
                   progress: @Sendable (Double) async -> Void,
-                  detail: (@Sendable (FaceMosaicAnalysisProgress) async -> Void)? = nil) async throws -> SubjectMotionAnalysis {
+                  detail: (@Sendable (FaceMosaicAnalysisProgress) async -> Void)? = nil,retryUnresolved:Bool=false) async throws -> SubjectMotionAnalysis {
         if facesOnly, seed == nil, seeds.isEmpty {
-            return try await automaticFaces(url: url, clip: clip, blur: blur, progress: progress, detail: detail)
+            return try await automaticFaces(url: url, clip: clip, blur: blur,retryUnresolved:retryUnresolved, progress: progress, detail: detail)
         }
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first,

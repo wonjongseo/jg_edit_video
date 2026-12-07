@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "Sélectionnez le clip fusionné, puis Plus > Dissocier.";
 
-"ui.tutorial_guide_mosaic" = "Ajoutez une vidéo avec des visages. Dans Modifier > Plus > Mosaïque, détectez ou sélectionnez, analysez et validez.";
+"ui.tutorial_guide_mosaic" = "Ajoutez une vidéo avec un visage. Dans Modifier > Plus > Mosaïque, sélectionnez la détection automatique ou délimitez une zone, puis touchez la coche en haut.";
 
 "ui.tutorial_guide_reframe" = "Sélectionnez une vidéo avec un sujet, ouvrez Toile > recadrage automatique, choisissez un format et appliquez l’analyse.";
 
@@ -3177,10 +3177,10 @@
 // QA-64: Mosaic workspace
 "editor.mosaic.manual" = "Sélection manuelle";
 "editor.mosaic.auto_detect" = "Détection automatique des visages";
-"editor.mosaic.manual_hint" = "Délimitez le sujet à masquer. Touchez une zone pour la sélectionner, faites glisser son intérieur pour la déplacer ou un coin pour la redimensionner.";
-"editor.mosaic.auto_hint" = "Détecte les visages de la vidéo. Les petits visages ou les visages occultés peuvent être manqués ; vérifiez le résultat.";
+"editor.mosaic.manual_hint" = "Délimitez le sujet à masquer, puis touchez la coche en haut. Touchez pour sélectionner, faites glisser pour déplacer ou redimensionnez par un coin.";
+"editor.mosaic.auto_hint" = "Touchez la coche en haut pour détecter les visages et appliquer la mosaïque. Les petits visages ou visages occultés peuvent être manqués ; vérifiez le résultat.";
 "editor.mosaic.analyze" = "Analyser le suivi";
-"editor.mosaic.pending" = "Les sujets modifiés nécessitent une analyse. Définissez une zone, puis analysez.";
+"editor.mosaic.pending" = "Touchez la coche en haut pour suivre et appliquer les sujets modifiés.";
 "editor.mosaic.targets" = "%lld sujets";
 "editor.mosaic.target" = "Sujet %lld";
 "editor.mosaic.correct" = "Corriger à cette image";
@@ -3197,8 +3197,8 @@
 "editor.mosaic.show_original" = "Afficher l’original";
 "editor.mosaic.protected" = "Suivi incertain : protection de toute l’image";
 "editor.mosaic.preview_uncertain" = "Suivi incertain : aperçu des zones confirmées uniquement";
-"editor.mosaic.analysis_needs_review" = "Des intervalles restent à vérifier. Corrigez les zones ou vérifiez les intervalles avant de lancer une analyse ou d’appliquer.";
-"editor.mosaic.actual_boundary" = "La ligne orange en pointillés indique la zone réelle de mosaïque. Les nouvelles sélections manuelles ont une marge initiale de 0 %.";
+"editor.mosaic.analysis_needs_review" = "Certains intervalles restent non vérifiés. Corrigez la zone ou vérifiez la vidéo originale, puis touchez la coche en haut.";
+"editor.mosaic.actual_boundary" = "Les contours automatiques et les pointillés orange manuels indiquent la zone réelle. La marge initiale des nouveaux sujets est de 0 %.";
 "editor.mosaic.reset_hint" = "Efface tous les sujets et réglages. Le projet ne change qu’à la validation.";
 "editor.mosaic.auto_replace" = "Remplace les sujets du brouillon par les résultats automatiques. Les sujets actuels sont conservés jusqu’au succès.";
 "editor.mosaic.mark_offscreen" = "Marquer le sujet hors champ";

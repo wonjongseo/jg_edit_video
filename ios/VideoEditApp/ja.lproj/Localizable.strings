@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "結合クリップを選択し、その他 > 結合解除を実行します。";
 
-"ui.tutorial_guide_mosaic" = "顔が映る動画を追加し、編集 > その他 > モザイクで顔検出または手動指定を行い、解析して確定してください。";
+"ui.tutorial_guide_mosaic" = "顔のある動画を追加してください。編集 > その他 > モザイクで顔の自動検出または手動指定を選び、上部のチェックを押してください。";
 
 "ui.tutorial_guide_reframe" = "被写体のある動画を選び、キャンバス > 自動リフレームで比率を選択して解析結果を適用します。";
 
@@ -3177,10 +3177,10 @@
 // QA-64: Mosaic workspace
 "editor.mosaic.manual" = "手動指定";
 "editor.mosaic.auto_detect" = "顔を自動検出";
-"editor.mosaic.manual_hint" = "隠したい対象を囲むようにドラッグしてください。領域をタップして選択し、内側で移動、角でサイズ調整できます。";
-"editor.mosaic.auto_hint" = "動画の顔を自動検出します。小さい顔や隠れた顔を見逃す場合があるため、結果を必ず確認してください。";
+"editor.mosaic.manual_hint" = "隠したい対象を囲んでドラッグし、上部のチェックを押してください。タップで選択、内側で移動、角でサイズ調整できます。";
+"editor.mosaic.auto_hint" = "上部のチェックを押すと顔を自動検出して適用します。小さい顔や隠れた顔を見逃す場合があるため、結果を必ず確認してください。";
 "editor.mosaic.analyze" = "追跡を解析";
-"editor.mosaic.pending" = "変更した対象は追跡解析が必要です。領域を指定して解析してください。";
+"editor.mosaic.pending" = "上部のチェックを押すと変更した対象を追跡して適用します。";
 "editor.mosaic.targets" = "対象 %lld 件";
 "editor.mosaic.target" = "対象 %lld";
 "editor.mosaic.correct" = "現在のフレームで補正";
@@ -3197,8 +3197,8 @@
 "editor.mosaic.show_original" = "元の映像を表示";
 "editor.mosaic.protected" = "追跡が不確実：画面全体を保護中";
 "editor.mosaic.preview_uncertain" = "追跡未確認：確認済みの領域のみプレビュー";
-"editor.mosaic.analysis_needs_review" = "未確認の追跡区間があります。領域を修正するか、区間を確認してから解析・適用してください。";
-"editor.mosaic.actual_boundary" = "オレンジ色の破線は実際のモザイク範囲です。手動指定の初期余白は0%です。";
+"editor.mosaic.analysis_needs_review" = "一部の区間で追跡対象を確認できませんでした。位置の修正や元映像の区間確認後に上部のチェックを押してください。";
+"editor.mosaic.actual_boundary" = "自動検出の枠と手動指定のオレンジ色の破線は実際の適用範囲です。新規対象の初期余白は0%です。";
 "editor.mosaic.reset_hint" = "すべての対象と設定を初期化します。確定するまでプロジェクトは変わりません。";
 "editor.mosaic.auto_replace" = "自動検出結果で現在の下書きの対象を置き換えます。解析成功まで既存の対象を保持します。";
 "editor.mosaic.mark_offscreen" = "画面外の区間としてマーク";

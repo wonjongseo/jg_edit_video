@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "Select the merged clip and choose More > Ungroup.";
 
-"ui.tutorial_guide_mosaic" = "Add a video with faces. Open Edit > More > Mosaic, detect faces or select a subject, analyze and apply.";
+"ui.tutorial_guide_mosaic" = "Add a video with a face. In Edit > More > Mosaic, select auto face detection or draw a region, then tap the top checkmark.";
 
 "ui.tutorial_guide_reframe" = "Select a video with a subject, open Canvas > Auto reframe, choose a ratio and apply the analysis.";
 
@@ -3177,10 +3177,10 @@
 // QA-64: Mosaic workspace
 "editor.mosaic.manual" = "Manual selection";
 "editor.mosaic.auto_detect" = "Auto-detect faces";
-"editor.mosaic.manual_hint" = "Drag around a subject to hide it. Tap an existing region to select, drag inside to move, or drag a corner to resize.";
-"editor.mosaic.auto_hint" = "Detect faces in the video. Small or occluded faces may be missed; always review the result.";
+"editor.mosaic.manual_hint" = "Drag around a subject to hide it, then tap the checkmark at the top. Tap to select, drag inside to move, or drag a corner to resize.";
+"editor.mosaic.auto_hint" = "Tap the top checkmark to detect and apply face mosaics. Small or occluded faces may be missed; always review the result.";
 "editor.mosaic.analyze" = "Analyze tracking";
-"editor.mosaic.pending" = "Changed subjects require tracking analysis. Set a region and analyze.";
+"editor.mosaic.pending" = "Tap the top checkmark to track and apply changed subjects.";
 "editor.mosaic.targets" = "%lld subjects";
 "editor.mosaic.target" = "Subject %lld";
 "editor.mosaic.correct" = "Correct at current frame";
@@ -3197,8 +3197,8 @@
 "editor.mosaic.show_original" = "Show original";
 "editor.mosaic.protected" = "Tracking uncertain: full-frame protection";
 "editor.mosaic.preview_uncertain" = "Tracking uncertain: preview shows confirmed regions only";
-"editor.mosaic.analysis_needs_review" = "Some tracking intervals need review. Correct regions or review gaps before analyzing or applying.";
-"editor.mosaic.actual_boundary" = "The orange dashed line shows the actual mosaic area. New manual selections default to 0% margin.";
+"editor.mosaic.analysis_needs_review" = "Some intervals could not be verified. Correct the region or review the original interval, then tap the top checkmark.";
+"editor.mosaic.actual_boundary" = "Automatic outlines and manual orange dashed lines show the actual mosaic area. New subjects default to 0% margin.";
 "editor.mosaic.reset_hint" = "Clear all subjects and mosaic settings. The project stays unchanged until you apply.";
 "editor.mosaic.auto_replace" = "Replace draft subjects with auto-detection results. Current subjects are kept until analysis succeeds.";
 "editor.mosaic.mark_offscreen" = "Mark subject offscreen";

@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "병합 클립을 선택하고 더보기 > 병합 해제를 실행하세요.";
 
-"ui.tutorial_guide_mosaic" = "얼굴이 있는 영상을 추가하세요. 편집 > 더보기 > 모자이크에서 얼굴 자동 감지 또는 직접 지정 후 분석하고 확인하세요.";
+"ui.tutorial_guide_mosaic" = "얼굴이 있는 영상을 추가하세요. 편집 > 더보기 > 모자이크에서 얼굴 자동 감지 또는 직접 지정 후 상단 확인을 누르세요.";
 
 "ui.tutorial_guide_reframe" = "피사체가 있는 영상을 선택하고 캔버스 > 자동 영상 비율 변환에서 비율을 선택해 분석 결과를 적용하세요.";
 
@@ -3177,10 +3177,10 @@
 // QA-64: Mosaic workspace
 "editor.mosaic.manual" = "직접 지정";
 "editor.mosaic.auto_detect" = "얼굴 자동 감지";
-"editor.mosaic.manual_hint" = "가릴 대상의 영역을 드래그하세요. 기존 영역을 탭하면 선택하고, 안쪽을 드래그하면 이동하며, 모서리로 크기를 조절할 수 있습니다.";
-"editor.mosaic.auto_hint" = "영상의 얼굴을 자동 감지합니다. 작은 얼굴·가려진 얼굴을 놓칠 수 있으므로 결과를 반드시 확인하세요.";
+"editor.mosaic.manual_hint" = "가릴 대상을 드래그한 뒤 상단 확인을 누르세요. 기존 영역 탭으로 선택, 안쪽 드래그로 이동, 모서리로 크기 조절이 가능합니다.";
+"editor.mosaic.auto_hint" = "상단 확인을 누르면 얼굴을 자동 감지하고 적용합니다. 작은 얼굴이나 가려진 얼굴을 놓칠 수 있으므로 결과를 반드시 검토하세요.";
 "editor.mosaic.analyze" = "추적 분석";
-"editor.mosaic.pending" = "변경된 대상의 추적 분석이 필요합니다. 영역을 지정한 후 분석하세요.";
+"editor.mosaic.pending" = "상단 확인을 누르면 변경한 대상을 추적하고 적용합니다.";
 "editor.mosaic.targets" = "피사체 %lld개";
 "editor.mosaic.target" = "피사체 %lld";
 "editor.mosaic.correct" = "현재 위치 보정";
@@ -3197,8 +3197,8 @@
 "editor.mosaic.show_original" = "원본 보기";
 "editor.mosaic.protected" = "추적 불확실: 전체 화면 보호 중";
 "editor.mosaic.preview_uncertain" = "추적 미확인: 확인된 영역만 미리보기 중";
-"editor.mosaic.analysis_needs_review" = "추적 미확인 구간이 있습니다. 위치를 보정하거나 구간을 검토한 후 분석·확정하세요.";
-"editor.mosaic.actual_boundary" = "주황색 점선은 실제 모자이크 적용 범위입니다. 수동 지정의 기본 여백은 0%입니다.";
+"editor.mosaic.analysis_needs_review" = "일부 구간에서 대상을 확인하지 못했습니다. 해당 위치를 보정하거나 원본 구간을 검토한 뒤 상단 확인을 누르세요.";
+"editor.mosaic.actual_boundary" = "자동 감지의 테두리와 수동 지정의 주황색 점선은 실제 적용 범위입니다. 신규 대상의 기본 여백은 0%입니다.";
 "editor.mosaic.reset_hint" = "모든 대상과 모자이크 설정을 초기화합니다. 확인 전 프로젝트는 변경되지 않습니다.";
 "editor.mosaic.auto_replace" = "자동 분석 결과로 현재 초안의 대상을 교체합니다. 분석 성공 전에는 기존 대상을 유지합니다.";
 "editor.mosaic.mark_offscreen" = "화면 밖 구간으로 표시";

@@ -9435,6 +9435,60 @@ extension ProjectModelTests {
         XCTAssertNotEqual(try pixels(protected,outside),try pixels(input,outside))
     }
 
+    func testMosaicAutomaticObservationCoverageAndConfirmAction() throws {
+        let a=CGRect(x:0.1,y:0.2,width:0.15,height:0.25)
+        let b=CGRect(x:0.5,y:0.3,width:0.15,height:0.25)
+        let c=CGRect(x:0.8,y:0.4,width:0.12,height:0.2)
+        let samples:[SubjectMotionSample]=[
+            .init(time:0,boxes:[a]),.init(time:0.06,boxes:[a,b]),
+            .init(time:0.12,boxes:[b]),.init(time:0.18,boxes:[],verifiedEmpty:false,discontinuity:true),
+            .init(time:0.24,boxes:[],verifiedEmpty:false),.init(time:0.30,boxes:[],verifiedEmpty:true),
+            .init(time:0.36,boxes:[c],discontinuity:true),.init(time:0.42,boxes:[c]),
+            .init(time:0.48,boxes:[a],discontinuity:true),.init(time:0.54,boxes:[a])]
+        let confirmed=FaceMosaicSampling.confirmNegativeRuns(samples,rangeEnd:0.54)
+        XCTAssertTrue(confirmed[3...5].allSatisfy{$0.verifiedEmpty==true})
+        let analysis=SubjectMotionAnalysis(sourceFile:"faces.mp4",samples:confirmed,strength:0.9,padding:0.35,blur:false)
+        let style=MosaicAppearance.manualDefaults.detectedFaceSelection()
+        XCTAssertEqual(style.effectivePadding,0)
+        let set=MosaicTrackSet.fromDetectedFaces(analysis,range:0...0.54,appearance:style)
+        XCTAssertTrue(set.gaps.isEmpty)
+        for sample in confirmed {
+            let coverage=set.coverage(at:sample.time)
+            XCTAssertFalse(coverage.uncertain)
+            XCTAssertEqual(coverage.regions.count,sample.boxes.count)
+            XCTAssertTrue(sample.boxes.allSatisfy{box in coverage.regions.contains{$0.box==box && $0.footprint==box}})
+        }
+        XCTAssertEqual(set.coverage(at:0.03).regions.count,2)
+        XCTAssertEqual(set.coverage(at:0.45).regions.count,2)
+        let saved=try JSONDecoder().decode(MosaicTrackSet.self,from:JSONEncoder().encode(set))
+        XCTAssertEqual(saved,set)
+        XCTAssertEqual(saved.coverage(at:0.24).regions.count,0)
+        var padded=style;padded.padding=0.3;padded.ellipse=true
+        let expanded=MosaicTrackSet.fromDetectedFaces(analysis,range:0...0.54,appearance:padded)
+        XCTAssertEqual(expanded.coverage(at:0).regions.first?.footprint,a.insetBy(dx:-a.width*0.3,dy:-a.height*0.3))
+        XCTAssertEqual(padded.detectedFaceSelection().effectivePadding,0.3)
+        var broken=analysis;broken.samples[4].verifiedEmpty=nil
+        broken.samples[4].incomplete=true
+        broken.samples[4].boxes=[b]
+        let unresolved=MosaicTrackSet.fromDetectedFaces(broken,range:0...0.54,appearance:style)
+        XCTAssertFalse(unresolved.gaps.isEmpty)
+        XCTAssertTrue(unresolved.coverage(at:0.24).uncertain)
+        XCTAssertEqual(unresolved.coverage(at:0.24).regions.first?.box,b)
+        let two=[SubjectMotionSample(time:0,boxes:[],verifiedEmpty:false),
+                 .init(time:0.06,boxes:[],verifiedEmpty:false),.init(time:0.12,boxes:[],verifiedEmpty:false)]
+        XCTAssertTrue(FaceMosaicSampling.confirmNegativeRuns(two,rangeEnd:0.12).allSatisfy{$0.verifiedEmpty==false})
+        let failed=[two[0],SubjectMotionSample(time:0.06,boxes:[]),two[2]]
+        XCTAssertNil(FaceMosaicSampling.confirmNegativeRuns(failed,rangeEnd:nil)[1].verifiedEmpty)
+        typealias Policy=MosaicWorkspaceApplyPolicy
+        let gaps=unresolved.gaps
+        XCTAssertEqual(Policy.confirmation(autoMode:true,automaticResult:false,hasManualWork:false,canAnalyze:false,hasChanges:false,dirty:false,gaps:[]),.automatic)
+        XCTAssertEqual(Policy.confirmation(autoMode:false,automaticResult:false,hasManualWork:true,canAnalyze:true,hasChanges:true,dirty:true,gaps:gaps),.manual)
+        XCTAssertEqual(Policy.confirmation(autoMode:true,automaticResult:true,hasManualWork:false,canAnalyze:false,hasChanges:true,dirty:false,gaps:[]),.apply)
+        XCTAssertEqual(Policy.confirmation(autoMode:true,automaticResult:true,hasManualWork:false,canAnalyze:false,hasChanges:true,dirty:false,gaps:gaps),.automatic)
+        XCTAssertEqual(Policy.confirmation(autoMode:false,automaticResult:false,hasManualWork:false,canAnalyze:false,hasChanges:true,dirty:false,gaps:gaps),.review)
+        XCTAssertFalse(Policy.canAutoApply(hasTargets:true,dirty:false,gaps:gaps))
+    }
+
     func testMosaicRegionalPreviewAndAutoApplyPolicy() throws {
         let bounds=CGRect(x:0,y:0,width:200,height:120)
         let input=try XCTUnwrap(CIFilter(name:"CICheckerboardGenerator",parameters:["inputWidth":2,"inputSharpness":1])?.outputImage).cropped(to:bounds)

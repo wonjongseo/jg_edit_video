@@ -216,6 +216,8 @@ struct SubjectMotionSample: Codable, Equatable, Sendable {
     // 구형 분석의 빈 상자는 여전히 미확인(전체 보호)으로 읽는다.
     var verifiedEmpty: Bool? = nil
     var discontinuity: Bool? = nil
+    // 유효 얼굴 일부와 불완전한 관측을 동시에 보존합니다.
+    var incomplete: Bool? = nil
 }
 
 struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
@@ -253,7 +255,7 @@ struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
     }
 
     private static func privacyBoxes(between a: SubjectMotionSample, and b: SubjectMotionSample) -> [CGRect]? {
-        guard b.time - a.time <= 0.2,
+        guard a.incomplete != true,b.incomplete != true,b.time - a.time <= 0.2,
               !(b.discontinuity == true && b.time > a.time) else { return nil }
         if a.boxes.isEmpty, b.boxes.isEmpty, a.verifiedEmpty == true, b.verifiedEmpty == true { return [] }
         guard !a.boxes.isEmpty, !b.boxes.isEmpty, a.boxes.count == b.boxes.count else { return nil }

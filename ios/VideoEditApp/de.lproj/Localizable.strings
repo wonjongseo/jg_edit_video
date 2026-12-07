@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "Wähle den zusammengefügten Clip und dann Mehr > Gruppierung aufheben.";
 
-"ui.tutorial_guide_mosaic" = "Video mit Gesichtern hinzufügen. Bearbeiten > Mehr > Mosaik öffnen, erkennen oder auswählen, analysieren und bestätigen.";
+"ui.tutorial_guide_mosaic" = "Fügen Sie ein Video mit einem Gesicht hinzu. Wählen Sie unter Bearbeiten > Mehr > Mosaik die Gesichtserkennung oder zeichnen Sie einen Bereich und tippen Sie oben auf das Häkchen.";
 
 "ui.tutorial_guide_reframe" = "Wähle ein Video mit Motiv, öffne Leinwand > Auto-Reframing, wähle ein Format und wende die Analyse an.";
 
@@ -3177,10 +3177,10 @@
 // QA-64: Mosaic workspace
 "editor.mosaic.manual" = "Manuelle Auswahl";
 "editor.mosaic.auto_detect" = "Gesichter automatisch erkennen";
-"editor.mosaic.manual_hint" = "Ziehen Sie einen Rahmen um das zu verdeckende Motiv. Tippen zum Auswählen, innen ziehen zum Verschieben, Ecken ziehen zum Skalieren.";
-"editor.mosaic.auto_hint" = "Erkennt Gesichter im Video. Kleine oder verdeckte Gesichter können übersehen werden; Ergebnis immer prüfen.";
+"editor.mosaic.manual_hint" = "Ziehen Sie einen Rahmen um das Motiv und tippen Sie oben auf das Häkchen. Tippen zum Auswählen, innen ziehen zum Verschieben, Ecken ziehen zum Skalieren.";
+"editor.mosaic.auto_hint" = "Tippen Sie oben auf das Häkchen, um Gesichter zu erkennen und das Mosaik anzuwenden. Kleine oder verdeckte Gesichter können fehlen; Ergebnis immer prüfen.";
 "editor.mosaic.analyze" = "Tracking analysieren";
-"editor.mosaic.pending" = "Geänderte Motive müssen analysiert werden. Bereich wählen und analysieren.";
+"editor.mosaic.pending" = "Tippen Sie oben auf das Häkchen, um geänderte Motive zu verfolgen und anzuwenden.";
 "editor.mosaic.targets" = "%lld Motive";
 "editor.mosaic.target" = "Motiv %lld";
 "editor.mosaic.correct" = "Im aktuellen Bild korrigieren";
@@ -3197,8 +3197,8 @@
 "editor.mosaic.show_original" = "Original anzeigen";
 "editor.mosaic.protected" = "Tracking unsicher: Vollbildschutz";
 "editor.mosaic.preview_uncertain" = "Tracking unbestätigt: Vorschau nur bestätigter Bereiche";
-"editor.mosaic.analysis_needs_review" = "Einige Trackingabschnitte sind ungeprüft. Korrigieren Sie Bereiche oder prüfen Sie Lücken vor der Analyse oder Anwendung.";
-"editor.mosaic.actual_boundary" = "Die orange gestrichelte Linie zeigt den tatsächlichen Mosaikbereich. Neue manuelle Auswahlen haben standardmäßig 0 % Rand.";
+"editor.mosaic.analysis_needs_review" = "Einige Abschnitte konnten nicht bestätigt werden. Korrigieren Sie den Bereich oder prüfen Sie das Original und tippen Sie oben auf das Häkchen.";
+"editor.mosaic.actual_boundary" = "Automatische Umrisse und manuelle orange gestrichelte Linien zeigen den tatsächlichen Bereich. Neue Motive haben standardmäßig 0 % Rand.";
 "editor.mosaic.reset_hint" = "Alle Motive und Einstellungen löschen. Das Projekt bleibt bis zur Bestätigung unverändert.";
 "editor.mosaic.auto_replace" = "Ersetzt Entwurfsmotive durch automatische Ergebnisse. Bestehende Motive bleiben bis zum erfolgreichen Abschluss erhalten.";
 "editor.mosaic.mark_offscreen" = "Motiv außerhalb des Bildes markieren";

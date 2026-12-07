@@ -82,11 +82,25 @@ for token in ['var offscreen: Bool? = nil','case .offscreen','case .uncertain','
     assert token in model,token
 assert 'offscreen:$0.offscreen' in workspace
 assert 'case .offscreen: break' in model and 'case .uncertain: uncertain = true' in model
-for token in ['struct MosaicExitMotion','MosaicExitMotion.infer','case .ambiguous:', 'exit.noMatch(at:time)','offscreen:true','state.invalidateMotion()', 'manual-mosaic-v2','FRAME-ManualMosaic-v2','referenceSize','conflictingCandidate']:
+for token in ['struct MosaicExitMotion','MosaicExitMotion.infer','case .ambiguous:', 'exit.noMatch(at:time)','offscreen:true','state.invalidateMotion()', 'manual-mosaic-v3','FRAME-ManualMosaic-v3','referenceSize','conflictingCandidate']:
     assert token in engine,token
 assert 'markReviewedOffscreen(in:gap.start...gap.end)' in workspace
 assert 'cachedManualGaps[target]?.contains(gap)==true' in workspace
 for name in ['testMosaicOffscreenTrackCoverageAndReviewRoundTrip','testMosaicExitMotionRequiresObservedOutwardBoundaryMovement','testMosaicSequentialOffscreenExitAndReentry']:
     assert name in workflow,name
     assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift')),name
-print('QA-73 explicit offscreen observation, boundary evidence, re-entry/ambiguity, v2 cache, reviewed absence and SDK test registration: static OK; SDK/device separate.')
+print('QA-73 explicit offscreen observation, boundary evidence, re-entry/ambiguity, v3 cache, reviewed absence and SDK test registration: static OK; SDK/device separate.')
+
+# QA-77: separate semantic identity from face coverage and use one confirmation path.
+assert 'func fromDetectedFaces' in model and 'previousConfirmed && confirmed' in model
+assert 'sample.incomplete != true' in model and 'offscreen:true' in model
+assert 'case .automatic:' in workspace and 'case .manual:analyze(automatic:false)' in workspace
+assert 'Button{analyze(automatic:false)}' not in workspace and 'Button{if state.set.tracks.isEmpty{analyze(automatic:true)}' not in workspace
+assert 'applied(track)?.footprint' in workspace and 'detectedFaceSelection()' in workspace
+assert r'observations.map(\.boundingBox)' in auto and 'confirmNegativeRuns' in auto
+assert 'face-mosaic-v5' in auto and 'retryUnresolved' in auto and 'retryUnresolved' in engine
+assert 'recentTemplate' in engine and 'unresolvedFrames[i].reversed()' in engine
+assert 'testMosaicAutomaticObservationCoverageAndConfirmAction' in workflow
+assert 'testMosaicAutomaticObservationCoverageAndConfirmAction' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
+assert 'fix/mosaic-confirm-and-coverage' in workflow
+print('QA-77 confirm routing, automatic coverage, exact footprint, unresolved retry and real-frame recovery: static OK; SDK/device separate.')

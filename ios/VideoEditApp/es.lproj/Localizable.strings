@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "Selecciona el clip unido y elige Más > Desagrupar.";
 
-"ui.tutorial_guide_mosaic" = "Añade un vídeo con rostros. En Editar > Más > Mosaico, detecta o selecciona, analiza y aplica.";
+"ui.tutorial_guide_mosaic" = "Añade un vídeo con un rostro. En Editar > Más > Mosaico, selecciona la detección automática o dibuja una región y toca la marca superior.";
 
 "ui.tutorial_guide_reframe" = "Selecciona un vídeo con sujeto, abre Lienzo > reencuadre automático, elige una relación y aplica el análisis.";
 
@@ -3177,10 +3177,10 @@
 // QA-64: Mosaic workspace
 "editor.mosaic.manual" = "Selección manual";
 "editor.mosaic.auto_detect" = "Detectar rostros";
-"editor.mosaic.manual_hint" = "Arrastra sobre el objeto a ocultar. Toca una región para seleccionarla, arrastra dentro para moverla y desde una esquina para cambiar su tamaño.";
-"editor.mosaic.auto_hint" = "Detecta rostros en el vídeo. Puede omitir rostros pequeños u ocultos; revisa el resultado.";
+"editor.mosaic.manual_hint" = "Arrastra sobre el objeto a ocultar y toca la marca superior. Toca para seleccionar, arrastra dentro para mover o desde una esquina para redimensionar.";
+"editor.mosaic.auto_hint" = "Toca la marca superior para detectar y aplicar el mosaico facial. Pueden omitirse rostros pequeños u ocultos; revisa el resultado.";
 "editor.mosaic.analyze" = "Analizar seguimiento";
-"editor.mosaic.pending" = "Los objetos modificados requieren análisis. Define una región y analiza.";
+"editor.mosaic.pending" = "Toca la marca superior para seguir y aplicar los objetos modificados.";
 "editor.mosaic.targets" = "%lld sujetos";
 "editor.mosaic.target" = "Sujeto %lld";
 "editor.mosaic.correct" = "Corregir en fotograma actual";
@@ -3197,8 +3197,8 @@
 "editor.mosaic.show_original" = "Ver original";
 "editor.mosaic.protected" = "Seguimiento incierto: protección de toda la imagen";
 "editor.mosaic.preview_uncertain" = "Seguimiento incierto: vista previa solo de zonas confirmadas";
-"editor.mosaic.analysis_needs_review" = "Hay intervalos de seguimiento sin verificar. Corrige las zonas o revisa los intervalos antes de analizar o aplicar.";
-"editor.mosaic.actual_boundary" = "La línea naranja discontinua muestra el área real del mosaico. Las nuevas selecciones manuales tienen un margen inicial del 0 %.";
+"editor.mosaic.analysis_needs_review" = "No se pudieron verificar algunos intervalos. Corrige la región o revisa el vídeo original y toca la marca superior.";
+"editor.mosaic.actual_boundary" = "Los contornos automáticos y las líneas naranjas discontinuas manuales muestran el área real. Los nuevos objetos tienen un margen inicial del 0 %.";
 "editor.mosaic.reset_hint" = "Borra todos los sujetos y ajustes. El proyecto no cambia hasta aplicar.";
 "editor.mosaic.auto_replace" = "Sustituye los sujetos del borrador con resultados automáticos. Se conservan hasta que el análisis termine correctamente.";
 "editor.mosaic.mark_offscreen" = "Marcar sujeto fuera de cuadro";
