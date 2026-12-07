@@ -167,6 +167,63 @@ private enum EditorStandardToolRoute {
     case navigation
 }
 
+// 가벼운 값 스냅샷으로 전체 도구의 실제 SwiftUI 타입/클로저를 편집 상태와 분리합니다.
+private struct EditorGlobalToolRow: Identifiable {
+    let item: EditorToolbarItem
+    let applied: Bool
+    let highlighted: Bool
+    let enabled: Bool
+    var id: String { item.id }
+}
+
+private struct EditorGlobalToolNavigation: View {
+    let rows: [EditorGlobalToolRow]
+    let memory: EditorBrowseMemory
+    let rememberToolScroll: Bool
+    let action: (EditorToolbarCommand) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: EditorPlatformUI.isDesktop) {
+            HStack(spacing: EditorToolbarMetrics.spacing) {
+                ForEach(rows) { row in
+                    EditorGlobalToolTile(row: row, action: action)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 3)
+            .background {
+                if rememberToolScroll {
+                    EditorToolScrollMemoryBridge(memory: memory, scope: EditorBrowseMemory.globalToolScope)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+        }
+        .accessibilityIdentifier("editor.globalToolNavigation")
+    }
+}
+
+private struct EditorGlobalToolTile: View {
+    let row: EditorGlobalToolRow
+    let action: (EditorToolbarCommand) -> Void
+
+    @ViewBuilder
+    var body: some View {
+        if case .primary(let title) = row.item.command {
+            Button { action(row.item.command) } label: {
+                EditorActionTile(title: title == .trim ? AppString.edit.rawValue : title.titleKey.rawValue,
+                    icon: row.item.icon, toolbar: true, applied: row.applied)
+            }.buttonStyle(.plain).id(title)
+                .tutorialHighlight(row.highlighted)
+                .accessibilityLabel(title == .trim ? AppString.editVideo.localized : title.titleKey.localized)
+                .accessibilityValue(row.applied ? AppString.applied.localized : "")
+                .accessibilityIdentifier("editor.globalTool." + title.rawValue)
+        } else {
+            Button { action(row.item.command) } label: {
+                EditorActionTile(title: AppString.delete.rawValue, icon: "trash", destructive: true, toolbar: true)
+            }.buttonStyle(.plain).disabled(!row.enabled).id("selectedVideoDelete")
+        }
+    }
+}
+
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     var selectedItemDescription: String? {
@@ -245,7 +302,8 @@ extension EditorView {
         return false
     }
 
-    func dedicatedTrackWorkspace(size: CGSize) -> some View {
+    @inline(never)
+    func dedicatedTrackWorkspace(size: CGSize) -> AnyView {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         let range: ClosedRange<Double> = {
             if showLayerManagementPanel || contextualOption == .timing { return 0...max(0,project.duration) }
@@ -261,83 +319,198 @@ extension EditorView {
             }
             return 0...max(0,project.duration)
         }()
-        return EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+        let previewContent = dedicatedTrackPreview(range: range)
+        return AnyView(EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.detailEditingArea.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) },
-            preview: VStack(spacing: 0) {
-                AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
-                if !dedicatedWorkspaceIsMenu {
-                    // 마스크/애니메이션 등 시간축 편집이 목적이 아닌 도구에는
-                    // 선택 구간 눈금조차 추가하지 않고 실제 영상 재생만 제공합니다.
-                    if advancedVisualDraft == nil || advancedVisualTab.usesSelectionTimeStrip {
-                        standardSelectionTimeStrip(range: detailPlaybackRange ?? range)
-                    }
-                    playbackControls(precision: advancedVisualDraft == nil || advancedVisualTab != .animation,
-                                     showKeyframe: false)
-                }
-            }, panel: GeometryReader { geometry in
+            preview: previewContent, panel: GeometryReader { geometry in
                 standardToolPanel(height: geometry.size.height)
-            })
+            }))
     }
 
-    // 단일 행은 고정 높이, 실제 설정 및 더보기는 기존 상세 편집 패널을 유지합니다.
-    func standardToolPanel(height: CGFloat) -> some View {
-        return Group {
-            if compoundSelecting {
-                ScrollView { compoundSelectionPanel }
-            } else if let group = activeCompoundGroup {
-                if let draft = compoundAdjustment, draft.group == group {
-                    compoundAdjustmentPanel(draft)
-                } else if mainClipTool == .more { ScrollView { compoundGroupMore(group) } } else { compoundGroupPanel(group) }
-            } else if textMode {
-                textModePanel(scrollOptions: true)
-            } else if let draft = advancedVisualDraft {
-                VStack(spacing: 0) {
-                    inlineDraftHeader(title: advancedVisualTab.displayKey,
-                        cancel: { finishAdvancedVisual(save: false) },
-                        confirm: { finishAdvancedVisual(save: true) })
-                    advancedVisualControls(draft, resetOnly: true)
-                    ScrollView {
-                        advancedVisualControls(draft)
-                            .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
-                            .padding(.top, EditorInlinePanelMetrics.contentTop)
-                            .padding(.bottom, EditorInlinePanelMetrics.controlSpacing)
-                        advancedVisualScopeFooter(draft)
-                    }.scrollIndicators(.visible).id(advancedVisualTab)
-                }
-            } else if case let .main(clip, tool) = standardToolRoute, tool == .speed || tool == .rotation {
-                VStack(spacing: 0) {
-                    inlineDraftHeader(title: tool.displayKey,
-                        cancel: { leaveMainClipPanel(tool: tool, clipID: clip.id) },
-                        confirm: {
-                            if tool == .speed { commitMainClipSpeed() } else { commitMainClipRotation() }
-                        })
-                    mainClipResetRow(tool)
-                    ScrollView {
-                        Group {
-                            if tool == .speed, let draft = mainClipSpeedDraft {
-                                mainClipSpeedControls(draft)
-                            } else if tool == .rotation, let draft = mainClipRotationDraft {
-                                mainClipRotationControls(draft)
-                            }
-                        }
-                        .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
-                        .padding(.top, EditorInlinePanelMetrics.contentTop)
-                        .padding(.bottom, EditorInlinePanelMetrics.buttonSpacing)
-                    }.scrollIndicators(.visible).id(tool)
-                }
-            } else if usesSingleRowTools || showLayerManagementPanel || contextualOption != nil {
-                // 자체 ScrollView를 가진 관리/레이어 옵션은 이중 세로 스크롤을 만들지 않습니다.
-                toolPanel.frame(maxWidth: .infinity)
-            } else {
-                ScrollView(.vertical) {
-                    toolPanel.frame(maxWidth: .infinity)
-                }.scrollIndicators(.visible)
-            }
+    @inline(never)
+    private func dedicatedTrackPreview(range: ClosedRange<Double>) -> AnyView {
+        let image = dedicatedTrackPreviewBase()
+        if !dedicatedWorkspaceIsMenu {
+            // 마스크/애니메이션 등 시간축 편집이 목적이 아닌 도구에는
+            // 선택 구간 눈금조차 추가하지 않고 실제 영상 재생만 제공합니다.
+            let strip = advancedVisualDraft == nil || advancedVisualTab.usesSelectionTimeStrip
+                ? dedicatedTrackTimeStrip(detailPlaybackRange ?? range) : nil
+            let controls = dedicatedTrackTransport()
+            return AnyView(VStack(spacing: 0) {
+                image
+                if let strip { strip }
+                controls
+            })
         }
-        .frame(height: height)
-        .background(AppTheme.background)
-        .accessibilityIdentifier("editor.standardToolPanel")
+        return AnyView(VStack(spacing: 0) { image })
+    }
+
+    @inline(never)
+    private func dedicatedTrackPreviewBase() -> AnyView {
+        AnyView(preview.frame(maxWidth: .infinity, maxHeight: .infinity))
+    }
+
+    @inline(never)
+    private func dedicatedTrackTimeStrip(_ range: ClosedRange<Double>) -> AnyView {
+        AnyView(standardSelectionTimeStrip(range: range))
+    }
+
+    @inline(never)
+    private func dedicatedTrackTransport() -> AnyView {
+        AnyView(playbackControls(precision: advancedVisualDraft == nil || advancedVisualTab != .animation, showKeyframe: false))
+    }
+
+    // 최적화된 기기 빌드에서 전체 도구의 제네릭/스택을 동시에 만들지 않습니다.
+    // 실제 선택된 경로만 평가하고 공통 프레임을 별도 단계로 적용합니다.
+    @inline(never)
+    func standardToolPanel(height: CGFloat) -> AnyView {
+        let content = standardToolPanelContent()
+        return standardToolPanelFrame(content, height: height)
+    }
+
+    @inline(never)
+    private func standardToolPanelFrame(_ content: AnyView, height: CGFloat) -> AnyView {
+        AnyView(content.frame(height: height)
+            .background(AppTheme.background)
+            .accessibilityIdentifier("editor.standardToolPanel"))
+    }
+
+    @inline(never)
+    private func standardToolPanelContent() -> AnyView {
+        if compoundSelecting { return compoundSelectionContent() }
+        if let group = activeCompoundGroup {
+            if let draft = compoundAdjustment, draft.group == group {
+                return compoundAdjustmentContent(draft)
+            }
+            return compoundGroupContent(group, more: mainClipTool == .more)
+        }
+        if textMode { return textModeToolContent() }
+        if let draft = advancedVisualDraft { return advancedVisualToolContent(draft) }
+        if case let .main(clip, tool) = standardToolRoute, tool == .speed || tool == .rotation {
+            return inlineMainDraftContent(clip, tool: tool)
+        }
+        let content = toolPanel()
+        return standardRoutedToolContent(content, scroll: !(usesSingleRowTools || showLayerManagementPanel || contextualOption != nil))
+    }
+
+    @inline(never)
+    private func compoundSelectionContent() -> AnyView {
+        AnyView(ScrollView { compoundSelectionPanel })
+    }
+
+    @inline(never)
+    private func compoundAdjustmentContent(_ draft: CompoundAdjustmentDraft) -> AnyView {
+        AnyView(compoundAdjustmentPanel(draft))
+    }
+
+    @inline(never)
+    private func compoundGroupContent(_ group: UUID, more: Bool) -> AnyView {
+        if more { return AnyView(ScrollView { compoundGroupMore(group) }) }
+        return AnyView(compoundGroupPanel(group))
+    }
+
+    @inline(never)
+    private func textModeToolContent() -> AnyView {
+        AnyView(textModePanel(scrollOptions: true))
+    }
+
+    @inline(never)
+    private func advancedVisualToolContent(_ draft: AdvancedVisualDraft) -> AnyView {
+        let header = advancedVisualToolHeader()
+        let reset = advancedVisualToolReset(draft)
+        let controls = advancedVisualToolControls(draft)
+        let footer = advancedVisualToolFooter(draft)
+        let tab = advancedVisualTab
+        return AnyView(VStack(spacing: 0) {
+            header
+            reset
+            ScrollView {
+                controls
+                    .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+                    .padding(.top, EditorInlinePanelMetrics.contentTop)
+                    .padding(.bottom, EditorInlinePanelMetrics.controlSpacing)
+                footer
+            }.scrollIndicators(.visible).id(tab)
+        })
+    }
+
+    @inline(never)
+    private func advancedVisualToolHeader() -> AnyView {
+        AnyView(inlineDraftHeader(title: advancedVisualTab.displayKey,
+            cancel: { finishAdvancedVisual(save: false) },
+            confirm: { finishAdvancedVisual(save: true) }))
+    }
+
+    @inline(never)
+    private func advancedVisualToolReset(_ draft: AdvancedVisualDraft) -> AnyView {
+        AnyView(advancedVisualControls(draft, resetOnly: true))
+    }
+
+    @inline(never)
+    private func advancedVisualToolControls(_ draft: AdvancedVisualDraft) -> AnyView {
+        AnyView(advancedVisualControls(draft))
+    }
+
+    @inline(never)
+    private func advancedVisualToolFooter(_ draft: AdvancedVisualDraft) -> AnyView {
+        AnyView(advancedVisualScopeFooter(draft))
+    }
+
+    @inline(never)
+    private func inlineMainDraftContent(_ clip: EditClip, tool: MainClipTool) -> AnyView {
+        let header = inlineMainDraftHeader(clip, tool: tool)
+        let reset = inlineMainDraftReset(tool)
+        let controls = inlineMainDraftControls(tool)
+        return AnyView(VStack(spacing: 0) {
+            header
+            reset
+            ScrollView {
+                controls
+                    .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
+                    .padding(.top, EditorInlinePanelMetrics.contentTop)
+                    .padding(.bottom, EditorInlinePanelMetrics.buttonSpacing)
+            }.scrollIndicators(.visible).id(tool)
+        })
+    }
+
+    @inline(never)
+    private func inlineMainDraftHeader(_ clip: EditClip, tool: MainClipTool) -> AnyView {
+        AnyView(inlineDraftHeader(title: tool.displayKey,
+            cancel: { leaveMainClipPanel(tool: tool, clipID: clip.id) },
+            confirm: {
+                if tool == .speed { commitMainClipSpeed() } else { commitMainClipRotation() }
+            }))
+    }
+
+    @inline(never)
+    private func inlineMainDraftReset(_ tool: MainClipTool) -> AnyView {
+        AnyView(mainClipResetRow(tool))
+    }
+
+    @inline(never)
+    private func inlineMainDraftControls(_ tool: MainClipTool) -> AnyView {
+        if tool == .speed, let draft = mainClipSpeedDraft { return mainSpeedToolContent(draft) }
+        if tool == .rotation, let draft = mainClipRotationDraft { return mainRotationToolContent(draft) }
+        return AnyView(EmptyView())
+    }
+
+    @inline(never)
+    private func mainSpeedToolContent(_ draft: MainClipSpeedDraft) -> AnyView {
+        AnyView(mainClipSpeedControls(draft))
+    }
+
+    @inline(never)
+    private func mainRotationToolContent(_ draft: ClipRotationDraft) -> AnyView {
+        AnyView(mainClipRotationControls(draft))
+    }
+
+    @inline(never)
+    private func standardRoutedToolContent(_ content: AnyView, scroll: Bool) -> AnyView {
+        if scroll {
+            return AnyView(ScrollView(.vertical) { content.frame(maxWidth: .infinity) }.scrollIndicators(.visible))
+        }
+        return AnyView(content.frame(maxWidth: .infinity))
     }
 
     func inlineDraftHeader(title: String, cancel: @escaping () -> Void, confirm: @escaping () -> Void) -> some View {
@@ -348,67 +521,111 @@ extension EditorView {
         }.accessibilityIdentifier("editor.inlineDraftHeader")
     }
 
-    @ViewBuilder
-    var toolPanel: some View {
-        if showLayerManagementPanel {
-            layerManagementPanel
-        } else if let option = contextualOption, let item = selectedInspectorOverlay {
-            contextualOptionsPanel(option, item: item)
-        } else if let option = contextualOption, let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
-                  selectedTrack == .pip(layer.id) {
-            contextualOptionsPanel(option, layer: layer)
-        } else {
-            switch standardToolRoute {
-            case let .main(clip, tool): mainClipPanel(clip, tool: tool)
-            case let .audio(cue): audioTimelinePanel(cue)
-            case let .legacyAudio(file): audioLegacyTimelinePanel(file)
-            case let .overlay(item): contextualOverlayPanel(item, expanded: true)
-            case .textCreation: textCreationPanel
-            case let .pip(layer): contextualPIPPanel(layer, expanded: true)
-            case .navigation: generalToolPanel
-            }
+    @inline(never)
+    func toolPanel() -> AnyView {
+        if showLayerManagementPanel { return layerManagementToolContent() }
+        if let option = contextualOption, let item = selectedInspectorOverlay {
+            return overlayOptionToolContent(option, item: item)
+        }
+        if let option = contextualOption, let layer = project.videoLayers?.first(where: { $0.id == pipSelection }),
+           selectedTrack == .pip(layer.id) {
+            return pipOptionToolContent(option, layer: layer)
+        }
+        switch standardToolRoute {
+        case let .main(clip, tool): return mainToolContent(clip, tool: tool)
+        case let .audio(cue): return audioToolContent(cue)
+        case let .legacyAudio(file): return legacyAudioToolContent(file)
+        case let .overlay(item): return overlayToolContent(item)
+        case .textCreation: return textCreationToolContent()
+        case let .pip(layer): return pipToolContent(layer)
+        case .navigation: return generalToolPanel()
         }
     }
 
+    @inline(never)
+    private func layerManagementToolContent() -> AnyView { AnyView(layerManagementPanel) }
+    @inline(never)
+    private func overlayOptionToolContent(_ option: ContextualLayerOption, item: CanvasOverlay) -> AnyView {
+        AnyView(contextualOptionsPanel(option, item: item))
+    }
+    @inline(never)
+    private func pipOptionToolContent(_ option: ContextualLayerOption, layer: VideoLayer) -> AnyView {
+        AnyView(contextualOptionsPanel(option, layer: layer))
+    }
+    @inline(never)
+    private func mainToolContent(_ clip: EditClip, tool: MainClipTool) -> AnyView { mainClipPanel(clip, tool: tool) }
+    @inline(never)
+    private func audioToolContent(_ cue: AudioCue) -> AnyView { AnyView(audioTimelinePanel(cue)) }
+    @inline(never)
+    private func legacyAudioToolContent(_ file: String) -> AnyView { AnyView(audioLegacyTimelinePanel(file)) }
+    @inline(never)
+    private func overlayToolContent(_ item: CanvasOverlay) -> AnyView { AnyView(contextualOverlayPanel(item, expanded: true)) }
+    @inline(never)
+    private func textCreationToolContent() -> AnyView { AnyView(textCreationPanel) }
+    @inline(never)
+    private func pipToolContent(_ layer: VideoLayer) -> AnyView { AnyView(contextualPIPPanel(layer, expanded: true)) }
+
     // 타임라인에서 메인 클립을 탭하면 전용 메뉴로 전환하고 전체 도구로 돌아갈 수 있습니다.
-    @ViewBuilder
-    func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> some View {
-        if tool == .actions {
-            EditorSingleRowActions(back: { if compoundInternalGroup != nil { leaveCompoundWorkspace() } else { leaveMainClipPanel(tool: tool, clipID: clip.id) } }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("main",id:clip.id)) {
-                sharedVideoActionGrid(clip, layer: nil)
-            }.frame(height: EditorToolbarMetrics.rowHeight).accessibilityIdentifier("editor.mainClipPanel")
-        } else {
-        VStack(spacing: 2) {
-            mainClipPanelHeader(clip, tool: tool)
-            mainClipResetRow(tool)
-            Group {
-                switch tool {
-                case .actions:
-                    mainClipActionGrid(clip)
-                case .speed:
-                    if let draft = mainClipSpeedDraft {
-                        mainClipSpeedControls(draft)
-                    } else {
-                        Text(AppString.selectTheClipAgain.localized).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                    }
-                case .rotation:
-                    if let draft = mainClipRotationDraft {
-                        mainClipRotationControls(draft)
-                    }
-                case .more:
-                    mainClipMoreControls
-                }
-            }
-            // 완료/뒤로 탭 순간에 패널 높이가 바뀌어 다른 컨트롤을 누르는 일을 방지합니다.
-            .frame(minHeight: EditorActionLayout.standardGridHeight, alignment: .top)
+    @inline(never)
+    func mainClipPanel(_ clip: EditClip, tool: MainClipTool) -> AnyView {
+        if tool == .actions { return mainClipActionsContent(clip, tool: tool) }
+        return mainClipDetailContent(clip, tool: tool)
+    }
+
+    @inline(never)
+    private func mainClipActionsContent(_ clip: EditClip, tool: MainClipTool) -> AnyView {
+        let actions = mainClipActionsBody(clip)
+        return AnyView(EditorSingleRowActions(back: {
+            if compoundInternalGroup != nil { leaveCompoundWorkspace() }
+            else { leaveMainClipPanel(tool: tool, clipID: clip.id) }
+        }, memory: browseMemory, scope: EditorBrowseMemory.trackToolScope("main",id:clip.id)) {
+            actions
+        }.frame(height: EditorToolbarMetrics.rowHeight).accessibilityIdentifier("editor.mainClipPanel"))
+    }
+
+    @inline(never)
+    private func mainClipActionsBody(_ clip: EditClip) -> AnyView {
+        AnyView(sharedVideoActionGrid(clip, layer: nil))
+    }
+
+    @inline(never)
+    private func mainClipDetailContent(_ clip: EditClip, tool: MainClipTool) -> AnyView {
+        let header = mainClipDetailHeader(clip, tool: tool)
+        let reset = inlineMainDraftReset(tool)
+        let controls = mainClipDetailControls(clip, tool: tool)
+        return AnyView(VStack(spacing: 2) {
+            header
+            reset
+            controls.frame(minHeight: EditorActionLayout.standardGridHeight, alignment: .top)
         }
         .padding(.horizontal, 10).padding(.vertical, 2)
         .frame(maxWidth: .infinity)
         .background(AppTheme.background)
         .contentShape(Rectangle())
-        .accessibilityIdentifier("editor.mainClipPanel")
+        .accessibilityIdentifier("editor.mainClipPanel"))
+    }
+
+    @inline(never)
+    private func mainClipDetailHeader(_ clip: EditClip, tool: MainClipTool) -> AnyView {
+        AnyView(mainClipPanelHeader(clip, tool: tool))
+    }
+
+    @inline(never)
+    private func mainClipDetailControls(_ clip: EditClip, tool: MainClipTool) -> AnyView {
+        switch tool {
+        case .actions: return AnyView(mainClipActionGrid(clip))
+        case .speed:
+            if let draft = mainClipSpeedDraft { return mainSpeedToolContent(draft) }
+            return AnyView(Text(AppString.selectTheClipAgain.localized).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText))
+        case .rotation:
+            if let draft = mainClipRotationDraft { return mainRotationToolContent(draft) }
+            return AnyView(EmptyView())
+        case .more: return mainClipMoreContent()
         }
     }
+
+    @inline(never)
+    private func mainClipMoreContent() -> AnyView { AnyView(mainClipMoreControls) }
 
     func sharedVideoMenuHeader(title: String, detail: String, more: Bool, back: @escaping () -> Void) -> some View {
         EditorTrackPanelHeader(title: more ? AppString.valueMore.format( FrameLocalization.text(title)) : title, subtitle: detail,
@@ -1341,16 +1558,22 @@ extension EditorView {
         }
     }
 
-    @ViewBuilder
-    var generalToolPanel: some View {
-        if hasContextualInspectorActions {
-            EditorSingleRowActions(back: { leaveContextualTools() }, memory: browseMemory, scope: "track.layer") {
-                inspectorActions
-            }
-        } else {
-            toolNavigation
-        }
+    @inline(never)
+    func generalToolPanel() -> AnyView {
+        if hasContextualInspectorActions { return layerInspectorToolContent() }
+        return toolNavigation()
     }
+
+    @inline(never)
+    private func layerInspectorToolContent() -> AnyView {
+        let actions = layerInspectorActionsContent()
+        return AnyView(EditorSingleRowActions(back: { leaveContextualTools() }, memory: browseMemory, scope: "track.layer") {
+            actions
+        })
+    }
+
+    @inline(never)
+    private func layerInspectorActionsContent() -> AnyView { AnyView(inspectorActions) }
 
     var inspectorActions: some View {
         HStack(spacing: EditorToolbarMetrics.spacing) {
@@ -1378,37 +1601,45 @@ extension EditorView {
             .accessibilityIdentifier("editor.videoLayoutPresets")
     }
 
-    var toolNavigation: some View {
-                ScrollView(.horizontal, showsIndicators: EditorPlatformUI.isDesktop) {
-                    HStack(spacing: EditorToolbarMetrics.spacing) {
-                        ForEach(toolOrder.items(.global)) { item in
-                            if case .primary(let title) = item.command {
-                                let applied = EditorVideoMenuCatalog.isApplied(title, clip: selectedClip, canvas: project.canvas)
-                                Button {
-                                    if activeTool == .audio && title != activeTool { finishRecording() }
-                                    chooseTool(title)
-                                } label: {
-                                    EditorActionTile(title: title == .trim ? AppString.edit.rawValue : title.titleKey.rawValue, icon: item.icon, toolbar: true, applied: applied)
-                                }.buttonStyle(.plain).id(title)
-                                    .tutorialHighlight(tutorialHighlights(item.command))
-                                    .accessibilityLabel(title == .trim ? AppString.editVideo.localized : title.titleKey.localized)
-                                    .accessibilityValue(applied ? AppString.applied.localized : "")
-                            } else if item.command == .extra(.selectedVideoDelete), selectedTrack == nil, let clip = selectedClip {
-                                Button { if let group = selectedCompoundGroup { deleteCompound(group) } else { removeClip(clip) } } label: {
-                                    EditorActionTile(title: AppString.delete.rawValue, icon: "trash", destructive: true, toolbar: true)
-                                }.buttonStyle(.plain)
-                                    .disabled(!canUseSharedVideoTool(.delete, clip: clip, layer: nil))
-                                    .id("selectedVideoDelete")
-                            }
-                        }
-                    }.padding(.horizontal, 12).padding(.vertical, 3)
-                    .background {
-                        if rememberToolScroll {
-                            EditorToolScrollMemoryBridge(memory: browseMemory, scope: EditorBrowseMemory.globalToolScope)
-                                .allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-                }
+    @inline(never)
+    func toolNavigation() -> AnyView {
+        let rows = globalToolRows()
+        // ForEach/버튼별 빌더가 거대한 EditorView 값을 직접 캡처하지 않도록
+        // 작은 행 모델과 단일 라우팅 콜백만 실제 툴바에 전달합니다.
+        return AnyView(EditorGlobalToolNavigation(rows: rows, memory: browseMemory,
+            rememberToolScroll: rememberToolScroll, action: { performGlobalTool($0) }))
+    }
+
+    @inline(never)
+    private func globalToolRows() -> [EditorGlobalToolRow] {
+        var rows: [EditorGlobalToolRow] = []
+        let clip = selectedClip
+        let canvas = project.canvas
+        for item in toolOrder.items(.global) {
+            if case .primary(let title) = item.command {
+                rows.append(EditorGlobalToolRow(item: item,
+                    applied: EditorVideoMenuCatalog.isApplied(title, clip: clip, canvas: canvas),
+                    highlighted: tutorialHighlights(item.command), enabled: true))
+            } else if item.command == .extra(.selectedVideoDelete), selectedTrack == nil, let clip {
+                rows.append(EditorGlobalToolRow(item: item, applied: false, highlighted: false,
+                    enabled: canUseSharedVideoTool(.delete, clip: clip, layer: nil)))
+            }
+        }
+        return rows
+    }
+
+    @inline(never)
+    private func performGlobalTool(_ command: EditorToolbarCommand) {
+        switch command {
+        case .primary(let title):
+            if activeTool == .audio && title != activeTool { finishRecording() }
+            chooseTool(title)
+        case .extra(.selectedVideoDelete):
+            guard selectedTrack == nil, let clip = selectedClip,
+                  canUseSharedVideoTool(.delete, clip: clip, layer: nil) else { return }
+            if let group = selectedCompoundGroup { deleteCompound(group) } else { removeClip(clip) }
+        default: break
+        }
     }
 
     // MARK: - 타임라인 키프레임 편집

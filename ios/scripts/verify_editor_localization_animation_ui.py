@@ -58,7 +58,7 @@ assert "coverLocalTime(for: request.clip)" in home
 assert "time: plane.start + localTime" in home
 assert "workingSize: renderSize, outputSize: outputSize, localTime: localTime" in home
 assert "time: time ?? plane.start" in read("Media/FrameRenderPipeline.swift")
-assert 'item.command == .extra(.selectedVideoDelete), selectedTrack == nil, let clip = selectedClip' in views["EditorVideoEditing"]
+assert 'item.command == .extra(.selectedVideoDelete), selectedTrack == nil, let clip' in views["EditorVideoEditing"]
 assert "video.filter { $0.command != .video(.delete) }" in views["EditorToolOrder"]
 assert "toolOrder.items(layer == nil ? .mainVideo : .pipVideo)" in views["EditorVideoEditing"]
 for name in ("EditorSpeedPanel", "EditorAudioSpeedView", "AdvancedEditorPanels"):

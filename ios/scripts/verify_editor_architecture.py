@@ -41,7 +41,8 @@ overlay = between(layers, "func overlayMoreGrid(", "func splitContextualPIP(")
 screen = between(editor, "private func editorScreenContent(", ".onChange(of: selectedTrack)")
 dedicated = between(video, "func dedicatedTrackWorkspace(", "func standardToolPanel(")
 assert "ForEach(toolOrder.items(layer == nil ? .mainVideo : .pipVideo))" in basic
-assert video.index('item.command == .extra(.selectedVideoDelete), selectedTrack == nil') < video.index('.id("selectedVideoDelete")')
+assert 'item.command == .extra(.selectedVideoDelete), selectedTrack == nil' in video
+assert '.id("selectedVideoDelete")' in video and "canUseSharedVideoTool(.delete, clip: clip, layer: nil)" in video
 assert "EditorVideoMenuCatalog.moreVisualTabs" in more_common
 assert "videoShortcutCount" not in video
 assert "timelineContent(" not in screen and "타임라인 · 상세 편집 중" not in screen

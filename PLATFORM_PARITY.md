@@ -523,3 +523,8 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 - iPhone/iPad/Mac Catalyst: Apple 공통 커서 추종 및 카테고리 설정 코드 반영. 7개 언어 정적 검사 통과, 최적화 iPad 모델/화면 mount CI 대상 등록. SDK/실기기 검수 별도.
 - Android: 사용자 보류에 따라 미변경. 향후 동일한 시간 선택 경계/레이어 보호·설정 분류/초기화 의미 적용.
+
+
+### QA-62 / PERF-001 / HOME-001 (2026-12-07)
+
+- Apple 공통 UI 스택 경계 수정 및 RNNoise 작업 파일 보강. 실제 iPhone 신고, 기존 iPad XCTest 진입 통과. 새 iPhone/iPad 최적화 CI 및 iPhone arm64 SDK 빌드 등록, Mac Catalyst 및 실제 기기 검증 별도. Android 변경 없음.

@@ -65,3 +65,10 @@ xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentL
 - 타임라인 루트도 `makeEditorContent`의 순차 비인라인 AnyView 구성 원칙을 적용. 눈금·기하·메인 행·보조 행·텍스트 드롭 footer 및 좌표 preference를 분리. ScrollViewReader 안에서 스크롤 바디 생성 후 행 변경/선택/모션/오디오 task를 원래 순서대로 붙인다.
 - `timelineInteractionBridge`는 실제 UIKit representable을 반환하며 1×1 view를 소거한 뒤 별도 background 단계에 전달. 네이티브 probe 좌표와 등록/해제, 기존 stable row ID와 LazyVStack 유지. 실기기 스택 소진 원인은 전체 로그 없이 확정하지 않음.
 - 기존 `testEditorRuntimeMountAndReopenWithMedia`의 실제 호스트/원본 검사에 복합 프로젝트 및 probe/제스처 단일 부착·해제 추가, 전용 원격 CI에서 iPad simulator `-configuration 'Development Lite'` 사용. 다른 Apple 구성 및 실제 기기/제스처는 별도 검증.
+
+
+## v1.1.128 — 홈/반응형 편집 작업 공간 및 도구 스택 경계 (QA-62)
+
+- 이전 iPad simulator 진입 통과만으로 iPhone 실기기 안전성을 확정하지 않는다. `__chkstk_darwin` / `toolNavigation [inlined]` 신고의 후보 원인인 큰 opaque View 타입과 스택 프레임을 줄이기 위해 HomeEditorDestination, responsiveWorkspace, wide/standardWorkspace, dedicatedTrackWorkspace 및 선택 도구별 비인라인 AnyView 경계 적용.
+- 동일 시점에 모든 도구 분기를 합성하는 ViewBuilder 대신 실제 선택 경로만 반환한다. 이전 패널·레이아웃 및 상태/스크롤 위치 유지. 일반 도구는 immutable row 배열과 액션 하나만 독립 View에 전달, ForEach 안에서 EditorView 전체를 캡처하지 않는다. UI 규모 증가 시 기존 경계 내에 작은 실제 타입을 추가하고 상위 getter에 모든 화면을 재중첩하지 않는다.
+- 홈 목적지 기반 NavigationStack push/pop 및 native toolbar/track probe 등록·해제 XCTest를 iPhone/iPad Development Lite(-O) 양쪽 CI에 배치, arm64 device SDK 빌드도 수행. 실기기 실행은 별도 검증.

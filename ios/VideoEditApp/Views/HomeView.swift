@@ -9,6 +9,30 @@ import Combine
 import CoreImage
 import CryptoKit
 
+// 홈 NavigationStack의 실제 목적지와 편집기 초기화 사이의 런타임 타입 경계.
+struct HomeEditorDestination: View {
+    @EnvironmentObject private var library: ProjectLibrary
+    let project: EditProject
+    let onEditingChanged: (Bool) -> Void
+
+    var body: some View {
+        let editor = makeEditor()
+        return editingLifecycle(editor)
+    }
+
+    @inline(never)
+    private func makeEditor() -> AnyView {
+        AnyView(EditorView(project: project, initialCursor: library.editorCursor(for: project),
+            initialTimelineZoom: library.editorTimelineZoom(for: project)))
+    }
+
+    @inline(never)
+    private func editingLifecycle(_ editor: AnyView) -> AnyView {
+        AnyView(editor.onAppear { onEditingChanged(true) }
+            .onDisappear { onEditingChanged(false) })
+    }
+}
+
 struct HomeView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @EnvironmentObject private var backup: ProjectBackupCoordinator
@@ -263,10 +287,9 @@ struct HomeView: View {
                     if tutorialAutoStart { showTutorialIntro = true }
                 }
                 .navigationDestination(item: $activeProject) { project in
-                    EditorView(project: project, initialCursor: library.editorCursor(for: project),
-                               initialTimelineZoom: library.editorTimelineZoom(for: project))
-                        .onAppear { backup.setEditing(editorSession, active: true) }
-                        .onDisappear { backup.setEditing(editorSession, active: false) }
+                    HomeEditorDestination(project: project, onEditingChanged: { [backup, editorSession] active in
+                        backup.setEditing(editorSession, active: active)
+                    })
                 }
                 .sheet(item: $backupRoute) { route in
                     NavigationStack {

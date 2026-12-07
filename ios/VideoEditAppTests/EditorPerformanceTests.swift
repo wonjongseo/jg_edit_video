@@ -1,11 +1,30 @@
 import XCTest
 import UIKit
 import SwiftUI
+import Combine
 import AVFoundation
 import ImageIO
 import CoreImage
 import UniformTypeIdentifiers
 @testable import VideoEditApp
+
+// HomeView와 동일한 item 기반 NavigationStack 및 실제 HomeEditorDestination을 사용합니다.
+@MainActor
+private final class EditorHomeRouteDriver: ObservableObject {
+    @Published var project: EditProject?
+}
+
+private struct EditorHomeRouteHost: View {
+    @ObservedObject var driver: EditorHomeRouteDriver
+    let editingChanged: (Bool) -> Void
+    var body: some View {
+        NavigationStack {
+            Color.clear.navigationDestination(item: $driver.project) { project in
+                HomeEditorDestination(project: project, onEditingChanged: editingChanged)
+            }
+        }
+    }
+}
 
 final class EditorPerformanceTests: XCTestCase {
     func testTutorialProgressRequiresActualEditsAndDistinctKeys() {
@@ -540,7 +559,12 @@ final class EditorPerformanceTests: XCTestCase {
         let originalMedia = try Data(contentsOf: destination)
         let languageKey = FrameLocalization.preferenceKey
         let oldLanguage = UserDefaults.standard.object(forKey: languageKey)
+        let scrollKey = "editor.tools.rememberScroll"
+        let oldScroll = UserDefaults.standard.object(forKey: scrollKey)
+        UserDefaults.standard.set(true, forKey: scrollKey)
         defer {
+            if let oldScroll { UserDefaults.standard.set(oldScroll, forKey: scrollKey) }
+            else { UserDefaults.standard.removeObject(forKey: scrollKey) }
             if let oldLanguage { UserDefaults.standard.set(oldLanguage, forKey: languageKey) }
             else { UserDefaults.standard.removeObject(forKey: languageKey) }
         }
@@ -566,6 +590,13 @@ final class EditorPerformanceTests: XCTestCase {
             }
             return nil
         }
+        func globalToolProbe(in view: UIView) -> EditorToolScrollMemoryBridge.Probe? {
+            if let probe = view as? EditorToolScrollMemoryBridge.Probe, probe.window === window { return probe }
+            for child in view.subviews {
+                if let probe = globalToolProbe(in: child) { return probe }
+            }
+            return nil
+        }
         for (index, language) in (FrameLocalization.supportedLanguages + ["ko"]).enumerated() {
             let expected = index.isMultiple(of: 2) ? project : mixed
             let expectedMedia = expected.id == project.id ? destination : mixedMedia
@@ -576,16 +607,18 @@ final class EditorPerformanceTests: XCTestCase {
             XCTAssertEqual(reopened.overlays, expected.overlays)
             XCTAssertEqual(try Data(contentsOf: expectedMedia), originalMedia)
             var appeared = false
-            host.rootView = AnyView(NavigationStack {
-                EditorView(project: reopened)
-                    .environmentObject(library)
-                    .environment(\.locale, Locale(identifier: language))
-                    .onAppear { appeared = true }
-            })
+            let route = EditorHomeRouteDriver()
+            host.rootView = AnyView(EditorHomeRouteHost(driver: route, editingChanged: { appeared = $0 })
+                .environmentObject(library)
+                .environment(\.locale, Locale(identifier: language)))
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
-            for _ in 0..<30 {
-                if appeared && bridgeProbe(in: host.view) != nil { break }
+            try await Task.sleep(for: .milliseconds(200))
+            route.project = reopened
+            for _ in 0..<50 {
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+                if appeared && bridgeProbe(in: host.view) != nil && globalToolProbe(in: host.view) != nil { break }
                 try await Task.sleep(for: .milliseconds(100))
             }
             XCTAssertTrue(appeared, "편집기 실제 View 생성 및 진입에 성공해야 합니다.")
@@ -599,6 +632,7 @@ final class EditorPerformanceTests: XCTestCase {
             XCTAssertTrue(host.view.window === window)
             // 진입 콜백만으로 통과하지 않습니다. 실제 네이티브 타임라인 probe와
             // 정확한 ScrollView에 홀드/팬 인식기가 한 번씩 붙었음을 확인합니다.
+            _ = try XCTUnwrap(globalToolProbe(in: host.view), "전체 도구의 실제 가로 스크롤 브리지가 마운트되어야 합니다.")
             let probe = try XCTUnwrap(bridgeProbe(in: host.view))
             var scrollAncestor = probe.superview
             while let ancestor = scrollAncestor, !(ancestor is UIScrollView) {
@@ -610,11 +644,18 @@ final class EditorPerformanceTests: XCTestCase {
             XCTAssertEqual(recognizers.filter { $0 is UILongPressGestureRecognizer }.count, 1)
             XCTAssertEqual(recognizers.filter { $0 is UIPanGestureRecognizer }.count, 1)
             XCTAssertEqual(try Data(contentsOf: expectedMedia), originalMedia)
-            host.rootView = AnyView(Color.clear)
-            host.view.setNeedsLayout()
-            host.view.layoutIfNeeded()
-            try await Task.sleep(for: .milliseconds(200))
+            route.project = nil
+            for _ in 0..<30 {
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+                if !appeared && bridgeProbe(in: host.view) == nil && globalToolProbe(in: host.view) == nil { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertFalse(appeared, "홈 복귀 시 편집 세션이 종료되어야 합니다.")
             XCTAssertNil(bridgeProbe(in: host.view))
+            XCTAssertNil(globalToolProbe(in: host.view))
+            host.rootView = AnyView(Color.clear)
+            try await Task.sleep(for: .milliseconds(200))
         }
     }
 
@@ -752,6 +793,8 @@ final class EditorPerformanceTests: XCTestCase {
                 XCTAssertEqual(rendered.processingFormat.sampleRate, 48_000)
                 XCTAssertEqual(rendered.processingFormat.channelCount, 2)
                 XCTAssertEqual(Double(rendered.length) / 48_000, 1, accuracy: 0.02)
+                let remaining = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+                XCTAssertFalse(remaining.contains(where: { $0.hasPrefix("rnnoise_") }))
             }
         }
         XCTAssertEqual(try Data(contentsOf: audioURL), sourceData)
