@@ -12,15 +12,28 @@ struct MosaicPatch: Codable, Equatable, Sendable {
     let values: [UInt8]
     var textured: Bool {
         guard values.count == 108 else { return false }
-        let gray = stride(from:0,to:values.count,by:3).map { i in
-            (Double(values[i])+Double(values[i+1])+Double(values[i+2]))/3
+        var sum: Double = 0
+        var squares: Double = 0
+        for i in stride(from: 0, to: values.count, by: 3) {
+            let red = Double(values[i])
+            let green = Double(values[i+1])
+            let blue = Double(values[i+2])
+            let level = (red + green + blue) / 3.0
+            sum += level
+            squares += level * level
         }
-        let mean = gray.reduce(0,+)/Double(gray.count)
-        return (gray.reduce(0){$0+pow($1-mean,2)}/Double(gray.count)).squareRoot() > 9
+        let count = Double(values.count / 3)
+        let mean = sum / count
+        let variance = max(0.0, squares / count - mean * mean)
+        return variance.squareRoot() > 9.0
     }
     func distance(to other: Self) -> Double {
         guard values.count == 108, other.values.count == 108 else { return 1 }
-        return Double(zip(values,other.values).reduce(0){$0+abs(Int($1.0)-Int($1.1))})/(255*108)
+        var difference = 0
+        for i in values.indices {
+            difference += abs(Int(values[i]) - Int(other.values[i]))
+        }
+        return Double(difference) / 27_540.0
     }
 }
 
