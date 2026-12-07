@@ -35,7 +35,8 @@ assert "trackOverlay(current, boxSize: size)" in panel and "removeOverlayTrackin
 assert "item.subjectTrackingRange(at: playhead, duration: project.duration) == nil" in panel
 tracking = between(layers, "func trackOverlay(", "func trackVideoLayer(")
 assert "item.subjectTrackingRange(at: playhead, duration: project.duration)" in tracking
-assert "ObjectTracker.positions" in tracking and "applySubjectTracking(positions, range: range" in tracking
+assert "startSubjectTracking(target: .overlay(item.id)" in tracking and "applySubjectTracking(positions, range: range" in tracking
+assert "ObjectTracker.analyze" in layers
 assert "project.overlays?[index] == item" in tracking and "commitEditorChange(next)" in tracking
 assert "includeOverlays: Bool = false" in composition
 assert "ObjectTracker.normalizedRegion(center: center, boxSize: trackingBoxSize)" in preview

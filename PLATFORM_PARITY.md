@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## QA-83 — 피사체 추적 화면/장시간 분석 (v1.1.149)
+
+- iPhone/iPad/Mac Catalyst 공통 텍스트/스티커 준비 변형, 분석 중 진행/취소·성공 후 복귀, 실제 PTS 순차 분석 및 제한적 복구/오류 시간. PIP 공통 엔진·진행 및 기존 준비 이동 규칙. 7개 언어, 원본·Undo 보호. Android 보류(변경 없음). SDK 및 실기기 추적 품질 별도.
+
 ## QA-82 — Pan & Zoom 조작 명칭 및 최근 사용 (v1.1.148)
 
 - Apple 공통(iPhone/iPad/Mac Catalyst) 코드와 7개 언어 반영, 기존 18종 및 구도 기반 선택·저장/Undo 보호. 정적 회귀 통과, iPhone/iPad SDK CI 등록 및 기기 검수 별도. Android 기존 보류.

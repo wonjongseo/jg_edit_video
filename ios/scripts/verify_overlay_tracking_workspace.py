@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""QA-83 source/CI contract; actual Apple decoder, Vision and UI require SDK/device."""
+from pathlib import Path
+ios=Path(__file__).resolve().parents[1]
+views=ios/"VideoEditApp/Views"
+layers=(views/"EditorLayerTools.swift").read_text()
+media=(views/"EditorMediaServices.swift").read_text()
+preview=(views/"EditorPreview.swift").read_text()
+editor=(views/"EditorView.swift").read_text()
+video=(views/"EditorVideoEditing.swift").read_text()
+playback=(views/"EditorPlayback.swift").read_text()
+state=(views/"EditorSessionState.swift").read_text()
+tests=(ios/"VideoEditAppTests/ProjectModelTests.swift").read_text()
+ci=(ios.parent/".github/workflows/apple-localization.yml").read_text()
+runner=layers.split("private func startSubjectTracking(",1)[1].split("func generateSpeech",1)[0]
+panel=layers.split("func contextualOptionsPanel(",1)[1].split("func overlayMoreGrid(",1)[0]
+tracker=media.split("enum ObjectTracker {",1)[1].split("enum AudioPitchError",1)[0]
+assert "contextualOption = nil; trackOverlay" not in panel
+assert "contextualOption = nil; trackVideoLayer" not in panel
+assert runner.index("guard try apply(positions, snapshot)") < runner.index("contextualOption = nil")
+assert "subjectTrackingError = error.localizedDescription" in runner and "catch is CancellationError" in runner
+assert "subjectTrackingTask?.cancel()" in panel and editor.count("subjectTrackingTask?.cancel()") >= 3
+assert "ProgressView(value: subjectTrackingProgress)" in panel and "option == .tracking && trackingOverlay" in panel
+assert "target == selectedTrack &&" in preview and "target.isOverlayTrackingTransform" in preview
+assert "if case .overlay = self { return true }" in state
+assert "!trackingOverlay && !previewLoading" in preview and "guard scenePhase == .active, !trackingOverlay" in preview
+assert "strip.disabled(contextualOption == .tracking && trackingOverlay)" in video
+assert "guard !trackingOverlay else { return }" in playback
+assert "AVAssetReaderVideoCompositionOutput" in tracker and "copyNextSampleBuffer()" in tracker
+assert "CMSampleBufferGetPresentationTimeStamp" in tracker and "AVAssetImageGenerator" not in tracker
+assert "analysisComposition.frameDuration = CMTime" in tracker and "videoComposition.mutableCopy()" in tracker
+assert "workerGate.acquire()" in tracker and "workerGate.release()" in tracker
+assert "last.time = to" in tracker
+assert "job.performVision" in tracker and "job.cancel()" in tracker and "stallSeconds" in tracker
+assert "reseedInterval" in tracker and "try seed(box, frame: frame, time: time)" in tracker
+assert "MosaicPatchFrame(frame)" in tracker and "patch.reacquire" in tracker
+assert "pendingRecovery = (box, time)" in tracker and "if let recovered = pendingRecovery" in tracker
+assert "firstMissing == nil, pendingRecovery == nil" in tracker and "reader.status == .completed" in tracker
+for test,count in [("testQA83ObjectTrackingRecoveryPolicyAndOverlayTransform",2),("testQA83ThreeMinuteSubjectTrackingSequentialMedia",1)]:
+    assert "func "+test in tests and ci.count(test)==count
+assert ci.count("fix/overlay-tracking-workspace-reliability")==3
+print("QA-83 tracking workspace/resize, sequential PTS decoder, bounded recovery, cancellation/error/progress, 3-minute SDK test registration: static OK; Apple runtime separate.")

@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "Ouvrez Filtres > Ajuster, modifiez un paramètre avancé comme la vibrance et confirmez.";
 
-"ui.tracking_selection_guide" = "1. Déplacez le texte, le sticker ou l’incrustation au centre du sujet dans l’aperçu.\n2. Choisissez Petit, Moyen ou Grand pour cadrer le sujet dans le rectangle pointillé.\n3. Touchez Appliquer pour suivre à partir de la tête de lecture.";
+"ui.tracking_selection_guide" = "1. Déplacez le texte, le sticker ou l’incrustation au centre du sujet dans l’aperçu. Redimensionnez le texte et les stickers avec les coins ou en pinçant.\n2. Choisissez Petit, Moyen ou Grand pour ajuster le cadre de suivi pointillé.\n3. Appliquer lance le suivi jusqu’à la fin du calque et revient une fois terminé.";
 
 "ui.settings_data_management" = "Gestion des données";
 
@@ -3257,3 +3257,7 @@
 "editor.mosaic.revoke_reviews" = "Révoquer les approbations";
 "editor.mosaic.retry_gap" = "Réanalyser l’intervalle";
 "ui.built_in_offline_audio" = "Intégré · hors ligne";
+"ui.subject_tracking_lost_at" = "Impossible de retrouver le sujet à %@. Vérifiez s’il est masqué ou hors cadre, ajustez la position de départ ou le cadre, puis réessayez. Aucun résultat de suivi n’a été enregistré.";
+"ui.subject_tracking_read_failed_at" = "Impossible de lire une image vidéo à %@. Vérifiez le segment et réessayez. Aucun résultat de suivi n’a été enregistré.";
+"ui.subject_tracking_stalled_at" = "Le suivi ne répond plus à %@. Réessayez. Aucun résultat de suivi n’a été enregistré.";
+"ui.subject_tracking_worker_stopping" = "Le suivi précédent est encore en cours d’arrêt. Patientez et réessayez. Si cela persiste, redémarrez l’application.";

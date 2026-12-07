@@ -1,5 +1,11 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-83 공통 피사체 추적 화면·장시간 분석
+
+- 기준 main `f4c36b3`(QA-80~82 포함). 원래 즉시 화면 이탈, 직접 조작 이동 제한, 정확 시각 랜덤 seek 및 Vision 단일 손실 즉시 전체 실패를 확인; 사용자 실제 3분 원본/오류 문구 미제공으로 정확한 개별 실패 원인은 미확인. 실제 PTS 순차 분석/15fps·20초 확인 상자 기반 재시드/최대 1.2초 유일 후보+후속 관측·30초 정체/ reader+Vision 취소, 기존 데이터/원본·Undo 보존. 실제 확인 불가한 대상은 실패 시간 안내 및 미저장.
+- Linux 전체 정적 회귀 통과 (최신 main 통합 후, 7개 언어 3,176 키); 신규 QA-83 모델 정책·3분 합성 매체 Apple XCTest 및 최적화 iPhone/iPad CI 등록. Apple SDK/실기기 없음: 컴파일·실제 트래킹/크기 조작·내보내기·영상 품질/성능 미검증. Android 보류.
+- Sheets 07 #7, 09 #4, 14 #2 동작/결과/비고 갱신, 9개 열/상태 검증 및 WRAP 재조회. 상태 미검증·시트 실제 렌더는 별도.
+
 ## 2026-12-08 — QA-82 Pan & Zoom 조작 명칭 및 최근 사용
 
 - 기준 main `12cd521`(QA-81 녹음 효과음 포함). Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3,172 키 및 QA-76/78/82 계약 통과. 신규 모델 XCTest `testQA82PanZoomExchangeDoesNotRecordRecentPreset` 및 기존 좁은/넓은 화면 호스트 테스트 iPhone/iPad CI 등록. Apple SDK/실기기 및 영상 출력 미실행.

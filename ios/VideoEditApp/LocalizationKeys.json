@@ -12686,5 +12686,21 @@
   "앱 내장 · 오프라인": {
     "key": "ui.built_in_offline_audio",
     "member": "builtInOfflineAudio"
+  },
+  "ui.subject_tracking_lost_at": {
+    "key": "ui.subject_tracking_lost_at",
+    "member": "subjectTrackingLostAt"
+  },
+  "ui.subject_tracking_read_failed_at": {
+    "key": "ui.subject_tracking_read_failed_at",
+    "member": "subjectTrackingReadFailedAt"
+  },
+  "ui.subject_tracking_stalled_at": {
+    "key": "ui.subject_tracking_stalled_at",
+    "member": "subjectTrackingStalledAt"
+  },
+  "ui.subject_tracking_worker_stopping": {
+    "key": "ui.subject_tracking_worker_stopping",
+    "member": "subjectTrackingWorkerStopping"
   }
 }

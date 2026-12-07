@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "Öffne Filter > Anpassen, ändere einen erweiterten Farbwert wie Dynamik und bestätige.";
 
-"ui.tracking_selection_guide" = "1. Verschiebe Text, Sticker oder Bild-in-Bild in der Vorschau zur Mitte des Motivs.\n2. Wähle Klein, Mittel oder Groß, damit das Motiv in den gestrichelten Rahmen passt.\n3. Tippe auf Anwenden, um ab der aktuellen Wiedergabeposition zu verfolgen.";
+"ui.tracking_selection_guide" = "1. Verschiebe Text, Sticker oder Bild-in-Bild in der Vorschau zur Mitte des Motivs. Ändere die Größe von Text und Stickern über die Ecken oder durch Zusammenziehen.\n2. Wähle Klein, Mittel oder Groß für den gestrichelten Verfolgungsrahmen.\n3. Anwenden verfolgt das Motiv bis zum Ende der Ebene und kehrt nach Abschluss zurück.";
 
 "ui.settings_data_management" = "Datenverwaltung";
 
@@ -3257,3 +3257,7 @@
 "editor.mosaic.revoke_reviews" = "Freigaben widerrufen";
 "editor.mosaic.retry_gap" = "Abschnitt erneut analysieren";
 "ui.built_in_offline_audio" = "Integriert · offline";
+"ui.subject_tracking_lost_at" = "Das Motiv konnte bei %@ nicht wiedererfasst werden. Prüfe, ob es verdeckt ist oder das Bild verlassen hat. Passe Startposition oder Rahmen an und versuche es erneut. Kein Ergebnis wurde gespeichert.";
+"ui.subject_tracking_read_failed_at" = "Bei %@ konnte kein Videobild gelesen werden. Prüfe den Videoabschnitt und versuche es erneut. Kein Verfolgungsergebnis wurde gespeichert.";
+"ui.subject_tracking_stalled_at" = "Die Verfolgung reagiert bei %@ nicht mehr. Versuche es erneut. Kein Ergebnis wurde gespeichert.";
+"ui.subject_tracking_worker_stopping" = "Die vorherige Verfolgung wird noch beendet. Warte kurz und versuche es erneut. Starte die App neu, falls das Problem bestehen bleibt.";
