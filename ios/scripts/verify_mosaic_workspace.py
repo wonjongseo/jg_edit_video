@@ -11,9 +11,9 @@ render=src('Media/FrameRenderPipeline.swift')
 editor=src('Views/EditorVideoEditing.swift')
 for token in ['beginMosaicWorkspace()', 'editorProject==draft.revision','commitEditorChange(next)']:
     assert token in editor,token
-for token in ['frameValid && !busy && !playing','state.dirty.isEmpty','mosaicTargetLimit','func place','func remove','func restore','func changeStyle','func changeRange','FrameRenderPipeline.renderMosaic', 'guard frameValid,original,gap.contains(actualTime)', '@inline(never) private func controls']:
+for token in ['frameValid && !busy && !playing','state.dirty.isEmpty','mosaicTargetLimit','func place','func remove','func restore','func changeStyle','func changeRange','FrameRenderPipeline.renderMosaic', 'guard frameValid,original,answer?.original == true,gap.contains(actualTime)', '@inline(never) private func controls']:
     assert token in workspace,token
-for token in ['var id = UUID()', 'var anchors:', 'var samples:', 'var appearance: MosaicAppearance?', 'func clipped(to range:', 'x.union(y)', 'uncertain = true','mosaicTracks:self']:
+for token in ['var id = UUID()', 'var anchors:', 'var samples:', 'var appearance: MosaicAppearance?', 'func clipped(to range:', 'guard analysis.sourceFile == clip.fileName', 'x.union(y)', 'uncertain = true','mosaicTracks:self']:
     assert token in model,token
 for token in ['AVAssetReaderTrackOutput','CMSampleBufferGetPresentationTimeStamp','VNTrackObjectRequest','template.distance','reacquire','Task.checkCancellation()','FaceMosaicSampling.isStalled','kCVPixelFormatType_32BGRA','.atomic','SHA256()']:
     assert token in engine,token

@@ -9098,6 +9098,11 @@ extension ProjectModelTests {
         XCTAssertEqual(cropped.tracks.first?.end,1.15)
         XCTAssertEqual(cropped.coverage(at:1.1).regions.count,2)
         XCTAssertTrue(cropped.coverage(at:1).regions.isEmpty)
+        var changedSource=EditClip(fileName:"replacement.mov",sourceDuration:2,end:2)
+        changedSource.subjectMosaic=saved
+        let quarantined=MosaicTrackSet.forClip(changedSource)
+        XCTAssertTrue(quarantined.coverage(at:1.1).uncertain)
+        XCTAssertTrue(quarantined.tracks.isEmpty)
         let size=CGSize(width:1920,height:1080)
         for transform in [CGAffineTransform.identity,CGAffineTransform(a:0,b:1,c:-1,d:0,tx:1080,ty:0),
                           CGAffineTransform(a:-1,b:0,c:0,d:1,tx:1920,ty:0)] {

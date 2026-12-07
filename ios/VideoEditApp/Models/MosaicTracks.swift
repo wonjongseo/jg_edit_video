@@ -127,6 +127,16 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
         return merged
     }
 
+    static func forClip(_ clip: EditClip) -> Self {
+        guard let analysis = clip.subjectMosaic else { return Self() }
+        guard analysis.sourceFile == clip.fileName else {
+            // 저장된 추적이 다른 원본의 것이면 새 파일에 자동 재지정하지 않습니다.
+            return Self(appearance:MosaicAppearance(blur:analysis.blur,strength:analysis.strength,padding:analysis.padding),
+                        automaticGaps:[.init(start:clip.start,end:clip.end)],automatic:true)
+        }
+        return fromLegacy(analysis,range:clip.start...clip.end)
+    }
+
     // 기존 자동 얼굴 분석의 관측을 고유 트랙으로 변환합니다. 중복/모호한 연결은
     // 추측하지 않고 원래 실패 구간을 유지하며 사용자에게 검토를 요구합니다.
     static func fromLegacy(_ analysis: SubjectMotionAnalysis, range: ClosedRange<Double>, automatic: Bool = true) -> Self {

@@ -20,6 +20,7 @@ private struct MosaicFrameKey:Equatable {
 private struct MosaicDisplayedFrame: @unchecked Sendable {
     let image:CGImage
     let requested:Double
+    let original:Bool
     let actual:Double
     let size:CGSize
     let transform:CGAffineTransform
@@ -61,7 +62,7 @@ private actor MosaicFramePreview {
         let rendered=original ? input:FrameRenderPipeline.renderMosaic(input,coverage:set.coverage(at:pts))
         let output=rendered.oriented(orientation)
         guard let image=context.createCGImage(output,from:output.extent.integral) else{throw AdvancedMediaError.unavailable}
-        return MosaicDisplayedFrame(image:image,requested:time,actual:pts,size:size,transform:transform)
+        return MosaicDisplayedFrame(image:image,requested:time,original:original,actual:pts,size:size,transform:transform)
     }
 }
 
@@ -103,7 +104,7 @@ struct MosaicWorkspace:View {
     init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void) {
         self.draft=draft;self.onCancel=onCancel;self.onApply=onApply;self.onReview=onReview
         _loader=State(initialValue:MosaicFramePreview(url:draft.url))
-        let set=draft.clip.subjectMosaic.map { MosaicTrackSet.fromLegacy($0,range:draft.clip.start...draft.clip.end) } ?? MosaicTrackSet()
+        let set=MosaicTrackSet.forClip(draft.clip)
         _state=State(initialValue:.init(set:set,dirty:[]))
         _cachedGaps=State(initialValue:set.gaps)
         _time=State(initialValue:min(draft.clip.end-0.002,max(draft.clip.start,draft.time)))
@@ -163,7 +164,7 @@ struct MosaicWorkspace:View {
         .alert(AppString.mosaicReviewed.localized,isPresented:Binding(get:{gapToClear != nil},set:{if !$0{gapToClear=nil}}),presenting:gapToClear){gap in
             Button(AppString.cancel.localized,role:.cancel){}
             Button(AppString.mosaicReviewed.localized,role:.destructive){
-                guard frameValid,original,gap.contains(actualTime) else {gapToClear=nil;return}
+                guard frameValid,original,answer?.original == true,gap.contains(actualTime) else {gapToClear=nil;return}
                 modify{$0.set.automaticGaps.removeAll{$0==gap}}
                 gapToClear=nil;onReview()
             }
@@ -384,7 +385,7 @@ struct MosaicWorkspace:View {
                     Button{
                         let target=min(draft.clip.end-0.002,max(draft.clip.start,gap.start))
                         // Verification is never allowed on a stale or unprepared source frame.
-                        if frameValid && gap.contains(actualTime) && original && !playing { gapToClear=gap }
+                        if frameValid && gap.contains(actualTime) && original && answer?.original == true && !playing { gapToClear=gap }
                         else { time=target;original=true;playing=false }
                     }label:{Label(AppString.mosaicReviewed.localized+" · "+(gap.start-draft.clip.start).timeLabel,systemImage:"checkmark.shield")}
                         .font(.caption)
