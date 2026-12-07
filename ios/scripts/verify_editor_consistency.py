@@ -36,3 +36,5 @@ assert "EditorWorkspaceHeader" in mosaic and "EditorLayerValueSlider" in mosaic 
 assert "pendingCanvas == canvasDraft" in video
 assert "tutorialTip != topic" in read("Views/EditorView.swift")
 print("QA-57 editor commit, compound static style, shared P1 controls and contextual tutorial route checks passed; SDK/device separate.")
+
+assert "@MainActor func destination() -> (String, URL)" in video, "QA-66 compound output URL must be created on the main actor"

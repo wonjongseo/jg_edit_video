@@ -1211,7 +1211,7 @@ extension EditorView {
             do {
                 var next = revision.project
                 let processor = AdvancedMediaProcessor.shared
-                func destination() -> (String, URL) {
+                @MainActor func destination() -> (String, URL) {
                     let file = "edited_\(UUID().uuidString).mp4"
                     let output = library.projectFile(file, projectID: next.id)
                     outputs.append(output)

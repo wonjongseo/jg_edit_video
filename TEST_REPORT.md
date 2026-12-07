@@ -607,3 +607,5 @@
 - 원격 main `1a0d4e6`에서 분기. 기존 QA-63 원본 선택 승인 사양을 사용자 최신 명령으로 대체.
 - 정적 회귀 검사 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어 3,120 키 및 신규 라우팅 계약. 그룹 시간/곡선, 원자 속성·리비전, 모자이크 ID/원본 PTS, 스마트 편집 모델 XCTest 2종 및 기존 Apple CI 등록. Linux에는 Swift/Xcode 및 실기기 없음: SDK 컴파일·XCTest·실제 미디어 합성 및 실기기 검증 대기.
 - Google 검수 시트 06/16/17/18/20/21 관련 6행 업데이트, 정확한 값 및 WRAP 형식 재조회 일치. 성공 상태 미검증 유지. 실제 Google 화면 렌더 미확인.
+
+- QA-66 CI 47776281505: 정적 검사 성공, Apple iPad SDK에서 파일 생성 로컬 함수의 MainActor 격리 컴파일 오류 확인. 로컬 destination 함수에 명시적 @MainActor 적용. 수정 커밋 SDK 재검증 필요.
