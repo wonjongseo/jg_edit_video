@@ -3223,3 +3223,5 @@
 "ui.track_controls" = "Commandes de piste";
 "ui.unlock_track" = "Déverrouiller toute la piste";
 "ui.unmute_track" = "Rétablir le son de toute la piste";
+
+"ui.timeline_focus_mode" = "Mode concentration sur la timeline";

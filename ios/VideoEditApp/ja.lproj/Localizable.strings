@@ -3223,3 +3223,5 @@
 "ui.track_controls" = "トラック操作";
 "ui.unlock_track" = "トラック全体のロックを解除";
 "ui.unmute_track" = "トラック全体のミュートを解除";
+
+"ui.timeline_focus_mode" = "タイムライン集中モード";

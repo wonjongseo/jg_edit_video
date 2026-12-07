@@ -353,7 +353,7 @@ extension EditorView {
                         }
                     }
                     Button { toggleTimelineFocus() } label: {
-                        Label(timelineFocused ? AppString.defaultView.localized : AppString.zoomInTimeline.localized, systemImage: "arrow.up.left.and.arrow.down.right")
+                        Label(timelineFocused ? AppString.defaultView.localized : AppString.timelineFocusMode.localized, systemImage: "arrow.up.left.and.arrow.down.right")
                     }
                     if compact {
                         Button { zoomTimeline(by: 1, fit: true) } label: {
@@ -771,47 +771,36 @@ extension EditorView {
     func timelineSettingsMenu(showZoom: Bool, buttonWidth: CGFloat = 44, buttonHeight: CGFloat = 44) -> AnyView {
         AnyView(Menu {
             Section(AppString.timelineDisplaySettings.localized) {
-                Button { toggleTimelineFocus() } label: {
-                    Label(timelineFocused ? AppString.defaultView.localized : AppString.zoomInTimeline.localized, systemImage: "arrow.up.left.and.arrow.down.right")
+                Toggle(isOn: $timelineFocused) {
+                    Label(AppString.timelineFocusMode.localized, systemImage: "arrow.up.left.and.arrow.down.right")
                 }
-                Menu(AppString.timelineTrackHeight.localized) {
+                Menu {
                     ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
                         Button { setTimelineDensity(value) } label: {
                             Label(FrameLocalization.text(value.title), systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
                         }
                     }
+                } label: {
+                    Label(AppString.timelineTrackHeight.localized, systemImage: "arrow.up.and.down")
                 }
-                Menu(AppString.timelineGroupDisplay.localized) {
+                Menu {
                     ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
                         Button { toggleTimelineGroup(group) } label: {
                             Label(group.titleKey.localized, systemImage: timelineCollapsedGroups.contains(group) ? "chevron.right" : "chevron.down")
                         }
                     }
                     Text(AppString.collapsedGroupsAreHiddenOnlyOnTheTimelineCompositionAndExpor_787b70.localized)
+                } label: {
+                    Label(AppString.timelineGroupDisplay.localized, systemImage: "square.stack")
                 }
             }
-            Section(AppString.timeAxis.localized) {
-                Toggle(isOn: $keyframeSnapEnabled) {
-                    Label(AppString.keyframeSnapping.localized, systemImage: "diamond")
-                }
-                Picker(AppString.keyframeSnapStrength.localized, selection: $keyframeSnapStrength) {
-                    ForEach(TimelineKeyframeSnapStrength.allCases) { strength in
-                        Text(FrameLocalization.text(strength.title)).tag(strength)
-                    }
-                }.disabled(!keyframeSnapEnabled)
-                Text(AppString.currentValueTotalValue_c7d7d4.format(playhead.timeLabel, editorDuration.timeLabel))
-                if showZoom { timelineZoomActions() }
-            }
-            Section(AppString.trackControls.localized) {
-                Button { timelineHeaderExpandedPreference = timelineHeaderActualWidth < TimelineTrackHeaderLayout.expandedWidth } label: {
-                    Label(timelineHeaderActualWidth >= TimelineTrackHeaderLayout.expandedWidth ? AppString.collapseTrackControls.localized : AppString.expandTrackControls.localized, systemImage: "sidebar.left")
-                }.disabled(timelineHeaderInteractionBlocked || timelineViewportFrame.width + timelineHeaderActualWidth < TimelineTrackHeaderLayout.expandedWidth + TimelineTrackHeaderLayout.expandedMinimumViewport)
-            }
+            // 별도 줌 버튼이 숨겨져도 확대·축소·전체 맞춤에 접근할 수 있습니다.
+            if showZoom { timelineZoomActions() }
         } label: {
             Image(systemName: "slider.horizontal.3").font(.system(size: min(buttonHeight > 44 ? 20 : 18, max(1, buttonWidth * 0.65)), weight: .semibold))
                 .frame(width: buttonWidth, height: buttonHeight).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(AppString.timelineAndTrackSettings.localized)
-            .editorPointerHelp(AppString.timelineAndTrackSettings.rawValue))
+        }.buttonStyle(.plain).accessibilityLabel(AppString.timelineDisplaySettings.localized)
+            .editorPointerHelp(AppString.timelineDisplaySettings.rawValue))
     }
 
     // 실제 반환 타입과 호출 스택을 모두 제한합니다. LazyVStack의 ID/레이아웃,

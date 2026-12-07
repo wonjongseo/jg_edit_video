@@ -3223,3 +3223,5 @@
 "ui.track_controls" = "트랙 제어";
 "ui.unlock_track" = "트랙 전체 잠금 해제";
 "ui.unmute_track" = "트랙 전체 음소거 해제";
+
+"ui.timeline_focus_mode" = "타임라인 집중 모드";

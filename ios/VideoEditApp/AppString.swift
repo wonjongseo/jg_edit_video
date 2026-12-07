@@ -2737,6 +2737,7 @@ extension AppString {
     static let timeline = AppString("ui.timeline")
     static let timelineAndTrackSettings = AppString("ui.timeline_and_track_settings")
     static let timelineDisplaySettings = AppString("ui.timeline_display_settings")
+    static let timelineFocusMode = AppString("ui.timeline_focus_mode")
     static let timelineGroupDisplay = AppString("ui.timeline_group_display")
     static let timelineOrder = AppString("ui.timeline_order")
     static let timelineSettings = AppString("ui.timeline_settings")

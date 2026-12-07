@@ -3223,3 +3223,5 @@
 "ui.track_controls" = "Controles de pista";
 "ui.unlock_track" = "Desbloquear toda la pista";
 "ui.unmute_track" = "Restaurar sonido de toda la pista";
+
+"ui.timeline_focus_mode" = "Modo de enfoque de la línea de tiempo";

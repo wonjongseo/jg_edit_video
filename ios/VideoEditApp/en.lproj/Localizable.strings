@@ -3223,3 +3223,5 @@
 "ui.track_controls" = "Track controls";
 "ui.unlock_track" = "Unlock entire track";
 "ui.unmute_track" = "Unmute entire track";
+
+"ui.timeline_focus_mode" = "Timeline focus mode";
