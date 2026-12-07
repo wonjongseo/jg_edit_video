@@ -9219,6 +9219,72 @@ extension ProjectModelTests {
         XCTAssertNotEqual(try pixels(protected,outside),try pixels(input,outside))
     }
 
+    func testManualMosaicExactBoundsAndPendingAnchor() throws {
+        // A real checker image: compare pixels on every side of a user selection, not just far away.
+        let bounds=CGRect(x:0,y:0,width:200,height:120)
+        let input=try XCTUnwrap(CIFilter(name:"CICheckerboardGenerator",parameters:["inputWidth":2,"inputSharpness":1])?.outputImage).cropped(to:bounds)
+        let box=CGRect(x:0.25,y:0.25,width:0.5,height:0.5)
+        let track=MosaicTrack(start:1,end:3,anchors:[.init(time:1.25,box:box)])
+        var set=MosaicTrackSet(tracks:[track],appearance:.manualDefaults)
+        let context=CIContext(options:[.useSoftwareRenderer:true])
+        func pixels(_ image:CIImage,_ rect:CGRect) throws -> Data {
+            let cg=try XCTUnwrap(context.createCGImage(image,from:rect))
+            return try XCTUnwrap(cg.dataProvider?.data) as Data
+        }
+        let sides=[CGRect(x:40,y:31,width:9,height:58),CGRect(x:151,y:31,width:9,height:58),
+                   CGRect(x:51,y:20,width:98,height:9),CGRect(x:51,y:91,width:98,height:9)]
+        let center=CGRect(x:88,y:48,width:24,height:24)
+        XCTAssertTrue(set.coverage(at:1.25).uncertain) // pending is never export evidence
+        XCTAssertTrue(set.coverage(at:1.4,pendingAnchors:[track.id]).uncertain)
+        for blur in [false,true] {
+            for ellipse in [false,true] {
+                set.appearance.blur=blur;set.appearance.ellipse=ellipse
+                for strength in [0.3,0.65,1.0] {
+                    set.appearance.strength=strength
+                    let coverage=set.coverage(at:1.25,pendingAnchors:[track.id])
+                    XCTAssertFalse(coverage.uncertain)
+                    XCTAssertEqual(coverage.regions.first?.trackID,track.id)
+                    XCTAssertEqual(coverage.regions.first?.footprint,box)
+                    let output=FrameRenderPipeline.renderMosaic(input,coverage:coverage)
+                    XCTAssertNotEqual(try pixels(output,center),try pixels(input,center))
+                    for outside in sides {
+                        XCTAssertEqual(try pixels(output,outside),try pixels(input,outside))
+                    }
+                }
+            }
+        }
+        set.appearance.ellipse=false;set.appearance.padding=0.2
+        let footprint=try XCTUnwrap(set.coverage(at:1.25,pendingAnchors:[track.id]).regions.first?.footprint)
+        XCTAssertEqual(footprint.minX,0.15,accuracy:0.000001)
+        XCTAssertEqual(footprint.width,0.7,accuracy:0.000001)
+        // Preserve legacy/automatic protection and decode old records without the new field.
+        let legacy=try JSONDecoder().decode(MosaicAppearance.self,from:Data("""
+        {"blur":false,"ellipse":true,"strength":0.9,"padding":0}
+        """.utf8))
+        XCTAssertNil(legacy.boundedSelection)
+        XCTAssertEqual(legacy.effectivePadding,0.2)
+        let oldRegion=MosaicRenderRegion(box:box,appearance:legacy)
+        XCTAssertGreaterThan(try XCTUnwrap(oldRegion.footprint).width,box.width)
+        XCTAssertEqual(MosaicAppearance.manualDefaults.automaticSelection().effectivePadding,0.35)
+        let newData=try JSONEncoder().encode(MosaicAppearance.manualDefaults)
+        XCTAssertEqual(try JSONDecoder().decode(MosaicAppearance.self,from:newData),.manualDefaults)
+        // Display and renderer use the same footprint even when rotated/reflected or cut by frame edges.
+        let size=CGSize(width:1920,height:1080)
+        let edge=CGRect(x:0.02,y:0.05,width:0.2,height:0.25)
+        let region=MosaicRenderRegion(box:edge,appearance:set.appearance)
+        let raw=try XCTUnwrap(region.footprint)
+        for transform in [CGAffineTransform.identity,CGAffineTransform(a:0,b:1,c:-1,d:0,tx:1080,ty:0),
+                          CGAffineTransform(a:-1,b:0,c:0,d:1,tx:1920,ty:0)] {
+            let whole=try XCTUnwrap(MosaicGeometry.display(raw,size:size,transform:transform,clipped:false))
+            let clipped=try XCTUnwrap(MosaicGeometry.display(raw,size:size,transform:transform))
+            let intersection=whole.intersection(MosaicGeometry.unit)
+            XCTAssertEqual(clipped.minX,intersection.minX,accuracy:0.000001)
+            XCTAssertEqual(clipped.minY,intersection.minY,accuracy:0.000001)
+            XCTAssertEqual(clipped.width,intersection.width,accuracy:0.000001)
+            XCTAssertEqual(clipped.height,intersection.height,accuracy:0.000001)
+        }
+    }
+
     @MainActor
     func testMosaicSequentialManualTrackingAndCheckpoint() async throws {
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)

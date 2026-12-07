@@ -40,3 +40,20 @@ fixture=(root/'VideoEditAppTests/ProjectModelTests.swift').read_text().split('fu
 assert fixture.index('context.render(CIImage(cgImage:cg),to:pixel)') < fixture.index('while !input.isReadyForMoreMediaData') < fixture.index('guard adaptor.append(pixel')
 assert 'guard ProcessInfo.processInfo.systemUptime < deadline' in fixture
 assert 'guard writer.status == .writing' in fixture
+
+# QA-68: timeline transport owns no scrolling parent; settings use their own bounded viewport.
+assert 'let settings=AnyView(ScrollView(.vertical)' in workspace
+assert 'preview.frame(width:layout.previewWidth,height:layout.previewHeight)' in workspace
+assert 'transport()' in workspace and 'editor.mosaic.timeSlider' in workspace
+assert 'appearanceControls()\n                Divider()\n                targetControls()' in workspace
+assert 'manualDefaults = Self(padding: 0, boundedSelection: true)' in model
+assert 'let coverage=set.coverage(at:effectivePTS,pendingAnchors:pendingAnchors)' in workspace
+assert 'item.paddedBox,let footprint=item.footprint' in render
+assert 'region.footprint' in workspace and 'clipped:false' in workspace
+assert 'MosaicFramePreview' in workspace and 'modify(recomputeGaps:false)' in workspace
+assert 'struct CompoundSelectionBar: View' in editor and 'editor.compound.clearSelection' in editor
+assert 'CompoundSelectionBar(count:compoundSelection.count' in editor
+for name in ['testManualMosaicExactBoundsAndPendingAnchor','testMosaicLayoutAndCompoundSelectionBarRuntime']:
+    assert name in workflow
+    assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift'))
+print('QA-68 exact mosaic footprint, pending anchor/PTS, fixed transport and compact selection bar: static OK; SDK/device separate.')

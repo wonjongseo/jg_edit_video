@@ -1911,6 +1911,40 @@ final class EditorPerformanceTests: XCTestCase {
     }
 
     @MainActor
+    func testMosaicLayoutAndCompoundSelectionBarRuntime() async throws {
+        for size in [CGSize(width:320,height:460),CGSize(width:390,height:740),
+                     CGSize(width:844,height:300),CGSize(width:1024,height:650),CGSize(width:600,height:240)] {
+            let layout=MosaicWorkspaceLayout(size:size)
+            XCTAssertGreaterThan(layout.previewHeight,0)
+            XCTAssertLessThanOrEqual(layout.previewHeight,size.height-16)
+            XCTAssertLessThanOrEqual(layout.previewWidth,size.width-16)
+            if layout.wide {
+                XCTAssertGreaterThan(size.width-16-12-layout.previewWidth,250)
+            } else {
+                XCTAssertGreaterThanOrEqual(size.height-16-12-layout.previewHeight,0)
+            }
+        }
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let previous=scene.windows.first(where:{$0.isKeyWindow})
+        let window=UIWindow(windowScene:scene)
+        let host=UIHostingController(rootView:AnyView(Color.clear))
+        window.rootViewController=host;window.makeKeyAndVisible()
+        defer{window.isHidden=true;window.rootViewController=nil;previous?.makeKeyAndVisible()}
+        var mounted=0,actions=0
+        for (count,height) in [(1,100.0),(2,180.0),(4,120.0)] {
+            host.rootView=AnyView(CompoundSelectionBar(count:count,duration:Double(count)*3,
+                canMerge:count>=2,canMulticam:count>=2,multicamIssue:count<2 ? .multicamSelectTwoFour:nil,
+                highlightMerge:false,highlightMulticam:false,cancel:{actions+=1},clear:{actions+=1},
+                merge:{actions+=1},multicam:{actions+=1})
+                .frame(width:320,height:CGFloat(height)).id(count).onAppear{mounted+=1})
+            for _ in 0..<5{host.view.setNeedsLayout();host.view.layoutIfNeeded();try await Task.sleep(for:.milliseconds(80))}
+        }
+        XCTAssertEqual(mounted,3)
+        XCTAssertEqual(actions,0)
+        host.rootView=AnyView(Color.clear)
+    }
+
+    @MainActor
     func testMosaicWorkspaceRuntimeMount() async throws {
         let url=try XCTUnwrap(Bundle.main.url(forResource:"EffectSample",withExtension:"mp4"))
         let duration=try await AVURLAsset(url:url).load(.duration).seconds

@@ -10,6 +10,82 @@ import Translation
 import AudioToolbox
 import Vision
 
+// A compact selection bar; the timeline owns selection and remains visible throughout.
+struct CompoundSelectionBar: View {
+    let count:Int
+    let duration:Double
+    let canMerge:Bool
+    let canMulticam:Bool
+    let multicamIssue:AppString?
+    let highlightMerge:Bool
+    let highlightMulticam:Bool
+    let cancel:()->Void
+    let clear:()->Void
+    let merge:()->Void
+    let multicam:()->Void
+
+    var body:some View {
+        GeometryReader{proxy in
+            let compact=proxy.size.height<156
+            if compact {
+                ScrollView(.vertical) { content }.tutorialTargetViewport()
+            }else{
+                content
+            }
+        }.background(AppTheme.surface)
+            .accessibilityIdentifier("editor.compound.selection")
+    }
+
+    private var content:some View {
+        VStack(alignment:.leading,spacing:4) {
+            HStack(spacing:8) {
+                EditorHeaderActionButton(.cancel,label:AppString.cancel.rawValue,action:cancel)
+                VStack(alignment:.leading,spacing:2) {
+                    Text(AppString.p1MultiSelect.localized).font(.subheadline.weight(.semibold))
+                    HStack(spacing:5) {
+                        Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                        Text(AppString.selectedClipsValue.format(Int64(count))).fontWeight(.semibold)
+                        Text(verbatim:"·") // l10n-ignore: language-independent separator
+                        Text(verbatim:duration.timeLabel).monospacedDigit()
+                    }.font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                Button(action:clear) {
+                    Text(AppString.deselectAll.localized).font(.caption.weight(.medium))
+                        .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal,8).frame(minHeight:44)
+                }.buttonStyle(.plain).disabled(count==0)
+                    .foregroundStyle(count>0 ? AppTheme.accent:AppTheme.secondaryText)
+                    .accessibilityIdentifier("editor.compound.clearSelection")
+            }.frame(minHeight:44)
+            HStack(spacing:8) {
+                action(.p1Merge,icon:"link",enabled:canMerge,primary:true,perform:merge)
+                    .accessibilityIdentifier("editor.compound.merge")
+                    .tutorialHighlight(highlightMerge)
+                action(.p1Multicam,icon:"video.badge.plus",enabled:canMulticam,primary:false,perform:multicam)
+                    .accessibilityIdentifier("editor.multicam.create")
+                    .tutorialHighlight(highlightMulticam)
+            }
+            Text((count<2 || !canMerge) ? AppString.p1SelectAdjacent.localized :
+                 (multicamIssue.map{AppString.p1Multicam.localized+" · "+$0.localized} ?? AppString.p1MulticamDescription.localized))
+                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                .fixedSize(horizontal:false,vertical:true)
+                .accessibilityIdentifier("editor.compound.selectionStatus")
+        }.padding(.horizontal,10).padding(.bottom,4)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+    }
+
+    private func action(_ title:AppString,icon:String,enabled:Bool,primary:Bool,perform:@escaping()->Void)->some View {
+        Button(action:perform) {
+            Label(title.localized,systemImage:icon)
+                .font(.system(size:13,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.72)
+                .frame(maxWidth:.infinity,minHeight:44)
+                .foregroundStyle(enabled && primary ? AppTheme.accentForeground:enabled ? AppTheme.accent:AppTheme.secondaryText)
+                .background(enabled && primary ? AppTheme.accent:AppTheme.elevated,in:RoundedRectangle(cornerRadius:10))
+                .overlay{RoundedRectangle(cornerRadius:10).strokeBorder(enabled && !primary ? AppTheme.accent.opacity(0.6):AppTheme.line,lineWidth:1)}
+        }.buttonStyle(.plain).disabled(!enabled)
+            .accessibilityHint((title == .p1Multicam ? multicamIssue?.localized:nil) ?? (enabled ? "":AppString.p1SelectAdjacent.localized))
+    }
+}
+
 // One source of truth for main and overlay video tool order, names and icons.
 enum SharedVideoTool: String, CaseIterable, Identifiable, Hashable {
     case split, speed, rotation, crop, scale
@@ -448,7 +524,7 @@ extension EditorView {
 
     @inline(never)
     private func compoundSelectionContent() -> AnyView {
-        AnyView(ScrollView { compoundSelectionPanel }.tutorialTargetViewport())
+        AnyView(compoundSelectionPanel)
     }
 
     @inline(never)
@@ -1991,31 +2067,22 @@ extension EditorView {
     }
 
     var compoundSelectionPanel: some View {
-        VStack(spacing: 4) {
-            EditorWorkspaceHeader(title: AppString.p1MultiSelect.rawValue,
-                subtitle: AppString.selectedClipsValue.format(Int64(compoundSelection.count))) {
-                EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { cancelCompoundSelection() }
-            } trailing: { EmptyView() }
-            Text(AppString.p1SelectAdjacent.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
-            HStack(spacing: EditorToolbarMetrics.spacing) {
-                mainClipAction(.p1Merge, icon: "link") {
-                    var next = project
-                    guard let group = next.groupMainClips(compoundSelection),
-                          let first = next.compoundMembers(for: group).first,
-                          commitEditorChange(next) else { return }
-                    selectedClipID = first.id; mainClipTool = .actions
-                    cancelCompoundSelection(); refreshPreview()
-                }.disabled(project.compoundSelectionRange(compoundSelection) == nil)
-                    .accessibilityIdentifier("editor.compound.merge")
-                    .tutorialHighlight(project.compoundSelectionRange(compoundSelection) != nil && tutorialActionTarget(AppString.p1Merge.rawValue))
-                mainClipAction(.p1Multicam, icon: "video.badge.plus") { beginMulticamCreation() }
-                    .disabled(!canCreateMulticam).accessibilityIdentifier("editor.multicam.create")
-            }
-            if let issue = project.multicamSelectionIssue(compoundSelection) {
-                Text(issue.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-            }
-        }.accessibilityIdentifier("editor.compound.selection")
+        let range=project.compoundSelectionRange(compoundSelection)
+        let issue=project.multicamSelectionIssue(compoundSelection)
+        let duration=project.clips.reduce(0.0) { $0 + (compoundSelection.contains($1.id) ? $1.duration:0) }
+        return CompoundSelectionBar(count:compoundSelection.count,duration:duration,
+            canMerge:range != nil,canMulticam:issue==nil,multicamIssue:issue,
+            highlightMerge:range != nil && tutorialActionTarget(AppString.p1Merge.rawValue),
+            highlightMulticam:issue==nil && tutorialStep == .multicam,
+            cancel:cancelCompoundSelection,clear:{compoundSelection.removeAll()},
+            merge:{
+                var next=project
+                guard let group=next.groupMainClips(compoundSelection),
+                      let first=next.compoundMembers(for:group).first,
+                      commitEditorChange(next) else{return}
+                selectedClipID=first.id;mainClipTool = .actions
+                cancelCompoundSelection();refreshPreview()
+            },multicam:beginMulticamCreation)
     }
 
     func compoundGroupPanel(_ group: UUID) -> some View {

@@ -1,5 +1,11 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-68
+
+- 기준 원격 main 06436b0. `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0: 전체 정적 회귀, 7개 언어 3121키, 신규 고정 transport/선택 창/정확한 경계·앵커 PTS 계약 및 네거티브 테스트 통과.
+- `testManualMosaicExactBoundsAndPendingAnchor` (경계 외 픽셀·타원·자동/구형 호환·미확인 PTS) 및 `testMosaicLayoutAndCompoundSelectionBarRuntime` (작은/넓은 viewport, 1/2/4개 선택 창 mount) Apple CI에 등록. Xcode 없는 Linux 정적 결과와 Apple SDK/시뮬레이터/실기기 결과는 구분; 현재 Apple CI 및 실제 기기에서 시각/제스처 미검증. Android 변경 없음.
+- Sheets 06:1, 17:2/3/9/11, 22:1의 F/G/I 변경 16셀 재조회 일치. 기존 결과 H, 9열 값·WRAP·5개 상태 검증 규칙 유지. 브라우저 실제 렌더링은 미실시.
+
 ## 2026-12-07 — QA-67
 
 - 기준 main cb26668. 속도(일반/병합/PIP) 진입·복귀, 팁 화면/선택 범위, 독립 시트, 노출 75%·우선순위·안전 배치·강조 OFF 및 명시적 실습 fallback 회귀 추가. 전체 정적 검사 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0. 7개 언어 정적 계약 통과.

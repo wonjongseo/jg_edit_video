@@ -2529,8 +2529,9 @@ extension EditorView {
         .overlay(alignment: .topLeading) {
             if slice.showsStart && compoundSelecting {
                 Image(systemName: compoundSelection.contains(clip.id) ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15, weight: .bold)).foregroundStyle(AppTheme.accent)
-                    .padding(3).background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 5))
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(compoundSelection.contains(clip.id) ? AppTheme.accent : .white)
+                    .padding(4).background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
                     .allowsHitTesting(false)
             } else if slice.showsStart && clip.compoundGroupID != nil && compoundInternalGroup == nil {
                 Image(systemName: "link").font(.system(size: 11, weight: .bold))

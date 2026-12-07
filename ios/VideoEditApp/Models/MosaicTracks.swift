@@ -7,7 +7,28 @@ struct MosaicAppearance: Codable, Equatable, Sendable {
     var ellipse = false
     var strength = 0.9
     var padding = 0.35
+    // nil preserves the published legacy/automatic privacy margin and circumscribed ellipse.
+    // New manual regions are bounded by the user's selection unless padding is explicitly increased.
+    var boundedSelection: Bool? = nil
     static let defaults = Self()
+    static let manualDefaults = Self(padding: 0, boundedSelection: true)
+
+    func manualSelection() -> Self {
+        var result = self
+        result.padding = 0; result.boundedSelection = true
+        return result
+    }
+
+    func automaticSelection() -> Self {
+        var result = self
+        if boundedSelection == true && padding == 0 { result.padding = Self.defaults.padding }
+        result.boundedSelection = nil
+        return result
+    }
+
+    var effectivePadding: Double {
+        min(1, max(boundedSelection == true ? 0 : 0.2, padding.isFinite ? padding : (boundedSelection == true ? 0 : 0.35)))
+    }
 }
 
 struct MosaicAnchor: Codable, Equatable, Sendable {
@@ -91,6 +112,22 @@ struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
 struct MosaicRenderRegion {
     let box: CGRect
     let appearance: MosaicAppearance
+    var trackID: UUID? = nil
+
+    var paddedBox: CGRect? {
+        guard let box = MosaicGeometry.valid(box) else { return nil }
+        let padding = CGFloat(appearance.effectivePadding)
+        return box.insetBy(dx: -box.width * padding, dy: -box.height * padding)
+    }
+
+    // Both renderer and preview boundary use this exact extent, before clipping at the image.
+    var footprint: CGRect? {
+        guard let padded = paddedBox else { return nil }
+        if appearance.ellipse && appearance.boundedSelection != true {
+            return padded.insetBy(dx: -padded.width * 0.22, dy: -padded.height * 0.22)
+        }
+        return padded
+    }
 }
 
 struct MosaicCoverage {
@@ -105,13 +142,18 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
     var automaticGaps: [MosaicTimeSpan] = []
     var automatic = false
 
-    func coverage(at time: Double) -> MosaicCoverage {
+    func coverage(at time: Double, pendingAnchors: Set<UUID> = []) -> MosaicCoverage {
         let active = tracks.filter { $0.active(at: time) }
         var uncertain = automaticGaps.contains { $0.contains(time) }
         var regions: [MosaicRenderRegion] = []
         for track in active {
-            if let box = track.box(at: time), let valid = MosaicGeometry.valid(box) {
-                regions.append(MosaicRenderRegion(box: valid, appearance: track.appearance ?? appearance))
+            // Preview only: a dirty target can be shown at its actual decoded anchor, not at an unrelated
+            // requested frame. All other unknown observations retain fail-closed protection.
+            let box = pendingAnchors.contains(track.id)
+                ? track.anchors.first(where: { abs($0.time - time) < 0.001 })?.box
+                : track.box(at: time)
+            if let box, let valid = MosaicGeometry.valid(box) {
+                regions.append(MosaicRenderRegion(box: valid, appearance: track.appearance ?? appearance, trackID: track.id))
             } else { uncertain = true }
         }
         return MosaicCoverage(regions: regions, uncertain: uncertain)
@@ -257,12 +299,13 @@ enum MosaicGeometry {
                        width:display.width*bounds.width,height:display.height*bounds.height).applying(transform.inverted()).standardized
         return valid(CGRect(x:r.minX/size.width,y:1-r.maxY/size.height,width:r.width/size.width,height:r.height/size.height))
     }
-    static func display(_ raw: CGRect, size: CGSize, transform: CGAffineTransform) -> CGRect? {
+    static func display(_ raw: CGRect, size: CGSize, transform: CGAffineTransform, clipped: Bool = true) -> CGRect? {
         let bounds = CGRect(origin:.zero,size:size).applying(transform).standardized
         guard bounds.width>0,bounds.height>0,size.width>0,size.height>0 else { return nil }
         let r = CGRect(x:raw.minX*size.width,y:(1-raw.maxY)*size.height,width:raw.width*size.width,height:raw.height*size.height)
             .applying(transform).standardized
-        return valid(CGRect(x:(r.minX-bounds.minX)/bounds.width,y:1-(r.maxY-bounds.minY)/bounds.height,
-                            width:r.width/bounds.width,height:r.height/bounds.height))
+        let display = CGRect(x:(r.minX-bounds.minX)/bounds.width,y:1-(r.maxY-bounds.minY)/bounds.height,
+                             width:r.width/bounds.width,height:r.height/bounds.height)
+        return clipped ? valid(display) : display
     }
 }
