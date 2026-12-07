@@ -17,6 +17,49 @@ struct MotionRecentApplication {
     let draft: VisualMotionDraft
 }
 
+// 선택 강조를 작은 독립 뷰에서 렌더링하여 상세 편집기 타입 복잡도를 늘리지 않습니다.
+private struct PanZoomPresetButton: View {
+    @Environment(\.locale) private var frameDisplayLocale
+    let preset: VisualMotionPreset
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let _ = frameDisplayLocale
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: preset.icon).font(.title3)
+                Text(FrameLocalization.text(preset.title))
+                    .font(.caption2.weight(selected ? .semibold : .regular))
+                    .lineLimit(2).minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+            }
+            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+            .frame(width: 76, height: 54)
+            .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(selected ? AppTheme.accent : Color.clear, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(AppTheme.accent)
+                        .padding(4)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("editor.panZoom.preset.\(preset.rawValue)")
+    }
+}
+
 // 섹션은 이미 타입 소거된 값으로 받아 편집기의 거대한 상태와 제네릭 타입을 분리합니다.
 private struct MotionSectionStack: View {
     let sections: [AnyView]
@@ -978,6 +1021,7 @@ extension EditorView {
                         ScrollView(.horizontal,showsIndicators:false) {
                             HStack(spacing:8) {
                                 let presets = VisualMotionPreset.allCases
+                                let selectedPreset = settings.selectedPreset
                                 let recent = EditorRecentUsage.ordered(presets, ids: recentIDs(.panZoom), id: \.rawValue)
                                 let ordered = EditorRecentUsage.prioritized(presets, ids: recentIDs(.panZoom), id: \.rawValue)
                                 if !recent.isEmpty {
@@ -988,18 +1032,12 @@ extension EditorView {
                                         Divider().frame(height: 44)
                                         Text(AppString.all.localized).font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
                                     }
-                                    Button {
+                                    PanZoomPresetButton(preset: preset, selected: selectedPreset == preset) {
                                         var next = settings; next.choose(preset); updatePanZoom(next)
                                         if let updated = motionDraft {
                                             motionRecentApplications = [.init(id: preset.rawValue, scope: .panZoom, draft: updated)]
                                         }
-                                    } label: {
-                                        VStack(spacing:4) {
-                                            Image(systemName:preset.icon).font(.title3)
-                                            Text(FrameLocalization.text(preset.title)).font(.caption2)
-                                        }.frame(width:76,height:54)
-                                            .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
-                                    }.buttonStyle(.plain)
+                                    }
                                 }
                                 Button("A ↔ B") {
                                     var next = settings; let a = next.first; next.first = next.last; next.last = a

@@ -454,6 +454,20 @@ struct PanZoomSettings: Equatable {
     var first: VisualMotionValue
     var last: VisualMotionValue
 
+    // 최근 누른 버튼이 아니라 현재 A/B 구도에서 선택 상태를 계산합니다.
+    // 저장 시간의 반올림 오차만 허용하며, 회전·색상 등 독립 속성은 비교하지 않습니다.
+    var selectedPreset: VisualMotionPreset? {
+        func matches(_ value: VisualMotionValue, _ preset: VisualMotionValue) -> Bool {
+            abs(value.position.x - preset.position.x) < 0.000001 &&
+            abs(value.position.y - preset.position.y) < 0.000001 &&
+            abs(value.scale - preset.scale) < 0.000001
+        }
+        return VisualMotionPreset.allCases.first { preset in
+            let (a,b) = preset.endpoints
+            return matches(first,a) && matches(last,b)
+        }
+    }
+
     init(draft: VisualMotionDraft) {
         let range = draft.storageRange
         let span = range.upperBound - range.lowerBound

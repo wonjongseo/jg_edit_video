@@ -1258,6 +1258,66 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertNil(corner.resolvedCrop(in:CGSize(width:1920,height:1080),source:CGSize(width:1920,height:1080)))
     }
 
+    func testPanZoomPresetSelectionMatchesFramingAndRoundTrip() throws {
+        let draft = VisualMotionDraft(target:.main(UUID()),label:"영상",timelineStart:6,duration:5,
+            origin:10,rate:2,fallback:VisualMotionValue(),tracks:VisualMotionTracks())
+        var settings = PanZoomSettings(draft:draft)
+        XCTAssertEqual(settings.selectedPreset,.zoomIn)
+        XCTAssertFalse(draft.hasChanges)
+
+        for preset in VisualMotionPreset.allCases {
+            settings.choose(preset)
+            XCTAssertEqual(settings.selectedPreset,preset)
+            settings.setFraction(0.2,end:false,duration:5)
+            settings.setFraction(0.8,end:true,duration:5)
+            XCTAssertEqual(settings.selectedPreset,preset)
+
+            let saved = settings.applying(to:draft)
+            let tracks = try JSONDecoder().decode(VisualMotionTracks.self,from:JSONEncoder().encode(saved.tracks))
+            let pan = try JSONDecoder().decode(VisualPanRange.self,from:JSONEncoder().encode(XCTUnwrap(saved.panRange)))
+            let reopened = VisualMotionDraft(target:draft.target,label:draft.label,timelineStart:6,duration:5,
+                origin:10,rate:2,fallback:draft.fallback,tracks:tracks,panRange:pan)
+            var restored = PanZoomSettings(draft:reopened)
+            XCTAssertEqual(restored.selectedPreset,preset)
+            XCTAssertFalse(reopened.hasChanges)
+
+            // A/B 교환은 반대 방향 프리셋과 정확히 일치합니다.
+            let first = restored.first
+            restored.first = restored.last; restored.last = first
+            let opposite: VisualMotionPreset
+            switch preset {
+            case .zoomIn: opposite = .zoomOut
+            case .zoomOut: opposite = .zoomIn
+            case .panLeft: opposite = .panRight
+            case .panRight: opposite = .panLeft
+            }
+            XCTAssertEqual(restored.selectedPreset,opposite)
+
+            // 각 조절 채널의 수동 변경은 강조를 해제하고, 원래 값으로 복원하면 다시 강조합니다.
+            let original = restored
+            for change in [CGPoint(x:0.01,y:0), CGPoint(x:0,y:0.01)] {
+                restored.first.position.x += change.x
+                restored.first.position.y += change.y
+                XCTAssertNil(restored.selectedPreset)
+                restored = original
+            }
+            restored.last.scale += 0.01
+            XCTAssertNil(restored.selectedPreset)
+            restored = original
+            restored.first.position.x += 0.00000001
+            restored.last.rotation = 20
+            restored.first.opacity = 0.8
+            XCTAssertEqual(restored.selectedPreset,opposite)
+        }
+        // 기존 수동 키의 임의 구도를 프리셋으로 오인하지 않습니다.
+        var customTracks = VisualMotionTracks()
+        customTracks[.position] = [MotionPoint(time:10,x:0.42,y:0.51),MotionPoint(time:20,x:0.64,y:0.59)]
+        let custom = VisualMotionDraft(target:draft.target,label:draft.label,timelineStart:6,duration:5,
+            origin:10,rate:2,fallback:draft.fallback,tracks:customTracks)
+        XCTAssertNil(PanZoomSettings(draft:custom).selectedPreset)
+        XCTAssertFalse(custom.hasChanges)
+    }
+
     func testPanZoomDraftStoresSourceTimesAndKeepsOtherKeys() {
         var tracks = VisualMotionTracks()
         tracks[.rotation] = [MotionPoint(time:11,x:22,y:0)]
