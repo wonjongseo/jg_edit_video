@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## QA-76 — Pan & Zoom 프리셋 선택 표시 (v1.1.142)
+
+- iPhone/iPad/Mac Catalyst 공통 A/B 구도 기반 선택 강조·접근성 및 저장 재진입. 기존 데이터·화면 배치·최근 사용 유지. Android 동등 전용 A/B 편집 사용자 보류, 이번 변경 없음. 최적화 Apple SDK/실기기 검수 별도.
+
 ## QA-75 — 재생 시간 여백·속성 자동 키 (v1.1.141)
 
 - iPhone/iPad/Mac Catalyst 일반 재생바 6pt 아래 여백, 공통 상세 속성 자동 키 현재 커서만 생성. 기존 첫/끝 값 유지 보간, 키/원본·저장/Undo·Pan & Zoom 전용 동작 보존. Apple SDK 및 실기기 검증 별도. Android 보류 유지.
