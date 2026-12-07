@@ -34,3 +34,9 @@ auto=src("Media/AdvancedMedia.swift")
 for token in ["func performVision", "requests.forEach { $0.cancel() }", "current?.cancelReading()", "func facePixelFormat", "detector.usesCPUOnly = cpuVision", "job.currentStage()", "FaceMosaicSampling.isStalled"]:
     assert token in auto, token
 assert "job.performVision" in engine and "req.usesCPUOnly = cpuVision" in engine
+
+# The fixture writer must respect AVAssetWriter backpressure; no append after a failed readiness wait.
+fixture=(root/'VideoEditAppTests/ProjectModelTests.swift').read_text().split('func testMosaicSequentialManualTrackingAndCheckpoint()',1)[1]
+assert fixture.index('context.render(CIImage(cgImage:cg),to:pixel)') < fixture.index('while !input.isReadyForMoreMediaData') < fixture.index('guard adaptor.append(pixel')
+assert 'guard ProcessInfo.processInfo.systemUptime < deadline' in fixture
+assert 'guard writer.status == .writing' in fixture

@@ -3,7 +3,7 @@
 ## 2026-12-07 — QA-65
 
 - 선행 커밋 41eddb1, CI 47751673007: 모자이크 엄격 좌표, 얼굴 순차 분석 정체 및 RNNoise CAF nilError(iPhone/iPad) 실패 확인. 동일 테스트 판정 유지, 경계·취소·EOF·기존 파일 보호 회귀 추가.
-- 정적 회귀 전체 실행 exit 0. Google Sheets 17/19/28 기존 7행 F/G/I 갱신 및 읽기 검증 완료(기존 H 상태·서식 보존). 실제 수정본 Apple SDK/XCTest 결과 대기, 실기기 15분 영상 및 음성 품질/출력 개인정보 검수는 미검증.
+- 정적 회귀 전체 실행 exit 0. Google Sheets 17/19/28 기존 7행 F/G/I 갱신 및 읽기 검증 완료(기존 H 상태·서식 보존). 34197da CI 47757048285: 정적 성공, face-mosaic-sdk 8개 중 7개 통과(좌표 및 자동 순차 분석/재개 포함). 수동 추적 테스트용 영상 생성 시 기존 1초 준비 대기를 초과하고 준비되지 않은 writer append로 실패. 테스트 fixture의 backpressure/실패 즉시 중단 및 CPU 렌더 보강, 기존 추적 수용 기준 그대로 유지. 후속 커밋에서 SDK 재실행 필요. iPhone 및 iPad Development Lite 시뮬레이터 실행 단계 성공(RNNoise PCM/MOV 포함); arm64 빌드 결과 대기, 실기기 15분 영상 및 음성 품질/출력 개인정보 검수는 미검증.
 
 ## 2026-12-07 — QA-62
 

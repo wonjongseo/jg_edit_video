@@ -9167,9 +9167,13 @@ extension ProjectModelTests {
             kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
             kCVPixelBufferIOSurfacePropertiesKey as String:[:] as [String:Any]])
-        XCTAssertTrue(writer.canAdd(input));writer.add(input)
-        XCTAssertTrue(writer.startWriting());writer.startSession(atSourceTime:.zero)
-        let context=CIContext()
+        guard writer.canAdd(input) else { throw AdvancedMediaError.encoding }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? AdvancedMediaError.encoding }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        writer.startSession(atSourceTime:.zero)
+        // 작은 테스트 영상은 CPU 렌더링으로 작성하고 인코더의 backpressure를 지킵니다.
+        let context=CIContext(options:[.useSoftwareRenderer:true,.cacheIntermediates:false])
         func region(_ frame:Int,_ second:Bool)->CGRect{
             second ? CGRect(x:215-CGFloat(frame)*0.5,y:100,width:58,height:48) :
                 CGRect(x:24+CGFloat(frame)*1.2,y:30,width:58,height:48)
@@ -9177,9 +9181,6 @@ extension ProjectModelTests {
         // 움직이는 두 색상 패치, 첫 대상 가려짐과 재등장 및 명시적인 보정 앵커.
         func raw(_ rect:CGRect)->CGRect{CGRect(x:rect.minX/CGFloat(width),y:1-rect.maxY/CGFloat(height),width:rect.width/CGFloat(width),height:rect.height/CGFloat(height))}
         for n in 0..<42{
-            var attempts=0
-            while !input.isReadyForMoreMediaData && attempts<100{try await Task.sleep(for:.milliseconds(10));attempts+=1}
-            XCTAssertTrue(input.isReadyForMoreMediaData)
             let frame=UIGraphicsImageRenderer(size:CGSize(width:width,height:height),format:{
                 let f=UIGraphicsImageRendererFormat();f.scale=1;f.opaque=true;return f
             }()).image{ctx in
@@ -9199,10 +9200,24 @@ extension ProjectModelTests {
             XCTAssertEqual(CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault,pool,&buffer),kCVReturnSuccess)
             let pixel=try XCTUnwrap(buffer)
             context.render(CIImage(cgImage:cg),to:pixel)
-            XCTAssertTrue(adaptor.append(pixel,withPresentationTime:CMTime(value:Int64(n),timescale:30)))
+            let deadline=ProcessInfo.processInfo.systemUptime+30
+            while !input.isReadyForMoreMediaData {
+                try Task.checkCancellation()
+                guard writer.status == .writing else { throw writer.error ?? AdvancedMediaError.encoding }
+                guard ProcessInfo.processInfo.systemUptime < deadline else {
+                    throw NSError(domain:"MosaicFixtureWriter",code:1,
+                        userInfo:[NSLocalizedDescriptionKey:"Encoder did not accept frame \(n) within 30 seconds"]) // l10n-ignore: 테스트 진단
+                }
+                try await Task.sleep(for:.milliseconds(10))
+            }
+            guard adaptor.append(pixel,withPresentationTime:CMTime(value:Int64(n),timescale:30)) else {
+                throw writer.error ?? AdvancedMediaError.encoding
+            }
         }
-        input.markAsFinished();await writer.finishWriting()
-        XCTAssertEqual(writer.status,.completed)
+        input.markAsFinished()
+        writer.endSession(atSourceTime:CMTime(value:42,timescale:30))
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? AdvancedMediaError.encoding }
         let duration=try await AVURLAsset(url:url).load(.duration).seconds
         let clip=EditClip(fileName:url.lastPathComponent,sourceDuration:duration,end:duration)
         let first=MosaicTrack(start:0,end:duration,anchors:[.init(time:0,box:raw(region(0,false))),.init(time:0.9,box:raw(region(27,false)))])

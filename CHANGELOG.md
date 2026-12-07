@@ -2,7 +2,7 @@
 
 ## v1.1.131 — 2026-12-07
 
-- QA-65: 모자이크 동일 좌표 보존, Vision 요청 취소·단계 진단·대체 디코딩, RNNoise PCM EOF·Core Audio CAF 쓰기/닫기·포맷/샘플 검증 및 원자적 게시. 기존 수용 기준 유지, 실패/취소/기존 파일 보호 회귀 강화. Apple SDK 및 실기기 검증 별도.
+- QA-65: 모자이크 동일 좌표 보존, Vision 요청 취소·단계 진단·대체 디코딩, RNNoise PCM EOF·Core Audio CAF 쓰기/닫기·포맷/샘플 검증 및 원자적 게시. 기존 수용 기준 유지, 실패/취소/기존 파일 보호 회귀 강화. 첫 CI에서 좌표와 자동 분석 통과 확인, 수동 추적 fixture의 writer backpressure 경로 보강. Apple SDK 및 실기기 검증 별도.
 
 ## v1.1.130 — 2026-12-07
 
