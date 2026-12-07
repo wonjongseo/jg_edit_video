@@ -97,68 +97,81 @@ extension EditorView {
     }
 
     func trackOverlay(_ item: CanvasOverlay, boxSize: Double) {
-        guard !trackingOverlay, let range = item.subjectTrackingRange(at: playhead, duration: project.duration) else { return }
-        let start = range.lowerBound
-        let snapshot = project
-        let initial = item.motionValue(at: start).position
-        pausePlayback(); trackingOverlay = true
-        Task {
-            defer { trackingOverlay = false }
-            do {
-                var scene = snapshot
-                scene.videoLayers = scene.videoLayers?.map { layer in var copy = layer; copy.hidden = true; return copy }
-                let composition = try await CompositionBuilder.make(project: scene, library: library, quality: .p480)
-                let positions = try await Task.detached(priority: .userInitiated) {
-                    try ObjectTracker.positions(asset: composition.composition, videoComposition: composition.videoComposition,
-                                                from: start, to: range.upperBound, center: initial, boxSize: boxSize)
-                }.value
-                guard project.id == snapshot.id, project.clips == snapshot.clips, project.canvas == snapshot.canvas,
-                      let index = project.overlays?.firstIndex(where: { $0.id == item.id }), project.overlays?[index] == item else { throw ObjectTrackingError.changed }
-                guard !positions.isEmpty else { return }
-                var next = project
-                next.overlays?[index].applySubjectTracking(positions, range: range, duration: snapshot.duration)
-                guard commitEditorChange(next) else { return }
-                refreshPreview()
-                showEditorSnackbar(AppString.subjectTrackingApplied.rawValue, icon: "checkmark.circle.fill")
-            } catch { importError = error.localizedDescription }
+        guard let range = item.subjectTrackingRange(at: playhead, duration: project.duration) else { return }
+        let initial = item.motionValue(at: range.lowerBound).position
+        startSubjectTracking(target: .overlay(item.id), range: range, center: initial, boxSize: boxSize) { positions, snapshot in
+            guard let index = project.overlays?.firstIndex(where: { $0.id == item.id }),
+                  project.overlays?[index] == item else { throw ObjectTrackingError.changed }
+            var next = project
+            next.overlays?[index].applySubjectTracking(positions, range: range, duration: snapshot.duration)
+            return commitEditorChange(next)
         }
     }
 
     func trackVideoLayer(_ layer: VideoLayer, boxSize: Double) {
-        guard !trackingOverlay, layer.locked != true, previewCanvas.width > 0, previewCanvas.height > 0 else { return }
-        let start = max(layer.start, playhead)
+        guard layer.locked != true, layer.hidden != true, previewCanvas.width > 0, previewCanvas.height > 0 else { return }
+        let start = playhead
         let end = min(project.duration, layer.start + layer.clip.duration)
-        guard end > start + 0.05 else { return }
-        let snapshot = project
+        guard start >= layer.start, end > start + 0.05 else { return }
         let index = (project.videoLayers ?? []).firstIndex(where: { $0.id == layer.id }) ?? 0
         let size = layer.fittedSize(in: previewCanvas, source: pipSizes[layer.id] ?? CGSize(width: 1, height: 1))
         let initial = layer.position(index: index, in: previewCanvas, size: size, at: start)
-        pausePlayback(); trackingOverlay = true
-        Task {
-            defer { trackingOverlay = false }
+        startSubjectTracking(target: .pip(layer.id), range: start...end, center: initial, boxSize: boxSize) { positions, _ in
+            guard let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }),
+                  project.videoLayers?[index] == layer else { throw ObjectTrackingError.changed }
+            var next = project
+            let old = (layer.motion ?? []).filter { $0.time < start - layer.start || $0.time > end - layer.start }
+            let relative = positions.map { MotionPoint(time: $0.time - layer.start, x: $0.x, y: $0.y, easing: $0.easing) }
+            if layer.visualTracks.hasIndependentPosition {
+                var tracks = layer.visualTracks
+                for channel in [VisualMotionChannel.positionX, .positionY] {
+                    tracks[channel] = ((tracks[channel] ?? []).filter { $0.time < start - layer.start || $0.time > end - layer.start } + relative.map {
+                        MotionPoint(time: $0.time, x: channel == .positionX ? $0.x : $0.y, y: 0, easing: $0.easing)
+                    }).sorted { $0.time < $1.time }
+                }
+                next.videoLayers?[index].visualTracks = tracks
+            } else { next.videoLayers?[index].motion = (old + relative).sorted { $0.time < $1.time } }
+            return commitEditorChange(next)
+        }
+    }
+
+    // 실제 분석 및 원자적 저장이 성공한 뒤에만 직전 도구 화면으로 복귀합니다.
+    private func startSubjectTracking(target: TrackKind, range: ClosedRange<Double>, center: CGPoint, boxSize: Double,
+                                      apply: @escaping ([MotionPoint], EditProject) throws -> Bool) {
+        guard !trackingOverlay, contextualOption == .tracking, selectedTrack == target,
+              previewObjectDraft == nil, scrubStart == nil, !wantsPlayback, !previewLoading, previewError == nil else { return }
+        let snapshot = project
+        pausePlayback()
+        subjectTrackingProgress = 0; subjectTrackingError = nil; trackingOverlay = true
+        subjectTrackingTask = Task {
+            defer { trackingOverlay = false; subjectTrackingTask = nil; subjectTrackingProgress = 0 }
             do {
                 var scene = snapshot
-                scene.videoLayers = scene.videoLayers?.map { item in var copy = item; copy.hidden = true; return copy }
+                scene.videoLayers = scene.videoLayers?.map { layer in var copy = layer; copy.hidden = true; return copy }
                 let composition = try await CompositionBuilder.make(project: scene, library: library, quality: .p480)
-                let positions = try await Task.detached(priority: .userInitiated) {
-                    try ObjectTracker.positions(asset: composition.composition, videoComposition: composition.videoComposition, from: start, to: end, center: initial, boxSize: boxSize)
-                }.value
-                guard project.id == snapshot.id, project.clips == snapshot.clips, project.canvas == snapshot.canvas,
-                      let index = project.videoLayers?.firstIndex(where: { $0.id == layer.id }), project.videoLayers?[index] == layer else { throw ObjectTrackingError.changed }
-                pushUndo()
-                let old = (layer.motion ?? []).filter { $0.time < start - layer.start || $0.time > end - layer.start }
-                let relative = positions.map { MotionPoint(time: $0.time - layer.start, x: $0.x, y: $0.y, easing: $0.easing) }
-                if layer.visualTracks.hasIndependentPosition {
-                    var tracks = layer.visualTracks
-                    for channel in [VisualMotionChannel.positionX, .positionY] {
-                        tracks[channel] = (tracks[channel] ?? []).filter { $0.time < start - layer.start || $0.time > end - layer.start } + relative.map {
-                            MotionPoint(time: $0.time, x: channel == .positionX ? $0.x : $0.y, y: 0, easing: $0.easing)
-                        }
-                    }
-                    project.videoLayers?[index].visualTracks = tracks
-                } else { project.videoLayers?[index].motion = (old + relative).sorted { $0.time < $1.time } }
-                persist(); refreshPreview()
-            } catch { importError = error.localizedDescription }
+                try Task.checkCancellation()
+                let positions = try await ObjectTracker.analyze(asset: composition.composition, videoComposition: composition.videoComposition,
+                    from: range.lowerBound, to: range.upperBound, center: center, boxSize: boxSize) { fraction in
+                    subjectTrackingProgress = fraction
+                }
+                try Task.checkCancellation()
+                guard contextualOption == .tracking, selectedTrack == target,
+                      project.id == snapshot.id, project.clips == snapshot.clips, project.canvas == snapshot.canvas else { throw ObjectTrackingError.changed }
+                guard !positions.isEmpty else { throw ObjectTrackingError.unavailable }
+                guard try apply(positions, snapshot) else {
+                    subjectTrackingError = AppString.saveFailedRetry.localized
+                    return
+                }
+                contextualOption = nil
+                refreshPreview()
+                showEditorSnackbar(AppString.subjectTrackingApplied.rawValue, icon: "checkmark.circle.fill")
+            } catch is CancellationError {
+                // 취소나 화면 전환 시 기존 프로젝트와 추적 선택을 보존합니다.
+            } catch {
+                if !Task.isCancelled, contextualOption == .tracking, selectedTrack == target {
+                    subjectTrackingError = error.localizedDescription
+                }
+            }
         }
     }
 
@@ -596,7 +609,7 @@ extension EditorView {
 
     func contextualOptionButton(_ option: ContextualLayerOption, icon: String, title: String? = nil, applied: Bool = false) -> some View {
         mainClipAction(title ?? option.displayKey, icon: icon, applied: applied) {
-            pausePlayback(); if option == .tracking { trackingBoxSize = 0.2 }; contextualOption = option
+            pausePlayback(); if option == .tracking { trackingBoxSize = 0.2; subjectTrackingError = nil }; contextualOption = option
         }
     }
 
@@ -624,13 +637,17 @@ extension EditorView {
     func contextualOptionsPanel(_ option: ContextualLayerOption, item: CanvasOverlay? = nil, layer: VideoLayer? = nil) -> some View {
         VStack(spacing: 0) {
             EditorWorkspaceHeader(title: option.displayKey) {
-                EditorBackButton(label: AppString.back_2df068.rawValue) { contextualOption = nil }
+                EditorBackButton(label: AppString.back_2df068.rawValue) {
+                    subjectTrackingError = nil
+                    contextualOption = nil
+                }.disabled(option == .tracking && trackingOverlay)
             } trailing: { EmptyView() }
+            if option == .tracking && trackingOverlay {
+                ScrollView { subjectTrackingStatus() }.id("subjectTrackingProgress")
+            } else {
             ScrollView {
                 if option == .tracking {
-                    Text(AppString.trackingSelectionGuide.localized)
-                        .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    subjectTrackingStatus()
                 }
                 EditorActionGrid {
                     if let item {
@@ -652,7 +669,7 @@ extension EditorView {
                             }
                             trackingChoices { size in
                                 guard let current = project.canvasOverlays.first(where: { $0.id == item.id }) else { return }
-                                contextualOption = nil; trackOverlay(current, boxSize: size)
+                                trackOverlay(current, boxSize: size)
                             }
                                 .disabled(trackingOverlay || item.subjectTrackingRange(at: playhead, duration: project.duration) == nil)
                         case .timing:
@@ -664,14 +681,39 @@ extension EditorView {
                     } else if let layer, option == .tracking {
                         trackingChoices { size in
                             guard let current = project.videoLayers?.first(where: { $0.id == layer.id }) else { return }
-                            contextualOption = nil; trackVideoLayer(current, boxSize: size)
+                            trackVideoLayer(current, boxSize: size)
                         }
                             .disabled(trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
                     }
-                }.disabled(item?.locked == true || layer?.locked == true)
+                }.disabled(item?.locked == true || layer?.locked == true || (option == .tracking && trackingOverlay))
                     .padding(10)
             }.scrollIndicators(.visible).id(option)
+            }
         }.background(AppTheme.background)
+    }
+
+    @inline(never)
+    private func subjectTrackingStatus() -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 8) {
+            if trackingOverlay {
+                HStack {
+                    Text(AppString.tracking.localized).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(verbatim: subjectTrackingProgress.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                }
+                ProgressView(value: subjectTrackingProgress).tint(AppTheme.accent)
+                    .accessibilityIdentifier("editor.subjectTracking.progress")
+                Button(AppString.cancel.localized) { subjectTrackingTask?.cancel() }
+                    .buttonStyle(.bordered).accessibilityIdentifier("editor.subjectTracking.cancel")
+            } else {
+                Text(AppString.trackingSelectionGuide.localized)
+                    .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                if let error = subjectTrackingError {
+                    Text(verbatim: error).font(.subheadline).foregroundStyle(.orange)
+                        .accessibilityIdentifier("editor.subjectTracking.error")
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(12))
     }
 
     @ViewBuilder
@@ -680,7 +722,7 @@ extension EditorView {
         mainClipAction(.mediumSubject, icon: "viewfinder", applied: trackingBoxSize == 0.2) { trackingBoxSize = 0.2 }
         mainClipAction(.largeSubject, icon: "viewfinder", applied: trackingBoxSize == 0.4) { trackingBoxSize = 0.4 }
         mainClipAction(.apply, icon: "checkmark.circle", emphasized: true) { action(trackingBoxSize) }
-            .disabled(previewObjectDraft != nil || trackingOverlay || wantsPlayback)
+            .disabled(previewObjectDraft != nil || trackingOverlay || wantsPlayback || previewLoading || previewError != nil || scrubStart != nil)
     }
 
     func overlayMoreGrid(_ item: CanvasOverlay) -> some View {

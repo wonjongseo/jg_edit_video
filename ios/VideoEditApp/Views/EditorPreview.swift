@@ -234,7 +234,7 @@ extension EditorView {
                         .position(x:proxy.size.width/2,y:proxy.size.height/2)
                 }
             })
-        }.allowsHitTesting(!previewLoading && previewError == nil && !showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
+        }.allowsHitTesting(!trackingOverlay && !previewLoading && previewError == nil && !showFullPreview && scrubStart == nil && trackDrag == nil && trimDragClipID == nil && !audioMode && motionDraft == nil && transitionDraft == nil && !canvasMode && effectDraft == nil && colorDraft == nil &&
                            (!usesDedicatedTrackWorkspace || contextualOption == .tracking) && !(activeTool == .audio && selectedAudioCue != nil && audioTimelineTool != nil))
         .onChange(of:previewObjectMoveActive) { _,active in
             if !active { DispatchQueue.main.async {
@@ -368,10 +368,11 @@ extension EditorView {
             initialGeometry = draft.geometry; initialPose = draft.pose
             cancelDirectPreviewTransform(restoreFrame:false)
         }
-        guard scenePhase == .active, !audioBusy, !importing, !previewLoading, previewError == nil, scrubStart == nil,
+        guard scenePhase == .active, !trackingOverlay, !audioBusy, !importing, !previewLoading, previewError == nil, scrubStart == nil,
               motionDraft == nil, advancedVisualDraft == nil, !showFullPreview,
               (!usesDedicatedTrackWorkspace || contextualOption == .tracking),
-              (contextualOption != .tracking || (target == selectedTrack && operation == .move)),
+              (contextualOption != .tracking || (target == selectedTrack &&
+                  (operation == .move || target.isOverlayTrackingTransform))),
               trackDrag == nil, trimDragClipID == nil, canvas.width > 0, canvas.height > 0,
               geometry.size.width > 0, geometry.size.height > 0 else { return false }
         let pip: VideoLayer?

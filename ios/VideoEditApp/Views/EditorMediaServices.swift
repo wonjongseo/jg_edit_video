@@ -9,6 +9,8 @@ import Speech
 import Translation
 import AudioToolbox
 import Vision
+import CoreImage
+import CoreVideo
 
 // 탭의 재사용 PCM 메모리를 독립 버퍼에 복사합니다. Catalyst와 iOS 공통 채널 API만 사용합니다.
 enum TextDictationPCMBufferCopy {
@@ -1350,17 +1352,94 @@ enum OnDeviceCaptions {
 }
 
 enum ObjectTrackingError: LocalizedError {
-    case unavailable, lost, changed
+    case unavailable, lost, changed, workerStopping, lostAt(Double), readFailedAt(Double), stalledAt(Double)
     var errorDescription: String? {
         switch self {
         case .unavailable: return AppString.couldNotReadTheVideoSegmentToTrack.localized
         case .lost: return AppString.couldNotKeepTrackingTheSubjectPlaceTheLayerAtItsCenterAndTryAgain.localized
         case .changed: return AppString.projectChangedDuringTrackingResultsWereNotApplied.localized
+        case .workerStopping: return AppString.subjectTrackingWorkerStopping.localized
+        case .lostAt(let time): return AppString.subjectTrackingLostAt.format(time.timeLabel)
+        case .readFailedAt(let time): return AppString.subjectTrackingReadFailedAt.format(time.timeLabel)
+        case .stalledAt(let time): return AppString.subjectTrackingStalledAt.format(time.timeLabel)
         }
     }
 }
 
+// 실제 관측 사이의 짧은 손실만 제한적으로 연결합니다. 긴 미확인 구간이나 컷을
+// 다른 피사체에 임의 연결하지 않고, 추적 전체의 저장을 중단합니다.
+enum ObjectTrackingRecoveryPolicy {
+    static let frameRate: Int32 = 15
+    static let maxDecodedGap = 0.25
+    static let maxRecoveryGap = 1.2
+    static let stallSeconds = 30.0
+    static let checkpointInterval = 20.0
+    static let checkpointPTSTolerance = 0.002
+
+    static func checkpointTarget(from: Double, to: Double) -> Double {
+        min(to, from + checkpointInterval)
+    }
+
+    static func isCheckpointFrame(_ time: Double, expected: Double) -> Bool {
+        time.isFinite && expected.isFinite && abs(time - expected) <= checkpointPTSTolerance
+    }
+
+    static func canCheckpoint(time: Double, target: Double, lastConfirmed: Double,
+                              hasMissing: Bool, hasPending: Bool) -> Bool {
+        time >= target && time == lastConfirmed && !hasMissing && !hasPending
+    }
+
+    static func canRecover(lastConfirmed: Double, at time: Double) -> Bool {
+        lastConfirmed.isFinite && time.isFinite && time >= lastConfirmed && time - lastConfirmed <= maxRecoveryGap + 0.000001
+    }
+
+    static func plausible(_ candidate: CGRect, from last: CGRect, elapsed: Double) -> Bool {
+        guard let a = MosaicGeometry.valid(last), let b = MosaicGeometry.valid(candidate), elapsed.isFinite,
+              elapsed >= 0, elapsed <= maxRecoveryGap + 0.000001 else { return false }
+        let displacement = hypot(a.midX - b.midX, a.midY - b.midY)
+        let limit = min(0.65, max(0.12, max(a.width, a.height) * 1.25) + CGFloat(elapsed * 0.45))
+        let areaRatio = b.width * b.height / (a.width * a.height)
+        return displacement <= limit && areaRatio >= 0.20 && areaRatio <= 5
+    }
+
+    static func complete(lastDecoded: Double, lastConfirmed: Double, until end: Double) -> Bool {
+        lastDecoded.isFinite && lastConfirmed.isFinite && end.isFinite && lastConfirmed <= lastDecoded && lastDecoded <= end &&
+            end - lastDecoded <= maxDecodedGap && end - lastConfirmed <= maxDecodedGap
+    }
+}
+
+// OS 디코더/Vision 취소가 오래 걸려도 이전 워커와 새로운 분석을 겹쳐 실행하지 않습니다.
+private final class SubjectTrackingWorkerGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active = false
+    func acquire() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !active else { return false }
+        active = true; return true
+    }
+    func release() {
+        lock.lock(); active = false; lock.unlock()
+    }
+}
+
+// 모자이크처럼 확인된 실제 PTS와 외형만 다음 분석 구간으로 넘깁니다.
+private struct ObjectTrackingCheckpoint: Sendable {
+    let time: Double
+    let box: CGRect
+    let initialTemplate: MosaicPatch?
+    let recentTemplate: MosaicPatch?
+    let frameDescriptor: MosaicPatch
+    let scene: MosaicPatch?
+}
+private struct ObjectTrackingChunk: Sendable {
+    let points: [MotionPoint]
+    let checkpoint: ObjectTrackingCheckpoint?
+    let finished: Bool
+}
+
 enum ObjectTracker {
+    private static let workerGate = SubjectTrackingWorkerGate()
+
     static func normalizedRegion(center: CGPoint, boxSize: Double) -> CGRect {
         let width = min(0.8, max(0.05, boxSize.isFinite ? boxSize : 0.2))
         let x = center.x.isFinite ? center.x : 0.5
@@ -1369,34 +1448,282 @@ enum ObjectTracker {
                       y: min(1 - width, max(0, y - width / 2)), width: width, height: width)
     }
 
-    static func positions(asset: AVAsset, videoComposition: AVVideoComposition,
-                          from: Double, to: Double, center: CGPoint, boxSize: Double) throws -> [MotionPoint] {
-        guard to > from + 0.05 else { throw ObjectTrackingError.unavailable }
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.videoComposition = videoComposition
-        generator.appliesPreferredTrackTransform = false
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-        let region = normalizedRegion(center: center, boxSize: boxSize)
-        let rect = CGRect(x: region.minX, y: 1 - region.maxY, width: region.width, height: region.height)
-        let request = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: rect))
-        request.trackingLevel = .accurate
-        let handler = VNSequenceRequestHandler()
-        var result = [MotionPoint(time: from, x: center.x, y: center.y)]
-        var time = from
-        while time < to {
-            try Task.checkCancellation()
-            let frame = try generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil)
-            try handler.perform([request], on: frame)
-            guard let observation = request.results?.first as? VNDetectedObjectObservation, observation.confidence >= 0.25 else { throw ObjectTrackingError.lost }
-            request.inputObservation = observation
-            if time > from {
-                let box = observation.boundingBox
-                result.append(MotionPoint(time: time, x: min(1, max(0, box.midX)), y: min(1, max(0, 1 - box.midY))))
-            }
-            time += 0.1
+    // 진행률은 실제 처리한 합성 타임라인 PTS. 취소 시 reader와 Vision 요청 모두 중단합니다.
+    static func analyze(asset: AVAsset, videoComposition: AVVideoComposition,
+                        from: Double, to: Double, center: CGPoint, boxSize: Double,
+                        progress: @escaping @MainActor (Double) -> Void) async throws -> [MotionPoint] {
+        guard from.isFinite, to.isFinite, from >= 0, to > from + 0.05, center.x.isFinite, center.y.isFinite else { throw ObjectTrackingError.unavailable }
+        var checkpoint: ObjectTrackingCheckpoint?
+        var positions: [MotionPoint] = []
+        var reported = 0.0
+        func report(_ time: Double) async {
+            reported = max(reported, min(0.99, max(0, (time - from) / (to - from))))
+            await progress(reported)
         }
-        return result
+
+        while true {
+            try Task.checkCancellation()
+            let start = checkpoint?.time ?? from
+            let target = ObjectTrackingRecoveryPolicy.checkpointTarget(from: start, to: to)
+            var completed: ObjectTrackingChunk?
+            var failure: Error = ObjectTrackingError.readFailedAt(start)
+            for attempt in 0..<2 {
+                try Task.checkCancellation()
+                guard workerGate.acquire() else { throw ObjectTrackingError.workerStopping }
+                let job = MosaicChunkJob<ObjectTrackingChunk>(start: start)
+                let prior = checkpoint
+                let cpuVision = attempt == 1
+                let worker = Task.detached(priority: .userInitiated) {
+                    let outcome: Result<ObjectTrackingChunk, Error>
+                    do {
+                        outcome = .success(try readChunk(asset: asset, videoComposition: videoComposition,
+                            from: start, target: target, to: to, center: center, boxSize: boxSize,
+                            prior: prior, cpuVision: cpuVision, job: job))
+                    } catch { outcome = .failure(error) }
+                    workerGate.release()
+                    job.finish(outcome)
+                }
+                do {
+                    completed = try await withTaskCancellationHandler {
+                        while true {
+                            try Task.checkCancellation()
+                            let (result, heartbeat, position) = job.snapshot()
+                            if let result { return try result.get() }
+                            if ProcessInfo.processInfo.systemUptime - heartbeat > ObjectTrackingRecoveryPolicy.stallSeconds {
+                                throw ObjectTrackingError.stalledAt(position)
+                            }
+                            await report(position)
+                            try await Task.sleep(for: .milliseconds(200))
+                        }
+                    } onCancel: {
+                        job.cancel()
+                        worker.cancel()
+                    }
+                } catch {
+                    job.cancel(); worker.cancel()
+                    try Task.checkCancellation()
+                    if error is CancellationError { throw error }
+                    failure = error
+                    // 취소 전 워커가 살아 있으면 두 번째 AV/Vision 작업을 시작하지 않습니다.
+                    for _ in 0..<12 where job.snapshot().0 == nil {
+                        try await Task.sleep(for: .milliseconds(250))
+                    }
+                    guard job.snapshot().0 != nil else { throw failure }
+                }
+                if completed != nil { break }
+            }
+            guard let completed else { throw failure }
+            try Task.checkCancellation()
+            let last = positions.last?.time ?? -Double.infinity
+            positions.append(contentsOf: completed.points.filter { $0.time > last + 0.000001 })
+            if completed.finished {
+                guard !positions.isEmpty, positions.last?.time == to else { throw ObjectTrackingError.readFailedAt(start) }
+                await progress(1)
+                return positions
+            }
+            guard let next = completed.checkpoint, next.time > start else { throw ObjectTrackingError.readFailedAt(start) }
+            checkpoint = next
+            await report(next.time)
+        }
+    }
+
+    // 구간 단위 순차 합성 디코딩: 경계에서 짧은 손실이 이어지면 확인될 때까지 제한적으로 연장합니다.
+    // 모자이크의 대체 경로와 같이 첫 실패 구간만 BGRA/CPU Vision·소프트웨어 CI로 다시 분석합니다.
+    private static func readChunk(asset: AVAsset, videoComposition: AVVideoComposition,
+                                  from: Double, target: Double, to: Double, center: CGPoint, boxSize: Double,
+                                  prior: ObjectTrackingCheckpoint?, cpuVision: Bool,
+                                  job: MosaicChunkJob<ObjectTrackingChunk>) throws -> ObjectTrackingChunk {
+        guard let analysisComposition = videoComposition.mutableCopy() as? AVMutableVideoComposition else {
+            throw ObjectTrackingError.unavailable
+        }
+        analysisComposition.frameDuration = CMTime(value: 1, timescale: ObjectTrackingRecoveryPolicy.frameRate)
+        let tracks = asset.tracks(withMediaType: .video)
+        guard !tracks.isEmpty else { throw ObjectTrackingError.unavailable }
+        let reader = try AVAssetReader(asset: asset)
+        // 사용자 합성기는 BGRA 계약 유지, 기본 합성만 YUV→BGRA 대체 경로.
+        let pixelFormat = !cpuVision && analysisComposition.customVideoCompositorClass == nil
+            ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
+        let output = AVAssetReaderVideoCompositionOutput(videoTracks: tracks,
+            videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: pixelFormat])
+        output.videoComposition = analysisComposition
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw ObjectTrackingError.unavailable }
+        reader.add(output)
+        let readEnd = min(to, target + ObjectTrackingRecoveryPolicy.maxRecoveryGap + ObjectTrackingRecoveryPolicy.maxDecodedGap)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 60000),
+                                       end: CMTime(seconds: readEnd, preferredTimescale: 60000))
+        try job.install(reader)
+        defer { if reader.status == .reading { reader.cancelReading() } }
+        guard reader.startReading() else { throw ObjectTrackingError.readFailedAt(from) }
+
+        let region = normalizedRegion(center: center, boxSize: boxSize)
+        let initial = CGRect(x: region.minX, y: 1 - region.maxY, width: region.width, height: region.height)
+        let offset = CGPoint(x: center.x - region.midX, y: center.y - region.midY)
+        let context = CIContext(options: [.cacheIntermediates: false, .useSoftwareRenderer: cpuVision])
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        var request: VNTrackObjectRequest?
+        var sequence = VNSequenceRequestHandler()
+        var initialTemplate = prior?.initialTemplate
+        var recentTemplate = prior?.recentTemplate
+        var previousScene = prior?.scene
+        var lastDescriptor = prior?.frameDescriptor
+        var lastBox = prior?.box ?? initial
+        var lastDecoded = -Double.infinity
+        var lastConfirmed = from
+        var firstMissing: Double?
+        var pendingRecovery: (box: CGRect, time: Double)?
+        var lastGlobalSearch = -Double.infinity
+        var result: [MotionPoint] = []
+
+        func seed(_ box: CGRect, frame: CGImage, time: Double) throws {
+            sequence = VNSequenceRequestHandler()
+            let next = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: box))
+            next.trackingLevel = .accurate
+            next.usesCPUOnly = cpuVision
+            try job.performVision([next], at: time) { try sequence.perform([next], on: frame) }
+            if let observed = next.results?.first as? VNDetectedObjectObservation,
+               observed.confidence >= 0.3, MosaicGeometry.valid(observed.boundingBox) != nil { next.inputObservation = observed }
+            request = next
+        }
+        func point(_ box: CGRect, time: Double) -> MotionPoint {
+            MotionPoint(time: time, x: min(1, max(0, box.midX + offset.x)),
+                        y: min(1, max(0, 1 - box.midY + offset.y)), easing: "linear")
+        }
+        func process(_ sample: CMSampleBuffer, time: Double) throws {
+            try job.check()
+            guard let pixels = CMSampleBufferGetImageBuffer(sample) else { throw ObjectTrackingError.readFailedAt(time) }
+            let image = CIImage(cvPixelBuffer: pixels)
+            guard !image.extent.isEmpty,
+                  let frame = context.createCGImage(image, from: image.extent.integral, format: .RGBA8, colorSpace: colorSpace),
+                  let patch = MosaicPatchFrame(frame) else { throw ObjectTrackingError.readFailedAt(time) }
+            let scene = patch.descriptor(MosaicGeometry.unit)
+            let cut = scene.flatMap { current in previousScene.map { current.distance(to: $0) > 0.26 } } ?? false
+            previousScene = scene
+            if result.isEmpty {
+                guard time - from <= ObjectTrackingRecoveryPolicy.maxDecodedGap else { throw ObjectTrackingError.readFailedAt(from) }
+                if let prior {
+                    // 경계의 같은 실제 프레임을 읽고 외형을 검증한 뒤에만 이전 상자로 재시드.
+                    guard ObjectTrackingRecoveryPolicy.isCheckpointFrame(time, expected: prior.time),
+                          let descriptor = patch.descriptor(prior.box),
+                          descriptor.distance(to: prior.frameDescriptor) < 0.20 else {
+                        throw ObjectTrackingError.readFailedAt(prior.time)
+                    }
+                    lastDescriptor = descriptor
+                    do { try seed(prior.box, frame: frame, time: time) }
+                    catch { try job.check(); throw ObjectTrackingError.lostAt(time) }
+                    result.append(point(prior.box, time: prior.time))
+                } else {
+                    initialTemplate = patch.descriptor(initial); recentTemplate = initialTemplate
+                    lastDescriptor = initialTemplate
+                    do { try seed(initial, frame: frame, time: time) }
+                    catch { try job.check(); throw ObjectTrackingError.lostAt(time) }
+                    result.append(MotionPoint(time: from, x: center.x, y: center.y, easing: "linear"))
+                }
+                lastConfirmed = time
+                return
+            }
+
+            if cut { request = nil; pendingRecovery = nil }
+            let referenceBox = pendingRecovery?.box ?? lastBox
+            let referenceTime = pendingRecovery?.time ?? lastConfirmed
+            if let active = request {
+                do {
+                    try job.performVision([active], at: time) { try sequence.perform([active], on: frame) }
+                    if let observation = active.results?.first as? VNDetectedObjectObservation,
+                       observation.confidence >= 0.50,
+                       let box = MosaicGeometry.valid(observation.boundingBox),
+                       ObjectTrackingRecoveryPolicy.plausible(box, from: referenceBox, elapsed: time - referenceTime),
+                       let descriptor = patch.descriptor(box),
+                       ((recentTemplate.map { $0.distance(to: descriptor) < 0.23 } ?? true) ||
+                        initialTemplate.map { $0.distance(to: descriptor) < 0.27 } == true) {
+                        // 재탐색은 다음 실제 프레임의 Vision 관측에서도 확인한 뒤에 기록합니다.
+                        if let recovered = pendingRecovery {
+                            guard ObjectTrackingRecoveryPolicy.canRecover(lastConfirmed: lastConfirmed, at: recovered.time),
+                                  ObjectTrackingRecoveryPolicy.canRecover(lastConfirmed: lastConfirmed, at: time) else {
+                                throw ObjectTrackingError.lostAt(firstMissing ?? time)
+                            }
+                            result.append(point(recovered.box, time: recovered.time))
+                        }
+                        result.append(point(box, time: time))
+                        pendingRecovery = nil; firstMissing = nil
+                        lastBox = box; lastConfirmed = time; lastDescriptor = descriptor
+                        active.inputObservation = observation
+                        if observation.confidence >= 0.75 && descriptor.textured { recentTemplate = descriptor }
+                        return
+                    }
+                } catch {
+                    try job.check()
+                    if let failure = error as? ObjectTrackingError { throw failure }
+                    // 일시적 Vision 오류도 재탐색 경로에서 확인합니다.
+                }
+            }
+            request = nil; pendingRecovery = nil
+            if firstMissing == nil { firstMissing = time }
+            guard ObjectTrackingRecoveryPolicy.canRecover(lastConfirmed: lastConfirmed, at: time) else {
+                throw ObjectTrackingError.lostAt(firstMissing ?? time)
+            }
+            var match: MosaicPatchMatch = .none
+            if !cut, let recentTemplate {
+                match = patch.reacquire(template: recentTemplate, last: lastBox,
+                                        referenceSize: lastBox.size, global: false, excluding: [])
+            }
+            if case .none = match, let initialTemplate, time - lastGlobalSearch >= 0.20 {
+                lastGlobalSearch = time
+                match = patch.reacquire(template: initialTemplate, last: lastBox,
+                                        referenceSize: initial.size, global: true, excluding: [])
+            }
+            if case .match(let candidate) = match, let box = MosaicGeometry.valid(candidate),
+               ObjectTrackingRecoveryPolicy.plausible(box, from: lastBox, elapsed: time - lastConfirmed) {
+                do {
+                    try seed(box, frame: frame, time: time)
+                    pendingRecovery = (box, time)
+                } catch { try job.check(); request = nil }
+            }
+        }
+
+        while true {
+            try job.check()
+            let hadFrame = try autoreleasepool { () throws -> Bool in
+                guard let sample = output.copyNextSampleBuffer() else { return false }
+                let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                guard time.isFinite else { throw ObjectTrackingError.readFailedAt(max(from, lastDecoded)) }
+                if time < from - 0.000001 || time >= readEnd { return true }
+                if time <= lastDecoded + 0.000001 { return true }
+                if lastDecoded.isFinite, time - lastDecoded > ObjectTrackingRecoveryPolicy.maxDecodedGap {
+                    throw ObjectTrackingError.readFailedAt(lastDecoded)
+                }
+                try process(sample, time: time)
+                lastDecoded = time
+                job.heartbeat(time)
+                return true
+            }
+            if !hadFrame { break }
+            // 의도적인 구간 종료는 마지막 실제 관측만 넘기며 다음 구간에서 중복 키를 제거합니다.
+            if target < to, to - lastDecoded > 0.000001, ObjectTrackingRecoveryPolicy.canCheckpoint(time: lastDecoded, target: target,
+                lastConfirmed: lastConfirmed, hasMissing: firstMissing != nil, hasPending: pendingRecovery != nil),
+               let descriptor = lastDescriptor {
+                try job.check()
+                return ObjectTrackingChunk(points: result,
+                    checkpoint: ObjectTrackingCheckpoint(time: lastDecoded, box: lastBox,
+                        initialTemplate: initialTemplate, recentTemplate: recentTemplate,
+                        frameDescriptor: descriptor, scene: previousScene), finished: false)
+            }
+        }
+        try job.check()
+        guard reader.status == .completed else { throw ObjectTrackingError.readFailedAt(max(from, lastDecoded)) }
+        guard readEnd == to, !result.isEmpty, lastDecoded.isFinite, to - lastDecoded <= ObjectTrackingRecoveryPolicy.maxDecodedGap else {
+            throw ObjectTrackingError.readFailedAt(max(from, lastDecoded))
+        }
+        guard firstMissing == nil, pendingRecovery == nil,
+              ObjectTrackingRecoveryPolicy.complete(lastDecoded: lastDecoded, lastConfirmed: lastConfirmed, until: to) else {
+            throw ObjectTrackingError.lostAt(firstMissing ?? lastConfirmed)
+        }
+        // 마지막 실제 관측에서 표시 종료까지는 같은 위치를 유지해 외부 수동 키의 영향을 막습니다.
+        if var last = result.last, last.time < to {
+            last.time = to
+            result.append(last)
+        }
+        return ObjectTrackingChunk(points: result, checkpoint: nil, finished: true)
     }
 }
 

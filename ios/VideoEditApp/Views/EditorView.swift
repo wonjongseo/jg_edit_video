@@ -130,6 +130,9 @@ struct EditorView: View {
     @State var hslBand = 0
     @State var curveChannel = "red"
     @State var trackingOverlay = false
+    @State var subjectTrackingTask: Task<Void, Never>?
+    @State var subjectTrackingProgress = 0.0
+    @State var subjectTrackingError: String?
     @State var processingPitch = false
     @State var generatingSpeech = false
     @State var speechGenerationItem: CanvasOverlay?
@@ -744,6 +747,7 @@ struct EditorView: View {
             cancelPreviewStill(clear: false)
             Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
             captionRecognitionTask?.cancel()
+            subjectTrackingTask?.cancel()
             advancedTask?.cancel()
             if trimDragClipID != nil { scrubNeedsResumeSeek = true }
             cancelMainTrim()
@@ -836,6 +840,7 @@ struct EditorView: View {
     }
 
     private func handleEditorDisappear() {
+        subjectTrackingTask?.cancel()
         cancelMainTrim()
         cancelTrackTrim(restorePreview: false)
         if pipTrimID != nil { clearTrimFrameSession() }
@@ -1492,6 +1497,8 @@ struct EditorView: View {
         return AnyView(AnyView(workspace.frame(maxWidth: .infinity, maxHeight: .infinity).clipped())
             .onChange(of: selectedTrack) { _, value in
                 if value != nil { cursorAutoSelectedClipID = nil }
+                subjectTrackingTask?.cancel()
+                subjectTrackingError = nil
                 contextualOption = nil
                 if let draft = previewObjectDraft, draft.target != value { cancelDirectPreviewTransform() }
             }

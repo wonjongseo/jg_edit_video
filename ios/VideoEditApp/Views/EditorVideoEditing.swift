@@ -429,8 +429,8 @@ extension EditorView {
             let controls = dedicatedTrackTransport()
             return AnyView(VStack(spacing: 0) {
                 image
-                if let strip { strip }
-                controls
+                if let strip { strip.disabled(contextualOption == .tracking && trackingOverlay) }
+                controls.disabled(contextualOption == .tracking && trackingOverlay)
             })
         }
         return AnyView(VStack(spacing: 0) { image })

@@ -7154,6 +7154,131 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(item.hasAppliedOverlayAnimation)
     }
 
+    func testQA84ObjectTrackingRecoveryPolicyAndOverlayTransform() {
+        let overlay = TrackKind.overlay(UUID()), pip = TrackKind.pip(UUID())
+        XCTAssertTrue(overlay.isOverlayTrackingTransform)
+        XCTAssertFalse(pip.isOverlayTrackingTransform)
+        XCTAssertFalse(TrackKind.music.isOverlayTrackingTransform)
+        let box = CGRect(x: 0.3, y: 0.4, width: 0.2, height: 0.2)
+        XCTAssertTrue(ObjectTrackingRecoveryPolicy.plausible(box.offsetBy(dx: 0.07, dy: 0.05), from: box, elapsed: 0.1))
+        XCTAssertFalse(ObjectTrackingRecoveryPolicy.plausible(CGRect(x: 0.95, y: 0.95, width: 0.03, height: 0.03), from: box, elapsed: 0.1))
+        XCTAssertTrue(ObjectTrackingRecoveryPolicy.canRecover(lastConfirmed: 95, at: 96))
+        XCTAssertFalse(ObjectTrackingRecoveryPolicy.canRecover(lastConfirmed: 95, at: 96.3))
+        XCTAssertFalse(ObjectTrackingRecoveryPolicy.canRecover(lastConfirmed: 95, at: 94))
+        XCTAssertTrue(ObjectTrackingRecoveryPolicy.complete(lastDecoded: 179.93, lastConfirmed: 179.93, until: 180))
+        XCTAssertFalse(ObjectTrackingRecoveryPolicy.complete(lastDecoded: 179.93, lastConfirmed: 179.5, until: 180))
+        XCTAssertFalse(ObjectTrackingRecoveryPolicy.complete(lastDecoded: 176, lastConfirmed: 176, until: 180))
+        // 20초 경계에서 미확인은 체크포인트로 저장하지 않고 재관측을 기다립니다.
+        XCTAssertEqual(ObjectTrackingRecoveryPolicy.checkpointTarget(from: 3.5, to: 180), 23.5)
+        XCTAssertEqual(ObjectTrackingRecoveryPolicy.checkpointTarget(from: 175, to: 180), 180)
+        XCTAssertTrue(ObjectTrackingRecoveryPolicy.isCheckpointFrame(20.0001, expected: 20))
+        XCTAssertFalse(ObjectTrackingRecoveryPolicy.isCheckpointFrame(20.0667, expected: 20))
+        XCTAssertFalse(ObjectTrackingRecoveryPolicy.canCheckpoint(time: 20, target: 20, lastConfirmed: 19.9, hasMissing: true, hasPending: false))
+        XCTAssertFalse(ObjectTrackingRecoveryPolicy.canCheckpoint(time: 20, target: 20, lastConfirmed: 20, hasMissing: false, hasPending: true))
+        XCTAssertTrue(ObjectTrackingRecoveryPolicy.canCheckpoint(time: 20.4, target: 20, lastConfirmed: 20.4, hasMissing: false, hasPending: false))
+        // 3분 동안 15Hz의 실제 순차 관측은 구간 전체에서 동일 정책을 사용합니다.
+        for n in 1...2700 {
+            let time = Double(n) / 15
+            XCTAssertTrue(ObjectTrackingRecoveryPolicy.canRecover(lastConfirmed: time - 1.0/15, at: time))
+        }
+    }
+
+    // 실제 AVAssetReader/Vision 합성 디코딩: 저해상도 3분짜리 움직이는 고유 패턴.
+    @MainActor
+    func testQA84ThreeMinuteSubjectTrackingSequentialMedia() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("subject.mp4")
+        let width = 256, height = 160, sourceFPS: Int32 = 5, duration = 180.0
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]])
+        guard writer.canAdd(input) else { throw ObjectTrackingError.unavailable }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? ObjectTrackingError.unavailable }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        writer.startSession(atSourceTime: .zero)
+        let context = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format)
+        func center(_ time: Double) -> Double { 0.40 + 0.16 * sin(time * .pi / 90) }
+        for n in 0..<Int(duration * Double(sourceFPS)) {
+            let deadline = ProcessInfo.processInfo.systemUptime + 30
+            while !input.isReadyForMoreMediaData {
+                try Task.checkCancellation()
+                guard writer.status == .writing, ProcessInfo.processInfo.systemUptime < deadline else { throw writer.error ?? ObjectTrackingError.unavailable }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let time = Double(n) / Double(sourceFPS)
+            let image = renderer.image { ctx in
+                UIColor(white: 0.11, alpha: 1).setFill(); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                let region = CGRect(x: center(time) * Double(width) - 32, y: 60, width: 64, height: 40)
+                for row in 0..<5 { for col in 0..<8 {
+                    let index = (row * 11 + col * 7 + row * col * 3) % 13
+                    UIColor(hue: CGFloat(index) / 13, saturation: 0.90, brightness: index % 3 == 0 ? 0.48 : 0.96, alpha: 1).setFill()
+                    ctx.fill(CGRect(x: region.minX + CGFloat(col)*8, y: region.minY + CGFloat(row)*8, width: 8, height: 8))
+                }}
+            }
+            let pool = try XCTUnwrap(adaptor.pixelBufferPool)
+            var buffer: CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer), kCVReturnSuccess)
+            let pixel = try XCTUnwrap(buffer)
+            context.render(CIImage(cgImage: try XCTUnwrap(image.cgImage)), to: pixel)
+            guard adaptor.append(pixel, withPresentationTime: CMTime(value: Int64(n), timescale: sourceFPS)) else {
+                throw writer.error ?? ObjectTrackingError.unavailable
+            }
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(seconds: duration, preferredTimescale: 600))
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let video = AVMutableVideoComposition()
+        video.renderSize = CGSize(width: width, height: height)
+        video.frameDuration = CMTime(value: 1, timescale: 30)
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: duration, preferredTimescale: 600))
+        instruction.layerInstructions = [AVMutableVideoCompositionLayerInstruction(assetTrack: track)]
+        video.instructions = [instruction]
+        var progress = 0.0
+        let points = try await ObjectTracker.analyze(asset: asset, videoComposition: video, from: 0, to: duration,
+            center: CGPoint(x: center(0), y: 0.5), boxSize: 0.25) { value in
+                XCTAssertGreaterThanOrEqual(value, progress)
+                progress = value
+            }
+        XCTAssertEqual(progress, 1)
+        XCTAssertGreaterThan(points.count, 800)
+        XCTAssertEqual(points.first?.time, 0)
+        XCTAssertEqual(try XCTUnwrap(points.last).time, duration)
+        XCTAssertTrue(zip(points, points.dropFirst()).allSatisfy { $0.1.time > $0.0.time && $0.1.time - $0.0.time <= ObjectTrackingRecoveryPolicy.maxRecoveryGap + 0.000001 })
+        // 재시드 경계에서 위치가 초기점으로 되돌아가거나 키가 중복되지 않습니다.
+        for boundary in stride(from: 20.0, to: duration, by: 20.0) {
+            let before = MotionPoint.position(points, at: boundary - 0.1, fallback: .zero)
+            let after = MotionPoint.position(points, at: boundary + 0.1, fallback: .zero)
+            XCTAssertLessThan(hypot(after.x - before.x, after.y - before.y), 0.08)
+        }
+        for time in [30.0, 90.0, 150.0] {
+            let point = MotionPoint.position(points, at: time, fallback: .zero)
+            XCTAssertEqual(Double(point.x), center(time), accuracy: 0.10)
+            XCTAssertEqual(point.y, 0.5, accuracy: 0.10)
+        }
+        XCTAssertEqual(video.frameDuration, CMTime(value: 1, timescale: 30))
+        let cancelled = Task {
+            try await ObjectTracker.analyze(asset: asset, videoComposition: video, from: 0, to: duration,
+                center: CGPoint(x: center(0), y: 0.5), boxSize: 0.25) { _ in }
+        }
+        cancelled.cancel()
+        do { _ = try await cancelled.value; XCTFail("Cancelled tracking published a result") }
+        catch is CancellationError {}
+    }
+
     func testQA79StickerTrackingUsesSharedPipelineAndRestoresKeys() throws {
         for gif in [false, true] {
             var sticker = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 8)

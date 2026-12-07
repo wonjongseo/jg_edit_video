@@ -92,6 +92,7 @@ extension EditorView {
     }
 
     func seek(to value: Double, immediateStill: Bool = false, followCursorSelection: Bool = false) {
+        guard !trackingOverlay else { return }
         if scrubStart != nil { stopTimelineScrub() }
         pausePlayback()
         updateSeekPosition(value)
@@ -418,7 +419,7 @@ extension EditorView {
     }
 
     func togglePlayback() {
-        guard !textDictation.isBusy, previewObjectDraft == nil else { return }
+        guard !trackingOverlay, !textDictation.isBusy, previewObjectDraft == nil else { return }
         trimPausedBoundary = nil
         if motionDraft != nil { toggleMotionPlayback(); return }
         if transitionDraft != nil { playTransitionPreview(); return }

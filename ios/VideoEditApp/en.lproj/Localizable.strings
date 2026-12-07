@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "Open Filters > Adjust, change an advanced color value such as vibrance and confirm.";
 
-"ui.tracking_selection_guide" = "1. Move the text, sticker or PIP in the preview to the center of the subject.\n2. Choose Small, Medium or Large so the subject fits inside the dashed box.\n3. Tap Apply to track from the current playhead.";
+"ui.tracking_selection_guide" = "1. Move the text, sticker or PIP to the center of the subject in the preview. Resize text and stickers with the corners or a pinch.\n2. Choose Small, Medium or Large to fit the dashed tracking box.\n3. Apply tracks from the current playhead to the end of the layer and returns when finished.";
 
 "ui.settings_data_management" = "Data management";
 
@@ -3260,3 +3260,7 @@
 
 "editor.mosaic.navigate_gap" = "Go to interval";
 "editor.mosaic.review_absence" = "Review absence";
+"ui.subject_tracking_lost_at" = "Could not reacquire the subject at %@. Check whether it was obstructed or left the frame, adjust the starting position or box, and retry. No tracking result was saved.";
+"ui.subject_tracking_read_failed_at" = "Could not read a video frame at %@. Check the video segment and retry. No tracking result was saved.";
+"ui.subject_tracking_stalled_at" = "Tracking stopped responding at %@. Try again. No tracking result was saved.";
+"ui.subject_tracking_worker_stopping" = "The previous tracking analysis is still stopping. Wait and try again. If this persists, restart the app.";
