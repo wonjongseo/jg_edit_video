@@ -1,9 +1,19 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-69
+
+- 이전 모자이크 브랜치 520f460 CI 47795250446: static-regression / face-mosaic-sdk 성공; iPhone 및 iPad 최적화 실행에서 `testMosaicLayoutAndCompoundSelectionBarRuntime` 재마운트 횟수 1/3 실패, unsigned arm64 빌드 단계 미실행. 실패를 보존하고 각 화면을 독립 UIHostingController에 부착해 3개 실화면 마운트 및 해제를 검증하도록 수정.
+- main 998df88 CI 47797341061: 두 iPhone/iPad 모델 테스트(testQA68ManagedTrackAtomicScopeAndProtection, testQA68LinkedAndCompoundTrackMutePreservesIndependentAudio)에서 nil 반환 실패. EditProject의 ID 기반 == 대신 실제 편집 컬렉션 비교로 수정하고 동일 UUID 유지 및 반복 무변경 명령 회귀 검사 추가. 기존 실패 로그 보존.
+- main 998df88과 병합, 두 QA-68 테스트/7개 언어/문서·Sheets 기존 이력 보존. 통합 전체 정적 회귀 exit 0(3136개 UI 키) 및 도구 소유권 4803개 폭 검사 통과. Sheets 04 #11, 06 #1, 17 #3의 I 비고에 실제 이전 CI 결과 추가 및 재조회, H 상태/검증 규칙/WRAP 보존; 브라우저 렌더링 미실시. 통합 Apple SDK CI 및 실기기 검증 별도.
+
 ## 2026-12-07 — QA-68
 
 - 기준 main 06436b0. 전체 정적 회귀 및 7개 언어 3135키 검사 통과; QA-68 전용 정적 계약, 4803개 헤더 폭 산술 검사 및 XCTest 등록 검사 통과. 모델/헤더 XCTest 3개를 iPhone/iPad 최적화 SDK CI 대상에 등록. 로컬 Apple SDK 없음; 실제 SDK/기기 결과는 미검증.
 - Google Sheets 03 #2/#4, 04 #1/#5/#10/#11, 15 #1 총 7행 갱신·읽기 검증 완료. 9개 열, 상태 드롭다운/WRAP 보존 확인, 실제 화면 렌더 검증 별도. Android 변경 없음.
+
+- 기준 원격 main 06436b0. `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0: 전체 정적 회귀, 7개 언어 3121키, 신규 고정 transport/선택 창/정확한 경계·앵커 PTS 계약 및 네거티브 테스트 통과.
+- `testManualMosaicExactBoundsAndPendingAnchor` (경계 외 픽셀·타원·자동/구형 호환·미확인 PTS) 및 `testMosaicLayoutAndCompoundSelectionBarRuntime` (작은/넓은 viewport, 1/2/4개 선택 창 mount) Apple CI에 등록. Xcode 없는 Linux 정적 결과와 Apple SDK/시뮬레이터/실기기 결과는 구분; 현재 Apple CI 및 실제 기기에서 시각/제스처 미검증. Android 변경 없음.
+- Sheets 06:1, 17:2/3/9/11, 22:1의 F/G/I 변경 16셀 재조회 일치. 기존 결과 H, 9열 값·WRAP·5개 상태 검증 규칙 유지. 브라우저 실제 렌더링은 미실시.
 
 ## 2026-12-07 — QA-67
 

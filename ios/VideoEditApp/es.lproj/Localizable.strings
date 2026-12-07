@@ -3196,6 +3196,7 @@
 "editor.mosaic.ellipse" = "Elipse";
 "editor.mosaic.show_original" = "Ver original";
 "editor.mosaic.protected" = "Seguimiento incierto: protección de toda la imagen";
+"editor.mosaic.actual_boundary" = "La línea naranja discontinua muestra el área real del mosaico. Las nuevas selecciones manuales tienen un margen inicial del 0 %.";
 "editor.mosaic.reset_hint" = "Borra todos los sujetos y ajustes. El proyecto no cambia hasta aplicar.";
 "editor.mosaic.auto_replace" = "Sustituye los sujetos del borrador con resultados automáticos. Se conservan hasta que el análisis termine correctamente.";
 "editor.mosaic.reviewed" = "Marcar intervalo automático revisado";

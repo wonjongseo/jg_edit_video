@@ -12451,6 +12451,10 @@
     "key": "editor.mosaic.protected",
     "member": "mosaicProtected"
   },
+  "editor.mosaic.actual_boundary": {
+    "key": "editor.mosaic.actual_boundary",
+    "member": "mosaicActualBoundary"
+  },
   "editor.mosaic.reset_hint": {
     "key": "editor.mosaic.reset_hint",
     "member": "mosaicResetHint"

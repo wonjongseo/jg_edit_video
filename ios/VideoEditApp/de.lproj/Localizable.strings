@@ -3196,6 +3196,7 @@
 "editor.mosaic.ellipse" = "Ellipse";
 "editor.mosaic.show_original" = "Original anzeigen";
 "editor.mosaic.protected" = "Tracking unsicher: Vollbildschutz";
+"editor.mosaic.actual_boundary" = "Die orange gestrichelte Linie zeigt den tatsächlichen Mosaikbereich. Neue manuelle Auswahlen haben standardmäßig 0 % Rand.";
 "editor.mosaic.reset_hint" = "Alle Motive und Einstellungen löschen. Das Projekt bleibt bis zur Bestätigung unverändert.";
 "editor.mosaic.auto_replace" = "Ersetzt Entwurfsmotive durch automatische Ergebnisse. Bestehende Motive bleiben bis zum erfolgreichen Abschluss erhalten.";
 "editor.mosaic.reviewed" = "Automatische Lücke als geprüft markieren";

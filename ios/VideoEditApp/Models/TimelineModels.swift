@@ -646,6 +646,11 @@ extension EditProject {
                 }
             }
         }
-        return next == self ? nil : next
+        // EditProject equality is deliberately UUID-only (navigation identity).
+        // The operation may mutate only these persisted collections. Compare their contents
+        // rather than discarding every legitimate mutation of the same project.
+        let unchanged = next.clips == clips && next.overlays == overlays &&
+            next.videoLayers == videoLayers && next.cues == cues
+        return unchanged ? nil : next
     }
 }

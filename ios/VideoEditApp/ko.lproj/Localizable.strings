@@ -3196,6 +3196,7 @@
 "editor.mosaic.ellipse" = "타원형";
 "editor.mosaic.show_original" = "원본 보기";
 "editor.mosaic.protected" = "추적 불확실: 전체 화면 보호 중";
+"editor.mosaic.actual_boundary" = "주황색 점선은 실제 모자이크 적용 범위입니다. 수동 지정의 기본 여백은 0%입니다.";
 "editor.mosaic.reset_hint" = "모든 대상과 모자이크 설정을 초기화합니다. 확인 전 프로젝트는 변경되지 않습니다.";
 "editor.mosaic.auto_replace" = "자동 분석 결과로 현재 초안의 대상을 교체합니다. 분석 성공 전에는 기존 대상을 유지합니다.";
 "editor.mosaic.reviewed" = "자동 실패 구간 확인";

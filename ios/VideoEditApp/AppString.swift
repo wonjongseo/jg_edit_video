@@ -1516,6 +1516,7 @@ extension AppString {
     static let more_6e50be = AppString("ui.more_6e50be")
     static let more_75f34c = AppString("ui.more_75f34c")
     static let mosaic = AppString("ui.mosaic")
+    static let mosaicActualBoundary = AppString("editor.mosaic.actual_boundary")
     static let mosaicAllStyleHint = AppString("editor.mosaic.all_style_hint")
     static let mosaicAllTargets = AppString("editor.mosaic.all_targets")
     static let mosaicAnalyze = AppString("editor.mosaic.analyze")

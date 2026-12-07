@@ -73,6 +73,21 @@ private struct MosaicDisplayedFrame: @unchecked Sendable {
     let actual:Double
     let size:CGSize
     let transform:CGAffineTransform
+    let coverage:MosaicCoverage
+}
+
+// Explicit viewport budget: the timeline transport stays outside every scrolling settings region.
+struct MosaicWorkspaceLayout {
+    let wide:Bool
+    let previewWidth:CGFloat
+    let previewHeight:CGFloat
+    init(size:CGSize) {
+        let width=max(0,size.width-16),height=max(0,size.height-16)
+        wide=width>=550 && width>height
+        previewWidth=wide ? max(0,(width-12)*0.53):width
+        let stacked=max(0,height-12)
+        previewHeight=wide ? height:min(stacked,max(150,min(stacked*0.5,stacked-100)))
+    }
 }
 
 // 같은 시간의 스타일 수정은 디코더를 다시 요청하지 않습니다.
@@ -87,7 +102,7 @@ private actor MosaicFramePreview {
     private var transform=CGAffineTransform.identity
     init(url:URL){self.url=url}
 
-    func frame(time:Double,set:MosaicTrackSet,original:Bool,sourceURL:URL) async throws -> MosaicDisplayedFrame {
+    func frame(time:Double,set:MosaicTrackSet,pendingAnchors:Set<UUID>,original:Bool,sourceURL:URL,sourceDomain:ClosedRange<Double>) async throws -> MosaicDisplayedFrame {
         if url != sourceURL { url=sourceURL;generator=nil;raw=nil;lastRequested=nil }
         if generator==nil {
             let asset=AVURLAsset(url:sourceURL)
@@ -113,10 +128,12 @@ private actor MosaicFramePreview {
         }
         try Task.checkCancellation()
         let input=CIImage(cgImage:frame)
-        let rendered=original ? input:FrameRenderPipeline.renderMosaic(input,coverage:set.coverage(at:pts))
+        let effectivePTS=min(sourceDomain.upperBound-min(0.000001,(sourceDomain.upperBound-sourceDomain.lowerBound)/2),max(sourceDomain.lowerBound,pts))
+        let coverage=set.coverage(at:effectivePTS,pendingAnchors:pendingAnchors)
+        let rendered=original ? input:FrameRenderPipeline.renderMosaic(input,coverage:coverage)
         let output=rendered.oriented(orientation)
         guard let image=context.createCGImage(output,from:output.extent.integral) else{throw AdvancedMediaError.unavailable}
-        return MosaicDisplayedFrame(image:image,requested:time,original:original,actual:pts,size:size,transform:transform)
+        return MosaicDisplayedFrame(image:image,requested:time,original:original,actual:effectivePTS,size:size,transform:transform,coverage:coverage)
     }
 }
 
@@ -168,6 +185,7 @@ struct MosaicWorkspace:View {
         for segment in draft.segments {
             draft.append(.forClip(segment.clip),segment:segment,to:&set,owners:&owners)
         }
+        if draft.segments.allSatisfy({$0.clip.subjectMosaic==nil}) { set.appearance = .manualDefaults }
         let initial=MosaicDraftSnapshot(set:set,dirty:[],owners:owners)
         _initialState=State(initialValue:initial)
         _state=State(initialValue:initial)
@@ -191,7 +209,7 @@ struct MosaicWorkspace:View {
         return draft.track(track,segment:segment,toSource:true).editableBox(at:draft.sourceTime(time,segment:segment))
     }
     private var frameValid:Bool{answer?.requested==time}
-    private var actualTime:Double{min(draft.clip.end-0.002,max(draft.clip.start,(frameValid ? answer?.actual : nil) ?? time))}
+    private var actualTime:Double{min(draft.clip.end-0.0000001,max(draft.clip.start,(frameValid ? answer?.actual : nil) ?? time))}
     private var busy:Bool{task != nil}
     private var manualCount:Int{
         let owner=draft.segment(at:actualTime)?.clip.id
@@ -209,30 +227,13 @@ struct MosaicWorkspace:View {
         let pending=state.set.tracks.filter{state.dirty.contains($0.id)}
         return !pending.isEmpty && pending.allSatisfy{!$0.anchors.isEmpty && $0.end>$0.start}
     }
-    private var previewSet:MosaicTrackSet {
-        var result=state.set
-        // 지정한 앵커 프레임은 분석 전에도 실제 설정으로 미리 볼 수 있습니다.
-        for i in result.tracks.indices where state.dirty.contains(result.tracks[i].id) {
-            let track=result.tracks[i]
-            if let box=track.anchors.first(where:{abs($0.time-actualTime)<0.07})?.box {
-                result.tracks[i].samples=[.init(time:actualTime,box:box)]
-            }
-        }
-        return result
-    }
-
     var body:some View {
         VStack(spacing:0) {
             header()
             GeometryReader{geo in
-                ScrollView {
-                    if geo.size.width>=720 && geo.size.width>geo.size.height {
-                        HStack(alignment:.top,spacing:16){preview(height:max(200,geo.size.height-150));controls()}
-                            .padding(12)
-                    } else {
-                        VStack(spacing:12){preview(height:min(360,max(200,geo.size.height*0.45)));controls()}.padding(12)
-                    }
-                }.tutorialTargetViewport()
+                let layout=MosaicWorkspaceLayout(size:geo.size)
+                workspace(layout)
+                    .padding(8).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
             }
         }
         .background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
@@ -243,7 +244,7 @@ struct MosaicWorkspace:View {
         .onChange(of:scenePhase){_,phase in if phase != .active{playing=false;cancelAnalysis()}}
         .alert(AppString.reset.localized,isPresented:$confirmReset){
             Button(AppString.cancel.localized,role:.cancel){}
-            Button(AppString.reset.localized,role:.destructive){modify{ $0.set=MosaicTrackSet();$0.dirty=[];$0.owners=[:] };selected=nil}
+            Button(AppString.reset.localized,role:.destructive){modify{ $0.set=MosaicTrackSet(appearance:.manualDefaults);$0.dirty=[];$0.owners=[:] };selected=nil;allStyle=true}
         } message:{Text(AppString.mosaicResetHint.localized)}
         .alert(AppString.mosaicAutoDetect.localized,isPresented:$confirmAuto){
             Button(AppString.cancel.localized,role:.cancel){}
@@ -278,8 +279,77 @@ struct MosaicWorkspace:View {
         }
     }
 
-    @inline(never) private func preview(height:CGFloat)->AnyView {
-        AnyView(VStack(spacing:8){
+    @inline(never) private func workspace(_ layout:MosaicWorkspaceLayout)->AnyView {
+        let preview=preview()
+        let settings=AnyView(ScrollView(.vertical) { controls().padding(10) }
+            .tutorialTargetViewport().scrollIndicators(.visible)
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .background(AppTheme.surface,in:RoundedRectangle(cornerRadius:12))
+            .accessibilityIdentifier("editor.mosaic.settingsScroll"))
+        if layout.wide {
+            return AnyView(HStack(alignment:.top,spacing:12) {
+                preview.frame(width:layout.previewWidth,height:layout.previewHeight)
+                settings
+            })
+        }
+        return AnyView(VStack(spacing:12) {
+            preview.frame(height:layout.previewHeight)
+            settings
+        })
+    }
+
+    @inline(never) private func preview()->AnyView {
+        AnyView(VStack(spacing:4){
+            transport()
+            if let answer, let segment=draft.segment(at:actualTime) {
+                let local=draft.sourceSet(state.set,owners:state.owners,segment:segment)
+                MosaicSelectionSurface(frame:answer,tracks:local.tracks,selected:selected,correcting:correcting,
+                    time:draft.sourceTime(actualTime,segment:segment),enabled:frameValid && !busy && !playing,showMarkers:!playing,
+                    onSelect:{selected=$0;correcting=nil},onPlace:{id,box in place(id:id,display:box)})
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .background(Color.black)
+                    .clipped()
+            } else if previewError {
+                Text(AppString.cannotReadOriginalVideoTrack.localized).frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity)}
+        }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+            .background(AppTheme.surface,in:RoundedRectangle(cornerRadius:12))
+            .accessibilityIdentifier("editor.mosaic.previewPane"))
+    }
+
+    @inline(never) private func transport()->AnyView {
+        AnyView(VStack(spacing:0) {
+            HStack(spacing:8) {
+                Button{playing.toggle();if playing{original=false;correcting=nil;onReview()}}label:{
+                    Image(systemName:playing ? "pause.fill":"play.fill").frame(width:44,height:44)
+                }.buttonStyle(.plain).disabled(busy || answer==nil)
+                    .accessibilityLabel(AppString.mosaicReviewPlay.localized)
+                    .tutorialHighlight(tutorialStep == .mosaicReview && !busy && !playing && answer != nil, priority: 10)
+                VStack(spacing:0) {
+                    Slider(value:Binding(get:{time},set:{playing=false;time=$0;correcting=nil}),
+                           in:draft.clip.start...max(draft.clip.start+0.001,draft.clip.end-0.002))
+                        .tint(AppTheme.accent).disabled(busy)
+                        .accessibilityIdentifier("editor.mosaic.timeSlider")
+                    HStack {
+                        Text(verbatim:(time-draft.clip.start).timeLabel)
+                        Spacer()
+                        Text(verbatim:(draft.clip.end-draft.clip.start).timeLabel)
+                    }.font(.caption2).monospacedDigit().foregroundStyle(AppTheme.secondaryText)
+                }
+            }
+            HStack(spacing:8) {
+                Toggle(AppString.mosaicShowOriginal.localized,isOn:$original)
+                    .font(.caption).toggleStyle(.switch).disabled(busy)
+                if !original,answer?.original == false,answer?.coverage.uncertain == true {
+                    Image(systemName:"exclamationmark.shield.fill").foregroundStyle(.orange)
+                        .accessibilityLabel(AppString.mosaicProtected.localized)
+                }
+            }
+        }.padding(.horizontal,8))
+    }
+
+    @inline(never) private func controls()->AnyView {
+        AnyView(VStack(alignment:.leading,spacing:12){
             Picker(AppString.p1AutoMosaic.localized,selection:$autoMode){
                 Text(AppString.mosaicManual.localized).tag(false)
                 Text(AppString.mosaicAutoDetect.localized).tag(true)
@@ -287,39 +357,6 @@ struct MosaicWorkspace:View {
                 .tutorialHighlight(tutorialStep == .mosaic && !busy && state.set.tracks.isEmpty)
             Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized)
                 .font(.footnote).foregroundStyle(AppTheme.secondaryText)
-                .frame(maxWidth:.infinity,alignment:.leading)
-            if let answer, let segment=draft.segment(at:actualTime) {
-                let local=draft.sourceSet(state.set,owners:state.owners,segment:segment)
-                MosaicSelectionSurface(frame:answer,tracks:local.tracks,selected:selected,correcting:correcting,
-                    time:draft.sourceTime(actualTime,segment:segment),enabled:frameValid && !busy && !playing,showMarkers:!playing,
-                    onSelect:{selected=$0;correcting=nil},onPlace:{id,box in place(id:id,display:box)})
-                    .frame(height:height)
-                    .background(Color.black)
-            } else if previewError {
-                Text(AppString.cannotReadOriginalVideoTrack.localized).frame(maxWidth:.infinity,minHeight:height)
-            } else {ProgressView().frame(maxWidth:.infinity,minHeight:height)}
-            HStack{
-                Text(verbatim:(time-draft.clip.start).timeLabel).monospacedDigit()
-                Spacer()
-                Button{playing.toggle();if playing{original=false;correcting=nil;onReview()}}label:{
-                    Image(systemName:playing ? "pause.fill":"play.fill").frame(width:44,height:44)
-                }.disabled(busy || answer==nil).accessibilityLabel(AppString.mosaicReviewPlay.localized)
-                    .tutorialHighlight(tutorialStep == .mosaicReview && !busy && !playing && answer != nil, priority: 10)
-                Spacer()
-                Text(verbatim:(draft.clip.end-draft.clip.start).timeLabel).monospacedDigit()
-            }
-            Slider(value:Binding(get:{time},set:{playing=false;time=$0;correcting=nil}),
-                   in:draft.clip.start...max(draft.clip.start+0.001,draft.clip.end-0.002)).disabled(busy)
-            Toggle(AppString.mosaicShowOriginal.localized,isOn:$original).disabled(busy)
-            if !original, let segment=draft.segment(at:actualTime),
-               draft.sourceSet(previewSet,owners:state.owners,segment:segment).coverage(at:draft.sourceTime(actualTime,segment:segment)).uncertain {
-                Text(AppString.mosaicProtected.localized).font(.caption).foregroundStyle(.orange)
-            }
-        })
-    }
-
-    @inline(never) private func controls()->AnyView {
-        AnyView(VStack(alignment:.leading,spacing:12){
             if busy {progressControls}
             else {
                 HStack{
@@ -337,8 +374,14 @@ struct MosaicWorkspace:View {
                     }
                 }
                 if !state.dirty.isEmpty{Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)}
-                targetControls()
+                if !original,answer?.original == false,answer?.coverage.uncertain == true {
+                    Label(AppString.mosaicProtected.localized,systemImage:"exclamationmark.shield")
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 appearanceControls()
+                Divider()
+                targetControls()
+                Divider()
                 reviewControls()
             }
             if let error{Text(verbatim:error).font(.footnote).foregroundStyle(.orange)}
@@ -440,6 +483,9 @@ struct MosaicWorkspace:View {
         }
     }
     private var style:MosaicAppearance{allStyle ? state.set.appearance:current?.appearance ?? state.set.appearance}
+    private var isManualStyle:Bool {
+        allStyle ? state.set.tracks.allSatisfy{!$0.automatic}:current?.automatic == false
+    }
     @inline(never) private func appearanceControls()->AnyView {
         AnyView(VStack(alignment:.leading,spacing:8){
             Text(AppString.p1MosaicSettings.localized).font(.subheadline.weight(.semibold))
@@ -448,6 +494,7 @@ struct MosaicWorkspace:View {
                 Text(AppString.mosaicSelectedTarget.localized).tag(false)
             }.pickerStyle(.segmented).disabled(current==nil)
             Text((allStyle ? AppString.mosaicAllStyleHint:AppString.mosaicSelectedStyleHint).localized).font(.caption)
+            Text(AppString.mosaicActualBoundary.localized).font(.caption2).foregroundStyle(AppTheme.secondaryText)
             Picker(AppString.p1AutoMosaic.localized,selection:Binding(get:{style.blur},set:{v in changeStyle{$0.blur=v}})){
                 Text(AppString.p1MosaicPixels.localized).tag(false);Text(AppString.p1MosaicBlur.localized).tag(true)
             }.pickerStyle(.segmented)
@@ -456,8 +503,13 @@ struct MosaicWorkspace:View {
             }.pickerStyle(.segmented)
             EditorLayerValueSlider(title:AppString.p1MosaicStrength.rawValue,value:style.strength,range:0.3...1,
                 step:0.01,format:"%.0f%%",multiplier:100,resetValue:0.9,onEditingChanged:sliderEditing){v in changeStyle{$0.strength=v}}
-            EditorLayerValueSlider(title:AppString.p1MosaicPadding.rawValue,value:style.padding,range:0.2...1,
-                step:0.01,format:"%.0f%%",multiplier:100,resetValue:0.35,onEditingChanged:sliderEditing){v in changeStyle{$0.padding=v}}
+            EditorLayerValueSlider(title:AppString.p1MosaicPadding.rawValue,value:style.effectivePadding,range:(isManualStyle ? 0.0:0.2)...1,
+                step:0.01,format:"%.0f%%",multiplier:100,resetValue:isManualStyle ? 0:0.35,onEditingChanged:sliderEditing){v in
+                    changeStyle{value in
+                        value.padding=v
+                        if isManualStyle { value.boundedSelection=true }
+                    }
+                }
         }.disabled(!allStyle && current==nil))
     }
     @inline(never) private func reviewControls()->AnyView {
@@ -497,11 +549,13 @@ struct MosaicWorkspace:View {
         })
     }
 
-    private func modify(_ change:(inout MosaicDraftSnapshot)->Void){
+    private func modify(recomputeGaps:Bool=true,_ change:(inout MosaicDraftSnapshot)->Void){
         var next=state;change(&next)
         guard next != state else{return}
         if sliderStart==nil{undo.append(state);if undo.count>30{undo.removeFirst()}}
-        redo=[];state=next;cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners);version+=1
+        redo=[];state=next
+        if recomputeGaps{cachedGaps=Self.reviewGaps(draft,set:next.set,owners:next.owners)}
+        version+=1
     }
     private func sliderEditing(_ editing:Bool){
         if editing{if sliderStart==nil{sliderStart=state}}
@@ -520,6 +574,7 @@ struct MosaicWorkspace:View {
     private func remove(_ id:UUID){
         modify{$0.set.tracks.removeAll{$0.id==id};$0.dirty.remove(id);$0.owners.removeValue(forKey:id)}
         if selected==id{selected=state.set.tracks.first?.id};correcting=nil
+        if state.set.tracks.isEmpty{allStyle=true}
     }
     private func place(id:UUID?,display:CGRect){
         guard frameValid,let answer,let box=MosaicGeometry.raw(display,size:answer.size,transform:answer.transform) else{return}
@@ -539,9 +594,16 @@ struct MosaicWorkspace:View {
             guard let segment=draft.segment(at:t) else{return}
             let end=draft.compound==nil ? draft.clip.end:segment.end
             guard manualCount<8,t<end-0.04 else{error=AppString.mosaicTargetLimit.localized;return}
-            let track=MosaicTrack(start:t,end:end,anchors:[.init(time:t,box:box)])
-            modify{$0.set.tracks.append(track);$0.dirty.insert(track.id);$0.owners[track.id]=segment.clip.id}
-            selected=track.id
+            let empty=state.set.tracks.isEmpty
+            // New manual regions default to exactly the drawn box; an existing automatic/legacy
+            // appearance is not silently inherited. Preserve all earlier targets' settings.
+            let manual=empty && style.boundedSelection == true ? style:style.manualSelection()
+            let track=MosaicTrack(start:t,end:end,anchors:[.init(time:t,box:box)],appearance:empty ? nil:manual)
+            modify{
+                if empty{$0.set.appearance=manual}
+                $0.set.tracks.append(track);$0.dirty.insert(track.id);$0.owners[track.id]=segment.clip.id
+            }
+            allStyle=empty;selected=track.id
         }
         correcting=nil;error=nil
     }
@@ -566,9 +628,20 @@ struct MosaicWorkspace:View {
         }
     }
     private func changeStyle(_ edit:(inout MosaicAppearance)->Void){
-        modify{value in
+        modify(recomputeGaps:false){value in
             var next=style;edit(&next)
-            if allStyle{value.set.appearance=next;for i in value.set.tracks.indices{value.set.tracks[i].appearance=nil}}
+            if allStyle {
+                let previous=value.set.appearance
+                value.set.appearance=next
+                for i in value.set.tracks.indices {
+                    // Change only the requested property; do not replace a target's safety margin
+                    // or explicit bounds when its strength/shape is edited in the all-target mode.
+                    var target=value.set.tracks[i].appearance ?? previous
+                    edit(&target)
+                    if value.set.tracks[i].automatic { target=target.automaticSelection() }
+                    value.set.tracks[i].appearance=target == next ? nil:target
+                }
+            }
             else if let i=selectedIndex{value.set.tracks[i].appearance=next}
         }
         original=false
@@ -585,7 +658,7 @@ struct MosaicWorkspace:View {
             do {
                 var next=snapshot
                 if automatic {
-                    next.set=MosaicTrackSet(appearance:snapshot.set.appearance);next.owners=[:];next.dirty=[]
+                    next.set=MosaicTrackSet(appearance:snapshot.set.appearance.automaticSelection());next.owners=[:];next.dirty=[]
                 }
                 let segments=draft.segments
                 for (index,segment) in segments.enumerated() {
@@ -601,7 +674,7 @@ struct MosaicWorkspace:View {
                         let analysis=try await AdvancedSubjectAnalyzer.shared.subjects(url:url,clip:clip,facesOnly:true,
                             blur:snapshot.set.appearance.blur,progress:{_ in},detail:detail)
                         var set=MosaicTrackSet.fromLegacy(analysis,range:clip.start...clip.end)
-                        set.appearance=snapshot.set.appearance
+                        set.appearance=snapshot.set.appearance.automaticSelection()
                         var aggregate=next.set,owners=next.owners
                         draft.append(set,segment:segment,to:&aggregate,owners:&owners)
                         next.set=aggregate;next.owners=owners
@@ -632,12 +705,13 @@ struct MosaicWorkspace:View {
     private func loadFrame() async {
         let requested=time,stamp=version,raw=original
         guard let segment=draft.segment(at:requested) else{return}
-        let set=draft.sourceSet(previewSet,owners:state.owners,segment:segment)
+        let set=draft.sourceSet(state.set,owners:state.owners,segment:segment)
+        let pending=state.dirty
         do{
             let source=min(segment.clip.end-0.002,max(segment.clip.start,draft.sourceTime(requested,segment:segment)))
-            let frame=try await loader.frame(time:source,set:set,original:raw,sourceURL:draft.sourceURL(segment))
+            let frame=try await loader.frame(time:source,set:set,pendingAnchors:pending,original:raw,sourceURL:draft.sourceURL(segment),sourceDomain:segment.clip.start...segment.clip.end)
             let image=MosaicDisplayedFrame(image:frame.image,requested:requested,original:frame.original,
-                actual:draft.localTime(min(segment.clip.end-0.000001,max(segment.clip.start,frame.actual)),segment:segment),size:frame.size,transform:frame.transform)
+                actual:draft.localTime(frame.actual,segment:segment),size:frame.size,transform:frame.transform,coverage:frame.coverage)
             try Task.checkCancellation()
             guard time==requested,version==stamp,original==raw else{return}
             answer=image;previewError=false
@@ -687,13 +761,21 @@ private struct MosaicSelectionSurface:View {
             let size=CGSize(width:CGFloat(frame.image.width)*factor,height:CGFloat(frame.image.height)*factor)
             ZStack(alignment:.topLeading){
                 Image(decorative:frame.image,scale:1).resizable().frame(width:size.width,height:size.height)
+                if showMarkers && !frame.original && !frame.coverage.uncertain {
+                    ForEach(Array(frame.coverage.regions.enumerated()),id:\.offset){_,region in
+                        if let footprint=region.footprint,
+                           let box=MosaicGeometry.display(footprint,size:frame.size,transform:frame.transform,clipped:false) {
+                            coverageMarker(box,ellipse:region.appearance.ellipse,size:size)
+                        }
+                    }
+                }
                 ForEach(Array(tracks.enumerated().filter{$0.element.active(at:time)}),id:\.element.id){index,track in
                     if showMarkers,let box=(gesture?.id==track.id ? draftBox:nil) ?? display(track){
                         marker(box,active:selected==track.id,index:index+1,size:size)
                     }
                 }
                 if gesture?.id==nil,let draftBox{marker(draftBox,active:true,index:nil,size:size)}
-            }.frame(width:size.width,height:size.height).contentShape(Rectangle())
+            }.frame(width:size.width,height:size.height).clipped().contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance:0).onChanged{value in
                     guard enabled,size.width>0,size.height>0 else{return}
                     let p=point(value.startLocation,size)
@@ -740,6 +822,15 @@ private struct MosaicSelectionSurface:View {
         let positions=[CGPoint(x:box.minX,y:box.maxY),CGPoint(x:box.maxX,y:box.maxY),
                        CGPoint(x:box.minX,y:box.minY),CGPoint(x:box.maxX,y:box.minY)]
         return positions.indices.first{let p=positions[$0];return hypot(p.x*size.width-point.x,(1-p.y)*size.height-point.y)<22}
+    }
+    private func coverageMarker(_ box:CGRect,ellipse:Bool,size:CGSize)->some View {
+        let rect=CGRect(x:box.minX*size.width,y:(1-box.maxY)*size.height,width:box.width*size.width,height:box.height*size.height)
+        return Path{path in
+            if ellipse {path.addEllipse(in:rect)}
+            else {path.addRect(rect)}
+        }.stroke(Color.orange,style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
+            .frame(width:size.width,height:size.height)
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
     private func marker(_ box:CGRect,active:Bool,index:Int?,size:CGSize)->some View{
         let w=box.width*size.width,h=box.height*size.height

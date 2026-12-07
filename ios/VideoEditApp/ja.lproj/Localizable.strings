@@ -3196,6 +3196,7 @@
 "editor.mosaic.ellipse" = "楕円";
 "editor.mosaic.show_original" = "元の映像を表示";
 "editor.mosaic.protected" = "追跡が不確実：画面全体を保護中";
+"editor.mosaic.actual_boundary" = "オレンジ色の破線は実際のモザイク範囲です。手動指定の初期余白は0%です。";
 "editor.mosaic.reset_hint" = "すべての対象と設定を初期化します。確定するまでプロジェクトは変わりません。";
 "editor.mosaic.auto_replace" = "自動検出結果で現在の下書きの対象を置き換えます。解析成功まで既存の対象を保持します。";
 "editor.mosaic.reviewed" = "自動検出失敗区間を確認済みにする";

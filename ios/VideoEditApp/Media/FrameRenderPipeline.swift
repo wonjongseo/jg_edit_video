@@ -249,34 +249,36 @@ enum FrameRenderPipeline {
             let scale=max(16,min(extent.width,extent.height)*0.10)
             return image.applyingFilter("CIPixellate",parameters:[kCIInputScaleKey:scale]).cropped(to:extent)
         }
+        func pixels(_ box: CGRect) -> CGRect {
+            CGRect(x: extent.minX + box.minX * extent.width, y: extent.minY + box.minY * extent.height,
+                   width: box.width * extent.width, height: box.height * extent.height)
+        }
         for item in coverage.regions {
-            guard let box=MosaicGeometry.valid(item.box) else {continue}
+            guard let paddedBox=item.paddedBox,let footprint=item.footprint else {continue}
             let style=item.appearance
-            let padding=CGFloat(min(1,max(0.2,style.padding.isFinite ? style.padding:0.35)))
-            let raw=CGRect(x:extent.minX+box.minX*extent.width,y:extent.minY+box.minY*extent.height,
-                           width:box.width*extent.width,height:box.height*extent.height)
-            let padded=raw.insetBy(dx:-raw.width*padding,dy:-raw.height*padding)
+            let padded=pixels(paddedBox),maskBounds=pixels(footprint)
+            let region=maskBounds.intersection(extent)
+            guard !region.isNull && !region.isEmpty else {continue}
             let strength=CGFloat(min(1,max(0.3,style.strength.isFinite ? style.strength:0.9)))
+            // Strength changes pixel/blur scale only, never the spatial mask.
             let scale=max(min(extent.width,extent.height)*0.012,min(padded.width,padded.height)*strength/2.5)
             let obscured=style.blur ? image.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:scale*2])
                 : image.applyingFilter("CIPixellate",parameters:[kCIInputScaleKey:scale])
             if style.ellipse {
-                // 사각 대상의 네 모서리까지 가리는 외접 타원. 타원 경계에서도 원래 상자는 노출하지 않습니다.
-                let rx=max(1,padded.width*0.72),ry=max(1,padded.height*0.72)
-                let center=CIVector(x:0,y:0)
+                let rx=maskBounds.width/2,ry=maskBounds.height/2
                 let gradient=CIFilter(name:"CIRadialGradient",parameters:[
-                    "inputCenter":center,"inputRadius0":1.0,"inputRadius1":1.001,
+                    "inputCenter":CIVector(x:0,y:0),"inputRadius0":0.999,"inputRadius1":1.0,
                     "inputColor0":CIColor(red:1,green:1,blue:1),"inputColor1":CIColor(red:0,green:0,blue:0)
                 ])?.outputImage
-                guard let gradient else {result=obscured.cropped(to:padded.intersection(extent)).composited(over:result);continue}
+                guard let gradient else {result=obscured.cropped(to:region).composited(over:result);continue}
                 let mask=gradient.transformed(by:CGAffineTransform(scaleX:rx,y:ry))
-                  .transformed(by:CGAffineTransform(translationX:padded.midX,y:padded.midY)).cropped(to:extent)
-                result=obscured.cropped(to:extent).applyingFilter("CIBlendWithMask",parameters:[
-                    kCIInputBackgroundImageKey:result,kCIInputMaskImageKey:mask
-                ]).cropped(to:extent)
+                    .transformed(by:CGAffineTransform(translationX:maskBounds.midX,y:maskBounds.midY)).cropped(to:region)
+                let blended=obscured.cropped(to:region).applyingFilter("CIBlendWithMask",parameters:[
+                    kCIInputBackgroundImageKey:result.cropped(to:region),kCIInputMaskImageKey:mask
+                ])
+                result=blended.cropped(to:region).composited(over:result)
             } else {
-                let region=padded.intersection(extent)
-                if !region.isNull && !region.isEmpty {result=obscured.cropped(to:region).composited(over:result)}
+                result=obscured.cropped(to:region).composited(over:result)
             }
         }
         return result.cropped(to:extent)

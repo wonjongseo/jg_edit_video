@@ -18,7 +18,11 @@ assert "managedTrackState(row.clips.map(" in timeline
 assert "compoundAudioStates[group]" in timeline and "timelineReadCache.compoundAudioStates[group]" in layout
 assert "guard !timelineHeaderInteractionBlocked" in layout
 assert "if commitEditorChange(next), property == .hidden { refreshPreview() }" in layout
-assert "guard !targets.isEmpty else { return nil }" in model and "return next == self ? nil : next" in model
+assert "guard !targets.isEmpty else { return nil }" in model
+assert "return next == self ? nil : next" not in model
+assert "next.clips == clips && next.overlays == overlays" in model
+assert "next.videoLayers == videoLayers && next.cues == cues" in model
+assert "return unchanged ? nil : next" in model
 assert "project.storeAudioCueSettings(cue)" in model and "case .compoundAudio(let group)" in model
 assert "hasContextualKeyframeControl && !compoundSelecting" in playback
 assert "timelineSettingsMenu(showZoom: !quickZoom)" in playback
