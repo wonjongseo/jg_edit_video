@@ -804,6 +804,53 @@ final class EditorPerformanceTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: audioURL), sourceData)
         XCTAssertEqual(try Data(contentsOf: movie), movieData)
+
+        // 480 프레임 경계 뒤 1샘플 및 비정수 리샘플 길이까지 실제 출력으로 검사합니다.
+        for rate in [44_100.0, 48_000.0] {
+            let partial = folder.appendingPathComponent("partial-\(Int(rate)).caf")
+            let result = folder.appendingPathComponent("partial-result-\(Int(rate)).caf")
+            let mono = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+            let data = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: 481))
+            data.frameLength = 481
+            let samples = try XCTUnwrap(data.floatChannelData)
+            for i in 0..<481 { samples[0][i] = 0.15 * Float(sin(Double(i) * 0.03)) }
+            do {
+                let disk = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32,
+                    sampleRate:rate,channels:1,interleaved:true))
+                let file = try AVAudioFile(forWriting:partial,settings:disk.settings,
+                    commonFormat:.pcmFormatFloat32,interleaved:false)
+                try file.write(from:data)
+            }
+            let originalBytes = try Data(contentsOf: partial)
+            try await NeuralSpeechRenderer.shared.render(source:partial,destination:result,residual:false,progress:{_ in})
+            let rendered = try AVAudioFile(forReading:result)
+            let expected = AVAudioFramePosition((481.0*48_000/rate).rounded())
+            XCTAssertEqual(rendered.length,expected)
+            XCTAssertEqual(rendered.processingFormat.channelCount,1)
+            let reread = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat:rendered.processingFormat,frameCapacity:AVAudioFrameCount(expected)))
+            try rendered.read(into:reread)
+            XCTAssertEqual(Int64(reread.frameLength),expected)
+            let outputSamples = try XCTUnwrap(reread.floatChannelData)
+            XCTAssertTrue((0..<Int(reread.frameLength)).allSatisfy{outputSamples[0][$0].isFinite})
+            let resultBytes = try Data(contentsOf: result)
+            do {
+                try await NeuralSpeechRenderer.shared.render(source:partial,destination:result,residual:true,progress:{_ in})
+                XCTFail("Existing output must not be overwritten")
+            } catch {}
+            XCTAssertEqual(try Data(contentsOf: result),resultBytes)
+            XCTAssertEqual(try Data(contentsOf: partial),originalBytes)
+        }
+        let canceled = folder.appendingPathComponent("canceled.caf")
+        let cancellation = Task {
+            try await NeuralSpeechRenderer.shared.render(source:movie,destination:canceled,residual:false,progress:{_ in})
+        }
+        cancellation.cancel()
+        do { try await cancellation.value; XCTFail("Canceled render must fail") }
+        catch is CancellationError {}
+        catch { XCTFail("Unexpected cancellation error: \(error)") }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:canceled.path))
+        let remaining = try FileManager.default.contentsOfDirectory(atPath:folder.path)
+        XCTAssertFalse(remaining.contains(where: { $0.hasPrefix("rnnoise_") }))
     }
 
     func testBoundedLatencyHistogramForLongExports() {

@@ -47,8 +47,8 @@ assert "XCTAssertFalse(appeared" in test and "try XCTUnwrap(globalToolProbe(in: 
 assert "editor-phone-runtime-sdk:" in workflow and 'startswith("iPhone")' in workflow
 assert "generic/platform=iOS' CODE_SIGNING_ALLOWED=NO" in workflow
 assert "fix/apple-editor-workspace-stack" in workflow and "-configuration 'Development Lite'" in workflow
-assert "try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)" in media
-assert "defer { try? FileManager.default.removeItem(at: work) }" in media
+assert "try manager.createDirectory(at: work, withIntermediateDirectories: false)" in media
+assert "defer { try? manager.removeItem(at: work) }" in media
 assert "ExtAudioFileCreateWithURL" in media and "ExtAudioFileDispose" in media
 assert 'remaining.contains(where: { $0.hasPrefix("rnnoise_") })' in test
 print("QA-62 home/editor/tool type boundaries, native toolbar probe, optimized phone and iPad CI, CAF scratch ownership: static OK.")

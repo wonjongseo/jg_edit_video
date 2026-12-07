@@ -141,7 +141,7 @@ private struct ManualMosaicChunk: Codable, Equatable, Sendable {
 
 private enum ManualMosaicSequentialDecoder {
     static func read(url:URL,range:Range<Double>,final:Bool,tracks:[MosaicTrack],prior:[MosaicTrackerState],
-                     pixelFormat:OSType,job:MosaicChunkJob<ManualMosaicChunk>,context:CIContext) async throws -> ManualMosaicChunk {
+                     pixelFormat:OSType,job:MosaicChunkJob<ManualMosaicChunk>,context:CIContext,cpuVision:Bool) async throws -> ManualMosaicChunk {
         let asset=AVURLAsset(url:url)
         guard let video=try await asset.loadTracks(withMediaType:.video).first else {throw AdvancedMediaError.unavailable}
         let size=try await video.load(.naturalSize), transform=try await video.load(.preferredTransform)
@@ -155,6 +155,7 @@ private enum ManualMosaicSequentialDecoder {
                                      end:CMTime(seconds:range.upperBound,preferredTimescale:60000))
         try job.install(reader)
         defer{if reader.status == .reading {reader.cancelReading()}}
+        job.noteStage("reader.start")
         guard reader.startReading() else {throw reader.error ?? AdvancedMediaError.unavailable}
         var states=prior
         var samples=tracks.map{_ in [MosaicTrackSample]()}
@@ -166,12 +167,13 @@ private enum ManualMosaicSequentialDecoder {
         var processed=0
         var previousScene:MosaicPatch?
         let space=CGColorSpace(name:CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        func install(_ box:CGRect,_ i:Int,_ frame:CGImage) -> Bool {
+        func install(_ box:CGRect,_ i:Int,_ frame:CGImage,_ time:Double) -> Bool {
             let req=VNTrackObjectRequest(detectedObjectObservation:VNDetectedObjectObservation(boundingBox:box))
             req.trackingLevel = .accurate
+            req.usesCPUOnly = cpuVision
             sequences[i]=VNSequenceRequestHandler()
             do {
-                try sequences[i].perform([req],on:frame)
+                try job.performVision([req],at:time){try sequences[i].perform([req],on:frame)}
                 if let observation=req.results?.first as? VNDetectedObjectObservation {
                     req.inputObservation=observation
                 }
@@ -187,6 +189,7 @@ private enum ManualMosaicSequentialDecoder {
                 }
                 return
             }
+            job.noteStage("frame.render")
             let oriented=CIImage(cvPixelBuffer:pixels).oriented(orientation)
             let scale=min(1,960/max(oriented.extent.width,oriented.extent.height))
             let resized=oriented.transformed(by:CGAffineTransform(scaleX:scale,y:scale))
@@ -214,10 +217,10 @@ private enum ManualMosaicSequentialDecoder {
                 if let anchor,let box=MosaicGeometry.display(anchor.box,size:size,transform:transform) {
                     state.template=patch.descriptor(box);state.last=box;state.previous=nil
                     state.lastSeen=time;state.lastSearch=time
-                    _=install(box,i,frame)
+                    _=install(box,i,frame,time)
                     found=box
                 } else if let request=requests[i],
-                          (try? sequences[i].perform([request],on:frame)) != nil,
+                          (try? job.performVision([request],at:time){try sequences[i].perform([request],on:frame)}) != nil,
                           let observation=request.results?.first as? VNDetectedObjectObservation,
                           observation.confidence>=0.65,
                           let box=MosaicGeometry.valid(observation.boundingBox),let last=state.last,
@@ -233,7 +236,7 @@ private enum ManualMosaicSequentialDecoder {
                         state.lastSearch=time
                         let global=time-(state.lastSeen ?? time)>0.7
                         if let box=patch.reacquire(template:template,last:last,global:global,excluding:occupied),
-                           install(box,i,frame) { found=box }
+                           install(box,i,frame,time) { found=box }
                     }
                 }
                 if let found {
@@ -247,6 +250,7 @@ private enum ManualMosaicSequentialDecoder {
         while true {
             try job.check()
             let more:Bool=autoreleasepool {
+                job.noteStage("reader.next")
                 guard let buffer=output.copyNextSampleBuffer() else {return false}
                 let pts=CMSampleBufferGetPresentationTimeStamp(buffer).seconds
                 guard pts.isFinite,pts>=range.lowerBound-0.000001,pts<range.upperBound else{return true}
@@ -363,11 +367,16 @@ actor ManualMosaicAnalyzer {
             for attempt in 0..<2 {
                 let job=MosaicChunkJob<ManualMosaicChunk>(start:range.lowerBound)
                 active=job
-                let prior=states,context=self.context
+                let prior=states
+                let cpuVision=attempt>0
+                let hardwareContext=self.context
                 let final=range.upperBound==upper
                 let format=attempt==0 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:kCVPixelFormatType_32BGRA
                 Task.detached(priority:.utility){
-                    do{job.finish(.success(try await ManualMosaicSequentialDecoder.read(url:url,range:range,final:final,tracks:tracks,prior:prior,pixelFormat:format,job:job,context:context)))}
+                    do{
+                        job.noteStage("context")
+                        let context=cpuVision ? CIContext(options:[.cacheIntermediates:false,.useSoftwareRenderer:true]):hardwareContext
+                        job.finish(.success(try await ManualMosaicSequentialDecoder.read(url:url,range:range,final:final,tracks:tracks,prior:prior,pixelFormat:format,job:job,context:context,cpuVision:cpuVision)))}
                     catch{job.finish(.failure(error))}
                 }
                 do {
@@ -375,7 +384,10 @@ actor ManualMosaicAnalyzer {
                         try Task.checkCancellation()
                         let (result,heartbeat,position)=job.snapshot()
                         if let result{completed=try result.get();break}
-                        if FaceMosaicSampling.isStalled(lastActivity:heartbeat,now:ProcessInfo.processInfo.systemUptime){throw AdvancedMediaError.subjectAnalysisStalled}
+                        if FaceMosaicSampling.isStalled(lastActivity:heartbeat,now:ProcessInfo.processInfo.systemUptime){
+                            print("Manual mosaic stalled at \(job.currentStage()) / PTS \(position), attempt \(attempt)") // l10n-ignore: 내부 개발 로그
+                            throw AdvancedMediaError.subjectAnalysisStalled
+                        }
                         await report(attempt==0 ? .analyzing:.retrying,position)
                         try await Task.sleep(for:.milliseconds(400))
                     }

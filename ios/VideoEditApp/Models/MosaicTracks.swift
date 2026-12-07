@@ -45,6 +45,8 @@ struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
         let b = samples[low], a = samples[max(0,low-1)]
         if abs(b.time-time) < 0.000001 { return b.box }
         guard b.time-a.time <= 0.2, let x = a.box, let y = b.box else { return nil }
+        // 같은 관측은 합집합 재계산의 반올림 오차 없이 그대로 보존합니다.
+        if x == y { return x }
         if conservative { return x.union(y) }
         let t = CGFloat(min(1,max(0,(time-a.time)/max(0.000001,b.time-a.time))))
         return CGRect(x: x.minX+(y.minX-x.minX)*t, y: x.minY+(y.minY-x.minY)*t,
@@ -238,7 +240,8 @@ enum MosaicGeometry {
     static func valid(_ value: CGRect) -> CGRect? {
         guard !value.isNull, !value.isInfinite, value.minX.isFinite,value.minY.isFinite,
               value.maxX.isFinite,value.maxY.isFinite else { return nil }
-        let clipped = value.standardized.intersection(unit)
+        let normalized = value.size.width >= 0 && value.size.height >= 0 ? value : value.standardized
+        let clipped = unit.contains(normalized) ? normalized : normalized.intersection(unit)
         return clipped.width > 0.0001 && clipped.height > 0.0001 ? clipped : nil
     }
     static func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {

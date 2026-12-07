@@ -340,6 +340,24 @@ enum FaceMosaicSampling {
         now-lastActivity > stallSeconds
     }
 
+    // 시뮬레이터는 Neural Engine/GPU Vision 경로를 보장하지 않습니다.
+    // 실제 기기는 기존 하드웨어 경로 우선, 정체/오류 재시도에만 CPU를 사용합니다.
+    static func facePixelFormat(attempt: Int) -> OSType {
+#if targetEnvironment(simulator)
+        // 소프트웨어 디코더의 BGRA 우선, 동일 실패면 NV12 대체.
+        return attempt == 0 ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+#else
+        return attempt == 0 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
+#endif
+    }
+    static func cpuVision(attempt: Int) -> Bool {
+#if targetEnvironment(simulator)
+        return true
+#else
+        return attempt > 0
+#endif
+    }
+
     static func orientation(_ transform: CGAffineTransform) -> CGImagePropertyOrientation? {
         // AVFoundation 상단 원점의 회전/반사 행렬을 EXIF 방향으로 변환.
         let x = hypot(transform.a, transform.b), y = hypot(transform.c, transform.d)
@@ -357,6 +375,8 @@ enum FaceMosaicSampling {
 final class MosaicChunkJob<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var reader: AVAssetReader?
+    private var visionRequests: [VNRequest] = []
+    private var stage = "asset"
     private var cancelled = false
     private var result: Result<Value, Error>?
     private var lastActivity = ProcessInfo.processInfo.systemUptime
@@ -381,20 +401,42 @@ final class MosaicChunkJob<Value: Sendable>: @unchecked Sendable {
         if time > position+0.000001 { position = time }
         lastActivity = ProcessInfo.processInfo.systemUptime
     }
+    func noteStage(_ value: String) {
+        lock.lock(); stage = value; lock.unlock()
+    }
+    func currentStage() -> String {
+        lock.lock(); defer { lock.unlock() }; return stage
+    }
+    // 실제 요청만 등록하고 완료/취소를 동일 경계에서 해제합니다.
+    func performVision<T>(_ requests: [VNRequest], at time: Double, _ work: () throws -> T) throws -> T {
+        lock.lock()
+        if cancelled { lock.unlock(); throw CancellationError() }
+        visionRequests = requests
+        stage = "vision"
+        lock.unlock()
+        defer {
+            lock.lock(); visionRequests = []; lock.unlock()
+            heartbeat(time)
+        }
+        let result = try work()
+        try check()
+        return result
+    }
     func finish(_ value: Result<Value, Error>) {
         lock.lock(); defer { lock.unlock() }
-        result = value; reader = nil
+        result = value; reader = nil; visionRequests = []
     }
     func cancel() {
         lock.lock()
         let shouldCancel = !cancelled
         cancelled = true
+        let requests = visionRequests
+        let current = reader
         lock.unlock()
         if shouldCancel {
-            DispatchQueue.global(qos: .utility).async { [self] in
-                lock.lock(); let current = reader; lock.unlock()
-                current?.cancelReading()
-            }
+            // 한 OS 취소 API가 멈춰도 다른 취소 경로를 막지 않습니다.
+            DispatchQueue.global(qos: .utility).async { current?.cancelReading() }
+            DispatchQueue.global(qos: .utility).async { requests.forEach { $0.cancel() } }
         }
     }
 }
@@ -425,7 +467,7 @@ struct FaceMosaicCheckpoint: Codable {
 
 private enum FaceMosaicSequentialDecoder {
     static func read(url: URL, range: Range<Double>, final: Bool, pixelFormat: OSType,
-                     job: FaceMosaicChunkJob, context: CIContext) async throws -> [SubjectMotionSample] {
+                     job: FaceMosaicChunkJob, context: CIContext, cpuVision: Bool) async throws -> [SubjectMotionSample] {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw AdvancedMediaError.unavailable }
         let size = try await track.load(.naturalSize)
@@ -453,9 +495,11 @@ private enum FaceMosaicSequentialDecoder {
             end: CMTime(seconds: range.upperBound, preferredTimescale: 60000))
         try job.install(reader)
         defer { if reader.status == .reading { reader.cancelReading() } }
+        job.noteStage("reader.start")
         guard reader.startReading() else { throw reader.error ?? AdvancedMediaError.unavailable }
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         let detector = VNDetectFaceRectanglesRequest()
+        detector.usesCPUOnly = cpuVision
         var sequence = VNSequenceRequestHandler()
         var tracks: [VNTrackObjectRequest] = []
         var lastDetection = -Double.infinity
@@ -487,6 +531,7 @@ private enum FaceMosaicSequentialDecoder {
             tracks = boxes.count <= 12 ? boxes.map { box in
                 let request = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: box))
                 request.trackingLevel = .fast
+                request.usesCPUOnly = cpuVision
                 return request
             } : []
         }
@@ -505,7 +550,7 @@ private enum FaceMosaicSequentialDecoder {
             var reliable = !tracks.isEmpty
             if reliable && !FaceMosaicSampling.mustDetect(elapsed: time-lastDetection, motion: motion, hasTracks: true, reliable: true) {
                 do {
-                    try sequence.perform(tracks, on: frame)
+                    try job.performVision(tracks, at: time) { try sequence.perform(tracks, on: frame) }
                     for request in tracks {
                         guard let observation = request.results?.first as? VNDetectedObjectObservation,
                               observation.confidence >= 0.65,
@@ -528,7 +573,7 @@ private enum FaceMosaicSequentialDecoder {
             // 움직임·장면 전환·추적 신뢰도 저하 시 즉시 검출. 얼굴이 없을 때도 검출을 생략하지 않는다.
             let handler = VNImageRequestHandler(cgImage: frame, options: [:])
             do {
-                try handler.perform([detector])
+                try job.performVision([detector], at: time) { try handler.perform([detector]) }
                 lastDetection = time
                 let observations = detector.results ?? []
                 let detected = observations.filter { $0.confidence >= 0.35 }.map(\.boundingBox)
@@ -538,7 +583,7 @@ private enum FaceMosaicSequentialDecoder {
                 resetTracking(detected)
                 if !tracks.isEmpty {
                     do {
-                        try sequence.perform(tracks, on: frame)
+                        try job.performVision(tracks, at: time) { try sequence.perform(tracks, on: frame) }
                         for request in tracks {
                             if let observation = request.results?.first as? VNDetectedObjectObservation {
                                 request.inputObservation = observation
@@ -571,6 +616,7 @@ private enum FaceMosaicSequentialDecoder {
                 lastSampleTime = time; resetTracking([]); negativeCount = 0
                 return
             }
+            job.noteStage("frame.render")
             let image = CIImage(cvPixelBuffer: buffer).oriented(orientation)
             let scale = min(1, 960/max(image.extent.width,image.extent.height))
             let resized = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
@@ -600,6 +646,7 @@ private enum FaceMosaicSequentialDecoder {
         while true {
             try job.check()
             let hasSample: Bool = autoreleasepool {
+                job.noteStage("reader.next")
                 guard let sample = output.copyNextSampleBuffer() else { return false }
                 let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
                 guard pts.isFinite, pts >= range.lowerBound-0.000001, pts < range.upperBound else { return true }
@@ -659,11 +706,11 @@ actor AdvancedSubjectAnalyzer {
         try handle.seek(toOffset: UInt64(max(0, size-65536)))
         let last = try handle.read(upToCount: 65536) ?? Data()
         var hash = SHA256()
-        hash.update(data: Data("face-mosaic-v3|\(url.standardizedFileURL.path)|\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(clip.start)|\(clip.end)".utf8))
+        hash.update(data: Data("face-mosaic-v4|\(url.standardizedFileURL.path)|\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(clip.start)|\(clip.end)".utf8))
         hash.update(data: first); hash.update(data: last)
         let name = hash.finalize().map { String(format: "%02x", $0) }.joined()
         let root = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("FRAME-FaceMosaic-v3", isDirectory: true)
+            .appendingPathComponent("FRAME-FaceMosaic-v4", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let directory = root.appendingPathComponent(name, isDirectory: true)
         // 오래된 분석을 제거하고 가장 최근 분석을 우선 보존한다. 원본/프로젝트 파일에는 접근하지 않는다.
@@ -747,13 +794,16 @@ actor AdvancedSubjectAnalyzer {
                 try Task.checkCancellation()
                 let job = FaceMosaicChunkJob(start: range.lowerBound)
                 activeFaceJob = job
-                let format = attempt == 0 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
+                let format = FaceMosaicSampling.facePixelFormat(attempt: attempt)
                 let final = range.upperBound == clip.end
-                let context = faceRenderContext
+                let cpuVision = FaceMosaicSampling.cpuVision(attempt: attempt)
+                let hardwareContext = faceRenderContext
                 Task.detached(priority: .utility) {
                     do {
+                        job.noteStage("context")
+                        let context = cpuVision ? CIContext(options: [.cacheIntermediates: false, .useSoftwareRenderer: true]) : hardwareContext
                         let result = try await FaceMosaicSequentialDecoder.read(url: url, range: range,
-                            final: final, pixelFormat: format, job: job, context: context)
+                            final: final, pixelFormat: format, job: job, context: context, cpuVision: cpuVision)
                         job.finish(.success(result))
                     } catch { job.finish(.failure(error)) }
                 }
@@ -766,6 +816,7 @@ actor AdvancedSubjectAnalyzer {
                             break
                         }
                         if FaceMosaicSampling.isStalled(lastActivity: heartbeat, now: ProcessInfo.processInfo.systemUptime) {
+                            print("Face mosaic stalled at \(job.currentStage()) / PTS \(position), attempt \(attempt)") // l10n-ignore: 내부 개발 로그
                             throw AdvancedMediaError.subjectAnalysisStalled
                         }
                         await report(attempt == 0 ? .analyzing : .retrying, position: min(range.upperBound, position))

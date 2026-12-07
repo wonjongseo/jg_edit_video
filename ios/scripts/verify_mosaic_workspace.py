@@ -26,3 +26,11 @@ for name in ['testMosaicTrackIdentityRangesSettingsAndLegacyRoundTrip','testMosa
     assert name in workflow,name
     assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift')),name
 print('QA-64 mosaic workspace, independent tracks, range/geometry, renderer, sequential checkpoint and XCTest registration: OK; SDK/device separate.')
+
+# QA-65: preserve exact in-bounds boxes and cancellation-safe Vision fallback.
+assert "if x == y { return x }" in model
+assert "unit.contains(normalized) ? normalized" in model
+auto=src("Media/AdvancedMedia.swift")
+for token in ["func performVision", "requests.forEach { $0.cancel() }", "current?.cancelReading()", "func facePixelFormat", "detector.usesCPUOnly = cpuVision", "job.currentStage()", "FaceMosaicSampling.isStalled"]:
+    assert token in auto, token
+assert "job.performVision" in engine and "req.usesCPUOnly = cpuVision" in engine

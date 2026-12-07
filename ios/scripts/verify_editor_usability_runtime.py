@@ -34,7 +34,12 @@ assert "pcmDiskSettings(" not in media
 caption = media.split("enum CaptionAudioConditioner {", 1)[1].split("\n}\n", 1)[0]
 neural = media.split("actor NeuralSpeechRenderer {", 1)[1].split("\n}\n", 1)[0]
 assert caption.count("PCMFileSettings.interleavedFloat32(") == 1
-assert neural.count("PCMFileSettings.interleavedFloat32(") == 2
+# RNNoise uses explicit Core Audio CAF open/write/close for normalized and final files.
+assert neural.count("let output = try CAFWriter(") == 2
+assert "try output.close()" in neural
+assert "inputLength - input.framePosition" in neural and "if end || remaining == 0" in neural
+assert "try manager.moveItem(at: staged, to: destination)" in neural
+assert "verified.length == expectedCount" in neural
 assert "ExtAudioFileCreateWithURL" in neural and "ExtAudioFileWrite" in neural and "ExtAudioFileDispose" in neural
 assert "AVLinearPCMIsNonInterleaved: false" in media
 assert "AVLinearPCMIsFloatKey: true" in media

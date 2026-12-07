@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-07 — QA-65
+
+- 선행 커밋 41eddb1, CI 47751673007: 모자이크 엄격 좌표, 얼굴 순차 분석 정체 및 RNNoise CAF nilError(iPhone/iPad) 실패 확인. 동일 테스트 판정 유지, 경계·취소·EOF·기존 파일 보호 회귀 추가.
+- 정적 회귀 전체 실행 exit 0. Google Sheets 17/19/28 기존 7행 F/G/I 갱신 및 읽기 검증 완료(기존 H 상태·서식 보존). 실제 수정본 Apple SDK/XCTest 결과 대기, 실기기 15분 영상 및 음성 품질/출력 개인정보 검수는 미검증.
+
 ## 2026-12-07 — QA-62
 
 - 사용자 iPhone Development Lite에서 홈 프로젝트 탭→편집 도구 진입 중 EXC_BAD_ACCESS(code=2), `__chkstk_darwin` 및 인라인 도구 getter 보고. 원격 main `a43be1b` 기준 스택 소진 대응.

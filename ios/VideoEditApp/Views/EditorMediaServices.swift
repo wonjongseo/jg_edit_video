@@ -1628,77 +1628,186 @@ actor NeuralSpeechRenderer {
         }
     }
 
+    // 파일 출력은 실제 PCM 포맷의 Core Audio writer로 닫은 뒤에만 게시합니다.
+    // destination은 호출자가 새로 예약한 경로이며 원본/기존 파일을 덮어쓰지 않습니다.
+    private final class CAFWriter {
+        private var file: ExtAudioFileRef?
+        init(url: URL, format: AVAudioFormat) throws {
+            guard let disk = AVAudioFormat(commonFormat: .pcmFormatFloat32,
+                                           sampleRate: format.sampleRate, channels: format.channelCount,
+                                           interleaved: true) else { throw AudioPitchError.unsupported }
+            var diskASBD = disk.streamDescription.pointee
+            var clientASBD = format.streamDescription.pointee
+            var created: ExtAudioFileRef?
+            let status = ExtAudioFileCreateWithURL(url as CFURL, kAudioFileCAFType, &diskASBD,
+                                                   nil, 0, &created)
+            guard status == noErr, let created else {
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+            }
+            let client = ExtAudioFileSetProperty(created, kExtAudioFileProperty_ClientDataFormat,
+                UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &clientASBD)
+            guard client == noErr else {
+                ExtAudioFileDispose(created)
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(client))
+            }
+            file = created
+        }
+        func write(_ buffer: AVAudioPCMBuffer) throws {
+            guard let file, buffer.frameLength > 0 else { throw AudioPitchError.rendering }
+            let status = ExtAudioFileWrite(file, buffer.frameLength, buffer.audioBufferList)
+            guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        }
+        func close() throws {
+            guard let open = file else { return }
+            file = nil
+            let status = ExtAudioFileDispose(open)
+            guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        }
+        deinit { if let file { ExtAudioFileDispose(file) } }
+    }
+
     func render(source: URL, destination: URL, residual: Bool,
                 progress: @Sendable (Double) async -> Void) async throws {
-        // 호출별 고유 작업 디렉터리만 소유합니다. 직접 CAF를 읽는 경우 생성되지
-        // 않는 decode 파일을 개별 삭제하지 않고, 오류/취소에도 소유 디렉터리만 제거합니다.
+        try Task.checkCancellation()
+        let manager = FileManager.default
+        guard source.standardizedFileURL != destination.standardizedFileURL,
+              !manager.fileExists(atPath: destination.path) else { throw AudioPitchError.rendering }
         let work = destination.deletingLastPathComponent().appendingPathComponent("rnnoise_\(UUID())", isDirectory: true)
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: work) }
+        try manager.createDirectory(at: work, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: work) }
         let temporary = work.appendingPathComponent("input.caf")
         let decoded = work.appendingPathComponent("decode.caf")
-        let asset = AVURLAsset(url: source)
-        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw AudioPitchError.unsupported }
-        let trackRange = try await track.load(.timeRange)
-        let hasVideo = !(try await asset.loadTracks(withMediaType: .video)).isEmpty
-        let input: AVAudioFile
-        if !hasVideo, abs(trackRange.start.seconds) < 0.000001,
-           let direct = try? AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false),
-           direct.length > 0 {
-            input = direct
-        } else {
-            try await decodeSource(source, to: decoded)
-            input = try AVAudioFile(forReading: decoded, commonFormat: .pcmFormatFloat32, interleaved: false)
-        }
-        guard input.length > 0, (1...8).contains(input.processingFormat.channelCount),
-              let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
-                                         channels: input.processingFormat.channelCount, interleaved: false) else {
-            throw AudioPitchError.unsupported
-        }
-        // Normalize to the model's required sample rate using Apple's converter.
-        if input.processingFormat.sampleRate == format.sampleRate {
-            try await process(input, format: input.processingFormat, destination: destination, residual: residual, progress: progress)
-            return
-        }
-        guard let converter = AVAudioConverter(from: input.processingFormat, to: format),
-              let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096) else {
-            throw AudioPitchError.rendering
-        }
+        let staged = work.appendingPathComponent("output.caf")
+        var stage = "source"
         do {
-            let output = try AVAudioFile(forWriting: temporary, settings: PCMFileSettings.interleavedFloat32(format),
-                                         commonFormat: .pcmFormatFloat32, interleaved: false)
-            var readError: Error?
-            var end = false
-            var idle = 0
-            while true {
-                try Task.checkCancellation()
-                var conversionError: NSError?
-                let status = converter.convert(to: converted, error: &conversionError) { packets, state in
-                    if end { state.pointee = .endOfStream; return nil }
-                    guard let data = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: max(1, packets)) else {
-                        readError = AudioPitchError.rendering; state.pointee = .endOfStream; return nil
-                    }
-                    do {
-                        try input.read(into: data, frameCount: max(1, packets))
-                        if data.frameLength == 0 {
-                            end = true; state.pointee = .endOfStream; return nil
-                        }
-                        state.pointee = .haveData; return data
-                    } catch {
-                        readError = error; state.pointee = .endOfStream; return nil
-                    }
+            let input: AVAudioFile
+            // PCM 전용 컨테이너는 AVAsset의 비디오/트랙 메타데이터 조회 없이 실제 파일로 읽습니다.
+            // MOV/MP4 등은 기존 PTS/무음 보정 디코더를 반드시 통과합니다.
+            let pcmExtensions = ["caf", "wav", "wave", "aif", "aiff", "aifc", "flac"]
+            if pcmExtensions.contains(source.pathExtension.lowercased()),
+               let direct = try? AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false),
+               direct.length > 0 {
+                input = direct
+            } else {
+                stage = "decode"
+                let asset = AVURLAsset(url: source)
+                guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw AudioPitchError.unsupported }
+                let trackRange = try await track.load(.timeRange)
+                let hasVideo = !(try await asset.loadTracks(withMediaType: .video)).isEmpty
+                if !hasVideo, abs(trackRange.start.seconds) < 0.000001,
+                   let direct = try? AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false),
+                   direct.length > 0 {
+                    input = direct
+                } else {
+                    try await decodeSource(source, to: decoded)
+                    input = try AVAudioFile(forReading: decoded, commonFormat: .pcmFormatFloat32, interleaved: false)
                 }
-                if let readError { throw readError }
-                if let conversionError { throw conversionError }
-                if status == .error { throw AudioPitchError.rendering }
-                if converted.frameLength > 0 { try output.write(from: converted); idle = 0 }
-                else { idle += 1 }
-                if status == .endOfStream { break }
-                guard idle < 20 else { throw AudioPitchError.rendering }
             }
+            stage = "format"
+            let inputFormat = input.processingFormat
+            let inputLength = input.length
+            guard inputLength > 0, inputFormat.sampleRate.isFinite, inputFormat.sampleRate > 0,
+                  (1...8).contains(inputFormat.channelCount),
+                  let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                                             channels: inputFormat.channelCount, interleaved: false) else {
+                throw AudioPitchError.unsupported
+            }
+            let expectedFrames = Double(inputLength) * format.sampleRate / inputFormat.sampleRate
+            guard expectedFrames.isFinite, expectedFrames >= 1,
+                  expectedFrames < Double(Int64.max / 64) else { throw AudioPitchError.unsupported }
+            let expectedCount = AVAudioFramePosition(expectedFrames.rounded())
+            let bytes = expectedCount * Int64(format.channelCount) * 4
+            try VideoExporter.checkAvailableSpace(work, minimum: bytes * (inputFormat.sampleRate == format.sampleRate ? 1 : 2) + 64 * 1024 * 1024)
+
+            let normalized: AVAudioFile
+            if inputFormat.sampleRate == format.sampleRate {
+                normalized = input
+            } else {
+                stage = "resample"
+                guard let converter = AVAudioConverter(from: inputFormat, to: format),
+                      let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096) else {
+                    throw AudioPitchError.rendering
+                }
+                let output = try CAFWriter(url: temporary, format: format)
+                var readError: Error?
+                var end = false
+                var idle = 0
+                var written: AVAudioFramePosition = 0
+                while true {
+                    try Task.checkCancellation()
+                    converted.frameLength = 0
+                    var conversionError: NSError?
+                    let status = converter.convert(to: converted, error: &conversionError) { packets, state in
+                        // AVAudioFile은 EOF에 다시 read하면 nilError를 던질 수 있습니다.
+                        // 실제 남은 프레임만 요청하고 EOF는 converter에 명시합니다.
+                        let remaining = max(0, inputLength - input.framePosition)
+                        if end || remaining == 0 { end = true; state.pointee = .endOfStream; return nil }
+                        guard packets > 0 else { state.pointee = .noDataNow; return nil }
+                        let count = AVAudioFrameCount(min(Int64(packets), remaining, 65_536))
+                        guard let data = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: count) else {
+                            readError = AudioPitchError.rendering; state.pointee = .endOfStream; return nil
+                        }
+                        do {
+                            try input.read(into: data, frameCount: count)
+                            guard data.frameLength > 0 else {
+                                readError = AudioPitchError.rendering
+                                state.pointee = .endOfStream; return nil
+                            }
+                            state.pointee = .haveData; return data
+                        } catch {
+                            readError = error; state.pointee = .endOfStream; return nil
+                        }
+                    }
+                    if let readError { throw readError }
+                    if let conversionError { throw conversionError }
+                    if status == .error { throw AudioPitchError.rendering }
+                    if converted.frameLength > 0 {
+                        let kept = min(Int64(converted.frameLength), max(0, expectedCount - written))
+                        if kept > 0 {
+                            converted.frameLength = AVAudioFrameCount(kept)
+                            try output.write(converted); written += kept
+                        }
+                        idle = 0
+                    } else { idle += 1 }
+                    if status == .endOfStream { break }
+                    guard idle < 20 else { throw AudioPitchError.rendering }
+                }
+                // 프레임 반올림의 1샘플 차이만 허용합니다. 실제 입력 손실은 성공으로 저장하지 않습니다.
+                guard abs(written-expectedCount) <= 1 else { throw AudioPitchError.rendering }
+                if written < expectedCount {
+                    guard let channelData = converted.floatChannelData else { throw AudioPitchError.rendering }
+                    converted.frameLength = 1
+                    for channel in 0..<Int(format.channelCount) { channelData[channel][0] = 0 }
+                    try output.write(converted)
+                }
+                try output.close()
+                normalized = try AVAudioFile(forReading: temporary, commonFormat: .pcmFormatFloat32, interleaved: false)
+                guard normalized.length == expectedCount else { throw AudioPitchError.rendering }
+            }
+            stage = "inference"
+            try await process(normalized, format: normalized.processingFormat, destination: staged, residual: residual) {
+                await progress(min(0.99, $0 * 0.99))
+            }
+            try Task.checkCancellation()
+            stage = "verify"
+            // 명시적으로 닫힌 파일을 재조회하고, 크기·채널·길이가 맞을 때만 완성본 이동.
+            do {
+                let verified = try AVAudioFile(forReading: staged)
+                guard verified.length == expectedCount,
+                      verified.processingFormat.sampleRate == 48_000,
+                      verified.processingFormat.channelCount == format.channelCount else { throw AudioPitchError.rendering }
+            }
+            guard !manager.fileExists(atPath: destination.path) else { throw AudioPitchError.rendering }
+            try manager.moveItem(at: staged, to: destination)
+            await progress(1)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let underlying = error as NSError
+            // 오류의 실제 단계/도메인/코드 유지; 실패를 성공이나 무음 파일로 대체하지 않습니다.
+            print("RNNoise \(stage): \(underlying.domain) (\(underlying.code)): \(underlying)") // l10n-ignore: 내부 개발 로그
+            throw error
         }
-        let resampled = try AVAudioFile(forReading: temporary, commonFormat: .pcmFormatFloat32, interleaved: false)
-        try await process(resampled, format: resampled.processingFormat, destination: destination, residual: residual, progress: progress)
     }
 
     private func process(_ input: AVAudioFile, format: AVAudioFormat, destination: URL, residual: Bool,
@@ -1715,19 +1824,20 @@ actor NeuralSpeechRenderer {
             guard let state = rnnoise_create(nil) else { throw AudioPitchError.rendering }
             states.append(state)
         }
-        let output = try AVAudioFile(forWriting: destination, settings: PCMFileSettings.interleavedFloat32(format),
-                                     commonFormat: .pcmFormatFloat32, interleaved: false)
+        let output = try CAFWriter(url: destination, format: format)
+        let inputLength = input.length
         var previous = Array(repeating: [Float](repeating: 0, count: frameSize), count: channels)
         var previousCount = 0
         var written: AVAudioFramePosition = 0
-        while written < input.length {
+        while written < inputLength {
             try Task.checkCancellation()
             inputBuffer.frameLength = 0
-            let remaining = max(0, input.length - input.framePosition)
+            let remaining = max(0, inputLength - input.framePosition)
             if remaining > 0 {
                 try input.read(into: inputBuffer, frameCount: AVAudioFrameCount(min(AVAudioFramePosition(frameSize), remaining)))
             }
             let count = Int(inputBuffer.frameLength)
+            guard remaining == 0 || count > 0 else { throw AudioPitchError.rendering }
             guard let source = inputBuffer.floatChannelData, let destination = outputBuffer.floatChannelData else {
                 throw AudioPitchError.rendering
             }
@@ -1752,14 +1862,16 @@ actor NeuralSpeechRenderer {
                 for index in 0..<count { previous[channel][index] = source[channel][index] }
             }
             if previousCount > 0 {
-                try output.write(from: outputBuffer)
+                try output.write(outputBuffer)
                 written += AVAudioFramePosition(previousCount)
             }
             previousCount = count
-            if written % 48000 < 480 || written == input.length {
-                await progress(Double(written) / Double(input.length))
+            if (written > 0 && written % 48000 < 480) || written == inputLength {
+                await progress(Double(written) / Double(inputLength))
             }
-            if count == 0 && previousCount == 0 && written < input.length { throw AudioPitchError.rendering }
+            if count == 0 && previousCount == 0 && written < inputLength { throw AudioPitchError.rendering }
         }
+        try output.close()
+        guard written == inputLength else { throw AudioPitchError.rendering }
     }
 }
