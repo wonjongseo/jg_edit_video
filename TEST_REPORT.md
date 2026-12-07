@@ -1,5 +1,12 @@
 # 테스트 보고서
 
+## 2026-12-08 — QA-85 녹음 효과음 500종 확장
+
+- 최종 통합: main `5e9a8d7`의 QA-84 공통 피사체 추적과 원 작업 `989f05f` 합침. 문서 충돌 6개 해결 및 효과음 QA-85(v1.1.151)로 구분(시트의 원 작업 QA-84 이력 보존). 양쪽 CI/테스트 보존, 통합 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,178 키·7개 언어, diff 검사 통과. SDK 및 실기기 별도.
+- 원격 main `9f57d96` 기반. 이전 200개 카탈로그 레코드 순서·ID·파일·제목/카테고리·출처/해시 및 Lite 30개 불변. 기존 공식 FSD50K 메타데이터 개별 CC0·원본 SHA-256을 대조하여 300개 추가(Full 500/Lite 50; 13개 분류와 7개 언어). 신규 300개 언어별 제목 중복 없음. Full 팩 39.30 MiB(41.21 MB), Lite 3.60 MiB(3.78 MB).
+- `python3 ios/scripts/verify_recorded_sfx.py --require-decode` 통과: 실제 500개 AAC-LC 44.1kHz·채널·길이·비무음 PCM 고유 해시. 전체 정적 회귀 및 diff 검사 통과. Full/Lite Apple XCTest 확대·CI 분기 등록. Apple SDK·실기기 재생/편집/출력/청취 품질은 미검증.
+- 실제 Google Sheets 10 #1 F:I·#8 D:I 갱신·9열 재조회, 그 외 값/5개 상태 드롭다운/WRAP 동일. 미검증 유지, 네이티브 렌더 별도. Android 변경 없음.
+
 ## 2026-12-08 — QA-84 공통 피사체 추적 화면·장시간 분석
 
 - 기준 main `9f57d96`(QA-80~83 포함). 원래 즉시 화면 이탈, 직접 조작 이동 제한, 정확 시각 랜덤 seek 및 Vision 단일 손실 즉시 전체 실패를 확인; 사용자 실제 3분 원본/오류 문구 미제공으로 정확한 개별 실패 원인은 미확인. 실제 PTS 순차 분석/15fps·20초 실제 PTS/외형 체크포인트·실패 구간 1회 BGRA/CPU Vision·소프트웨어 CI 대체 분석·진행률 역행/경계 중복 키 방지/최대 1.2초 유일 후보+후속 관측·30초 정체/ reader+Vision 취소, 기존 데이터/원본·Undo 보존. 실제 확인 불가한 대상은 실패 시간 안내 및 미저장.

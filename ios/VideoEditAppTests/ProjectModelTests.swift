@@ -4398,9 +4398,9 @@ final class ProjectModelTests: XCTestCase {
         let grouped = Dictionary(grouping: categories, by: { $0 })
         XCTAssertTrue(AudioCatalog.musicCategories.allSatisfy { $0.1.count == grouped[$0.0]?.count })
         #if JG_LITE_RESOURCES
-        let effectCount = 30
+        let effectCount = 50
         #else
-        let effectCount = 200
+        let effectCount = 500
         #endif
         XCTAssertEqual(AudioCatalog.effects.count, effectCount)
         XCTAssertEqual(AudioCatalog.libraryEffects.count, effectCount)
@@ -4424,13 +4424,24 @@ final class ProjectModelTests: XCTestCase {
     func testRecordedEffectsCatalogLocalizesAndContainsPlayableFiles() throws {
         let root = try XCTUnwrap(AudioCatalog.effectResourceDirectory)
         let descriptors = AudioCatalog.loadRecordedEffects(from: root, language: "en", availableOnly: false)
-        XCTAssertEqual(descriptors.count, 200)
-        XCTAssertEqual(Set(descriptors.map(\.category)).count, 11)
+        XCTAssertEqual(descriptors.count, 500)
+        XCTAssertEqual(Set(descriptors.map(\.category)).count, 13)
         #if JG_LITE_RESOURCES
-        XCTAssertEqual(AudioCatalog.effects.count, 30)
+        XCTAssertEqual(AudioCatalog.effects.count, 50)
         #else
-        XCTAssertEqual(AudioCatalog.effects.count, 200)
+        XCTAssertEqual(AudioCatalog.effects.count, 500)
         #endif
+        let totals = Dictionary(grouping: descriptors, by: { $0.category }).mapValues { $0.count }
+        XCTAssertEqual(totals["recorded_horror"], 30)
+        XCTAssertEqual(totals["recorded_action"], 30)
+        for (id, category, query) in [("frame_recorded_sfx_v1_10342", "recorded_horror", "유령 ピアノ piano"),
+                                       ("frame_recorded_sfx_v1_394178", "recorded_action", "장궁 ロングボウ Longbow")] {
+            let entry = try XCTUnwrap(AudioCatalog.effects.first { $0.id == id })
+            XCTAssertEqual(entry.category, category)
+            XCTAssertTrue(AudioCatalog.filtered(kind: .effect, category: category, search: query).contains { $0.id == id })
+            XCTAssertEqual(AudioCatalog.byFileName[entry.fileName]?.id, id)
+            XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: AppString.all.rawValue, search: "", ids: [id]).map(\.id), [id])
+        }
         for language in FrameLocalization.supportedLanguages {
             let entries = AudioCatalog.loadRecordedEffects(from: root, language: language)
             XCTAssertEqual(entries.map(\.id), AudioCatalog.effects.map(\.id))

@@ -1,4 +1,4 @@
-"""QA-81: asset integrity, source licensing, localization and edition boundaries."""
+"""QA-85: asset integrity, source licensing, localization and edition boundaries."""
 import concurrent.futures
 import hashlib
 import json
@@ -15,15 +15,30 @@ doc = json.loads((full / "catalog.json").read_text())
 assert doc == json.loads((lite / "catalog.json").read_text())
 assert doc["schema_version"] == 1 and doc["pack_id"] == "frame_recorded_sfx_v1"
 rows = doc["tracks"]
-assert len(rows) == 200 and sum(row["lite"] for row in rows) == 30
-assert len({row["category_id"] for row in rows}) == 11
+assert len(rows) == 500 and sum(row["lite"] for row in rows) == 50
+assert len({row["category_id"] for row in rows}) == 13
 assert {r["category_id"] for r in rows} == {r["category_id"] for r in rows if r["lite"]}
+# QA-81's shipped 200 entries (including old titles, source and audio hashes, Lite choices) must not change.
+baseline = json.dumps(rows[:200], sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+assert hashlib.sha256(baseline).hexdigest() == "4640217bfbebaee9ade96c6cefaf1a8e6f50dd5825f8c8de7c37c1bb791d9561"
+from collections import Counter
+assert Counter(r["category_id"] for r in rows) == {
+    "recorded_people":45, "recorded_animals":30, "recorded_nature":45,
+    "recorded_home":50, "recorded_kitchen":35, "recorded_movement":55,
+    "recorded_impact":50, "recorded_vehicles":25, "recorded_technology":35,
+    "recorded_bells":30, "recorded_comic":40, "recorded_horror":30, "recorded_action":30,
+}
+assert sum(r["lite"] for r in rows[200:]) == 20
+
 langs = {"ko", "en", "ja", "zh-Hans", "es", "fr", "de"}
+for lang in langs:
+    new_titles = [r["title"][lang] for r in rows[200:]]
+    assert len(set(new_titles)) == 300 and not set(new_titles).intersection(r["title"][lang] for r in rows[:200])
 for field in ("id", "file"):
-    assert len({row[field] for row in rows}) == 200
+    assert len({row[field] for row in rows}) == 500
 for field in ("original_sha256", "freesound_id"):
-    assert len({row["source"][field] for row in rows}) == 200
-assert len({r["processing"]["sha256"] for r in rows}) == 200
+    assert len({row["source"][field] for row in rows}) == 500
+assert len({r["processing"]["sha256"] for r in rows}) == 500
 for r in rows:
     source, processing = r["source"], r["processing"]
     sid = source["freesound_id"]
@@ -55,7 +70,7 @@ assert "static let all = music + effects" in catalog and "static let libraryEffe
 assert "recordedEffectDescriptors + legacyEffects" in catalog
 assert "func renderSound" not in source and "func soundEffect(" not in source
 assert "AudioCatalog.resourceURL(for: entry)" in source
-print("QA-81 recorded SFX: 200 unique CC0 sources, 11 categories, 7 locales, 30 byte-identical Lite files, checksums, retired asset and build boundaries: OK.")
+print("QA-85 recorded SFX: 500 unique CC0 sources, 13 categories, 7 locales, 50 byte-identical Lite files, checksums, retired asset and build boundaries: OK.")
 if "--require-decode" in sys.argv:
     assert shutil.which("ffmpeg") and shutil.which("ffprobe")
     def decode(row):
@@ -69,5 +84,5 @@ if "--require-decode" in sys.argv:
         assert pcm and any(pcm)
         return hashlib.sha256(pcm).hexdigest()
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        assert len(set(pool.map(decode, rows))) == 200
-    print("All 200 AAC-LC files decoded without errors, with distinct non-silent PCM.")
+        assert len(set(pool.map(decode, rows))) == 500
+    print("All 500 AAC-LC files decoded without errors, with distinct non-silent PCM.")
