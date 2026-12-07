@@ -213,6 +213,10 @@ enum FrameRenderPipeline {
 
     static func trackedMosaic(_ image: CIImage, analysis: SubjectMotionAnalysis, file: String, time: Double) -> CIImage {
         let extent = image.extent
+        if let tracks = analysis.mosaicTracks {
+            let coverage = analysis.sourceFile == file ? tracks.coverage(at:time) : MosaicCoverage(regions:[],uncertain:true)
+            return renderMosaic(image, coverage:coverage)
+        }
         let boxes = analysis.sourceFile == file ? analysis.privacyBoxes(at: time) : nil
         // 빈 배열은 연속 검출로 확인한 얼굴 없는 구간, nil은 보호가 필요한 분석 실패.
         if boxes?.isEmpty == true { return image }
@@ -233,6 +237,49 @@ enum FrameRenderPipeline {
             result = obscured.cropped(to: region).composited(over: result)
         }
         return result.cropped(to: extent)
+    }
+
+    // 새 모자이크 편집과 재생/내보내기가 동일한 원본 좌표 및 픽셀 처리 경로를 사용합니다.
+    static func renderMosaic(_ image: CIImage, coverage: MosaicCoverage) -> CIImage {
+        let extent=image.extent
+        guard extent.width>0,extent.height>0 else{return image}
+        var result=image
+        if coverage.uncertain {
+            // 실패 구간은 약한 블러가 아닌 강한 전체 픽셀 보호. 원본을 그대로 반환하지 않습니다.
+            let scale=max(16,min(extent.width,extent.height)*0.10)
+            return image.applyingFilter("CIPixellate",parameters:[kCIInputScaleKey:scale]).cropped(to:extent)
+        }
+        for item in coverage.regions {
+            guard let box=MosaicGeometry.valid(item.box) else {continue}
+            let style=item.appearance
+            let padding=CGFloat(min(1,max(0.2,style.padding.isFinite ? style.padding:0.35)))
+            let raw=CGRect(x:extent.minX+box.minX*extent.width,y:extent.minY+box.minY*extent.height,
+                           width:box.width*extent.width,height:box.height*extent.height)
+            let padded=raw.insetBy(dx:-raw.width*padding,dy:-raw.height*padding)
+            let strength=CGFloat(min(1,max(0.3,style.strength.isFinite ? style.strength:0.9)))
+            let scale=max(min(extent.width,extent.height)*0.012,min(padded.width,padded.height)*strength/2.5)
+            let obscured=style.blur ? image.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:scale*2])
+                : image.applyingFilter("CIPixellate",parameters:[kCIInputScaleKey:scale])
+            if style.ellipse {
+                // 사각 대상의 네 모서리까지 가리는 외접 타원. 타원 경계에서도 원래 상자는 노출하지 않습니다.
+                let rx=max(1,padded.width*0.72),ry=max(1,padded.height*0.72)
+                let center=CIVector(x:0,y:0)
+                let gradient=CIFilter(name:"CIRadialGradient",parameters:[
+                    "inputCenter":center,"inputRadius0":1.0,"inputRadius1":1.001,
+                    "inputColor0":CIColor(red:1,green:1,blue:1),"inputColor1":CIColor(red:0,green:0,blue:0)
+                ])?.outputImage
+                guard let gradient else {result=obscured.cropped(to:padded.intersection(extent)).composited(over:result);continue}
+                let mask=gradient.transformed(by:CGAffineTransform(scaleX:rx,y:ry))
+                  .transformed(by:CGAffineTransform(translationX:padded.midX,y:padded.midY)).cropped(to:extent)
+                result=obscured.cropped(to:extent).applyingFilter("CIBlendWithMask",parameters:[
+                    kCIInputBackgroundImageKey:result,kCIInputMaskImageKey:mask
+                ]).cropped(to:extent)
+            } else {
+                let region=padded.intersection(extent)
+                if !region.isNull && !region.isEmpty {result=obscured.cropped(to:region).composited(over:result)}
+            }
+        }
+        return result.cropped(to:extent)
     }
 
     private static func subjectFill(_ image: CIImage, subject: CGPoint, bounds: CGRect) -> CIImage {

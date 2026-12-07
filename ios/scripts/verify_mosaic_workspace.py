@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""QA-64 static routing/schema/renderer invariants; Apple runtime is separate."""
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]
+app=root/'VideoEditApp'
+def src(path):return (app/path).read_text()
+workspace=src('Views/EditorMosaicWorkspace.swift')
+model=src('Models/MosaicTracks.swift')
+engine=src('Media/ManualMosaicAnalyzer.swift')
+render=src('Media/FrameRenderPipeline.swift')
+editor=src('Views/EditorVideoEditing.swift')
+for token in ['beginMosaicWorkspace()', 'editorProject==draft.revision','commitEditorChange(next)']:
+    assert token in editor,token
+for token in ['frameValid && !busy && !playing','state.dirty.isEmpty','mosaicTargetLimit','func place','func remove','func restore','func changeStyle','func changeRange','FrameRenderPipeline.renderMosaic', 'guard frameValid,original,gap.contains(actualTime)', '@inline(never) private func controls']:
+    assert token in workspace,token
+for token in ['var id = UUID()', 'var anchors:', 'var samples:', 'var appearance: MosaicAppearance?', 'func clipped(to range:', 'x.union(y)', 'uncertain = true','mosaicTracks:self']:
+    assert token in model,token
+for token in ['AVAssetReaderTrackOutput','CMSampleBufferGetPresentationTimeStamp','VNTrackObjectRequest','template.distance','reacquire','Task.checkCancellation()','FaceMosaicSampling.isStalled','kCVPixelFormatType_32BGRA','.atomic','SHA256()']:
+    assert token in engine,token
+assert 'func renderMosaic' in render and 'mosaicTracks' in render
+project=(root/'VideoEditApp.xcodeproj/project.pbxproj').read_text()
+for name in ['ManualMosaicAnalyzer.swift','MosaicTracks.swift','EditorMosaicWorkspace.swift']:
+    assert project.count(name)>=4,name
+workflow=(root.parent/'.github/workflows/apple-localization.yml').read_text()
+for name in ['testMosaicTrackIdentityRangesSettingsAndLegacyRoundTrip','testMosaicTargetRenderShapesAndUncertainProtection','testMosaicSequentialManualTrackingAndCheckpoint','testMosaicWorkspaceRuntimeMount']:
+    assert name in workflow,name
+    assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift')),name
+print('QA-64 mosaic workspace, independent tracks, range/geometry, renderer, sequential checkpoint and XCTest registration: OK; SDK/device separate.')

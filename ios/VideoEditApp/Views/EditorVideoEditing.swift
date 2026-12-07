@@ -2070,8 +2070,33 @@ extension EditorView {
 
     func p1MosaicAction(prepare: @escaping () -> Void) -> some View {
         mainClipAction(.p1AutoMosaic, icon: "person.crop.rectangle", applied: selectedClip?.subjectMosaic != nil) {
-            prepare(); p1Options = .mosaic
-        }.disabled(selectedClip?.isStillImage != false).accessibilityIdentifier("editor.video.autoMosaic")
+            prepare(); beginMosaicWorkspace()
+        }.disabled(selectedClip.map { $0.isStillImage || $0.end-$0.start<0.04 } ?? true).accessibilityIdentifier("editor.video.autoMosaic")
+    }
+
+    func beginMosaicWorkspace() {
+        guard !audioBusy,!importing,advancedTask==nil,selectedTrack==nil,
+              let clip=selectedClip,!clip.isStillImage,clip.end-clip.start>=0.04 else{return}
+        pausePlayback()
+        let time=min(clip.end-0.002,max(clip.start,clip.start+(playhead-clipStart(clip))*clip.speed))
+        mosaicWorkspace=MosaicWorkspaceDraft(revision:editorProject,clip:clip,
+            url:library.mediaURL(for:clip,projectID:project.id),time:time)
+    }
+
+    @inline(never)
+    func mosaicWorkspaceContent(_ draft:MosaicWorkspaceDraft)->AnyView {
+        AnyView(MosaicWorkspace(draft:draft,onCancel:{mosaicWorkspace=nil},onApply:{set in
+            guard editorProject==draft.revision,
+                  let index=project.clips.firstIndex(where:{$0.id==draft.clip.id && $0==draft.clip}) else{return false}
+            var next=project
+            next.clips[index].subjectMosaic=set?.analysis(file:draft.clip.fileName)
+            if next != project {
+                guard commitEditorChange(next) else{return false}
+                showEditorSnackbar(AppString.p1ReviewMosaic.rawValue,icon:"eye")
+            }
+            mosaicWorkspace=nil;refreshPreview()
+            return true
+        },onReview:{advanceTutorialGesture(.mosaicReview,changed:true)}).id(draft.id))
     }
 
     func p1StabilizationAction(prepare: @escaping () -> Void) -> some View {
@@ -2105,7 +2130,6 @@ extension EditorView {
             onConfirm: { blur, opticalFlow, fps, ratio, all, sync in
                 closeP1Options {
                     switch option {
-                    case .mosaic: analyzeP1(.mosaic(blur: blur, seed: nil))
                     case .stabilization: analyzeP1(.stabilize)
                     case .interpolation: applyFrameBlend(fps: fps, opticalFlow: opticalFlow)
                     case .reframe: startAutoReframe(ratio, all: all)
@@ -2114,12 +2138,6 @@ extension EditorView {
                 }
             }) {
                 switch option {
-                case .mosaic:
-                    mainClipAction(.p1PickTarget, icon: "scope") { closeP1Options { subjectTargetReframe = false; subjectTargetKeyframe = false; mosaicTargetClip = selectedClip } }
-                    if let clip = selectedClip, clip.subjectMosaic != nil {
-                        mainClipAction(.p1MosaicSettings, icon: "slider.horizontal.3") { closeP1Options { mosaicReviewClip = clip } }
-                        mainClipAction(.reset, icon: "arrow.counterclockwise") { closeP1Options { editClip(clip) { $0.subjectMosaic = nil } } }
-                    }
                 case .stabilization:
                     if let clip = selectedClip, clip.stabilization != nil {
                         mainClipAction(.p1StabilizationSettings, icon: "slider.horizontal.3") { closeP1Options { stabilizationSettingsClip = clip } }
@@ -2188,11 +2206,10 @@ extension EditorView {
     }
 
     enum P1AnalysisAction {
-        case mosaic(blur: Bool, seed: CGRect?), reframe(ratio: String, all: Bool), stabilize
+        case reframe(ratio: String, all: Bool), stabilize
         case manualSubject(blur: Bool, boxes: [CGRect], start: Double, reframe: Bool)
         var title: AppString {
             switch self {
-            case .mosaic: return .p1AutoMosaic
             case .reframe: return .p1AutoReframe
             case .stabilize: return .p1Stabilization
             case .manualSubject(_, _, _, let reframe): return reframe ? .p1AutoReframe : .p1AutoMosaic
@@ -2233,16 +2250,6 @@ extension EditorView {
                         }
                     }
                     switch action {
-                    case .mosaic(let blur, let seed):
-                        var result = try await AdvancedSubjectAnalyzer.shared.subjects(
-                            url: url, clip: original, facesOnly: true, blur: blur, seed: seed, progress: progress,
-                            detail: { status in
-                                await MainActor.run { advancedFaceProgress = status }
-                            })
-                        if let previous = original.subjectMosaic, previous.sourceFile == result.sourceFile {
-                            result.strength = previous.strength; result.padding = previous.padding
-                        }
-                        next.clips[index].subjectMosaic = result
                     case .reframe(let ratio, _):
                         next.clips[index].subjectReframe = try await AdvancedSubjectAnalyzer.shared.subjects(
                             url: url, clip: original, facesOnly: false, blur: false, progress: progress)
@@ -2280,7 +2287,7 @@ extension EditorView {
                 if advancedFaceProgress != nil { advancedProgress = 1 }
                 refreshPreview()
                 switch action {
-                case .mosaic, .manualSubject(_, _, _, false):
+                case .manualSubject(_, _, _, false):
                     showEditorSnackbar(AppString.p1ReviewMosaic.rawValue, icon: "eye")
                 default: break
                 }
@@ -2605,70 +2612,6 @@ struct MosaicTargetPanel: View {
     }
 }
 
-// 추적 실패 구간은 안전한 전체 모자이크로 렌더한다. 사용자가 실제 시간 범위를 검토할 수 있다.
-struct MosaicReviewPanel: View {
-    let analysis: SubjectMotionAnalysis
-    let range: ClosedRange<Double>
-    let gaps: [ClosedRange<Double>]
-    let onApply: (SubjectMotionAnalysis) -> Void
-    let onCancel: () -> Void
-    let onInspect: (Double) -> Void
-    @State private var reviewTime: Double
-    @State private var strength: Double
-    @State private var padding: Double
-
-    init(analysis: SubjectMotionAnalysis, range: ClosedRange<Double>,
-         onApply: @escaping (SubjectMotionAnalysis) -> Void, onCancel: @escaping () -> Void,
-         onInspect: @escaping (Double) -> Void) {
-        self.analysis = analysis; self.range = range
-        self.gaps = analysis.reviewGaps(in: range)
-        self.onApply = onApply; self.onCancel = onCancel; self.onInspect=onInspect
-        _reviewTime=State(initialValue:range.lowerBound)
-        _strength = State(initialValue: min(1, max(0.3, analysis.strength)))
-        _padding = State(initialValue: min(1, max(0.2, analysis.padding)))
-    }
-
-    var body: some View {
-        P1DetailWorkspace(title: AppString.p1MosaicSettings.rawValue, onCancel: onCancel, onApply: {
-            var result = analysis
-            result.strength = strength; result.padding = padding
-            onApply(result)
-        }) {
-            EditorResetRow { strength = 0.9; padding = 0.35 }
-            EditorLayerValueSlider(title: AppString.p1MosaicStrength.rawValue, value: strength, range: 0.3...1,
-                step: 0.01, format: "%.0f%%", multiplier: 100, resetValue: 0.9) { strength = $0 }
-            EditorLayerValueSlider(title: AppString.p1MosaicPadding.rawValue, value: padding, range: 0.2...1,
-                step: 0.01, format: "%.0f%%", multiplier: 100, resetValue: 0.35) { padding = $0 }
-                Section(AppString.p1ReviewGaps.localized) {
-                    Text(AppString.p1ReviewMosaic.localized).font(.footnote)
-                    Canvas { context,size in
-                        let length=max(0.001,range.upperBound-range.lowerBound)
-                        for gap in gaps {
-                            let x=(gap.lowerBound-range.lowerBound)/length*size.width
-                            let width=max(2,(gap.upperBound-gap.lowerBound)/length*size.width)
-                            context.fill(Path(CGRect(x:x,y:0,width:width,height:size.height)),with:.color(.red.opacity(0.7)))
-                        }
-                        let cursor=(reviewTime-range.lowerBound)/length*size.width
-                        context.fill(Path(CGRect(x:cursor,y:0,width:2,height:size.height)),with:.color(AppTheme.accent))
-                    }.frame(height:18).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:4))
-                    EditorLayerValueSlider(title: AppString.startTimeS.rawValue, value: reviewTime - range.lowerBound,
-                        range: 0...max(0.001, range.upperBound - range.lowerBound), step: 0.001, format: "%.3f", resetValue: 0) {
-                        reviewTime = min(range.upperBound, range.lowerBound + $0)
-                    }
-                    Button(AppString.p1InspectFrame.localized) { onInspect(reviewTime) }
-                    Text(AppString.p1InspectFrameHint.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    if gaps.isEmpty { Text(AppString.p1NoGaps.localized) }
-                    ForEach(Array(gaps.enumerated()), id: \.offset) { _, gap in
-                        Button { reviewTime=gap.lowerBound; onInspect(reviewTime) } label: {
-                            Text(verbatim: [(gap.lowerBound - range.lowerBound).timeLabel, (gap.upperBound - range.lowerBound).timeLabel].joined(separator: " – ")) // l10n-ignore: numeric time range separator
-                                .monospacedDigit()
-                        }
-                    }
-                }
-        }
-    }
-}
-
 // Synchronized source-angle monitor. It does not replace the composed editor audio mix.
 struct MulticamPreviewPanel: View {
     let clip: EditClip
@@ -2847,11 +2790,10 @@ struct StabilizationSettingsPanel: View {
 }
 
 enum P1EditorOption: String, Identifiable {
-    case mosaic, stabilization, interpolation, reframe, camera
+    case stabilization, interpolation, reframe, camera
     var id: String { rawValue }
     var title: AppString {
         switch self {
-        case .mosaic: return .p1AutoMosaic
         case .stabilization: return .p1Stabilization
         case .interpolation: return .p1FrameInterpolation
         case .reframe: return .p1AutoReframe
@@ -2888,12 +2830,8 @@ struct P1EditorOptionsPanel<Actions: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     switch option {
-                    case .mosaic:
-                        Picker(AppString.p1AutoMosaic.localized, selection: $blur) {
-                            Text(AppString.p1MosaicPixels.localized).tag(false)
-                            Text(AppString.p1MosaicBlur.localized).tag(true)
-                        }.pickerStyle(.segmented)
                     case .interpolation:
+                        Text(AppString.frameInterpolationHint.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
                         Picker(AppString.p1FrameInterpolation.localized, selection: $opticalFlow) {
                             Text(AppString.p1FrameBlend.localized).tag(false)
                             Text(AppString.p1OpticalFlow.localized).tag(true)

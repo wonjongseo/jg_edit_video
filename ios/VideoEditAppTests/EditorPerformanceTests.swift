@@ -1799,6 +1799,29 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertFalse(applied)
     }
 
+    @MainActor
+    func testMosaicWorkspaceRuntimeMount() async throws {
+        let url=try XCTUnwrap(Bundle.main.url(forResource:"EffectSample",withExtension:"mp4"))
+        let duration=try await AVURLAsset(url:url).load(.duration).seconds
+        let clip=EditClip(fileName:"sample.mp4",sourceDuration:duration,end:duration)
+        let project=EditProject(name:"Mosaic QA",clips:[clip])
+        let draft=MosaicWorkspaceDraft(revision:EditorProjectState(project:project),clip:clip,url:url,time:0)
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let previous=scene.windows.first(where:{$0.isKeyWindow})
+        let window=UIWindow(windowScene:scene)
+        let host=UIHostingController(rootView:AnyView(Color.clear))
+        window.rootViewController=host;window.makeKeyAndVisible()
+        defer{window.isHidden=true;window.rootViewController=nil;previous?.makeKeyAndVisible()}
+        var appeared=false,applied=false
+        host.rootView=AnyView(MosaicWorkspace(draft:draft,onCancel:{},onApply:{_ in applied=true;return true},onReview:{})
+            .onAppear{appeared=true})
+        for _ in 0..<20{host.view.setNeedsLayout();host.view.layoutIfNeeded();try await Task.sleep(for:.milliseconds(100))}
+        XCTAssertTrue(appeared);XCTAssertFalse(applied)
+        host.rootView=AnyView(Color.clear);host.view.layoutIfNeeded()
+        try await Task.sleep(for:.milliseconds(100))
+        XCTAssertFalse(applied)
+    }
+
     func testMainClipTimeIndexMatchesLongTimelineAndRepeatedSourceCorrection() {
         let clips = (0..<10_000).map { index in
             EditClip(fileName: "file-\(index / 2).mp4", sourceDuration: 2, end: 2)

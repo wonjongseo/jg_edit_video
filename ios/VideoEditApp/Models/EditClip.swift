@@ -226,6 +226,8 @@ struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
     var blur: Bool
     // 수동 구도는 원본시간의 전체 키프레임 경로이며 자동 추적은 삭제하지 않는다.
     var centerKeys: [MotionPoint]? = nil
+    // 개별 대상의 스타일·원본 시간 및 독립 추적. 구형 저장은 nil.
+    var mosaicTracks: MosaicTrackSet? = nil
 
     // Binary search avoids scanning a long analysis on each playback/export frame.
     func neighbors(at time: Double) -> (SubjectMotionSample, SubjectMotionSample)? {
@@ -242,6 +244,10 @@ struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
     // Fail closed outside the analyzed range, on a lost detection, or a gap.
     // Cover both bounding boxes around the frame rather than assuming identity or order.
     func privacyBoxes(at time: Double) -> [CGRect]? {
+        if let mosaicTracks {
+            let coverage = mosaicTracks.coverage(at:time)
+            return coverage.uncertain ? nil : coverage.regions.map(\.box)
+        }
         guard let (a, b) = neighbors(at: time) else { return nil }
         return Self.privacyBoxes(between: a, and: b)
     }
@@ -276,6 +282,10 @@ struct SubjectMotionAnalysis: Codable, Equatable, Sendable {
 
     func reviewGaps(in range: ClosedRange<Double>) -> [ClosedRange<Double>] {
         guard range.lowerBound.isFinite, range.upperBound.isFinite else { return [] }
+        if let mosaicTracks { return mosaicTracks.gaps.compactMap { span in
+            let a = max(range.lowerBound,span.start), b = min(range.upperBound,span.end)
+            return a <= b ? a...b : nil
+        } }
         var gaps: [ClosedRange<Double>] = []
         func append(_ lower: Double, _ upper: Double) {
             let a = max(range.lowerBound, lower), b = min(range.upperBound, upper)

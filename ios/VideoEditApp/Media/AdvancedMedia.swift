@@ -354,16 +354,16 @@ enum FaceMosaicSampling {
 }
 
 // 워커의 동기 AVAssetReader/Vision 호출이 정체되어도 UI/actor의 감시 루프는 독립적으로 실행된다.
-private final class FaceMosaicChunkJob: @unchecked Sendable {
+final class MosaicChunkJob<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var reader: AVAssetReader?
     private var cancelled = false
-    private var result: Result<[SubjectMotionSample], Error>?
+    private var result: Result<Value, Error>?
     private var lastActivity = ProcessInfo.processInfo.systemUptime
     private var position: Double
     init(start: Double) { position = start }
 
-    func snapshot() -> (Result<[SubjectMotionSample], Error>?, Double, Double) {
+    func snapshot() -> (Result<Value, Error>?, Double, Double) {
         lock.lock(); defer { lock.unlock() }
         return (result, lastActivity, position)
     }
@@ -378,11 +378,10 @@ private final class FaceMosaicChunkJob: @unchecked Sendable {
     }
     func heartbeat(_ time: Double) {
         lock.lock(); defer { lock.unlock() }
-        if time > position+0.000001 {
-            position = time; lastActivity = ProcessInfo.processInfo.systemUptime
-        }
+        if time > position+0.000001 { position = time }
+        lastActivity = ProcessInfo.processInfo.systemUptime
     }
-    func finish(_ value: Result<[SubjectMotionSample], Error>) {
+    func finish(_ value: Result<Value, Error>) {
         lock.lock(); defer { lock.unlock() }
         result = value; reader = nil
     }
@@ -399,6 +398,8 @@ private final class FaceMosaicChunkJob: @unchecked Sendable {
         }
     }
 }
+
+private typealias FaceMosaicChunkJob = MosaicChunkJob<[SubjectMotionSample]>
 
 struct FaceMosaicCheckpoint: Codable {
     let start: Double

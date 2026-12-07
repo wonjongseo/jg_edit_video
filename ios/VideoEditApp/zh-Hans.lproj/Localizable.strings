@@ -2975,9 +2975,9 @@
 "editor.p1.edit_members" = "编辑内部片段";
 "editor.p1.ungroup" = "解除合并";
 "editor.p1.advanced_tools" = "高级编辑工具";
-"editor.p1.auto_mosaic" = "自动人脸马赛克";
-"editor.p1.mosaic_pixels" = "像素马赛克";
-"editor.p1.mosaic_blur" = "人脸模糊";
+"editor.p1.auto_mosaic" = "马赛克";
+"editor.p1.mosaic_pixels" = "像素";
+"editor.p1.mosaic_blur" = "模糊";
 "editor.p1.auto_reframe" = "自动重新构图";
 "editor.p1.stabilization" = "视频防抖";
 "editor.p1.no_subject" = "未找到可分析的主体。";
@@ -3073,7 +3073,7 @@
 
 "editor.p1.inspect_frame" = "在预览中检查帧";
 
-"editor.p1.inspect_frame_hint" = "打开已保存的马赛克预览，放弃未应用的设置。";
+"editor.p1.inspect_frame_hint" = "在马赛克中检查原始和处理后画面，必要时校正目标或不确定区间。";
 
 "editor.p1.mosaic_stalled" = "人脸分析无响应，已停止。再次运行即可从已保存的区段继续。";
 "editor.p1.mosaic_resume" = "正在检查已保存的分析区段";
@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "选择合并片段，打开更多 > 取消组合。";
 
-"ui.tutorial_guide_mosaic" = "添加含人脸的视频到练习项目。在编辑 > 更多 > 自动人脸马赛克中分析并检查结果。";
+"ui.tutorial_guide_mosaic" = "添加含人脸的视频。编辑 > 更多 > 马赛克，自动检测人脸或手动选择，分析并应用。";
 
 "ui.tutorial_guide_reframe" = "选择含主体的视频，在画布 > 自动重构画面中选择比例并应用分析结果。";
 
@@ -3173,3 +3173,33 @@
 "editor.compound_ux.compound_audio_detach_hint" = "将当前合并音频混音分离为一个文件。之后可独立于视频编辑变声、降噪、淡入淡出等。保留原始文件。";
 
 "editor.compound_ux.compound_audio_reconnect_hint" = "从项目移除分离音频并恢复每个视频原先关联的音频。分离音频上的编辑将被移除。";
+
+// QA-64: Mosaic workspace
+"editor.mosaic.manual" = "手动选择";
+"editor.mosaic.auto_detect" = "自动检测人脸";
+"editor.mosaic.manual_hint" = "拖动框选要遮挡的目标。轻点已有区域选择，拖动内部移动，拖动角调整大小。";
+"editor.mosaic.auto_hint" = "自动检测视频中的人脸。可能漏检小脸或被遮挡的人脸，请务必检查结果。";
+"editor.mosaic.analyze" = "分析跟踪";
+"editor.mosaic.pending" = "修改的目标需要跟踪分析。指定区域后进行分析。";
+"editor.mosaic.targets" = "%lld 个目标";
+"editor.mosaic.target" = "目标 %lld";
+"editor.mosaic.correct" = "在当前帧校正";
+"editor.mosaic.correction_hint" = "在当前帧重新拖动框选所选目标。";
+"editor.mosaic.range_start" = "应用开始（秒）";
+"editor.mosaic.range_end" = "应用结束（秒）";
+"editor.mosaic.all_targets" = "全部目标";
+"editor.mosaic.selected_target" = "所选目标";
+"editor.mosaic.all_style_hint" = "更改全局设置会统一各目标的单独设置。";
+"editor.mosaic.selected_style_hint" = "设置仅应用于所选目标。";
+"editor.mosaic.shape" = "形状";
+"editor.mosaic.rectangle" = "矩形";
+"editor.mosaic.ellipse" = "椭圆";
+"editor.mosaic.show_original" = "显示原始视频";
+"editor.mosaic.protected" = "跟踪不确定：全画面保护中";
+"editor.mosaic.reset_hint" = "清除所有目标和设置。应用前不会更改项目。";
+"editor.mosaic.auto_replace" = "用自动检测结果替换草稿目标。分析成功前保留现有目标。";
+"editor.mosaic.reviewed" = "标记自动检测失败区间已检查";
+"editor.mosaic.reviewed_hint" = "仅在与原始视频比较并检查整个区间，确认无需遮挡或目标均已遮挡后解除全画面保护。未检查的人脸可能暴露。";
+"editor.mosaic.target_limit" = "最多手动指定 8 个目标。视频末尾请选择更早的帧。";
+"editor.mosaic.review_play" = "逐帧预览（静音）";
+"editor.mosaic.interpolation_hint" = "生成中间帧使运动更平滑。快速运动可能产生失真。";

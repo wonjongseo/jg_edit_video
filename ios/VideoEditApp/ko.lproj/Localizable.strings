@@ -2975,9 +2975,9 @@
 "editor.p1.edit_members" = "내부 클립 편집";
 "editor.p1.ungroup" = "병합 해제";
 "editor.p1.advanced_tools" = "고급 편집 도구";
-"editor.p1.auto_mosaic" = "얼굴 자동 모자이크";
-"editor.p1.mosaic_pixels" = "픽셀 모자이크";
-"editor.p1.mosaic_blur" = "얼굴 블러";
+"editor.p1.auto_mosaic" = "모자이크";
+"editor.p1.mosaic_pixels" = "픽셀";
+"editor.p1.mosaic_blur" = "흐림";
 "editor.p1.auto_reframe" = "자동 영상 비율 변환";
 "editor.p1.stabilization" = "손떨림 보정";
 "editor.p1.no_subject" = "분석 가능한 피사체를 발견하지 못했습니다.";
@@ -3073,7 +3073,7 @@
 
 "editor.p1.inspect_frame" = "미리보기에서 프레임 확인";
 
-"editor.p1.inspect_frame_hint" = "저장된 모자이크 미리보기를 엽니다. 적용하지 않은 설정은 폐기됩니다.";
+"editor.p1.inspect_frame_hint" = "모자이크 화면에서 원본과 처리 프레임을 검토하고 필요한 대상이나 실패 구간을 보정하세요.";
 
 "editor.p1.mosaic_stalled" = "얼굴 분석이 응답하지 않아 중단했습니다. 다시 실행하면 저장된 구간부터 이어서 분석합니다.";
 "editor.p1.mosaic_resume" = "저장된 분석 구간 확인 중";
@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "병합 클립을 선택하고 더보기 > 병합 해제를 실행하세요.";
 
-"ui.tutorial_guide_mosaic" = "얼굴이 있는 영상을 실습에 추가하세요. 편집 > 더보기 > 얼굴 자동 모자이크에서 분석을 실행하고 결과를 검토하세요.";
+"ui.tutorial_guide_mosaic" = "얼굴이 있는 영상을 추가하세요. 편집 > 더보기 > 모자이크에서 얼굴 자동 감지 또는 직접 지정 후 분석하고 확인하세요.";
 
 "ui.tutorial_guide_reframe" = "피사체가 있는 영상을 선택하고 캔버스 > 자동 영상 비율 변환에서 비율을 선택해 분석 결과를 적용하세요.";
 
@@ -3173,3 +3173,33 @@
 "editor.compound_ux.compound_audio_detach_hint" = "병합 오디오의 현재 믹스를 한 파일로 분리합니다. 이후 영상과 독립적으로 음성 변조·소음 제거·페이드 등을 편집할 수 있습니다. 원본은 유지됩니다.";
 
 "editor.compound_ux.compound_audio_reconnect_hint" = "분리한 오디오를 프로젝트에서 제거하고 각 영상의 기존 연결 오디오를 복원합니다. 분리한 오디오에 적용한 편집은 해제됩니다.";
+
+// QA-64: Mosaic workspace
+"editor.mosaic.manual" = "직접 지정";
+"editor.mosaic.auto_detect" = "얼굴 자동 감지";
+"editor.mosaic.manual_hint" = "가릴 대상의 영역을 드래그하세요. 기존 영역을 탭하면 선택하고, 안쪽을 드래그하면 이동하며, 모서리로 크기를 조절할 수 있습니다.";
+"editor.mosaic.auto_hint" = "영상의 얼굴을 자동 감지합니다. 작은 얼굴·가려진 얼굴을 놓칠 수 있으므로 결과를 반드시 확인하세요.";
+"editor.mosaic.analyze" = "추적 분석";
+"editor.mosaic.pending" = "변경된 대상의 추적 분석이 필요합니다. 영역을 지정한 후 분석하세요.";
+"editor.mosaic.targets" = "피사체 %lld개";
+"editor.mosaic.target" = "피사체 %lld";
+"editor.mosaic.correct" = "현재 위치 보정";
+"editor.mosaic.correction_hint" = "현재 프레임에서 선택한 피사체를 다시 드래그해 지정하세요.";
+"editor.mosaic.range_start" = "적용 시작 (초)";
+"editor.mosaic.range_end" = "적용 종료 (초)";
+"editor.mosaic.all_targets" = "전체";
+"editor.mosaic.selected_target" = "선택 대상";
+"editor.mosaic.all_style_hint" = "전체 설정을 변경하면 개별 설정도 같은 값으로 통일됩니다.";
+"editor.mosaic.selected_style_hint" = "선택한 피사체에만 설정이 적용됩니다.";
+"editor.mosaic.shape" = "모양";
+"editor.mosaic.rectangle" = "사각형";
+"editor.mosaic.ellipse" = "타원형";
+"editor.mosaic.show_original" = "원본 보기";
+"editor.mosaic.protected" = "추적 불확실: 전체 화면 보호 중";
+"editor.mosaic.reset_hint" = "모든 대상과 모자이크 설정을 초기화합니다. 확인 전 프로젝트는 변경되지 않습니다.";
+"editor.mosaic.auto_replace" = "자동 분석 결과로 현재 초안의 대상을 교체합니다. 분석 성공 전에는 기존 대상을 유지합니다.";
+"editor.mosaic.reviewed" = "자동 실패 구간 확인";
+"editor.mosaic.reviewed_hint" = "이 구간 전체를 원본과 비교해 확인했으며 숨길 대상이 없거나 지정한 영역으로 충분히 가렸을 때만 전체 화면 보호를 해제하세요. 확인하지 않은 얼굴이 노출될 수 있습니다.";
+"editor.mosaic.target_limit" = "직접 지정은 최대 8개입니다. 영상 끝에서는 앞쪽 프레임을 선택하세요.";
+"editor.mosaic.review_play" = "프레임 검토 재생 (무음)";
+"editor.mosaic.interpolation_hint" = "중간 프레임을 생성하여 움직임을 부드럽게 만듭니다. 빠른 움직임에서는 왜곡이 생길 수 있습니다.";

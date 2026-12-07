@@ -45,7 +45,7 @@ assert "TutorialGuideOverlay" in editor and "TutorialGestureDemonstration" in sw
 assert "transformAnchorPreference(key: TutorialTargetPreference.self" in theme
 assert "FillStyle(eoFill: true)" in swift and ".accessibilityHidden(true)" in swift
 assert "advanceTutorialGesture(.zoom" in timeline and "advanceTutorialGesture(.reorder" in persist
-assert "advanceTutorialGesture(.ungroup" in video and "advanceTutorialGesture(.mosaicReview" in editor
+assert "advanceTutorialGesture(.ungroup" in video and "advanceTutorialGesture(.mosaicReview" in video
 assert "case .mosaic: return [.mosaic, .mosaicReview]" in swift
 assert "case .ungroup: return false" in swift
 assert "tutorialHighlights(item.command)" in video and "tutorialHighlights(item.command)" in layers

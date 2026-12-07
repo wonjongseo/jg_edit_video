@@ -2975,9 +2975,9 @@
 "editor.p1.edit_members" = "Editar clips internos";
 "editor.p1.ungroup" = "Desagrupar";
 "editor.p1.advanced_tools" = "Edición avanzada";
-"editor.p1.auto_mosaic" = "Mosaico facial automático";
-"editor.p1.mosaic_pixels" = "Mosaico de píxeles";
-"editor.p1.mosaic_blur" = "Desenfoque facial";
+"editor.p1.auto_mosaic" = "Mosaico";
+"editor.p1.mosaic_pixels" = "Pixelado";
+"editor.p1.mosaic_blur" = "Desenfoque";
 "editor.p1.auto_reframe" = "Reencuadre automático";
 "editor.p1.stabilization" = "Estabilización de vídeo";
 "editor.p1.no_subject" = "No se encontró un sujeto analizable.";
@@ -3073,7 +3073,7 @@
 
 "editor.p1.inspect_frame" = "Revisar fotograma en vista previa";
 
-"editor.p1.inspect_frame_hint" = "Abre la vista previa guardada; descarta ajustes sin aplicar.";
+"editor.p1.inspect_frame_hint" = "Revisa el original y los fotogramas procesados en Mosaico y corrige los sujetos o intervalos necesarios.";
 
 "editor.p1.mosaic_stalled" = "El análisis facial dejó de responder. Vuelve a ejecutarlo para continuar desde los tramos guardados.";
 "editor.p1.mosaic_resume" = "Comprobando tramos de análisis guardados";
@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "Selecciona el clip unido y elige Más > Desagrupar.";
 
-"ui.tutorial_guide_mosaic" = "Añade un vídeo con caras. En Editar > Más > mosaico automático de rostros, analiza y revisa el resultado.";
+"ui.tutorial_guide_mosaic" = "Añade un vídeo con rostros. En Editar > Más > Mosaico, detecta o selecciona, analiza y aplica.";
 
 "ui.tutorial_guide_reframe" = "Selecciona un vídeo con sujeto, abre Lienzo > reencuadre automático, elige una relación y aplica el análisis.";
 
@@ -3173,3 +3173,33 @@
 "editor.compound_ux.compound_audio_detach_hint" = "Separa la mezcla actual en un archivo. Podrás editar el tono, el ruido y los fundidos independientemente del vídeo. Se conservan los originales.";
 
 "editor.compound_ux.compound_audio_reconnect_hint" = "Elimina el audio separado del proyecto y restaura el audio vinculado de cada vídeo. Se descartan las ediciones del audio separado.";
+
+// QA-64: Mosaic workspace
+"editor.mosaic.manual" = "Selección manual";
+"editor.mosaic.auto_detect" = "Detectar rostros";
+"editor.mosaic.manual_hint" = "Arrastra sobre el objeto a ocultar. Toca una región para seleccionarla, arrastra dentro para moverla y desde una esquina para cambiar su tamaño.";
+"editor.mosaic.auto_hint" = "Detecta rostros en el vídeo. Puede omitir rostros pequeños u ocultos; revisa el resultado.";
+"editor.mosaic.analyze" = "Analizar seguimiento";
+"editor.mosaic.pending" = "Los objetos modificados requieren análisis. Define una región y analiza.";
+"editor.mosaic.targets" = "%lld sujetos";
+"editor.mosaic.target" = "Sujeto %lld";
+"editor.mosaic.correct" = "Corregir en fotograma actual";
+"editor.mosaic.correction_hint" = "Vuelve a delimitar el sujeto seleccionado en el fotograma actual.";
+"editor.mosaic.range_start" = "Inicio (s)";
+"editor.mosaic.range_end" = "Fin (s)";
+"editor.mosaic.all_targets" = "Todos";
+"editor.mosaic.selected_target" = "Seleccionado";
+"editor.mosaic.all_style_hint" = "Cambiar el estilo global sustituye los ajustes individuales.";
+"editor.mosaic.selected_style_hint" = "Los ajustes solo afectan al sujeto seleccionado.";
+"editor.mosaic.shape" = "Forma";
+"editor.mosaic.rectangle" = "Rectángulo";
+"editor.mosaic.ellipse" = "Elipse";
+"editor.mosaic.show_original" = "Ver original";
+"editor.mosaic.protected" = "Seguimiento incierto: protección de toda la imagen";
+"editor.mosaic.reset_hint" = "Borra todos los sujetos y ajustes. El proyecto no cambia hasta aplicar.";
+"editor.mosaic.auto_replace" = "Sustituye los sujetos del borrador con resultados automáticos. Se conservan hasta que el análisis termine correctamente.";
+"editor.mosaic.reviewed" = "Marcar intervalo automático revisado";
+"editor.mosaic.reviewed_hint" = "Retira la protección global solo tras revisar todo el intervalo con el original y confirmar que no hay sujetos sin cubrir. Podrían quedar rostros expuestos.";
+"editor.mosaic.target_limit" = "Hasta 8 sujetos manuales. Cerca del final, elige un fotograma anterior.";
+"editor.mosaic.review_play" = "Revisar fotogramas (sin sonido)";
+"editor.mosaic.interpolation_hint" = "Genera fotogramas intermedios para suavizar el movimiento. Los movimientos rápidos pueden causar artefactos.";

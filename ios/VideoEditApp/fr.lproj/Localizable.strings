@@ -2975,9 +2975,9 @@
 "editor.p1.edit_members" = "Modifier les clips internes";
 "editor.p1.ungroup" = "Dissocier";
 "editor.p1.advanced_tools" = "Montage avancé";
-"editor.p1.auto_mosaic" = "Mosaïque automatique des visages";
-"editor.p1.mosaic_pixels" = "Mosaïque de pixels";
-"editor.p1.mosaic_blur" = "Flou du visage";
+"editor.p1.auto_mosaic" = "Mosaïque";
+"editor.p1.mosaic_pixels" = "Pixelliser";
+"editor.p1.mosaic_blur" = "Flou";
 "editor.p1.auto_reframe" = "Recadrage automatique";
 "editor.p1.stabilization" = "Stabilisation vidéo";
 "editor.p1.no_subject" = "Aucun sujet analysable trouvé.";
@@ -3073,7 +3073,7 @@
 
 "editor.p1.inspect_frame" = "Vérifier l’image dans l’aperçu";
 
-"editor.p1.inspect_frame_hint" = "Ouvre la mosaïque enregistrée ; les réglages non appliqués sont abandonnés.";
+"editor.p1.inspect_frame_hint" = "Vérifiez les images originales et traitées dans Mosaïque et corrigez les sujets ou intervalles nécessaires.";
 
 "editor.p1.mosaic_stalled" = "L’analyse des visages ne répond plus. Relancez-la pour reprendre à partir des sections enregistrées.";
 "editor.p1.mosaic_resume" = "Vérification des sections analysées enregistrées";
@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "Sélectionnez le clip fusionné, puis Plus > Dissocier.";
 
-"ui.tutorial_guide_mosaic" = "Ajoutez une vidéo avec des visages. Dans Modifier > Plus > mosaïque automatique des visages, lancez l’analyse et vérifiez le résultat.";
+"ui.tutorial_guide_mosaic" = "Ajoutez une vidéo avec des visages. Dans Modifier > Plus > Mosaïque, détectez ou sélectionnez, analysez et validez.";
 
 "ui.tutorial_guide_reframe" = "Sélectionnez une vidéo avec un sujet, ouvrez Toile > recadrage automatique, choisissez un format et appliquez l’analyse.";
 
@@ -3173,3 +3173,33 @@
 "editor.compound_ux.compound_audio_detach_hint" = "Séparez le mix actuel en un fichier. Modifiez la hauteur, le bruit et les fondus indépendamment de la vidéo. Les originaux sont conservés.";
 
 "editor.compound_ux.compound_audio_reconnect_hint" = "Retirez l’audio séparé du projet et restaurez le son lié de chaque vidéo. Les modifications de l’audio séparé seront retirées.";
+
+// QA-64: Mosaic workspace
+"editor.mosaic.manual" = "Sélection manuelle";
+"editor.mosaic.auto_detect" = "Détection automatique des visages";
+"editor.mosaic.manual_hint" = "Délimitez le sujet à masquer. Touchez une zone pour la sélectionner, faites glisser son intérieur pour la déplacer ou un coin pour la redimensionner.";
+"editor.mosaic.auto_hint" = "Détecte les visages de la vidéo. Les petits visages ou les visages occultés peuvent être manqués ; vérifiez le résultat.";
+"editor.mosaic.analyze" = "Analyser le suivi";
+"editor.mosaic.pending" = "Les sujets modifiés nécessitent une analyse. Définissez une zone, puis analysez.";
+"editor.mosaic.targets" = "%lld sujets";
+"editor.mosaic.target" = "Sujet %lld";
+"editor.mosaic.correct" = "Corriger à cette image";
+"editor.mosaic.correction_hint" = "Délimitez à nouveau le sujet sélectionné dans cette image.";
+"editor.mosaic.range_start" = "Début (s)";
+"editor.mosaic.range_end" = "Fin (s)";
+"editor.mosaic.all_targets" = "Tous";
+"editor.mosaic.selected_target" = "Sujet sélectionné";
+"editor.mosaic.all_style_hint" = "Modifier le style global remplace aussi les styles individuels.";
+"editor.mosaic.selected_style_hint" = "Les réglages ne concernent que le sujet sélectionné.";
+"editor.mosaic.shape" = "Forme";
+"editor.mosaic.rectangle" = "Rectangle";
+"editor.mosaic.ellipse" = "Ellipse";
+"editor.mosaic.show_original" = "Afficher l’original";
+"editor.mosaic.protected" = "Suivi incertain : protection de toute l’image";
+"editor.mosaic.reset_hint" = "Efface tous les sujets et réglages. Le projet ne change qu’à la validation.";
+"editor.mosaic.auto_replace" = "Remplace les sujets du brouillon par les résultats automatiques. Les sujets actuels sont conservés jusqu’au succès.";
+"editor.mosaic.reviewed" = "Marquer la zone automatique vérifiée";
+"editor.mosaic.reviewed_hint" = "Retirez la protection globale seulement après vérification de tout l’intervalle avec l’original et confirmation que tous les sujets sont couverts ou absents. Des visages non vérifiés peuvent apparaître.";
+"editor.mosaic.target_limit" = "Jusqu’à 8 sujets manuels. Vers la fin, choisissez une image précédente.";
+"editor.mosaic.review_play" = "Vérifier les images (sans son)";
+"editor.mosaic.interpolation_hint" = "Génère des images intermédiaires pour fluidifier le mouvement. Des mouvements rapides peuvent créer des artefacts.";

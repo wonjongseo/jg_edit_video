@@ -238,7 +238,7 @@ struct EditorView: View {
     @State var subjectTargetReframe = false
     @State var subjectTargetKeyframe = false
     @State var reframeKeyListClip: EditClip?
-    @State var mosaicReviewClip: EditClip?
+    @State var mosaicWorkspace: MosaicWorkspaceDraft?
     @State var multicamPreviewClip: EditClip?
     @State var multicamCreation: MulticamCreationDraft?
     @State var stabilizationSettingsClip: EditClip?
@@ -1073,22 +1073,6 @@ struct EditorView: View {
                 editClip(clip) { $0.subjectReframe?.centerKeys = keys.isEmpty ? nil : keys }
             } onCancel: { reframeKeyListClip = nil }
         }
-        .sheet(item: $mosaicReviewClip) { clip in
-            if let analysis = clip.subjectMosaic {
-                MosaicReviewPanel(analysis: analysis, range: clip.start...clip.end) { edited in
-                    mosaicReviewClip = nil
-                    guard selectedClip == clip else { return }
-                    editClip(clip) { $0.subjectMosaic = edited }
-                } onCancel: { mosaicReviewClip = nil } onInspect: { time in
-                    mosaicReviewClip=nil
-                    guard selectedClip==clip else {return}
-                    pausePlayback()
-                    playhead=clipStart(clip)+max(0,min(clip.duration,(time-clip.start)/max(0.25,clip.speed)))
-                    refreshPreview()
-                    advanceTutorialGesture(.mosaicReview, changed: true)
-                }
-            }
-        }
         .sheet(item: $p1Options, onDismiss: {
             let action = p1PendingAction; p1PendingAction = nil; action?()
         }) { option in
@@ -1439,6 +1423,7 @@ struct EditorView: View {
     // GeometryReader의 실제 화면 구성도 각 렌더에서 별도 호출 프레임으로 평가합니다.
     @inline(never)
     private func editorScreenContent(size modeSize: CGSize) -> AnyView {
+        if let draft = mosaicWorkspace { return mosaicWorkspaceContent(draft) }
         if let draft = multicamCreation { return multicamCreationContent(draft) }
         return AnyView(AnyView(
             // 일반 편집만 전체 타임라인을 소유합니다. 전용 조절 화면은

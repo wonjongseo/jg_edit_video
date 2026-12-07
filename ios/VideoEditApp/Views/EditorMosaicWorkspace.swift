@@ -1,0 +1,630 @@
+import SwiftUI
+import AVFoundation
+import CoreImage
+import ImageIO
+
+struct MosaicWorkspaceDraft: Identifiable {
+    let id=UUID()
+    let revision:EditorProjectState
+    let clip:EditClip
+    let url:URL
+    let time:Double
+}
+
+private struct MosaicFrameKey:Equatable {
+    let time:Double
+    let version:Int
+    let original:Bool
+}
+
+private struct MosaicDisplayedFrame: @unchecked Sendable {
+    let image:CGImage
+    let requested:Double
+    let actual:Double
+    let size:CGSize
+    let transform:CGAffineTransform
+}
+
+// 같은 시간의 스타일 수정은 디코더를 다시 요청하지 않습니다.
+private actor MosaicFramePreview {
+    let url:URL
+    let context=CIContext(options:[.cacheIntermediates:false])
+    private var generator:AVAssetImageGenerator?
+    private var raw:CGImage?
+    private var lastRequested:Double?
+    private var actual=0.0
+    private var size=CGSize.zero
+    private var transform=CGAffineTransform.identity
+    init(url:URL){self.url=url}
+
+    func frame(time:Double,set:MosaicTrackSet,original:Bool) async throws -> MosaicDisplayedFrame {
+        if generator==nil {
+            let asset=AVURLAsset(url:url)
+            guard let track=try await asset.loadTracks(withMediaType:.video).first else{throw AdvancedMediaError.unavailable}
+            size=try await track.load(.naturalSize);transform=try await track.load(.preferredTransform)
+            let g=AVAssetImageGenerator(asset:asset);g.appliesPreferredTrackTransform=false
+            g.maximumSize=CGSize(width:960,height:960)
+            g.requestedTimeToleranceBefore = .zero;g.requestedTimeToleranceAfter = .zero
+            generator=g
+        }
+        guard let generator,let orientation=FaceMosaicSampling.orientation(transform) else{throw AdvancedMediaError.unavailable}
+        let frame:CGImage,pts:Double
+        if let raw,lastRequested==time {frame=raw;pts=actual}
+        else {
+            let result=try await generator.image(at:CMTime(seconds:time,preferredTimescale:60000))
+            try Task.checkCancellation()
+            frame=result.0;pts=result.1.seconds.isFinite ? result.1.seconds:time
+            raw=frame;lastRequested=time;actual=pts
+        }
+        try Task.checkCancellation()
+        let input=CIImage(cgImage:frame)
+        let rendered=original ? input:FrameRenderPipeline.renderMosaic(input,coverage:set.coverage(at:pts))
+        let output=rendered.oriented(orientation)
+        guard let image=context.createCGImage(output,from:output.extent.integral) else{throw AdvancedMediaError.unavailable}
+        return MosaicDisplayedFrame(image:image,requested:time,actual:pts,size:size,transform:transform)
+    }
+}
+
+private struct MosaicDraftSnapshot:Equatable {
+    var set:MosaicTrackSet
+    var dirty:Set<UUID>
+}
+
+struct MosaicWorkspace:View {
+    let draft:MosaicWorkspaceDraft
+    let onCancel:()->Void
+    let onApply:(MosaicTrackSet?)->Bool
+    let onReview:()->Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var state:MosaicDraftSnapshot
+    @State private var undo:[MosaicDraftSnapshot]=[]
+    @State private var redo:[MosaicDraftSnapshot]=[]
+    @State private var sliderStart:MosaicDraftSnapshot?
+    @State private var cachedGaps:[MosaicTimeSpan]
+    @State private var selected:UUID?
+    @State private var correcting:UUID?
+    @State private var time:Double
+    @State private var autoMode=false
+    @State private var original=true
+    @State private var allStyle=true
+    @State private var answer:MosaicDisplayedFrame?
+    @State private var previewError=false
+    @State private var version=0
+    @State private var playing=false
+    @State private var task:Task<Void,Never>?
+    @State private var progress:FaceMosaicAnalysisProgress?
+    @State private var generation=UUID()
+    @State private var error:String?
+    @State private var confirmReset=false
+    @State private var confirmAuto=false
+    @State private var gapToClear:MosaicTimeSpan?
+    @State private var loader:MosaicFramePreview
+
+    init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void) {
+        self.draft=draft;self.onCancel=onCancel;self.onApply=onApply;self.onReview=onReview
+        _loader=State(initialValue:MosaicFramePreview(url:draft.url))
+        let set=draft.clip.subjectMosaic.map { MosaicTrackSet.fromLegacy($0,range:draft.clip.start...draft.clip.end) } ?? MosaicTrackSet()
+        _state=State(initialValue:.init(set:set,dirty:[]))
+        _cachedGaps=State(initialValue:set.gaps)
+        _time=State(initialValue:min(draft.clip.end-0.002,max(draft.clip.start,draft.time)))
+        _original=State(initialValue:draft.clip.subjectMosaic==nil)
+        _selected=State(initialValue:set.tracks.first?.id)
+    }
+    private var selectedIndex:Int?{state.set.tracks.firstIndex{$0.id==selected}}
+    private var current:MosaicTrack?{selectedIndex.map{state.set.tracks[$0]}}
+    private var frameValid:Bool{answer?.requested==time}
+    private var actualTime:Double{min(draft.clip.end-0.002,max(draft.clip.start,(frameValid ? answer?.actual : nil) ?? time))}
+    private var busy:Bool{task != nil}
+    private var manualCount:Int{state.set.tracks.filter{!$0.automatic}.count}
+    private var canAnalyze:Bool {
+        let pending=state.set.tracks.filter{state.dirty.contains($0.id)}
+        return !pending.isEmpty && pending.allSatisfy{!$0.anchors.isEmpty && $0.end>$0.start}
+    }
+    private var previewSet:MosaicTrackSet {
+        var result=state.set
+        // 지정한 앵커 프레임은 분석 전에도 실제 설정으로 미리 볼 수 있습니다.
+        for i in result.tracks.indices where state.dirty.contains(result.tracks[i].id) {
+            let track=result.tracks[i]
+            if let box=track.anchors.first(where:{abs($0.time-actualTime)<0.07})?.box {
+                result.tracks[i].samples=[.init(time:actualTime,box:box)]
+            }
+        }
+        return result
+    }
+
+    var body:some View {
+        VStack(spacing:0) {
+            header()
+            GeometryReader{geo in
+                ScrollView {
+                    if geo.size.width>=720 && geo.size.width>geo.size.height {
+                        HStack(alignment:.top,spacing:16){preview(height:max(200,geo.size.height-150));controls()}
+                            .padding(12)
+                    } else {
+                        VStack(spacing:12){preview(height:min(360,max(200,geo.size.height*0.45)));controls()}.padding(12)
+                    }
+                }
+            }
+        }
+        .background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
+        .accessibilityIdentifier("editor.mosaic.workspace")
+        .task(id:MosaicFrameKey(time:time,version:version,original:original)){await loadFrame()}
+        .task(id:playing){await reviewPlayback()}
+        .onDisappear{cancelAnalysis();playing=false}
+        .onChange(of:scenePhase){_,phase in if phase != .active{playing=false;cancelAnalysis()}}
+        .alert(AppString.reset.localized,isPresented:$confirmReset){
+            Button(AppString.cancel.localized,role:.cancel){}
+            Button(AppString.reset.localized,role:.destructive){modify{ $0.set=MosaicTrackSet();$0.dirty=[] };selected=nil}
+        } message:{Text(AppString.mosaicResetHint.localized)}
+        .alert(AppString.mosaicAutoDetect.localized,isPresented:$confirmAuto){
+            Button(AppString.cancel.localized,role:.cancel){}
+            Button(AppString.mosaicAnalyze.localized){analyze(automatic:true)}
+        } message:{Text(AppString.mosaicAutoReplace.localized)}
+        .alert(AppString.mosaicReviewed.localized,isPresented:Binding(get:{gapToClear != nil},set:{if !$0{gapToClear=nil}}),presenting:gapToClear){gap in
+            Button(AppString.cancel.localized,role:.cancel){}
+            Button(AppString.mosaicReviewed.localized,role:.destructive){
+                guard frameValid,original,gap.contains(actualTime) else {gapToClear=nil;return}
+                modify{$0.set.automaticGaps.removeAll{$0==gap}}
+                gapToClear=nil;onReview()
+            }
+        } message:{_ in Text(AppString.mosaicReviewedHint.localized)}
+    }
+
+    @inline(never) private func header()->some View {
+        EditorWorkspaceHeader(title:AppString.p1AutoMosaic.rawValue){
+            EditorHeaderActionButton(.cancel,label:AppString.cancel.rawValue){playing=false;cancelAnalysis();onCancel()}
+        } trailing:{
+            EditorHeaderActionButton(.confirm,label:AppString.apply.rawValue){
+                playing=false
+                let clear=state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty
+                if !onApply(clear ? nil:state.set){error=AppString.projectChangedDuringAnalysisAnalyzeAgain.localized}
+            }.disabled(busy || !state.dirty.isEmpty)
+        }
+    }
+
+    @inline(never) private func preview(height:CGFloat)->AnyView {
+        AnyView(VStack(spacing:8){
+            Picker(AppString.p1AutoMosaic.localized,selection:$autoMode){
+                Text(AppString.mosaicManual.localized).tag(false)
+                Text(AppString.mosaicAutoDetect.localized).tag(true)
+            }.pickerStyle(.segmented).disabled(busy)
+            Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized)
+                .font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            if let answer {
+                MosaicSelectionSurface(frame:answer,tracks:state.set.tracks,selected:selected,correcting:correcting,
+                    time:actualTime,enabled:frameValid && !busy && !playing,showMarkers:!playing,
+                    onSelect:{selected=$0;correcting=nil},onPlace:{id,box in place(id:id,display:box)})
+                    .frame(height:height)
+                    .background(Color.black)
+            } else if previewError {
+                Text(AppString.cannotReadOriginalVideoTrack.localized).frame(maxWidth:.infinity,minHeight:height)
+            } else {ProgressView().frame(maxWidth:.infinity,minHeight:height)}
+            HStack{
+                Text(verbatim:(time-draft.clip.start).timeLabel).monospacedDigit()
+                Spacer()
+                Button{playing.toggle();if playing{original=false;correcting=nil;onReview()}}label:{
+                    Image(systemName:playing ? "pause.fill":"play.fill").frame(width:44,height:44)
+                }.disabled(busy || answer==nil).accessibilityLabel(AppString.mosaicReviewPlay.localized)
+                Spacer()
+                Text(verbatim:(draft.clip.end-draft.clip.start).timeLabel).monospacedDigit()
+            }
+            Slider(value:Binding(get:{time},set:{playing=false;time=$0;correcting=nil}),
+                   in:draft.clip.start...max(draft.clip.start+0.001,draft.clip.end-0.002)).disabled(busy)
+            Toggle(AppString.mosaicShowOriginal.localized,isOn:$original).disabled(busy)
+            if !original && previewSet.coverage(at:actualTime).uncertain {
+                Text(AppString.mosaicProtected.localized).font(.caption).foregroundStyle(.orange)
+            }
+        })
+    }
+
+    @inline(never) private func controls()->AnyView {
+        AnyView(VStack(alignment:.leading,spacing:12){
+            if busy {progressControls}
+            else {
+                HStack{
+                    if autoMode {
+                        Button{if state.set.tracks.isEmpty{analyze(automatic:true)}else{confirmAuto=true}}label:{
+                            Label(AppString.mosaicAutoDetect.localized,systemImage:"person.crop.rectangle").frame(minHeight:44)
+                        }.buttonStyle(.borderedProminent)
+                    }
+                    if !autoMode || !state.dirty.isEmpty {
+                        Button{analyze(automatic:false)}label:{
+                            Text(AppString.mosaicAnalyze.localized).frame(minHeight:44)
+                        }.buttonStyle(.borderedProminent).disabled(!canAnalyze)
+                    }
+                }
+                if !state.dirty.isEmpty{Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)}
+                targetControls()
+                appearanceControls()
+                reviewControls()
+            }
+            if let error{Text(verbatim:error).font(.footnote).foregroundStyle(.orange)}
+        }.frame(maxWidth:.infinity,alignment:.leading))
+    }
+    private var progressControls:some View {
+        VStack(alignment:.leading,spacing:8){
+            if let progress{
+                ProgressView(value:progress.fraction)
+                let phase:AppString = {
+                    switch progress.phase{case .resuming:return .p1MosaicResume;case .analyzing:return .p1MosaicAnalyzing
+                    case .retrying:return .p1MosaicRetrying;case .finishing:return .p1MosaicFinishing}
+                }()
+                Text(phase.localized)
+                if let remaining=progress.remaining{Text(AppString.p1MosaicTiming.format(progress.elapsed.timeLabel,remaining.timeLabel)).font(.caption)}
+                else{Text(AppString.p1MosaicElapsed.format(progress.elapsed.timeLabel)).font(.caption)}
+            }else{ProgressView()}
+            Text(AppString.p1MosaicResumeHint.localized).font(.caption)
+            Button(AppString.cancel.localized){cancelAnalysis()}.buttonStyle(.bordered)
+        }
+    }
+    @inline(never) private func targetControls()->AnyView {
+        AnyView(VStack(alignment:.leading,spacing:8){
+            HStack{
+                Text(AppString.mosaicTargets.format(Int64(state.set.tracks.count))).font(.subheadline.weight(.semibold))
+                Spacer()
+                Button{restore(undoing:true)}label:{Image(systemName:"arrow.uturn.backward").frame(width:44,height:44)}
+                    .disabled(undo.isEmpty).accessibilityLabel(AppString.undo_ce7064.localized)
+                Button{restore(undoing:false)}label:{Image(systemName:"arrow.uturn.forward").frame(width:44,height:44)}
+                    .disabled(redo.isEmpty).accessibilityLabel(AppString.redo_078c44.localized)
+                Button(AppString.reset.localized){confirmReset=true}.disabled(state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty)
+            }
+            if state.set.tracks.isEmpty{Text(AppString.mosaicManualHint.localized).font(.caption)}
+            // 장시간 자동 분석은 LazyVStack으로 표시합니다.
+            LazyVStack(spacing:5){
+                ForEach(Array(state.set.tracks.enumerated()),id:\.element.id){index,track in
+                    HStack{
+                        Button{
+                            selected=track.id;correcting=nil;playing=false
+                            if !track.active(at:time){time=min(draft.clip.end-0.002,track.start)}
+                        }label:{
+                            HStack{
+                                Image(systemName:selected==track.id ? "checkmark.circle.fill":"circle")
+                                VStack(alignment:.leading){
+                                    Text(AppString.mosaicTarget.format(Int64(index+1)))
+                                    Text(verbatim:(track.start-draft.clip.start).timeLabel+" – "+(track.end-draft.clip.start).timeLabel).font(.caption)
+                                }
+                                Spacer()
+                                if state.dirty.contains(track.id){Image(systemName:"clock.badge.exclamationmark").foregroundStyle(.orange)}
+                            }.frame(minHeight:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button{remove(track.id)}label:{Image(systemName:"trash").frame(width:44,height:44)}.buttonStyle(.plain)
+                            .accessibilityLabel(AppString.delete.localized)
+                    }.padding(.horizontal,6).background(selected==track.id ? AppTheme.accent.opacity(0.13):AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+                }
+            }
+            if let current{
+                Button{
+                    playing=false;original=true
+                    if !current.active(at:actualTime){time=min(draft.clip.end-0.002,current.start)}
+                    correcting=current.id
+                }label:{Label(AppString.mosaicCorrect.localized,systemImage:"scope").frame(minHeight:44)}
+                .buttonStyle(.bordered)
+                if correcting != nil {Text(AppString.mosaicCorrectionHint.localized).font(.caption)}
+                if let answer,frameValid,let raw=current.editableBox(at:actualTime),
+                   let box=MosaicGeometry.display(raw,size:answer.size,transform:answer.transform){
+                    DisclosureGroup(AppString.scaleAndPosition.localized){
+                        geometrySlider(.positionX,value:box.minX,range:0...max(0.001,1-box.width),id:current.id,box:box,field:0)
+                        geometrySlider(.positionY,value:1-box.maxY,range:0...max(0.001,1-box.height),id:current.id,box:box,field:1)
+                        geometrySlider(.width,value:box.width,range:0.025...max(0.025,1-box.minX),id:current.id,box:box,field:2)
+                        geometrySlider(.height,value:box.height,range:0.025...max(0.025,box.maxY),id:current.id,box:box,field:3)
+                    }
+                }
+                EditorLayerValueSlider(title:AppString.mosaicRangeStart.rawValue,value:current.start-draft.clip.start,
+                    range:0...max(0.001,current.end-draft.clip.start-0.001),step:0.001,format:"%.3f",resetValue:0,onEditingChanged:sliderEditing){
+                    changeRange(current.id,start:draft.clip.start+$0,end:current.end)
+                }
+                EditorLayerValueSlider(title:AppString.mosaicRangeEnd.rawValue,value:current.end-draft.clip.start,
+                    range:(current.start-draft.clip.start+0.001)...max(current.start-draft.clip.start+0.001,draft.clip.end-draft.clip.start),
+                    step:0.001,format:"%.3f",resetValue:draft.clip.end-draft.clip.start,onEditingChanged:sliderEditing){
+                    changeRange(current.id,start:current.start,end:draft.clip.start+$0)
+                }
+            }
+        })
+    }
+    private func geometrySlider(_ label:AppString,value:CGFloat,range:ClosedRange<CGFloat>,id:UUID,box:CGRect,field:Int)->some View{
+        EditorLayerValueSlider(title:label.rawValue,value:Double(value),range:Double(range.lowerBound)...Double(range.upperBound),
+            step:0.001,format:"%.1f%%",multiplier:100,resetValue:Double(value),onEditingChanged:sliderEditing){value in
+            var next=box;let v=CGFloat(value)
+            switch field{
+            case 0:next.origin.x=min(1-box.width,v)
+            case 1:next.origin.y=max(0,1-v-box.height)
+            case 2:next.size.width=min(1-box.minX,v)
+            default:next.origin.y=max(0,box.maxY-v);next.size.height=min(v,box.maxY)
+            }
+            place(id:id,display:next)
+        }
+    }
+    private var style:MosaicAppearance{allStyle ? state.set.appearance:current?.appearance ?? state.set.appearance}
+    @inline(never) private func appearanceControls()->AnyView {
+        AnyView(VStack(alignment:.leading,spacing:8){
+            Text(AppString.p1MosaicSettings.localized).font(.subheadline.weight(.semibold))
+            Picker(AppString.p1MosaicSettings.localized,selection:$allStyle){
+                Text(AppString.mosaicAllTargets.localized).tag(true)
+                Text(AppString.mosaicSelectedTarget.localized).tag(false)
+            }.pickerStyle(.segmented).disabled(current==nil)
+            Text((allStyle ? AppString.mosaicAllStyleHint:AppString.mosaicSelectedStyleHint).localized).font(.caption)
+            Picker(AppString.p1AutoMosaic.localized,selection:Binding(get:{style.blur},set:{v in changeStyle{$0.blur=v}})){
+                Text(AppString.p1MosaicPixels.localized).tag(false);Text(AppString.p1MosaicBlur.localized).tag(true)
+            }.pickerStyle(.segmented)
+            Picker(AppString.mosaicShape.localized,selection:Binding(get:{style.ellipse},set:{v in changeStyle{$0.ellipse=v}})){
+                Text(AppString.mosaicRectangle.localized).tag(false);Text(AppString.mosaicEllipse.localized).tag(true)
+            }.pickerStyle(.segmented)
+            EditorLayerValueSlider(title:AppString.p1MosaicStrength.rawValue,value:style.strength,range:0.3...1,
+                step:0.01,format:"%.0f%%",multiplier:100,resetValue:0.9,onEditingChanged:sliderEditing){v in changeStyle{$0.strength=v}}
+            EditorLayerValueSlider(title:AppString.p1MosaicPadding.rawValue,value:style.padding,range:0.2...1,
+                step:0.01,format:"%.0f%%",multiplier:100,resetValue:0.35,onEditingChanged:sliderEditing){v in changeStyle{$0.padding=v}}
+        }.disabled(!allStyle && current==nil))
+    }
+    @inline(never) private func reviewControls()->AnyView {
+        let gaps=cachedGaps.filter{$0.end>=draft.clip.start && $0.start<=draft.clip.end}
+        return AnyView(VStack(alignment:.leading,spacing:6){
+            Text(AppString.p1ReviewGaps.localized).font(.subheadline.weight(.semibold))
+            Text(AppString.p1ReviewMosaic.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Canvas{ctx,size in
+                let length=max(0.001,draft.clip.end-draft.clip.start)
+                for gap in gaps{
+                    let x=(max(gap.start,draft.clip.start)-draft.clip.start)/length*size.width
+                    let w=max(2,(min(gap.end,draft.clip.end)-max(gap.start,draft.clip.start))/length*size.width)
+                    ctx.fill(Path(CGRect(x:x,y:0,width:w,height:size.height)),with:.color(.orange))
+                }
+                let x=(time-draft.clip.start)/length*size.width
+                ctx.fill(Path(CGRect(x:x,y:0,width:2,height:size.height)),with:.color(AppTheme.accent))
+            }.frame(height:16).background(AppTheme.elevated)
+            if gaps.isEmpty{Text(AppString.p1NoGaps.localized).font(.caption)}
+            LazyVStack(alignment:.leading){
+                ForEach(Array(gaps.enumerated()),id:\.offset){_,gap in
+                    Button{
+                        time=min(draft.clip.end-0.002,max(draft.clip.start,gap.start));playing=false;original=false
+                        selected=state.set.tracks.first(where:{$0.active(at:time) && $0.box(at:time)==nil})?.id ?? selected
+                        onReview()
+                    }label:{Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel).frame(minHeight:44)}
+                }
+                ForEach(Array(state.set.automaticGaps.enumerated()),id:\.offset){_,gap in
+                    Button{
+                        let target=min(draft.clip.end-0.002,max(draft.clip.start,gap.start))
+                        // Verification is never allowed on a stale or unprepared source frame.
+                        if frameValid && gap.contains(actualTime) && original && !playing { gapToClear=gap }
+                        else { time=target;original=true;playing=false }
+                    }label:{Label(AppString.mosaicReviewed.localized+" · "+(gap.start-draft.clip.start).timeLabel,systemImage:"checkmark.shield")}
+                        .font(.caption)
+                }
+            }
+        })
+    }
+
+    private func modify(_ change:(inout MosaicDraftSnapshot)->Void){
+        var next=state;change(&next)
+        guard next != state else{return}
+        if sliderStart==nil{undo.append(state);if undo.count>30{undo.removeFirst()}}
+        redo=[];state=next;cachedGaps=next.set.gaps;version+=1
+    }
+    private func sliderEditing(_ editing:Bool){
+        if editing{if sliderStart==nil{sliderStart=state}}
+        else if let start=sliderStart{
+            if start != state{undo.append(start);if undo.count>30{undo.removeFirst()}}
+            sliderStart=nil
+        }
+    }
+    private func restore(undoing:Bool){
+        if undoing,let prior=undo.popLast(){redo.append(state);state=prior}
+        else if !undoing,let next=redo.popLast(){undo.append(state);state=next}
+        else{return}
+        if selectedIndex==nil{selected=state.set.tracks.first?.id}
+        correcting=nil;cachedGaps=state.set.gaps;version+=1
+    }
+    private func remove(_ id:UUID){
+        modify{$0.set.tracks.removeAll{$0.id==id};$0.dirty.remove(id)}
+        if selected==id{selected=state.set.tracks.first?.id};correcting=nil
+    }
+    private func place(id:UUID?,display:CGRect){
+        guard frameValid,let answer,let box=MosaicGeometry.raw(display,size:answer.size,transform:answer.transform) else{return}
+        let t=actualTime
+        let target=correcting ?? id
+        if let target,let index=state.set.tracks.firstIndex(where:{$0.id==target}){
+            modify{value in
+                var track=value.set.tracks[index]
+                guard track.active(at:t) else{return}
+                if track.anchors.isEmpty,let first=track.samples.first(where:{$0.box != nil}),let box=first.box{
+                    track.anchors=[.init(time:first.time,box:box)]
+                }
+                track.place(box,at:t);value.set.tracks[index]=track;value.dirty.insert(target)
+            }
+            selected=target
+        }else{
+            guard manualCount<8,t<draft.clip.end-0.04 else{error=AppString.mosaicTargetLimit.localized;return}
+            let track=MosaicTrack(start:t,end:draft.clip.end,anchors:[.init(time:t,box:box)])
+            modify{$0.set.tracks.append(track);$0.dirty.insert(track.id)}
+            selected=track.id
+        }
+        correcting=nil;error=nil
+    }
+    private func changeRange(_ id:UUID,start:Double,end:Double){
+        guard let index=state.set.tracks.firstIndex(where:{$0.id==id}) else{return}
+        let a=max(draft.clip.start,min(start,draft.clip.end-0.001)),b=min(draft.clip.end,max(a+0.001,end))
+        modify{value in
+            var track=value.set.tracks[index]
+            if a==track.start && b==track.end{return}
+            let seed=track.editableBox(at:a)
+            track.start=a;track.end=b
+            track.anchors.removeAll{$0.time<a || $0.time>b}
+            if let seed{track.place(seed,at:a)}
+            value.set.tracks[index]=track
+            // 기존 분석 범위 안을 줄이는 것만으로 재분석하지 않습니다.
+            if a<state.set.tracks[index].start || b>state.set.tracks[index].end || value.dirty.contains(id){
+                value.dirty.insert(id)
+            }
+        }
+    }
+    private func changeStyle(_ edit:(inout MosaicAppearance)->Void){
+        modify{value in
+            var next=style;edit(&next)
+            if allStyle{value.set.appearance=next;for i in value.set.tracks.indices{value.set.tracks[i].appearance=nil}}
+            else if let i=selectedIndex{value.set.tracks[i].appearance=next}
+        }
+        original=false
+    }
+
+    private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;progress=nil}
+    private func analyze(automatic:Bool){
+        guard !busy,automatic || canAnalyze else{return}
+        playing=false;correcting=nil;error=nil;progress=nil
+        let token=UUID();generation=token
+        let snapshot=state,clip=draft.clip,url=draft.url
+        task=Task{@MainActor in
+            defer{if generation==token{task=nil;progress=nil}}
+            do {
+                let detail: @Sendable (FaceMosaicAnalysisProgress) async -> Void={status in
+                    await MainActor.run{if generation==token{progress=status}}
+                }
+                var next=snapshot
+                if automatic{
+                    let analysis=try await AdvancedSubjectAnalyzer.shared.subjects(url:url,clip:clip,facesOnly:true,
+                        blur:snapshot.set.appearance.blur,progress:{_ in},detail:detail)
+                    next.set=MosaicTrackSet.fromLegacy(analysis,range:clip.start...clip.end)
+                    next.set.appearance=snapshot.set.appearance;next.dirty=[]
+                }else{
+                    let dirty=snapshot.set.tracks.filter{snapshot.dirty.contains($0.id)}
+                    // 자동 감지 대상은 수가 많을 수 있으므로 한 번에 최대 여덟 개씩 처리.
+                    var replacements:[UUID:MosaicTrack]=[:]
+                    for start in stride(from:0,to:dirty.count,by:8){
+                        let batch=Array(dirty[start..<min(dirty.count,start+8)])
+                        let analyzed=try await ManualMosaicAnalyzer.shared.analyze(url:url,clip:clip,tracks:batch){status in
+                            let fraction=(Double(start)+status.fraction*Double(batch.count))/Double(dirty.count)
+                            await detail(.init(phase:status.phase,fraction:fraction,elapsed:status.elapsed,remaining:status.remaining))
+                        }
+                        for track in analyzed{replacements[track.id]=track}
+                    }
+                    next.set.tracks=next.set.tracks.map{replacements[$0.id] ?? $0};next.dirty=[]
+                }
+                try Task.checkCancellation()
+                guard generation==token,state==snapshot else{return}
+                modify{$0=next};original=false
+                if selectedIndex==nil{selected=state.set.tracks.first?.id}
+                if state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty{error=AppString.p1NoSubject.localized}
+            }catch is CancellationError{}
+            catch{if generation==token{self.error=error.localizedDescription}}
+        }
+    }
+    private func loadFrame() async {
+        let requested=time,stamp=version,raw=original
+        let set=previewSet
+        do{
+            let image=try await loader.frame(time:requested,set:set,original:raw)
+            try Task.checkCancellation()
+            guard time==requested,version==stamp,original==raw else{return}
+            answer=image;previewError=false
+        }catch is CancellationError{}
+        catch{if !Task.isCancelled,time==requested{answer=nil;previewError=true}}
+    }
+    private func reviewPlayback() async {
+        guard playing else{return}
+        if time>=draft.clip.end-0.05{time=draft.clip.start}
+        while playing && !Task.isCancelled{
+            try? await Task.sleep(for:.milliseconds(100))
+            guard playing,!Task.isCancelled else{return}
+            // 느린 원본에서 프레임 요청을 폭주시켜 이전 결과를 계속 취소하지 않습니다.
+            if answer?.requested != time{if previewError{playing=false};continue}
+            let next=min(draft.clip.end-0.002,time+0.1)
+            if next<=time+0.0001{playing=false;return}
+            time=next
+        }
+    }
+}
+
+// 선택·이동·모서리 조절·추가를 하나의 제스처 소유자로 처리합니다.
+private struct MosaicSelectionSurface:View {
+    let frame:MosaicDisplayedFrame
+    let tracks:[MosaicTrack]
+    let selected:UUID?
+    let correcting:UUID?
+    let time:Double
+    let enabled:Bool
+    let showMarkers:Bool
+    let onSelect:(UUID?)->Void
+    let onPlace:(UUID?,CGRect)->Void
+    @State private var gesture:GestureState?
+    @State private var draftBox:CGRect?
+    private struct GestureState {
+        var id:UUID?
+        var original:CGRect?
+        var corner:Int?
+        var start:CGPoint
+    }
+    private func display(_ track:MosaicTrack)->CGRect? {
+        track.editableBox(at:time).flatMap{MosaicGeometry.display($0,size:frame.size,transform:frame.transform)}
+    }
+    var body:some View {
+        GeometryReader{geo in
+            let factor=min(geo.size.width/CGFloat(frame.image.width),geo.size.height/CGFloat(frame.image.height))
+            let size=CGSize(width:CGFloat(frame.image.width)*factor,height:CGFloat(frame.image.height)*factor)
+            ZStack(alignment:.topLeading){
+                Image(decorative:frame.image,scale:1).resizable().frame(width:size.width,height:size.height)
+                ForEach(Array(tracks.enumerated().filter{$0.element.active(at:time)}),id:\.element.id){index,track in
+                    if showMarkers,let box=(gesture?.id==track.id ? draftBox:nil) ?? display(track){
+                        marker(box,active:selected==track.id,index:index+1,size:size)
+                    }
+                }
+                if gesture?.id==nil,let draftBox{marker(draftBox,active:true,index:nil,size:size)}
+            }.frame(width:size.width,height:size.height).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance:0).onChanged{value in
+                    guard enabled,size.width>0,size.height>0 else{return}
+                    let p=point(value.startLocation,size)
+                    if gesture==nil{
+                        if let correcting {
+                            gesture = .init(id:correcting,original:nil,corner:nil,start:p)
+                        }else{
+                            let selectedBox=tracks.first(where:{$0.id==selected}).flatMap(display)
+                            if let selected,let box=selectedBox,let corner=corner(at:value.startLocation,box:box,size:size){
+                                gesture = .init(id:selected,original:box,corner:corner,start:p)
+                            }else if let hit=tracks.reversed().first(where:{display($0)?.contains(p)==true}),let box=display(hit){
+                                gesture = .init(id:hit.id,original:box,corner:nil,start:p)
+                            }else{gesture = .init(id:nil,original:nil,corner:nil,start:p)}
+                        }
+                    }
+                    guard let gesture else{return}
+                    let q=point(value.location,size)
+                    if let box=gesture.original,let c=gesture.corner{
+                        let other=CGPoint(x:c==0 || c==2 ? box.maxX:box.minX,y:c<2 ? box.minY:box.maxY)
+                        draftBox=rect(other,q)
+                    }else if let box=gesture.original{
+                        draftBox=CGRect(x:min(1-box.width,max(0,box.minX+q.x-gesture.start.x)),
+                            y:min(1-box.height,max(0,box.minY+q.y-gesture.start.y)),width:box.width,height:box.height)
+                    }else{draftBox=rect(gesture.start,q)}
+                }.onEnded{value in
+                    defer{gesture=nil;draftBox=nil}
+                    guard enabled,let gesture,let box=draftBox else{return}
+                    let distance=hypot(value.translation.width,value.translation.height)
+                    if distance<5,let id=gesture.id,gesture.original != nil{onSelect(id);return}
+                    if distance<5,gesture.id==nil{onSelect(nil);return}
+                    onPlace(gesture.id,box)
+                })
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+    }
+    private func point(_ value:CGPoint,_ size:CGSize)->CGPoint{
+        CGPoint(x:min(1,max(0,value.x/size.width)),y:min(1,max(0,1-value.y/size.height)))
+    }
+    private func rect(_ a:CGPoint,_ b:CGPoint)->CGRect{
+        let w=max(0.025,abs(a.x-b.x)),h=max(0.025,abs(a.y-b.y))
+        return CGRect(x:min(1-w,max(0,(a.x+b.x-w)/2)),y:min(1-h,max(0,(a.y+b.y-h)/2)),width:w,height:h)
+    }
+    private func corner(at point:CGPoint,box:CGRect,size:CGSize)->Int?{
+        let positions=[CGPoint(x:box.minX,y:box.maxY),CGPoint(x:box.maxX,y:box.maxY),
+                       CGPoint(x:box.minX,y:box.minY),CGPoint(x:box.maxX,y:box.minY)]
+        return positions.indices.first{let p=positions[$0];return hypot(p.x*size.width-point.x,(1-p.y)*size.height-point.y)<22}
+    }
+    private func marker(_ box:CGRect,active:Bool,index:Int?,size:CGSize)->some View{
+        let w=box.width*size.width,h=box.height*size.height
+        return ZStack(alignment:.topLeading){
+            Rectangle().strokeBorder(active ? AppTheme.accent:Color.white,lineWidth:active ? 2:1)
+            if let index{Text(verbatim:String(index)).font(.caption2.bold()).padding(3).background(AppTheme.accent).foregroundStyle(.white)}
+            if active{
+                ForEach([0,1,2,3],id:\.self){i in
+                    Rectangle().fill(Color.white).frame(width:10,height:10)
+                        .position(x:i%2==0 ? 0:w,y:i<2 ? 0:h)
+                }
+            }
+        }.frame(width:w,height:h).position(x:box.midX*size.width,y:(1-box.midY)*size.height).allowsHitTesting(false)
+    }
+}

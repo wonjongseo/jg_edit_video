@@ -9057,3 +9057,149 @@ extension ProjectModelTests {
         XCTAssertEqual(restored.cues, [independent])
     }
 }
+
+extension ProjectModelTests {
+    func testMosaicTrackIdentityRangesSettingsAndLegacyRoundTrip() throws {
+        let a=CGRect(x:0.1,y:0.15,width:0.2,height:0.2)
+        let b=CGRect(x:0.65,y:0.5,width:0.15,height:0.2)
+        let moved=a.offsetBy(dx:0.06,dy:0.03)
+        var first=MosaicTrack(start:1,end:1.3,anchors:[.init(time:1,box:a)],
+            samples:[.init(time:1,box:a),.init(time:1.1,box:nil),.init(time:1.2,box:moved),.init(time:1.3,box:moved)])
+        let second=MosaicTrack(start:1,end:1.3,samples:[.init(time:1,box:b),.init(time:1.1,box:b),
+            .init(time:1.2,box:b),.init(time:1.3,box:b)],appearance:.init(blur:true,ellipse:true,strength:0.8,padding:0.5))
+        var set=MosaicTrackSet(tracks:[first,second])
+        XCTAssertFalse(set.coverage(at:0.4).uncertain)
+        XCTAssertTrue(set.coverage(at:0.4).regions.isEmpty)
+        XCTAssertTrue(set.coverage(at:1.1).uncertain)
+        XCTAssertEqual(set.coverage(at:1.1).regions.first?.box,b)
+        XCTAssertFalse(set.coverage(at:1.25).uncertain)
+        XCTAssertEqual(set.coverage(at:1.25).regions.count,2)
+        XCTAssertTrue(set.coverage(at:1.25).regions[1].appearance.ellipse)
+        first.place(moved,at:1.2)
+        XCTAssertEqual(first.anchors.count,2)
+        XCTAssertEqual(first.id,set.tracks[0].id)
+        set.tracks[0]=first
+        set.tracks.removeAll{$0.id==first.id}
+        XCTAssertEqual(set.coverage(at:1.1).regions.count,1)
+        XCTAssertFalse(set.coverage(at:1.1).uncertain)
+        XCTAssertEqual(set.coverage(at:1.1).regions.first?.appearance.blur,true)
+        let saved=set.analysis(file:"source.mov")
+        XCTAssertEqual(try JSONDecoder().decode(SubjectMotionAnalysis.self,from:JSONEncoder().encode(saved)),saved)
+        let old=SubjectMotionAnalysis(sourceFile:"source.mov",samples:[.init(time:1,boxes:[a,b]),
+            .init(time:1.1,boxes:[b,moved]),.init(time:1.2,boxes:[b,moved])],strength:0.85,padding:0.35,blur:false)
+        let migrated=MosaicTrackSet.fromLegacy(old,range:1...1.2)
+        XCTAssertEqual(migrated.tracks.count,2)
+        XCTAssertEqual(migrated.tracks[0].samples.count,3)
+        XCTAssertEqual(migrated.tracks[1].samples.count,3)
+        XCTAssertEqual(migrated.appearance.strength,0.85)
+        let cropped=migrated.clipped(to:1.05...1.15)
+        XCTAssertEqual(cropped.tracks.map(\.id),migrated.tracks.map(\.id))
+        XCTAssertEqual(cropped.tracks.first?.start,1.05)
+        XCTAssertEqual(cropped.tracks.first?.end,1.15)
+        XCTAssertEqual(cropped.coverage(at:1.1).regions.count,2)
+        XCTAssertTrue(cropped.coverage(at:1).regions.isEmpty)
+        let size=CGSize(width:1920,height:1080)
+        for transform in [CGAffineTransform.identity,CGAffineTransform(a:0,b:1,c:-1,d:0,tx:1080,ty:0),
+                          CGAffineTransform(a:-1,b:0,c:0,d:1,tx:1920,ty:0)] {
+            let display=try XCTUnwrap(MosaicGeometry.display(a,size:size,transform:transform))
+            let raw=try XCTUnwrap(MosaicGeometry.raw(display,size:size,transform:transform))
+            XCTAssertEqual(raw.minX,a.minX,accuracy:0.00001);XCTAssertEqual(raw.minY,a.minY,accuracy:0.00001)
+            XCTAssertEqual(raw.width,a.width,accuracy:0.00001);XCTAssertEqual(raw.height,a.height,accuracy:0.00001)
+        }
+    }
+
+    func testMosaicTargetRenderShapesAndUncertainProtection() throws {
+        let bounds=CGRect(x:0,y:0,width:160,height:100)
+        let input=try XCTUnwrap(CIFilter(name:"CICheckerboardGenerator",parameters:["inputWidth":2,"inputSharpness":1])?.outputImage).cropped(to:bounds)
+        let box=CGRect(x:0.25,y:0.25,width:0.3,height:0.3)
+        let track=MosaicTrack(start:0.1,end:0.3,samples:[.init(time:0.1,box:box),.init(time:0.2,box:box),.init(time:0.3,box:box)])
+        var set=MosaicTrackSet(tracks:[track])
+        let context=CIContext()
+        func pixels(_ image:CIImage,_ rect:CGRect) throws -> Data {
+            let cg=try XCTUnwrap(context.createCGImage(image,from:rect))
+            return try XCTUnwrap(cg.dataProvider?.data) as Data
+        }
+        let center=CGRect(x:52,y:36,width:16,height:14),outside=CGRect(x:140,y:80,width:10,height:10)
+        let initial=try pixels(input,bounds)
+        XCTAssertEqual(try pixels(FrameRenderPipeline.renderMosaic(input,coverage:set.coverage(at:0)),bounds),initial)
+        for ellipse in [false,true] {
+            for blur in [false,true] {
+                set.appearance.ellipse=ellipse;set.appearance.blur=blur
+                let output=FrameRenderPipeline.renderMosaic(input,coverage:set.coverage(at:0.15))
+                XCTAssertNotEqual(try pixels(output,center),try pixels(input,center))
+                XCTAssertEqual(try pixels(output,outside),try pixels(input,outside))
+            }
+        }
+        set.tracks[0].samples[1].box=nil
+        let protected=FrameRenderPipeline.renderMosaic(input,coverage:set.coverage(at:0.2))
+        XCTAssertNotEqual(try pixels(protected,outside),try pixels(input,outside))
+    }
+
+    @MainActor
+    func testMosaicSequentialManualTrackingAndCheckpoint() async throws {
+        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:dir)}
+        let url=dir.appendingPathComponent("subjects.mp4")
+        let width=320,height=192
+        let writer=try AVAssetWriter(outputURL:url,fileType:.mp4)
+        let input=AVAssetWriterInput(mediaType:.video,outputSettings:[AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height])
+        let adaptor=AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[
+            kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
+            kCVPixelBufferIOSurfacePropertiesKey as String:[:] as [String:Any]])
+        XCTAssertTrue(writer.canAdd(input));writer.add(input)
+        XCTAssertTrue(writer.startWriting());writer.startSession(atSourceTime:.zero)
+        let context=CIContext()
+        func region(_ frame:Int,_ second:Bool)->CGRect{
+            second ? CGRect(x:215-CGFloat(frame)*0.5,y:100,width:58,height:48) :
+                CGRect(x:24+CGFloat(frame)*1.2,y:30,width:58,height:48)
+        }
+        // 움직이는 두 색상 패치, 첫 대상 가려짐과 재등장 및 명시적인 보정 앵커.
+        func raw(_ rect:CGRect)->CGRect{CGRect(x:rect.minX/CGFloat(width),y:1-rect.maxY/CGFloat(height),width:rect.width/CGFloat(width),height:rect.height/CGFloat(height))}
+        for n in 0..<42{
+            var attempts=0
+            while !input.isReadyForMoreMediaData && attempts<100{try await Task.sleep(for:.milliseconds(10));attempts+=1}
+            XCTAssertTrue(input.isReadyForMoreMediaData)
+            let frame=UIGraphicsImageRenderer(size:CGSize(width:width,height:height),format:{
+                let f=UIGraphicsImageRendererFormat();f.scale=1;f.opaque=true;return f
+            }()).image{ctx in
+                UIColor(white:0.12,alpha:1).setFill();ctx.fill(CGRect(x:0,y:0,width:width,height:height))
+                for second in [false,true] where second || n<12 || n>=24 {
+                    let rect=region(n,second)
+                    for row in 0..<4{for col in 0..<4{
+                        let even=(row+col)%2==0
+                        (second ? (even ? UIColor.cyan:UIColor.blue):(even ? UIColor.yellow:UIColor.red)).setFill()
+                        ctx.fill(CGRect(x:rect.minX+CGFloat(col)*rect.width/4,y:rect.minY+CGFloat(row)*rect.height/4,width:rect.width/4,height:rect.height/4))
+                    }}
+                }
+            }
+            let cg=try XCTUnwrap(frame.cgImage)
+            let pool=try XCTUnwrap(adaptor.pixelBufferPool)
+            var buffer:CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault,pool,&buffer),kCVReturnSuccess)
+            let pixel=try XCTUnwrap(buffer)
+            context.render(CIImage(cgImage:cg),to:pixel)
+            XCTAssertTrue(adaptor.append(pixel,withPresentationTime:CMTime(value:Int64(n),timescale:30)))
+        }
+        input.markAsFinished();await writer.finishWriting()
+        XCTAssertEqual(writer.status,.completed)
+        let duration=try await AVURLAsset(url:url).load(.duration).seconds
+        let clip=EditClip(fileName:url.lastPathComponent,sourceDuration:duration,end:duration)
+        let first=MosaicTrack(start:0,end:duration,anchors:[.init(time:0,box:raw(region(0,false))),.init(time:0.9,box:raw(region(27,false)))])
+        let second=MosaicTrack(start:0,end:duration,anchors:[.init(time:0,box:raw(region(0,true)))])
+        let analyzer=ManualMosaicAnalyzer()
+        let analyzed=try await analyzer.analyze(url:url,clip:clip,tracks:[first,second],detail:{_ in})
+        XCTAssertEqual(analyzed.map(\.id),[first.id,second.id])
+        XCTAssertGreaterThan(analyzed[0].samples.count,10)
+        XCTAssertGreaterThan(analyzed[1].samples.filter{$0.box != nil}.count,8)
+        XCTAssertTrue(analyzed[0].samples.contains{$0.time>0.4 && $0.time<0.8 && $0.box==nil})
+        let corrected=try XCTUnwrap(analyzed[0].samples.first(where:{$0.time>=0.875 && $0.time<=0.95 && $0.box != nil})?.box)
+        XCTAssertEqual(corrected.midX,raw(region(27,false)).midX,accuracy:0.1)
+        let recorder=FaceMosaicProgressRecorder()
+        let resumed=try await analyzer.analyze(url:url,clip:clip,tracks:[first,second],detail:{status in await recorder.append(status)})
+        XCTAssertEqual(resumed,analyzed)
+        let phases=await recorder.phases
+        XCTAssertTrue(phases.contains(.resuming));XCTAssertFalse(phases.contains(.analyzing))
+    }
+}

@@ -12366,5 +12366,117 @@
   "editor.compound_ux.compound_audio_reconnect_hint": {
     "key": "editor.compound_ux.compound_audio_reconnect_hint",
     "member": "compoundAudioReconnectHint"
+  },
+  "editor.mosaic.manual": {
+    "key": "editor.mosaic.manual",
+    "member": "mosaicManual"
+  },
+  "editor.mosaic.auto_detect": {
+    "key": "editor.mosaic.auto_detect",
+    "member": "mosaicAutoDetect"
+  },
+  "editor.mosaic.manual_hint": {
+    "key": "editor.mosaic.manual_hint",
+    "member": "mosaicManualHint"
+  },
+  "editor.mosaic.auto_hint": {
+    "key": "editor.mosaic.auto_hint",
+    "member": "mosaicAutoHint"
+  },
+  "editor.mosaic.analyze": {
+    "key": "editor.mosaic.analyze",
+    "member": "mosaicAnalyze"
+  },
+  "editor.mosaic.pending": {
+    "key": "editor.mosaic.pending",
+    "member": "mosaicPending"
+  },
+  "editor.mosaic.targets": {
+    "key": "editor.mosaic.targets",
+    "member": "mosaicTargets"
+  },
+  "editor.mosaic.target": {
+    "key": "editor.mosaic.target",
+    "member": "mosaicTarget"
+  },
+  "editor.mosaic.correct": {
+    "key": "editor.mosaic.correct",
+    "member": "mosaicCorrect"
+  },
+  "editor.mosaic.correction_hint": {
+    "key": "editor.mosaic.correction_hint",
+    "member": "mosaicCorrectionHint"
+  },
+  "editor.mosaic.range_start": {
+    "key": "editor.mosaic.range_start",
+    "member": "mosaicRangeStart"
+  },
+  "editor.mosaic.range_end": {
+    "key": "editor.mosaic.range_end",
+    "member": "mosaicRangeEnd"
+  },
+  "editor.mosaic.all_targets": {
+    "key": "editor.mosaic.all_targets",
+    "member": "mosaicAllTargets"
+  },
+  "editor.mosaic.selected_target": {
+    "key": "editor.mosaic.selected_target",
+    "member": "mosaicSelectedTarget"
+  },
+  "editor.mosaic.all_style_hint": {
+    "key": "editor.mosaic.all_style_hint",
+    "member": "mosaicAllStyleHint"
+  },
+  "editor.mosaic.selected_style_hint": {
+    "key": "editor.mosaic.selected_style_hint",
+    "member": "mosaicSelectedStyleHint"
+  },
+  "editor.mosaic.shape": {
+    "key": "editor.mosaic.shape",
+    "member": "mosaicShape"
+  },
+  "editor.mosaic.rectangle": {
+    "key": "editor.mosaic.rectangle",
+    "member": "mosaicRectangle"
+  },
+  "editor.mosaic.ellipse": {
+    "key": "editor.mosaic.ellipse",
+    "member": "mosaicEllipse"
+  },
+  "editor.mosaic.show_original": {
+    "key": "editor.mosaic.show_original",
+    "member": "mosaicShowOriginal"
+  },
+  "editor.mosaic.protected": {
+    "key": "editor.mosaic.protected",
+    "member": "mosaicProtected"
+  },
+  "editor.mosaic.reset_hint": {
+    "key": "editor.mosaic.reset_hint",
+    "member": "mosaicResetHint"
+  },
+  "editor.mosaic.auto_replace": {
+    "key": "editor.mosaic.auto_replace",
+    "member": "mosaicAutoReplace"
+  },
+  "editor.mosaic.reviewed": {
+    "key": "editor.mosaic.reviewed",
+    "member": "mosaicReviewed"
+  },
+  "editor.mosaic.reviewed_hint": {
+    "key": "editor.mosaic.reviewed_hint",
+    "member": "mosaicReviewedHint"
+  },
+  "editor.mosaic.target_limit": {
+    "key": "editor.mosaic.target_limit",
+    "member": "mosaicTargetLimit"
+  },
+  "editor.mosaic.review_play": {
+    "key": "editor.mosaic.review_play",
+    "member": "mosaicReviewPlay"
+  },
+  "editor.mosaic.interpolation_hint": {
+    "key": "editor.mosaic.interpolation_hint",
+    "member": "frameInterpolationHint"
   }
 }

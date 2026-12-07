@@ -29,6 +29,7 @@
 		A00000000000000000000034 /* ResourcesLite in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000034 /* ResourcesLite */; };
 		A00000000000000000000032 /* AdvancedEditorPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000032 /* AdvancedEditorPanels.swift */; };
 		A00000000000000000000031 /* AdvancedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000031 /* AdvancedMedia.swift */; };
+		8000000000000000000000F4 /* ManualMosaicAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9000000000000000000000F4 /* ManualMosaicAnalyzer.swift */; };
 		A00000000000000000000030 /* AdvancedEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000030 /* AdvancedEditing.swift */; };
 		A00000000000000000000026 /* ColorFilterRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000026 /* ColorFilterRenderer.swift */; };
 		A00000000000000000000025 /* ColorFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000025 /* ColorFilters.swift */; };
@@ -75,6 +76,7 @@
 		800000000000000000000010 /* EditorSpeedPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000010 /* EditorSpeedPanel.swift */; };
 		800000000000000000000011 /* EditorVideoEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000011 /* EditorVideoEditing.swift */; };
 		8000000000000000000000F1 /* EditorMulticamCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9000000000000000000000F1 /* EditorMulticamCreation.swift */; };
+		8000000000000000000000F3 /* EditorMosaicWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9000000000000000000000F3 /* EditorMosaicWorkspace.swift */; };
 		800000000000000000000012 /* EditorMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000012 /* EditorMotion.swift */; };
 		800000000000000000000013 /* EditorTransitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000013 /* EditorTransitions.swift */; };
 		800000000000000000000014 /* EditorEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000014 /* EditorEffects.swift */; };
@@ -98,6 +100,7 @@
 		800000000000000000000026 /* VideoEffectModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000026 /* VideoEffectModels.swift */; };
 		800000000000000000000027 /* ClipCropModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000027 /* ClipCropModels.swift */; };
 		800000000000000000000028 /* EditClip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000028 /* EditClip.swift */; };
+		8000000000000000000000F2 /* MosaicTracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9000000000000000000000F2 /* MosaicTracks.swift */; };
 		800000000000000000000029 /* PreviewTimelineModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000029 /* PreviewTimelineModels.swift */; };
 		80000000000000000000002A /* MainClipSpeedDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000002A /* MainClipSpeedDraft.swift */; };
 		80000000000000000000002B /* VideoEffectDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000002B /* VideoEffectDraft.swift */; };
@@ -154,6 +157,7 @@
 		B00000000000000000000034 /* ResourcesLite */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ResourcesLite; sourceTree = "<group>"; };
 		B00000000000000000000032 /* AdvancedEditorPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedEditorPanels.swift; sourceTree = "<group>"; };
 		B00000000000000000000031 /* AdvancedMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedMedia.swift; sourceTree = "<group>"; };
+		9000000000000000000000F4 /* ManualMosaicAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualMosaicAnalyzer.swift; sourceTree = "<group>"; };
 		B00000000000000000000030 /* AdvancedEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedEditing.swift; sourceTree = "<group>"; };
 		B00000000000000000000026 /* ColorFilterRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorFilterRenderer.swift; sourceTree = "<group>"; };
 		B00000000000000000000025 /* ColorFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorFilters.swift; sourceTree = "<group>"; };
@@ -203,6 +207,7 @@
 		900000000000000000000010 /* EditorSpeedPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSpeedPanel.swift; sourceTree = "<group>"; };
 		900000000000000000000011 /* EditorVideoEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorVideoEditing.swift; sourceTree = "<group>"; };
 		9000000000000000000000F1 /* EditorMulticamCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMulticamCreation.swift; sourceTree = "<group>"; };
+		9000000000000000000000F3 /* EditorMosaicWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMosaicWorkspace.swift; sourceTree = "<group>"; };
 		900000000000000000000012 /* EditorMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMotion.swift; sourceTree = "<group>"; };
 		900000000000000000000013 /* EditorTransitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTransitions.swift; sourceTree = "<group>"; };
 		900000000000000000000014 /* EditorEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorEffects.swift; sourceTree = "<group>"; };
@@ -226,6 +231,7 @@
 		900000000000000000000026 /* VideoEffectModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEffectModels.swift; sourceTree = "<group>"; };
 		900000000000000000000027 /* ClipCropModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipCropModels.swift; sourceTree = "<group>"; };
 		900000000000000000000028 /* EditClip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditClip.swift; sourceTree = "<group>"; };
+		9000000000000000000000F2 /* MosaicTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MosaicTracks.swift; sourceTree = "<group>"; };
 		900000000000000000000029 /* PreviewTimelineModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewTimelineModels.swift; sourceTree = "<group>"; };
 		90000000000000000000002A /* MainClipSpeedDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainClipSpeedDraft.swift; sourceTree = "<group>"; };
 		90000000000000000000002B /* VideoEffectDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEffectDraft.swift; sourceTree = "<group>"; };
@@ -321,6 +327,7 @@
 				B00000000000000000000016 /* AudioWaveform.swift */,
 				B00000000000000000000004 /* CompositionBuilder.swift */,
 				B00000000000000000000031 /* AdvancedMedia.swift */,
+				9000000000000000000000F4 /* ManualMosaicAnalyzer.swift */,
 				FA2000000000000000000008 /* RNNoise-LICENSE.txt */,
 				FA2000000000000000000007 /* celt_lpc.c */,
 				FA2000000000000000000006 /* kiss_fft.c */,
@@ -351,6 +358,7 @@
 				900000000000000000000026 /* VideoEffectModels.swift */,
 				900000000000000000000027 /* ClipCropModels.swift */,
 				900000000000000000000028 /* EditClip.swift */,
+				9000000000000000000000F2 /* MosaicTracks.swift */,
 				900000000000000000000029 /* PreviewTimelineModels.swift */,
 				90000000000000000000002A /* MainClipSpeedDraft.swift */,
 				90000000000000000000002B /* VideoEffectDraft.swift */,
@@ -397,6 +405,7 @@
 				900000000000000000000010 /* EditorSpeedPanel.swift */,
 				900000000000000000000011 /* EditorVideoEditing.swift */,
 				9000000000000000000000F1 /* EditorMulticamCreation.swift */,
+				9000000000000000000000F3 /* EditorMosaicWorkspace.swift */,
 				900000000000000000000012 /* EditorMotion.swift */,
 				900000000000000000000013 /* EditorTransitions.swift */,
 				900000000000000000000014 /* EditorEffects.swift */,
@@ -618,6 +627,7 @@
 				800000000000000000000010 /* EditorSpeedPanel.swift in Sources */,
 				800000000000000000000011 /* EditorVideoEditing.swift in Sources */,
 				8000000000000000000000F1 /* EditorMulticamCreation.swift in Sources */,
+				8000000000000000000000F3 /* EditorMosaicWorkspace.swift in Sources */,
 				800000000000000000000012 /* EditorMotion.swift in Sources */,
 				800000000000000000000013 /* EditorTransitions.swift in Sources */,
 				800000000000000000000014 /* EditorEffects.swift in Sources */,
@@ -641,6 +651,7 @@
 				800000000000000000000026 /* VideoEffectModels.swift in Sources */,
 				800000000000000000000027 /* ClipCropModels.swift in Sources */,
 				800000000000000000000028 /* EditClip.swift in Sources */,
+				8000000000000000000000F2 /* MosaicTracks.swift in Sources */,
 				800000000000000000000029 /* PreviewTimelineModels.swift in Sources */,
 				80000000000000000000002A /* MainClipSpeedDraft.swift in Sources */,
 				80000000000000000000002B /* VideoEffectDraft.swift in Sources */,
@@ -675,6 +686,7 @@
 				F1D000000000000000000004 /* ProjectSync.swift in Sources */,
 				A00000000000000000000004 /* CompositionBuilder.swift in Sources */,
 				A00000000000000000000031 /* AdvancedMedia.swift in Sources */,
+				8000000000000000000000F4 /* ManualMosaicAnalyzer.swift in Sources */,
 				FA1000000000000000000007 /* celt_lpc.c in Sources */,
 				FA1000000000000000000006 /* kiss_fft.c in Sources */,
 				FA1000000000000000000005 /* pitch.c in Sources */,

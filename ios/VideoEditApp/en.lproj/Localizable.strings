@@ -2975,9 +2975,9 @@
 "editor.p1.edit_members" = "Edit inner clips";
 "editor.p1.ungroup" = "Unmerge";
 "editor.p1.advanced_tools" = "Advanced editing tools";
-"editor.p1.auto_mosaic" = "Automatic face mosaic";
-"editor.p1.mosaic_pixels" = "Pixel mosaic";
-"editor.p1.mosaic_blur" = "Face blur";
+"editor.p1.auto_mosaic" = "Mosaic";
+"editor.p1.mosaic_pixels" = "Pixelate";
+"editor.p1.mosaic_blur" = "Blur";
 "editor.p1.auto_reframe" = "Auto reframe";
 "editor.p1.stabilization" = "Video stabilization";
 "editor.p1.no_subject" = "No analyzable subject was found.";
@@ -3073,7 +3073,7 @@
 
 "editor.p1.inspect_frame" = "Inspect frame in preview";
 
-"editor.p1.inspect_frame_hint" = "Opens the currently saved mosaic preview; unapplied settings are discarded.";
+"editor.p1.inspect_frame_hint" = "Review original and processed frames in Mosaic and correct subjects or uncertain intervals as needed.";
 
 "editor.p1.mosaic_stalled" = "Face analysis stopped responding. Run it again to resume from saved sections.";
 "editor.p1.mosaic_resume" = "Checking saved analysis sections";
@@ -3094,7 +3094,7 @@
 
 "ui.tutorial_guide_ungroup" = "Select the merged clip and choose More > Ungroup.";
 
-"ui.tutorial_guide_mosaic" = "Add a video containing faces to the practice project. In Edit > More > Auto face mosaic, run analysis and review the result.";
+"ui.tutorial_guide_mosaic" = "Add a video with faces. Open Edit > More > Mosaic, detect faces or select a subject, analyze and apply.";
 
 "ui.tutorial_guide_reframe" = "Select a video with a subject, open Canvas > Auto reframe, choose a ratio and apply the analysis.";
 
@@ -3173,3 +3173,33 @@
 "editor.compound_ux.compound_audio_detach_hint" = "Separate the current merged audio mix into one file. Edit pitch, noise reduction, fades and more independently of the video. Originals are retained.";
 
 "editor.compound_ux.compound_audio_reconnect_hint" = "Remove the separated audio from the project and restore each video’s previously linked audio. Edits to the separated audio will be removed.";
+
+// QA-64: Mosaic workspace
+"editor.mosaic.manual" = "Manual selection";
+"editor.mosaic.auto_detect" = "Auto-detect faces";
+"editor.mosaic.manual_hint" = "Drag around a subject to hide it. Tap an existing region to select, drag inside to move, or drag a corner to resize.";
+"editor.mosaic.auto_hint" = "Detect faces in the video. Small or occluded faces may be missed; always review the result.";
+"editor.mosaic.analyze" = "Analyze tracking";
+"editor.mosaic.pending" = "Changed subjects require tracking analysis. Set a region and analyze.";
+"editor.mosaic.targets" = "%lld subjects";
+"editor.mosaic.target" = "Subject %lld";
+"editor.mosaic.correct" = "Correct at current frame";
+"editor.mosaic.correction_hint" = "Drag a region around the selected subject in the current frame.";
+"editor.mosaic.range_start" = "Start (s)";
+"editor.mosaic.range_end" = "End (s)";
+"editor.mosaic.all_targets" = "All subjects";
+"editor.mosaic.selected_target" = "Selected subject";
+"editor.mosaic.all_style_hint" = "Changing the global style also replaces individual styles.";
+"editor.mosaic.selected_style_hint" = "Settings apply only to the selected subject.";
+"editor.mosaic.shape" = "Shape";
+"editor.mosaic.rectangle" = "Rectangle";
+"editor.mosaic.ellipse" = "Ellipse";
+"editor.mosaic.show_original" = "Show original";
+"editor.mosaic.protected" = "Tracking uncertain: full-frame protection";
+"editor.mosaic.reset_hint" = "Clear all subjects and mosaic settings. The project stays unchanged until you apply.";
+"editor.mosaic.auto_replace" = "Replace draft subjects with auto-detection results. Current subjects are kept until analysis succeeds.";
+"editor.mosaic.reviewed" = "Mark automatic gap reviewed";
+"editor.mosaic.reviewed_hint" = "Remove full-frame protection only after reviewing the entire interval against the original and confirming no subject needs hiding or all are covered. Unreviewed faces may be exposed.";
+"editor.mosaic.target_limit" = "Up to 8 manually selected subjects. Near the end, choose an earlier frame.";
+"editor.mosaic.review_play" = "Review frames (muted)";
+"editor.mosaic.interpolation_hint" = "Creates intermediate frames for smoother motion. Fast movement may cause artifacts.";

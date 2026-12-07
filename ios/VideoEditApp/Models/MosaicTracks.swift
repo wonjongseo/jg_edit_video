@@ -1,0 +1,255 @@
+import Foundation
+import CoreGraphics
+
+// 모든 저장 좌표는 회전 전 원본의 좌하단 정규화 좌표, 시간은 원본 PTS입니다.
+struct MosaicAppearance: Codable, Equatable, Sendable {
+    var blur = false
+    var ellipse = false
+    var strength = 0.9
+    var padding = 0.35
+    static let defaults = Self()
+}
+
+struct MosaicAnchor: Codable, Equatable, Sendable {
+    var time: Double
+    var box: CGRect
+}
+
+struct MosaicTrackSample: Codable, Equatable, Sendable {
+    var time: Double
+    // nil: 추적 불확실. 삭제/적용하지 않는 시간과는 다른 상태입니다.
+    var box: CGRect?
+}
+
+struct MosaicTrack: Identifiable, Codable, Equatable, Sendable {
+    var id = UUID()
+    var start: Double
+    var end: Double
+    var anchors: [MosaicAnchor] = []
+    var samples: [MosaicTrackSample] = []
+    var appearance: MosaicAppearance?
+    var automatic = false
+
+    func active(at time: Double) -> Bool {
+        time.isFinite && time >= start - 0.000001 && time <= end + 0.000001
+    }
+
+    func box(at time: Double, conservative: Bool = true) -> CGRect? {
+        guard active(at: time), let first = samples.first, let last = samples.last,
+              time >= first.time - 0.025, time <= last.time + 0.025 else { return nil }
+        var low = 0, high = samples.count-1
+        while low < high {
+            let mid = (low+high)/2
+            if samples[mid].time < time { low = mid+1 } else { high = mid }
+        }
+        let b = samples[low], a = samples[max(0,low-1)]
+        if abs(b.time-time) < 0.000001 { return b.box }
+        guard b.time-a.time <= 0.2, let x = a.box, let y = b.box else { return nil }
+        if conservative { return x.union(y) }
+        let t = CGFloat(min(1,max(0,(time-a.time)/max(0.000001,b.time-a.time))))
+        return CGRect(x: x.minX+(y.minX-x.minX)*t, y: x.minY+(y.minY-x.minY)*t,
+                      width: x.width+(y.width-x.width)*t, height: x.height+(y.height-x.height)*t)
+    }
+
+    func editableBox(at time: Double) -> CGRect? {
+        if let exact = anchors.first(where: { abs($0.time-time) < 0.001 }) { return exact.box }
+        return box(at: time, conservative: false)
+    }
+
+    mutating func place(_ box: CGRect, at time: Double) {
+        guard active(at: time), let box = MosaicGeometry.valid(box) else { return }
+        anchors.removeAll { abs($0.time-time) < 0.001 }
+        anchors.append(MosaicAnchor(time: time, box: box))
+        anchors.sort { $0.time < $1.time }
+        automatic = false
+    }
+
+    var gaps: [ClosedRange<Double>] {
+        guard start.isFinite,end.isFinite,end >= start else { return [] }
+        if samples.isEmpty { return [start...end] }
+        var result: [ClosedRange<Double>] = []
+        func append(_ a: Double, _ b: Double) {
+            let l = max(start,a), r = min(end,b)
+            guard l <= r else { return }
+            if let last = result.last, l <= last.upperBound+0.001 {
+                result[result.count-1] = last.lowerBound...max(last.upperBound,r)
+            } else { result.append(l...r) }
+        }
+        if let first = samples.first, first.time > start { append(start,first.time) }
+        for (a,b) in zip(samples,samples.dropFirst()) where a.box == nil || b.box == nil || b.time-a.time > 0.2 {
+            append(a.time,b.time)
+        }
+        if let last = samples.last {
+            if last.box == nil || last.time < end { append(last.time,end) }
+        }
+        return result
+    }
+}
+
+struct MosaicRenderRegion {
+    let box: CGRect
+    let appearance: MosaicAppearance
+}
+
+struct MosaicCoverage {
+    let regions: [MosaicRenderRegion]
+    let uncertain: Bool
+}
+
+struct MosaicTrackSet: Codable, Equatable, Sendable {
+    var tracks: [MosaicTrack] = []
+    var appearance = MosaicAppearance.defaults
+    // 자동 얼굴 분석의 불확실 구간만 따로 보존합니다. 삭제된 트랙의 상자는 다시 그리지 않습니다.
+    var automaticGaps: [MosaicTimeSpan] = []
+    var automatic = false
+
+    func coverage(at time: Double) -> MosaicCoverage {
+        let active = tracks.filter { $0.active(at: time) }
+        var uncertain = automaticGaps.contains { $0.contains(time) }
+        var regions: [MosaicRenderRegion] = []
+        for track in active {
+            if let box = track.box(at: time), let valid = MosaicGeometry.valid(box) {
+                regions.append(MosaicRenderRegion(box: valid, appearance: track.appearance ?? appearance))
+            } else { uncertain = true }
+        }
+        return MosaicCoverage(regions: regions, uncertain: uncertain)
+    }
+
+    var gaps: [MosaicTimeSpan] {
+        let sorted = (automaticGaps + tracks.flatMap { $0.gaps.map { MosaicTimeSpan(start:$0.lowerBound,end:$0.upperBound) } })
+            .sorted { $0.start < $1.start }
+        var merged: [MosaicTimeSpan] = []
+        for span in sorted {
+            if let last = merged.last, span.start <= last.end+0.001 {
+                merged[merged.count-1].end = max(last.end,span.end)
+            } else { merged.append(span) }
+        }
+        return merged
+    }
+
+    // 기존 자동 얼굴 분석의 관측을 고유 트랙으로 변환합니다. 중복/모호한 연결은
+    // 추측하지 않고 원래 실패 구간을 유지하며 사용자에게 검토를 요구합니다.
+    static func fromLegacy(_ analysis: SubjectMotionAnalysis, range: ClosedRange<Double>, automatic: Bool = true) -> Self {
+        if let saved = analysis.mosaicTracks { return saved.clipped(to: range) }
+        var result = Self(appearance: MosaicAppearance(blur:analysis.blur, strength:analysis.strength,padding:analysis.padding),
+                          automaticGaps: analysis.reviewGaps(in:range).map { MosaicTimeSpan(start:$0.lowerBound,end:$0.upperBound) },
+                          automatic: automatic)
+        // 한 샘플당 가장 좋은 상호 일치만 연결합니다. 긴 간격/장면 변경은 새 ID입니다.
+        var live: [Int] = []
+        for sample in analysis.samples where sample.time >= range.lowerBound-0.025 && sample.time <= range.upperBound {
+            let boxes = sample.boxes.compactMap(MosaicGeometry.valid)
+            if sample.discontinuity == true { live = [] }
+            let candidates = live.filter { i in
+                guard let last = result.tracks[i].samples.last else { return false }
+                return sample.time-last.time <= 0.2
+            }
+            var used = Set<Int>(), next: [Int] = []
+            for (boxIndex,box) in boxes.enumerated() {
+                let ranked = candidates.compactMap { i -> (Int,CGFloat)? in
+                    guard !used.contains(i), let last = result.tracks[i].samples.last?.box else { return nil }
+                    let score = MosaicGeometry.overlap(last,box)
+                    return score >= 0.12 ? (i,score) : nil
+                }.sorted { $0.1 > $1.1 }
+                let match = ranked.first.flatMap { best -> Int? in
+                    guard ranked.count == 1 || best.1-ranked[1].1>0.06,
+                          let prior=result.tracks[best.0].samples.last?.box else{return nil}
+                    let alternative=boxes.enumerated().filter{$0.offset != boxIndex}
+                        .map{MosaicGeometry.overlap(prior,$0.element)}.max() ?? 0
+                    return best.1-alternative>0.06 ? best.0:nil
+                }
+                if match==nil,!candidates.isEmpty {
+                    let previous=candidates.compactMap { result.tracks[$0].samples.last?.time }.max() ?? sample.time
+                    result.automaticGaps.append(MosaicTimeSpan(start:max(range.lowerBound,previous),
+                                                              end:min(range.upperBound,sample.time)))
+                }
+                if let i = match {
+                    used.insert(i)
+                    result.tracks[i].samples.append(.init(time:sample.time,box:box))
+                    result.tracks[i].end = min(range.upperBound,sample.time+0.025)
+                    next.append(i)
+                } else {
+                    let t = max(range.lowerBound,sample.time)
+                    result.tracks.append(MosaicTrack(start:t,end:min(range.upperBound,t+0.025),samples:[.init(time:sample.time,box:box)],automatic:true))
+                    next.append(result.tracks.count-1)
+                }
+            }
+            live = next
+        }
+        // 경계 25ms 이내는 원본 분석과 동일하게 허용합니다.
+        let sourceGaps=result.automaticGaps.sorted{$0.start<$1.start}
+        result.automaticGaps=[]
+        for gap in sourceGaps {
+            if let last=result.automaticGaps.last,gap.start<=last.end+0.001 {
+                result.automaticGaps[result.automaticGaps.count-1].end=max(last.end,gap.end)
+            }else{result.automaticGaps.append(gap)}
+        }
+        return result
+    }
+
+    // 트림/분할 이후 저장된 추적 범위와 편집 가능한 원본 구간을 일치시킵니다.
+    func clipped(to range: ClosedRange<Double>) -> Self {
+        var result = self
+        result.tracks = tracks.compactMap { track in
+            let start = max(track.start, range.lowerBound), end = min(track.end, range.upperBound)
+            guard start <= end else { return nil }
+            var next = track
+            next.start = start; next.end = end
+            next.anchors = track.anchors.filter { $0.time >= start && $0.time <= end }
+            if next.anchors.isEmpty, let box = track.editableBox(at: start) {
+                next.anchors = [.init(time: start, box: box)]
+            }
+            // 경계의 보수적 보간을 위해 바로 바깥쪽 관측 하나씩을 유지합니다.
+            next.samples = track.samples.filter { $0.time >= start && $0.time <= end }
+            if let before = track.samples.last(where: { $0.time < start }) { next.samples.insert(before, at: 0) }
+            if let after = track.samples.first(where: { $0.time > end }) { next.samples.append(after) }
+            return next
+        }
+        result.automaticGaps = automaticGaps.compactMap { span in
+            let start = max(span.start, range.lowerBound), end = min(span.end, range.upperBound)
+            return start <= end ? .init(start: start, end: end) : nil
+        }
+        return result
+    }
+
+    func analysis(file: String) -> SubjectMotionAnalysis {
+        SubjectMotionAnalysis(sourceFile:file,samples:[],strength:appearance.strength,padding:appearance.padding,
+                              blur:appearance.blur,mosaicTracks:self)
+    }
+}
+
+struct MosaicTimeSpan: Codable, Equatable, Sendable {
+    var start: Double
+    var end: Double
+    func contains(_ time: Double) -> Bool { time >= start && time <= end }
+}
+
+enum MosaicGeometry {
+    static let unit = CGRect(x:0,y:0,width:1,height:1)
+    static func valid(_ value: CGRect) -> CGRect? {
+        guard !value.isNull, !value.isInfinite, value.minX.isFinite,value.minY.isFinite,
+              value.maxX.isFinite,value.maxY.isFinite else { return nil }
+        let clipped = value.standardized.intersection(unit)
+        return clipped.width > 0.0001 && clipped.height > 0.0001 ? clipped : nil
+    }
+    static func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
+        let i = a.intersection(b)
+        guard !i.isNull else { return 0 }
+        let area = i.width*i.height
+        return area/max(0.000001,a.width*a.height+b.width*b.height-area)
+    }
+    static func raw(_ display: CGRect, size: CGSize, transform: CGAffineTransform) -> CGRect? {
+        let bounds = CGRect(origin:.zero,size:size).applying(transform).standardized
+        guard bounds.width>0,bounds.height>0,size.width>0,size.height>0 else { return nil }
+        let r = CGRect(x:bounds.minX+display.minX*bounds.width,y:bounds.minY+(1-display.maxY)*bounds.height,
+                       width:display.width*bounds.width,height:display.height*bounds.height).applying(transform.inverted()).standardized
+        return valid(CGRect(x:r.minX/size.width,y:1-r.maxY/size.height,width:r.width/size.width,height:r.height/size.height))
+    }
+    static func display(_ raw: CGRect, size: CGSize, transform: CGAffineTransform) -> CGRect? {
+        let bounds = CGRect(origin:.zero,size:size).applying(transform).standardized
+        guard bounds.width>0,bounds.height>0,size.width>0,size.height>0 else { return nil }
+        let r = CGRect(x:raw.minX*size.width,y:(1-raw.maxY)*size.height,width:raw.width*size.width,height:raw.height*size.height)
+            .applying(transform).standardized
+        return valid(CGRect(x:(r.minX-bounds.minX)/bounds.width,y:1-(r.maxY-bounds.minY)/bounds.height,
+                            width:r.width/bounds.width,height:r.height/bounds.height))
+    }
+}

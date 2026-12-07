@@ -213,7 +213,10 @@ enum TutorialStep: String {
         case .scrub, .zoom, .reorder, .mosaicReview: return false // 실제 조작 이벤트로만 완료
         case .merge: return project.clips.contains { $0.compoundGroupID != nil }
         case .ungroup: return false // 병합 해제 명령 성공 이벤트로만 완료
-        case .mosaic: return project.clips.contains { $0.subjectMosaic?.samples.contains { !$0.boxes.isEmpty } == true }
+        case .mosaic: return project.clips.contains { clip in
+            guard let analysis=clip.subjectMosaic else{return false}
+            return analysis.mosaicTracks?.tracks.contains { $0.samples.contains { $0.box != nil } } == true || analysis.samples.contains { !$0.boxes.isEmpty }
+        }
         case .reframe: return project.clips.contains { $0.subjectReframe?.samples.contains { !$0.boxes.isEmpty } == true }
         case .stabilization: return project.clips.contains { $0.stabilization != nil }
         case .interpolation: return project.clips.contains { $0.interpolationOriginalFile != nil }
