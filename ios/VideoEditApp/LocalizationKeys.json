@@ -12910,5 +12910,81 @@
   "ui.fade_handles_hint": {
     "key": "ui.fade_handles_hint",
     "member": "fadeHandlesHint"
+  },
+  "ui.frame_capture": {
+    "key": "ui.frame_capture",
+    "member": "frameCapture"
+  },
+  "ui.capture_time": {
+    "key": "ui.capture_time",
+    "member": "captureTime"
+  },
+  "ui.capture_format": {
+    "key": "ui.capture_format",
+    "member": "captureFormat"
+  },
+  "ui.freehand_drawing": {
+    "key": "ui.freehand_drawing",
+    "member": "freehandDrawing"
+  },
+  "ui.draw_pen": {
+    "key": "ui.draw_pen",
+    "member": "drawPen"
+  },
+  "ui.draw_brush": {
+    "key": "ui.draw_brush",
+    "member": "drawBrush"
+  },
+  "ui.draw_highlighter": {
+    "key": "ui.draw_highlighter",
+    "member": "drawHighlighter"
+  },
+  "ui.draw_neon": {
+    "key": "ui.draw_neon",
+    "member": "drawNeon"
+  },
+  "ui.draw_line": {
+    "key": "ui.draw_line",
+    "member": "drawLine"
+  },
+  "ui.draw_arrow": {
+    "key": "ui.draw_arrow",
+    "member": "drawArrow"
+  },
+  "ui.draw_ellipse": {
+    "key": "ui.draw_ellipse",
+    "member": "drawEllipse"
+  },
+  "ui.draw_rectangle": {
+    "key": "ui.draw_rectangle",
+    "member": "drawRectangle"
+  },
+  "ui.draw_eraser": {
+    "key": "ui.draw_eraser",
+    "member": "drawEraser"
+  },
+  "ui.draw_erase_stroke": {
+    "key": "ui.draw_erase_stroke",
+    "member": "drawEraseStroke"
+  },
+  "ui.draw_eyedropper": {
+    "key": "ui.draw_eyedropper",
+    "member": "drawEyedropper"
+  },
+  "ui.draw_width": {
+    "key": "ui.draw_width",
+    "member": "drawWidth"
+  },
+  "ui.draw_reveal": {
+    "key": "ui.draw_reveal",
+    "member": "drawReveal"
+  },
+  "ui.draw_clear": {
+    "key": "ui.draw_clear",
+    "member": "drawClear"
+  },
+  "ui.draw_limit": {
+    "key": "ui.draw_limit",
+    "member": "drawLimit"
   }
 }

@@ -621,3 +621,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-93 — v1.1.159
 - iPhone/iPad/Mac Catalyst 공통 기기 로컬 표시 설정 OFF 기본, 모든 시각 오디오 파형의 분석·렌더 중단과 기존 진행바/키/페이드·내보내기·QA-91 캐시/썸네일 유지. 7개 언어, Android 보류. SDK·실기기 및 성능 실측 별도.
+
+## QA-94 — v1.1.160
+- Apple 공유 SwiftUI 캡처/벡터 그리기 코드 및 7개 언어 추가. 사진 저장·공유·레이어 삽입, 독립 그리기 트랙/공통 렌더·Pencil 압력·Mac 입력의 SDK/실제 기기 확인 필요. Android 보류.

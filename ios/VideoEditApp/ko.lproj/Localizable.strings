@@ -3323,3 +3323,23 @@
 
 "ui.waveform_display" = "오디오 파형 표시";
 "ui.fade_handles_hint" = "손잡이를 좌우로 이동하여 페이드 길이를 조절하세요.";
+
+"ui.frame_capture" = "캡처";
+"ui.capture_time" = "캡처 시점";
+"ui.capture_format" = "이미지 형식";
+"ui.freehand_drawing" = "그리기";
+"ui.draw_pen" = "펜";
+"ui.draw_brush" = "브러시";
+"ui.draw_highlighter" = "형광펜";
+"ui.draw_neon" = "네온 펜";
+"ui.draw_line" = "직선";
+"ui.draw_arrow" = "화살표";
+"ui.draw_ellipse" = "타원";
+"ui.draw_rectangle" = "사각형";
+"ui.draw_eraser" = "지우개";
+"ui.draw_erase_stroke" = "획 지우기";
+"ui.draw_eyedropper" = "스포이드";
+"ui.draw_width" = "굵기";
+"ui.draw_reveal" = "그리기 등장 애니메이션";
+"ui.draw_clear" = "전체 지우기";
+"ui.draw_limit" = "획 또는 좌표 한도에 도달했습니다. 기존 획을 지우거나 새 그리기 레이어를 추가하세요.";

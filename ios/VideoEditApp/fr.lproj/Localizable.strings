@@ -3323,3 +3323,23 @@
 
 "ui.waveform_display" = "Afficher les formes d’onde audio";
 "ui.fade_handles_hint" = "Faites glisser les poignées horizontalement pour ajuster la durée du fondu.";
+
+"ui.frame_capture" = "Capture";
+"ui.capture_time" = "Instant capturé";
+"ui.capture_format" = "Format d’image";
+"ui.freehand_drawing" = "Dessin";
+"ui.draw_pen" = "Stylo";
+"ui.draw_brush" = "Pinceau";
+"ui.draw_highlighter" = "Surligneur";
+"ui.draw_neon" = "Stylo néon";
+"ui.draw_line" = "Ligne";
+"ui.draw_arrow" = "Flèche";
+"ui.draw_ellipse" = "Ellipse";
+"ui.draw_rectangle" = "Rectangle";
+"ui.draw_eraser" = "Gomme";
+"ui.draw_erase_stroke" = "Effacer le trait";
+"ui.draw_eyedropper" = "Pipette";
+"ui.draw_width" = "Épaisseur";
+"ui.draw_reveal" = "Animation de tracé";
+"ui.draw_clear" = "Effacer le dessin";
+"ui.draw_limit" = "Limite atteinte. Effacez des traits ou ajoutez un calque de dessin.";

@@ -307,12 +307,13 @@ extension EditorView {
 
 
 enum TimelineLaneGroup: String, CaseIterable, Hashable {
-    case video, text, sticker, audio
+    case video, text, sticker, drawing, audio
     var titleKey: AppString {
         switch self {
         case .video: return .video
         case .text: return .textAndCaptions
         case .sticker: return .sticker
+        case .drawing: return .freehandDrawing
         case .audio: return .audio
         }
     }
@@ -332,7 +333,7 @@ extension EditorView {
         switch lane.id {
         case .pip: return .video
         case .cue, .music: return .audio
-        case .overlay: return lane.icon == "star.fill" ? .sticker : .text
+        case .overlay: return lane.icon == "pencil.tip" ? .drawing : lane.icon == "star.fill" ? .sticker : .text
         }
     }
 

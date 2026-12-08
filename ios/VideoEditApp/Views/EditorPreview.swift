@@ -318,8 +318,8 @@ extension EditorView {
         let displayed = item.text != nil && moving && previewObjectDraft?.operation == .move ? OverlayAnimationState() : animation
         let geometry = PreviewObjectGeometry(center:CGPoint(x:(pose.position.x+displayed.x)*canvas.width,
             y:(pose.position.y+displayed.y)*canvas.height),size:layout.size,anchor:pose.anchor,
-            scaleX:displayed.scale*pose.scale/item.safeScale*pose.axisScale.width,
-            scaleY:displayed.scale*pose.scale/item.safeScale*pose.axisScale.height,
+            scaleX:displayed.scale*pose.scale/item.artworkBaseScale*pose.axisScale.width,
+            scaleY:displayed.scale*pose.scale/item.artworkBaseScale*pose.axisScale.height,
             degrees:pose.rotation+displayed.rotation)
         ZStack(alignment:.topLeading) {
             ArtworkPreview(item:layoutItem,size:layout.size,fontSize:layout.fontSize,
@@ -327,7 +327,7 @@ extension EditorView {
                 time:!wantsPlayback && stickerMode && editingOverlay == item.id && item.gifFile != nil ? textAnimationPreviewTime : time-(item.visibleFrom ?? 0))
                 .opacity(item.opacity(at:time))
                 .overlay { if guide != .hidden { PreviewSelectionCorners() } }
-                .contentShape(Rectangle())
+                .contentShape(ArtworkHitShape(bounds:selected ? nil:item.drawing?.hitBounds))
                 .onTapGesture {
                     if textMode {
                         if editingOverlay == item.id && textTab != .transform { textTab = .input; textFocused = true }
@@ -527,4 +527,9 @@ extension EditorView {
         return preview
     }
 
+}
+
+private struct ArtworkHitShape: Shape {
+    let bounds: DrawingBounds?
+    func path(in rect: CGRect) -> Path { Path(bounds?.rect(in:rect) ?? rect) }
 }

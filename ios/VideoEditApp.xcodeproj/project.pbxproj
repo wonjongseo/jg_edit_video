@@ -87,6 +87,7 @@
 		800000000000000000000018 /* EditorColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000018 /* EditorColor.swift */; };
 		800000000000000000000019 /* EditorCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000019 /* EditorCanvas.swift */; };
 		80000000000000000000001A /* EditorLayerTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001A /* EditorLayerTools.swift */; };
+		8A0000000000000000000094 /* EditorCaptureDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0000000000000000000094 /* EditorCaptureDrawing.swift */; };
 		80000000000000000000001B /* EditorAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001B /* EditorAudio.swift */; };
 		80000000000000000000001C /* EditorCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001C /* EditorCommands.swift */; };
 		80000000000000000000001D /* EditorPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000001D /* EditorPlayback.swift */; };
@@ -95,6 +96,7 @@
 		800000000000000000000020 /* TransitionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000020 /* TransitionModels.swift */; };
 		800000000000000000000021 /* SubtitleModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000021 /* SubtitleModels.swift */; };
 		800000000000000000000022 /* OverlayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000022 /* OverlayModels.swift */; };
+		8A0000000000000000000095 /* DrawingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0000000000000000000095 /* DrawingModels.swift */; };
 		800000000000000000000023 /* StickerCatalogModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000023 /* StickerCatalogModels.swift */; };
 		800000000000000000000024 /* VideoLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000024 /* VideoLayer.swift */; };
 		800000000000000000000025 /* ColorGradeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000025 /* ColorGradeModels.swift */; };
@@ -120,6 +122,7 @@
 		800000000000000000000038 /* CanvasBackgroundRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000038 /* CanvasBackgroundRenderer.swift */; };
 		800000000000000000000039 /* FrameRenderPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900000000000000000000039 /* FrameRenderPipeline.swift */; };
 		80000000000000000000003A /* EditorPausedFrameRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000003A /* EditorPausedFrameRenderer.swift */; };
+		8A0000000000000000000096 /* DrawingArtworkRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0000000000000000000096 /* DrawingArtworkRenderer.swift */; };
 		80000000000000000000003B /* FrameCompositor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90000000000000000000003B /* FrameCompositor.swift */; };
 		F1A000000000000000000002 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = F1A000000000000000000001 /* Localizable.strings */; };
 		F1A000000000000000000004 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = F1A000000000000000000003 /* InfoPlist.strings */; };
@@ -219,6 +222,7 @@
 		900000000000000000000018 /* EditorColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorColor.swift; sourceTree = "<group>"; };
 		900000000000000000000019 /* EditorCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCanvas.swift; sourceTree = "<group>"; };
 		90000000000000000000001A /* EditorLayerTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorLayerTools.swift; sourceTree = "<group>"; };
+		9A0000000000000000000094 /* EditorCaptureDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCaptureDrawing.swift; sourceTree = "<group>"; };
 		90000000000000000000001B /* EditorAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorAudio.swift; sourceTree = "<group>"; };
 		90000000000000000000001C /* EditorCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCommands.swift; sourceTree = "<group>"; };
 		90000000000000000000001D /* EditorPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPlayback.swift; sourceTree = "<group>"; };
@@ -227,6 +231,7 @@
 		900000000000000000000020 /* TransitionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionModels.swift; sourceTree = "<group>"; };
 		900000000000000000000021 /* SubtitleModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleModels.swift; sourceTree = "<group>"; };
 		900000000000000000000022 /* OverlayModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayModels.swift; sourceTree = "<group>"; };
+		9A0000000000000000000095 /* DrawingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingModels.swift; sourceTree = "<group>"; };
 		900000000000000000000023 /* StickerCatalogModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickerCatalogModels.swift; sourceTree = "<group>"; };
 		900000000000000000000024 /* VideoLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoLayer.swift; sourceTree = "<group>"; };
 		900000000000000000000025 /* ColorGradeModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorGradeModels.swift; sourceTree = "<group>"; };
@@ -252,6 +257,7 @@
 		900000000000000000000038 /* CanvasBackgroundRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasBackgroundRenderer.swift; sourceTree = "<group>"; };
 		900000000000000000000039 /* FrameRenderPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameRenderPipeline.swift; sourceTree = "<group>"; };
 		90000000000000000000003A /* EditorPausedFrameRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPausedFrameRenderer.swift; sourceTree = "<group>"; };
+		9A0000000000000000000096 /* DrawingArtworkRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingArtworkRenderer.swift; sourceTree = "<group>"; };
 		90000000000000000000003B /* FrameCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameCompositor.swift; sourceTree = "<group>"; };
 		F1B000000000000000000001 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "ko.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		F1B000000000000000000002 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en"; path = "en.lproj/Localizable.strings"; sourceTree = "<group>"; };
@@ -326,6 +332,7 @@
 				900000000000000000000038 /* CanvasBackgroundRenderer.swift */,
 				900000000000000000000039 /* FrameRenderPipeline.swift */,
 				90000000000000000000003A /* EditorPausedFrameRenderer.swift */,
+				9A0000000000000000000096 /* DrawingArtworkRenderer.swift */,
 				90000000000000000000003B /* FrameCompositor.swift */,
 				B00000000000000000000016 /* AudioWaveform.swift */,
 				B00000000000000000000004 /* CompositionBuilder.swift */,
@@ -355,6 +362,7 @@
 				900000000000000000000020 /* TransitionModels.swift */,
 				900000000000000000000021 /* SubtitleModels.swift */,
 				900000000000000000000022 /* OverlayModels.swift */,
+				9A0000000000000000000095 /* DrawingModels.swift */,
 				900000000000000000000023 /* StickerCatalogModels.swift */,
 				900000000000000000000024 /* VideoLayer.swift */,
 				900000000000000000000025 /* ColorGradeModels.swift */,
@@ -418,6 +426,7 @@
 				900000000000000000000018 /* EditorColor.swift */,
 				900000000000000000000019 /* EditorCanvas.swift */,
 				90000000000000000000001A /* EditorLayerTools.swift */,
+				9A0000000000000000000094 /* EditorCaptureDrawing.swift */,
 				90000000000000000000001B /* EditorAudio.swift */,
 				90000000000000000000001C /* EditorCommands.swift */,
 				90000000000000000000001D /* EditorPlayback.swift */,
@@ -641,6 +650,7 @@
 				800000000000000000000018 /* EditorColor.swift in Sources */,
 				800000000000000000000019 /* EditorCanvas.swift in Sources */,
 				80000000000000000000001A /* EditorLayerTools.swift in Sources */,
+				8A0000000000000000000094 /* EditorCaptureDrawing.swift in Sources */,
 				80000000000000000000001B /* EditorAudio.swift in Sources */,
 				80000000000000000000001C /* EditorCommands.swift in Sources */,
 				80000000000000000000001D /* EditorPlayback.swift in Sources */,
@@ -649,6 +659,7 @@
 				800000000000000000000020 /* TransitionModels.swift in Sources */,
 				800000000000000000000021 /* SubtitleModels.swift in Sources */,
 				800000000000000000000022 /* OverlayModels.swift in Sources */,
+				8A0000000000000000000095 /* DrawingModels.swift in Sources */,
 				800000000000000000000023 /* StickerCatalogModels.swift in Sources */,
 				800000000000000000000024 /* VideoLayer.swift in Sources */,
 				800000000000000000000025 /* ColorGradeModels.swift in Sources */,
@@ -674,6 +685,7 @@
 				800000000000000000000038 /* CanvasBackgroundRenderer.swift in Sources */,
 				800000000000000000000039 /* FrameRenderPipeline.swift in Sources */,
 				80000000000000000000003A /* EditorPausedFrameRenderer.swift in Sources */,
+				8A0000000000000000000096 /* DrawingArtworkRenderer.swift in Sources */,
 				80000000000000000000003B /* FrameCompositor.swift in Sources */,
 				A0000000000000000000000D /* AudioWaveform.swift in Sources */,
 				A00000000000000000000001 /* VideoEditAppApp.swift in Sources */,

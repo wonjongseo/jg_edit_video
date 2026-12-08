@@ -2,7 +2,7 @@ import SwiftUI
 
 // 저장 키는 언어, 프로젝트 및 선택 항목 ID와 무관하다.
 enum EditorToolOrderGroup: String, CaseIterable, Identifiable, Hashable {
-    case global, mainVideo, textCreation, text, sticker, audio, videoLayer, pipVideo
+    case global, mainVideo, textCreation, text, sticker, audio, videoLayer, pipVideo, drawing
     var id: String { rawValue }
 
     var title: AppString {
@@ -15,6 +15,7 @@ enum EditorToolOrderGroup: String, CaseIterable, Identifiable, Hashable {
         case .audio: return .editAudio
         case .videoLayer: return .videoLayer
         case .pipVideo: return .editVideoLayer
+        case .drawing: return .freehandDrawing
         }
     }
 }
@@ -23,6 +24,7 @@ enum EditorToolbarExtra: String, Hashable {
     case selectedVideoDelete, photoDuration, multiSelect, editCompoundMembers, compoundDelete, addText, splitText, duplicate, delete, more
     case autoCaptions, translateCaptions, manageTranslationGroups, importSrt, exportSrt, autoCaptionsAndTranslation
     case changeSticker, transformSticker, animateSticker, trackSticker, bringToFront
+    case splitDrawing, editDrawing, drawingOrder
     case splitAudio, speedAudio, volumeAudio, fadeAudio, unlink, relink, voiceNoise, alignAudio
     case addPip, layout, manageLayers
 }
@@ -85,7 +87,11 @@ enum EditorToolOrderCatalog {
                  duplicate, extra(.unlink, .unlink, "link"), extra(.relink, .relink, "link.badge.plus"),
                  extra(.voiceNoise, .voiceNoise, "mic"), delete],
         .videoLayer: [extra(.addPip, .addPip, "plus.rectangle.on.rectangle"),
-                      extra(.layout, .layout, "square.grid.2x2"), extra(.manageLayers, .manageLayers, "square.3.layers.3d")]
+                      extra(.layout, .layout, "square.grid.2x2"), extra(.manageLayers, .manageLayers, "square.3.layers.3d")],
+        .drawing: [extra(.splitDrawing, .split, "scissors"), extra(.editDrawing, .edit_3537f0, "pencil.tip"),
+                   extra(.transformSticker, .transform, "arrow.up.left.and.arrow.down.right"),
+                   extra(.animateSticker, .animation, "sparkles"), extra(.trackSticker, .subjectTracking, "viewfinder"),
+                   extra(.drawingOrder, .compositingOrder, "square.3.layers.3d"), duplicate, delete]
     ]
 
     static func items(_ group: EditorToolOrderGroup) -> [EditorToolbarItem] { groups[group] ?? [] }

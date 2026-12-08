@@ -13,7 +13,7 @@ import Observation
 
 // 전체 도구의 명령 ID는 UI 문구에 의존하지 않습니다.
 enum EditorPrimaryTool: String, CaseIterable, Hashable {
-    case trim, audio, text, sticker, videoLayer, filters, effects, canvas, guides
+    case trim, audio, text, sticker, videoLayer, filters, effects, canvas, guides, capture, drawing
 
     var titleKey: AppString {
         switch self {
@@ -26,6 +26,8 @@ enum EditorPrimaryTool: String, CaseIterable, Hashable {
         case .effects: return .effects
         case .canvas: return .canvas
         case .guides: return .guides
+        case .capture: return .frameCapture
+        case .drawing: return .freehandDrawing
         }
     }
 }

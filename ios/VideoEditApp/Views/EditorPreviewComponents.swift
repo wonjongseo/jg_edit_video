@@ -1175,7 +1175,11 @@ struct ArtworkPreview: View {
 
     var body: some View {
         Color.clear.overlay {
-            if let gifURL {
+            if let drawing = item.drawing {
+                if let cg = DrawingArtworkRenderer.image(drawing,size:renderSize,progress:item.drawingProgress(at:time+(item.visibleFrom ?? 0))) {
+                    Image(decorative:cg,scale:1).resizable().scaledToFit()
+                } else { Image(systemName:"exclamationmark.triangle").foregroundStyle(.white) }
+            } else if let gifURL {
                 if loadedGIFURL == gifURL, let frame, let frameIndex {
                     Image(uiImage: OverlayArtwork.previewImage(for:item,size:renderSize,fontSize:nil,
                                                                 importedFrame:frame,frameIndex:frameIndex))

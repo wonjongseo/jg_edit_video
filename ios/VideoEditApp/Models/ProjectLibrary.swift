@@ -299,7 +299,7 @@ final class ProjectLibrary: ObservableObject {
     }
 
     // Finder/파일 앱의 원본은 수정하지 않습니다. 새로 복사한 파일만 실패 시 제거합니다.
-    func importClips(from urls: [URL], projectID: UUID) async throws -> [EditClip] {
+    func importClips(from urls: [URL], projectID: UUID, maximumStillDimension: Int = 1920) async throws -> [EditClip] {
         let folder = root.appendingPathComponent(projectID.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var created: [URL] = []
@@ -313,7 +313,7 @@ final class ProjectLibrary: ObservableObject {
                 if type?.conforms(to: .image) == true {
                     let destination = folder.appendingPathComponent("clip_\(UUID().uuidString).mp4")
                     created.append(destination)
-                    let duration = try await StillImageMovieWriter.write(imageData: Data(contentsOf: source), to: destination)
+                    let duration = try await StillImageMovieWriter.write(imageData: Data(contentsOf: source), to: destination, maximumDimension:maximumStillDimension)
                     guard duration.isFinite, duration > 0 else { throw ProjectError.cannotReadSelectedMedia }
                     clips.append(EditClip.photo(fileName: destination.lastPathComponent, duration: duration))
                 } else {

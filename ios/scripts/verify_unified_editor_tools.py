@@ -20,7 +20,7 @@ for file in app.rglob("*.swift"):
     assert 'Label("PRO"' not in source, file
 catalog = video.split("static let globalTools:", 1)[1].split("static let moreVisualTabs:", 1)[0]
 tools = re.findall(r'\("(?:[^"]+)",\s*\.([A-Za-z]+)\)', catalog)
-assert tools == ["trim", "audio", "text", "sticker", "videoLayer", "filters", "effects", "canvas"]
+assert tools == ["trim", "audio", "text", "sticker", "videoLayer", "filters", "effects", "canvas", "capture", "drawing"]
 nav = video.split("func toolNavigation() -> AnyView", 1)[1].split("// MARK:", 1)[0]
 view = video.split("private struct EditorGlobalToolNavigation: View", 1)[1].split("// 편집 상태는", 1)[0]
 assert "for item in toolOrder.items(.global)" in nav and "ForEach(rows)" in view
@@ -37,5 +37,5 @@ assert 'accessibilityIdentifier("editor.projectMenu")' in editor
 assert "showEditingTemplates = true" in editor and "showEditorPreferences = true" in editor
 tests = (ios / "VideoEditAppTests/ProjectModelTests.swift").read_text()
 assert "func testBottomToolOffsetRestoresGlobalAndTrackScopesIndependentlyBySession()" in tests
-assert "XCTAssertEqual(orderedGlobal, [.trim, .audio, .text, .sticker, .videoLayer, .filters, .effects, .canvas])" in tests
-print("QA-51 all 8 tools, removal of mode gate, independent scroll, existing menu actions: OK")
+assert "XCTAssertEqual(orderedGlobal, [.trim, .audio, .text, .sticker, .videoLayer, .filters, .effects, .canvas, .capture, .drawing])" in tests
+print("QA-51 all 10 tools, removal of mode gate, independent scroll, existing menu actions: OK")

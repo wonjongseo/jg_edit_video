@@ -775,3 +775,9 @@
 - 원격 main 37f3e83 기준으로 재통합, QA-91 및 QA-92 보존. 전체 표시용 파형 구조적 OFF, 공유 표시 캐시 대기 취소·메모리 해제, 진행바/페이드/키 및 녹음·사용자 분석/출력 보존.
 - Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,228 키/7개 언어. 기존 `testTimelineWaveformTileCacheRetainsAdjacentCoverage`에 OFF/ON 실제 호스트·표시 캐시 해제·PCM 분석 독립성 검사 추가, iPhone/iPad SDK CI 등록. Apple SDK/실기기 미사용, 실제 스크롤/메모리/CPU/FPS 성능 개선율 미측정.
 - Google Sheets 04 #1, 06 #7, 10 #6, 22 #4, 29 #2 F/G/I 갱신·재조회, 기존 미검증/드롭다운/WRAP 및 데이터 보존.
+
+## 2026-12-08 — QA-94 캡처·그리기
+
+- 기준 원격 main `e945ab5`, 작업 `feat/frame-capture-drawing`. 기존 재생 컨트롤·편집기/원본 보존 및 7개 언어(3,247 키). 전체 정적 회귀 및 신규 QA-94 계약 검사 통과.
+- Apple XCTest: 벡터 JSON 호환·획 히트·픽셀 알파·지우개·그려지는 효과, 실제 정지 영상 합성 캡처 해상도·중앙 픽셀 비교 및 도구 순서. iPhone/iPad CI와 Mac Catalyst 컴파일 단계 등록. 현재 Linux 환경에서 SDK/시뮬레이터/실기기, 실제 영상 출력/권한/Pencil/마우스·성능 미실행.
+- Google Sheets 31 캡처·그리기 신규 8건, 9열·WRAP·5개 검수 상태 드롭다운 및 값 재조회 일치. 기존 검수 이력 불변. Android 보류.

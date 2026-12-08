@@ -152,8 +152,8 @@ extension EditorView {
         let textRows = project.textTimelineRows
         for item in project.canvasOverlays {
             let interval = item.interval(duration: duration)
-            rows.append(StudioTrack(id: .overlay(item.id), title: item.displayLabel(language: editorLocale.identifier), icon: item.text == nil ? "star.fill" : "textformat",
-                                    color: item.text == nil ? AppTheme.sticker : AppTheme.text,
+            rows.append(StudioTrack(id: .overlay(item.id), title: item.displayLabel(language: editorLocale.identifier), icon: item.drawing != nil ? "pencil.tip" : item.text == nil ? "star.fill" : "textformat",
+                                    color: item.drawing != nil ? AppTheme.accent : item.text == nil ? AppTheme.sticker : AppTheme.text,
                                     start: interval.lowerBound, end: interval.upperBound, editableEdges: true,
                                     laneID: textRows[item.id].map { .overlay($0) }))
         }

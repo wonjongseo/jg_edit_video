@@ -420,6 +420,9 @@ enum OverlayArtwork {
 
     @MainActor
     static func previewImage(for item: CanvasOverlay, size: CGSize, fontSize: CGFloat?, importedFrame: CGImage? = nil, frameIndex: Int? = nil) -> UIImage {
+        if let drawing = item.drawing {
+            return DrawingArtworkRenderer.image(drawing,size:size).map { UIImage(cgImage:$0) } ?? UIImage()
+        }
         // 배열의 디버그 표현은 개별 값의 경계를 보존합니다.
         let fields: [String?] = [
             item.text, item.style, item.sticker, item.shape, item.gifFile, item.stickerPackID,
@@ -521,6 +524,9 @@ enum OverlayArtwork {
     @MainActor
     static func image(for item: CanvasOverlay, size: CGSize, fontSize suppliedFontSize: CGFloat? = nil, importedFrame: CGImage? = nil) -> UIImage {
         let size = CGSize(width: max(1, size.width), height: max(1, size.height))
+        if let drawing = item.drawing {
+            return DrawingArtworkRenderer.image(drawing,size:size).map { UIImage(cgImage:$0) } ?? UIImage()
+        }
         if item.text == nil, let importedFrame,
            let image = LazyGIFArtwork.render(importedFrame, size: size,
                style: .init(flipX: item.stickerFlipX == true, flipY: item.stickerFlipY == true, shadow: item.stickerShadow == true)) {

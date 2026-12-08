@@ -1161,7 +1161,7 @@ extension EditorView {
                 let layout = OverlayArtwork.layout(for:item,in:size)
                 PreviewSelectionCorners()
                     .frame(width:layout.size.width, height:layout.size.height)
-                    .scaleEffect(x:value.scale/item.safeScale*value.axisScale.width, y:value.scale/item.safeScale*value.axisScale.height,
+                    .scaleEffect(x:value.scale/item.artworkBaseScale*value.axisScale.width, y:value.scale/item.artworkBaseScale*value.axisScale.height,
                                  anchor: UnitPoint(x:value.anchor.x,y:value.anchor.y))
                     .rotationEffect(.degrees(value.rotation), anchor: UnitPoint(x:value.anchor.x,y:value.anchor.y)).position(x:value.position.x*size.width,y:value.position.y*size.height)
             }

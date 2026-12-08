@@ -481,7 +481,7 @@ enum FrameRenderPipeline {
             let imageBounds = sourceImage.extent
             var image = sourceImage.transformed(by: MainVisualMotion.objectTransform(pose, box: imageBounds,
                 center: CGPoint(x:(pos.x+animation.x)*bounds.width,y:(1-pos.y-animation.y)*bounds.height),
-                baseScale: item.safeScale, animationScale: animation.scale, animationRotation: animation.rotation))
+                baseScale: item.artworkBaseScale, animationScale: animation.scale, animationRotation: animation.rotation))
             let opacity = pose.opacity * animation.opacity
             if opacity < 1 {
                 image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity)])

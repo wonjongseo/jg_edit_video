@@ -3323,3 +3323,23 @@
 
 "ui.waveform_display" = "Show audio waveforms";
 "ui.fade_handles_hint" = "Drag the handles horizontally to adjust the fade duration.";
+
+"ui.frame_capture" = "Capture";
+"ui.capture_time" = "Capture time";
+"ui.capture_format" = "Image format";
+"ui.freehand_drawing" = "Draw";
+"ui.draw_pen" = "Pen";
+"ui.draw_brush" = "Brush";
+"ui.draw_highlighter" = "Highlighter";
+"ui.draw_neon" = "Neon pen";
+"ui.draw_line" = "Line";
+"ui.draw_arrow" = "Arrow";
+"ui.draw_ellipse" = "Ellipse";
+"ui.draw_rectangle" = "Rectangle";
+"ui.draw_eraser" = "Eraser";
+"ui.draw_erase_stroke" = "Erase stroke";
+"ui.draw_eyedropper" = "Eyedropper";
+"ui.draw_width" = "Thickness";
+"ui.draw_reveal" = "Draw-on animation";
+"ui.draw_clear" = "Clear drawing";
+"ui.draw_limit" = "Drawing limit reached. Erase strokes or add another drawing layer.";
