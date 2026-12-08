@@ -118,4 +118,3 @@ enum FrameCaptureService {
             time:safeTime,quality:full ? .capture : .precise)
     }
 }
-

@@ -112,4 +112,3 @@ extension CanvasOverlay {
         return min(1,max(0,(time-(animationReference?.start ?? visibleFrom ?? 0))/duration))
     }
 }
-
