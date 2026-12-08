@@ -42,7 +42,7 @@ assert 'guard ProcessInfo.processInfo.systemUptime < deadline' in fixture
 assert 'guard writer.status == .writing' in fixture
 
 # QA-68: timeline transport owns no scrolling parent; settings use their own bounded viewport.
-assert 'let settings=AnyView(ScrollViewReader' in workspace and 'ScrollView(.vertical) { controls().padding(10) }' in workspace
+assert 'let settings=AnyView(ScrollViewReader' in workspace and 'ScrollView(.vertical) { controls().padding(10).id(' in workspace
 assert 'preview.frame(width:layout.previewWidth,height:layout.previewHeight)' in workspace
 assert 'transport()' in workspace and 'editor.mosaic.timeSlider' in workspace
 assert 'appearanceControls()\n                Divider()\n                targetControls()' in workspace
@@ -108,7 +108,7 @@ print('QA-77 confirm routing, automatic coverage, exact footprint, unresolved re
 # QA-80: 제한적 보수적 복구, 구간별 재분석 및 명시적 검토 승인.
 for token in ['recoverShortMisses','recoveryEnvelope','retryWindow(for','mergeRetry','reviewedGaps','unreviewedGaps','approveReview','replaceAutomaticGap']:
     assert token in model,token
-for token in ['func recoverGaps','retryGaps([gap])','retryUnresolved:true,detailed:true','dense:window.end-window.start<=2','mosaicApproveReviewHint','invalidateReviews:false']:
+for token in ['func recoverGaps','retryGaps([gap])','retryUnresolved:true,detailed:true','dense:batch[0].dense','mosaicApproveReviewHint','invalidateReviews:false']:
     assert token in workspace,token
 assert 'sceneCut==false' in auto and 'recoverShortMisses' in auto
 assert 'recoverable:' in engine and 'dense:Bool=false' in engine
@@ -129,3 +129,21 @@ assert 'MosaicReviewNavigationAction' in model and 'actualInside ? .approve:.nav
 assert 'testMosaicReviewNavigationRequiresSelectedExactOriginalFrame' in workflow
 assert 'testMosaicReviewNavigationRequiresSelectedExactOriginalFrame' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
 print('QA-83 one-shot review scroll, selected original-frame navigation/approval and SDK registration: static OK; SDK/device separate.')
+
+# QA-86: 실제 PTS 단위 수동 보정은 승인/추적 데이터와 별개이며 재분석 범위를 좁힙니다.
+for token in ['MosaicFrameRepair','MosaicRepairRegion','frameRepairs','frameRepair(at:','excludingRepairs',
+              'invalidateFrameRepairs','repair.confirmed != false','MosaicRetryBatch','func interpolate']:
+    assert token in model,token
+for token in ['MosaicCorrectionTiming.index','CMSampleBufferGetSampleTimingInfo','sourceTimestamp:request.sourcePTS',
+              'MosaicFrameRepair.interpolate','editor.mosaic.saveRepairFrame','editor.mosaic.repairGap.',
+              'previousCorrection','stepCorrection','MosaicRetryBatch.make','tracks:batch.map(\\.window)',
+              'for gap in batch.gaps','set.excludingRepairs','next.set.hasTargets']:
+    assert token in workspace,token
+assert 'let path = cachedUnresolved ? 1-attempt:attempt' in auto
+assert 'let path=cachedUnresolved ? 1-attempt:attempt' in engine
+assert 'withUnsafeTemporaryAllocation' in engine and 'difference>limit' in engine
+assert 'repair.confirmed=false' in workspace and 'sourceTimestamp' in workspace
+for name in ['testMosaicPatchScoreKeepsEligibleCandidates','testMosaicManualFrameRepairsExactCoverageAndRoundTrip','testMosaicManualInterpolationAndRetryBatch',
+             'testMosaicManualFrameRepairsCompoundSourceMapping','testMosaicCorrectionTimingUsesActualFramePTS']:
+    assert name in workflow and name in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text(),name
+print('QA-86 exact-frame repair storage, shared render coverage, PTS navigation, interpolation and batched retry: static OK; SDK/device separate.')

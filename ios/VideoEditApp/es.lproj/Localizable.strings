@@ -3197,10 +3197,10 @@
 "editor.mosaic.show_original" = "Ver original";
 "editor.mosaic.protected" = "Seguimiento incierto: protección de toda la imagen";
 "editor.mosaic.preview_uncertain" = "Seguimiento incierto: vista previa solo de zonas confirmadas";
-"editor.mosaic.analysis_needs_review" = "Quedan intervalos sin verificar tras la recuperación. Reanaliza un intervalo, corrige la zona o aprueba después de revisar todo el intervalo original.";
+"editor.mosaic.analysis_needs_review" = "Quedan intervalos sin verificar tras la recuperación. Reanalice el intervalo, corrija fotogramas individuales o apruebe tras revisar todo el intervalo original.";
 "editor.mosaic.actual_boundary" = "Los contornos automáticos y las líneas naranjas discontinuas manuales muestran el área real. Los nuevos objetos tienen un margen inicial del 0 %.";
 "editor.mosaic.reset_hint" = "Borra todos los sujetos y ajustes. El proyecto no cambia hasta aplicar.";
-"editor.mosaic.auto_replace" = "Sustituye los sujetos del borrador con resultados automáticos. Se conservan hasta que el análisis termine correctamente.";
+"editor.mosaic.auto_replace" = "Sustituir los sujetos y las correcciones por fotograma del borrador por la detección automática. El borrador actual se conserva hasta que el análisis finalice correctamente.";
 "editor.mosaic.mark_offscreen" = "Marcar sujeto fuera de cuadro";
 "editor.mosaic.mark_offscreen_hint" = "Marca solo tras revisar el original y confirmar que el sujeto no aparece durante todo el intervalo sin verificar. Las zonas confirmadas se conservan. Una marca incorrecta puede dejar el sujeto visible.";
 "editor.mosaic.reviewed" = "Marcar intervalo automático revisado";
@@ -3264,3 +3264,20 @@
 "ui.subject_tracking_read_failed_at" = "No se pudo leer un fotograma en %@. Comprueba el segmento de vídeo y vuelve a intentarlo. No se ha guardado el resultado del seguimiento.";
 "ui.subject_tracking_stalled_at" = "El seguimiento dejó de responder en %@. Vuelve a intentarlo. No se ha guardado el resultado.";
 "ui.subject_tracking_worker_stopping" = "El seguimiento anterior aún se está deteniendo. Espera y vuelve a intentarlo. Si persiste, reinicia la aplicación.";
+
+// QA-85: frame correction
+"editor.mosaic.frame_correction" = "Corrección por fotograma";
+"editor.mosaic.frame_correction_hint" = "Dibuje todas las zonas omitidas en el original. Se conservan las zonas confirmadas. Guardar solo confirma este fotograma. Desactive el original para previsualizar el resultado.";
+"editor.mosaic.frame_position" = "Fotograma %lld / %lld";
+"editor.mosaic.frame_time" = "%.3f s";
+"editor.mosaic.frame_saved" = "Corrección guardada";
+"editor.mosaic.frame_saved_ranges" = "Intervalos corregidos manualmente";
+"editor.mosaic.frame_copy_previous" = "Copiar corrección anterior";
+"editor.mosaic.frame_save" = "Guardar este fotograma";
+"editor.mosaic.frame_interpolate" = "Interpolar desde la corrección anterior";
+"editor.mosaic.frame_interpolate_hint" = "Interpole y guarde la posición y el tamaño de las mismas zonas entre los dos fotogramas corregidos. No es seguimiento automático: compruebe la cobertura de los fotogramas intermedios.";
+"editor.mosaic.frame_absent" = "Sin zona adicional que ocultar";
+"editor.mosaic.frame_absent_hint" = "¿Ha comprobado que no hay más zonas que ocultar en este fotograma original? Se conservan las zonas confirmadas y solo se resuelve este fotograma.";
+"editor.mosaic.frame_discard_hint" = "Descartar solo los cambios sin guardar de este fotograma. Se conservan las correcciones guardadas.";
+"editor.mosaic.frame_remove" = "Eliminar la corrección de este fotograma";
+"editor.mosaic.frame_recheck" = "Revisar tras cambios en los objetivos";

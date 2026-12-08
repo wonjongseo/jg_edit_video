@@ -790,6 +790,7 @@ actor AdvancedSubjectAnalyzer {
         var samples: [SubjectMotionSample] = []
         var index = 0
         var resumedThrough = clip.start
+        var cachedUnresolved=false
         var published = 0.0
 
         func report(_ phase: FaceMosaicAnalysisProgress.Phase, position: Double) async {
@@ -816,7 +817,7 @@ actor AdvancedSubjectAnalyzer {
                 let checkedRuns=FaceMosaicSampling.confirmNegativeRuns(checked,rangeEnd:range.upperBound==clip.end ? clip.end:nil)
                 if checkedRuns.contains(where:{$0.incomplete==true || ($0.boxes.isEmpty && $0.verifiedEmpty != true)}) ||
                     zip(checkedRuns,checkedRuns.dropFirst()).contains(where:{$0.1.time-$0.0.time>0.2}) ||
-                    (samples.last.map{checkedRuns[0].time-$0.time>0.2} ?? false) {break}
+                    (samples.last.map{checkedRuns[0].time-$0.time>0.2} ?? false) {cachedUnresolved=true;break}
             }
             samples.append(contentsOf: checked)
             index += 1; resumedThrough = range.upperBound
@@ -838,7 +839,8 @@ actor AdvancedSubjectAnalyzer {
                 try Task.checkCancellation()
                 let job = FaceMosaicChunkJob(start: range.lowerBound)
                 activeFaceJob = job
-                let path = retryUnresolved ? 1-attempt:attempt
+                // 처음 검사하는 정밀 창은 하드웨어 우선; 미확인 캐시의 재시도만 대체 경로 우선.
+                let path = cachedUnresolved ? 1-attempt:attempt
                 let format = FaceMosaicSampling.facePixelFormat(attempt: path)
                 let final = range.upperBound == clip.end
                 let cpuVision = FaceMosaicSampling.cpuVision(attempt: path)
@@ -865,7 +867,7 @@ actor AdvancedSubjectAnalyzer {
                             throw AdvancedMediaError.subjectAnalysisStalled
                         }
                         await report(attempt == 0 ? .analyzing : .retrying, position: min(range.upperBound, position))
-                        try await Task.sleep(for: .milliseconds(400))
+                        try await Task.sleep(for: .milliseconds(200))
                     }
                 } catch is CancellationError {
                     job.cancel()

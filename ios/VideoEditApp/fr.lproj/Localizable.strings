@@ -3197,10 +3197,10 @@
 "editor.mosaic.show_original" = "Afficher l’original";
 "editor.mosaic.protected" = "Suivi incertain : protection de toute l’image";
 "editor.mosaic.preview_uncertain" = "Suivi incertain : aperçu des zones confirmées uniquement";
-"editor.mosaic.analysis_needs_review" = "Des intervalles restent non vérifiés après récupération. Relancez l’analyse, corrigez la zone ou approuvez après avoir vérifié tout l’intervalle original.";
+"editor.mosaic.analysis_needs_review" = "Des intervalles restent non vérifiés après récupération. Relancez l’analyse, corrigez les images une à une ou approuvez après avoir examiné tout l’intervalle original.";
 "editor.mosaic.actual_boundary" = "Les contours automatiques et les pointillés orange manuels indiquent la zone réelle. La marge initiale des nouveaux sujets est de 0 %.";
 "editor.mosaic.reset_hint" = "Efface tous les sujets et réglages. Le projet ne change qu’à la validation.";
-"editor.mosaic.auto_replace" = "Remplace les sujets du brouillon par les résultats automatiques. Les sujets actuels sont conservés jusqu’au succès.";
+"editor.mosaic.auto_replace" = "Remplacer les sujets et les corrections image par image du brouillon par la détection automatique. Le brouillon actuel est conservé jusqu’à la réussite de l’analyse.";
 "editor.mosaic.mark_offscreen" = "Marquer le sujet hors champ";
 "editor.mosaic.mark_offscreen_hint" = "Marquez uniquement après avoir vérifié dans la vidéo originale que le sujet est absent de tout l’intervalle non vérifié. Les zones confirmées restent inchangées. Un marquage incorrect peut exposer le sujet.";
 "editor.mosaic.reviewed" = "Marquer la zone automatique vérifiée";
@@ -3264,3 +3264,20 @@
 "ui.subject_tracking_read_failed_at" = "Impossible de lire une image vidéo à %@. Vérifiez le segment et réessayez. Aucun résultat de suivi n’a été enregistré.";
 "ui.subject_tracking_stalled_at" = "Le suivi ne répond plus à %@. Réessayez. Aucun résultat de suivi n’a été enregistré.";
 "ui.subject_tracking_worker_stopping" = "Le suivi précédent est encore en cours d’arrêt. Patientez et réessayez. Si cela persiste, redémarrez l’application.";
+
+// QA-85: frame correction
+"editor.mosaic.frame_correction" = "Correction image par image";
+"editor.mosaic.frame_correction_hint" = "Dessinez toutes les zones manquantes sur l’original. Les zones confirmées sont conservées. Seule cette image est confirmée lors de l’enregistrement. Désactivez l’original pour voir le résultat.";
+"editor.mosaic.frame_position" = "Image %lld / %lld";
+"editor.mosaic.frame_time" = "%.3f s";
+"editor.mosaic.frame_saved" = "Correction enregistrée";
+"editor.mosaic.frame_saved_ranges" = "Intervalles corrigés manuellement";
+"editor.mosaic.frame_copy_previous" = "Copier la correction précédente";
+"editor.mosaic.frame_save" = "Enregistrer cette image";
+"editor.mosaic.frame_interpolate" = "Interpoler depuis la correction précédente";
+"editor.mosaic.frame_interpolate_hint" = "Interpolez et enregistrez la position et la taille des mêmes zones entre les deux images corrigées. Ce n’est pas un suivi automatique : vérifiez la couverture des images intermédiaires.";
+"editor.mosaic.frame_absent" = "Aucune zone supplémentaire nécessaire";
+"editor.mosaic.frame_absent_hint" = "Avez-vous vérifié qu’aucune autre zone ne doit être masquée dans cette image originale ? Les zones confirmées restent et seule cette image est validée.";
+"editor.mosaic.frame_discard_hint" = "Seules les modifications non enregistrées de cette image seront supprimées. Les corrections enregistrées sont conservées.";
+"editor.mosaic.frame_remove" = "Supprimer la correction de cette image";
+"editor.mosaic.frame_recheck" = "Revérifier après modification des cibles";

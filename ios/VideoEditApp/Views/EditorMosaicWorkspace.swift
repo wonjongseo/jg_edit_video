@@ -49,6 +49,19 @@ struct MosaicWorkspaceDraft: Identifiable {
             guard b>a else{return nil}
             return .init(start:sourceTime(a,segment:segment),end:sourceTime(b,segment:segment))
         }
+        result.frameRepairs=set.frameRepairs?.compactMap{ frame in
+            if let owner=frame.sourceClipID,owner != segment.clip.id{return nil}
+            let a=max(frame.start,segment.offset),b=min(frame.end,segment.end)
+            guard a<b else{return nil}
+            // 원본에 저장하는 시간은 실제 PTS 그대로이며 로컬 배속 역산으로 반올림하지 않습니다.
+            if frame.sourceClipID==segment.clip.id,let exact=frame.sourceSpan {
+                return .init(start:exact.start,end:exact.end,regions:frame.regions,
+                    appearance:frame.appearance,confirmed:frame.confirmed)
+            }
+            return MosaicFrameRepair(start:sourceTime(a,segment:segment),
+                end:b==segment.end ? segment.clip.end.nextUp:sourceTime(b,segment:segment),regions:frame.regions,
+                appearance:frame.appearance,confirmed:frame.confirmed)
+        }
         return result.clipped(to:segment.clip.start...segment.clip.end)
     }
     func append(_ source:MosaicTrackSet,segment:CompoundEditScope.Segment,to result:inout MosaicTrackSet,owners:inout [UUID:UUID]) {
@@ -62,6 +75,16 @@ struct MosaicWorkspaceDraft: Identifiable {
             owners[next.id]=segment.clip.id;result.tracks.append(next)
         }
         result.automaticGaps += source.automaticGaps.map{.init(start:localTime($0.start,segment:segment),end:localTime($0.end,segment:segment))}
+        if let frames=source.frameRepairs,!frames.isEmpty {
+            let mapped=frames.compactMap{frame -> MosaicFrameRepair? in
+                let a=max(segment.offset,localTime(frame.start,segment:segment))
+                let b=min(segment.end,localTime(frame.end,segment:segment))
+                return b>a ? .init(start:a,end:b,regions:frame.regions,
+                    appearance:frame.appearance ?? (source.appearance != result.appearance ? source.appearance.manualSelection():nil),
+                    confirmed:frame.confirmed,sourceClipID:segment.clip.id,sourceSpan:.init(start:frame.start,end:frame.end)):nil
+            }
+            _=result.replaceFrameRepairs(mapped)
+        }
         if let reviewed=source.reviewedGaps,!reviewed.isEmpty {
             result.reviewedGaps=(result.reviewedGaps ?? [])+reviewed.map{.init(start:localTime($0.start,segment:segment),end:localTime($0.end,segment:segment))}
         }
@@ -73,6 +96,7 @@ private struct MosaicFrameKey:Equatable {
     let version:Int
     let original:Bool
     let exact:Bool
+    var sourcePTS:CMTime? = nil
 }
 
 struct MosaicDisplayedFrame: @unchecked Sendable {
@@ -81,6 +105,7 @@ struct MosaicDisplayedFrame: @unchecked Sendable {
     let exact:Bool
     let original:Bool
     let actual:Double
+    let sourcePTS:Double
     let size:CGSize
     let transform:CGAffineTransform
     let coverage:MosaicCoverage
@@ -108,13 +133,14 @@ actor MosaicFramePreview {
     private var raw:CGImage?
     private var lastRequested:Double?
     private var lastExact=false
+    private var lastTimestamp:CMTime?
     private var actual=0.0
     private var size=CGSize.zero
     private var transform=CGAffineTransform.identity
     init(url:URL){self.url=url}
 
-    func frame(time:Double,set:MosaicTrackSet,pendingAnchors:Set<UUID>,original:Bool,sourceURL:URL,sourceDomain:ClosedRange<Double>,exact:Bool=true) async throws -> MosaicDisplayedFrame {
-        if url != sourceURL { url=sourceURL;generator=nil;raw=nil;lastRequested=nil }
+    func frame(time:Double,set:MosaicTrackSet,pendingAnchors:Set<UUID>,original:Bool,sourceURL:URL,sourceDomain:ClosedRange<Double>,exact:Bool=true,sourceTimestamp:CMTime?=nil) async throws -> MosaicDisplayedFrame {
+        if url != sourceURL { url=sourceURL;generator=nil;raw=nil;lastRequested=nil;lastTimestamp=nil }
         if generator==nil {
             let asset=AVURLAsset(url:sourceURL)
             guard let track=try await asset.loadTracks(withMediaType:.video).first else{throw AdvancedMediaError.unavailable}
@@ -129,15 +155,16 @@ actor MosaicFramePreview {
         }
         guard let generator,let orientation=FaceMosaicSampling.orientation(transform) else{throw AdvancedMediaError.unavailable}
         let frame:CGImage,pts:Double
-        if let raw,lastRequested==time,(!exact || lastExact) {frame=raw;pts=actual}
+        if let raw,lastRequested==time,(!exact || lastExact),lastTimestamp==sourceTimestamp {frame=raw;pts=actual}
         else {
             let tolerance=exact ? CMTime.zero:CMTime(seconds:0.1,preferredTimescale:60000)
             generator.requestedTimeToleranceBefore=tolerance;generator.requestedTimeToleranceAfter=tolerance
-            let result=try await generator.image(at:CMTime(seconds:time,preferredTimescale:60000))
+            let result=try await generator.image(at:sourceTimestamp ?? CMTime(seconds:time,preferredTimescale:60000))
             try Task.checkCancellation()
             guard url==sourceURL else{throw CancellationError()}
+            guard !exact || result.1.seconds.isFinite else{throw AdvancedMediaError.unavailable}
             frame=result.0;pts=result.1.seconds.isFinite ? result.1.seconds:time
-            raw=frame;lastRequested=time;lastExact=exact;actual=pts
+            raw=frame;lastRequested=time;lastExact=exact;lastTimestamp=sourceTimestamp;actual=pts
         }
         try Task.checkCancellation()
         let input=CIImage(cgImage:frame)
@@ -146,8 +173,93 @@ actor MosaicFramePreview {
         let rendered=original ? input:FrameRenderPipeline.renderMosaic(input,coverage:coverage,protectUncertain:false)
         let output=rendered.oriented(orientation)
         guard let image=context.createCGImage(output,from:output.extent.integral) else{throw AdvancedMediaError.unavailable}
-        return MosaicDisplayedFrame(image:image,requested:time,exact:exact,original:original,actual:effectivePTS,size:size,transform:transform,coverage:coverage)
+        return MosaicDisplayedFrame(image:image,requested:time,exact:exact,original:original,actual:effectivePTS,sourcePTS:pts,size:size,transform:transform,coverage:coverage)
     }
+}
+
+// 압축 샘플의 실제 PTS를 읽습니다. 명목 FPS로 건너뛰지 않아 VFR/재정렬 프레임도 탐색할 수 있습니다.
+struct MosaicCorrectionTiming: Equatable, Sendable {
+    let timestamp:CMTime
+    var pts:Double{timestamp.seconds}
+    let start:Double
+    let end:Double
+    var sourceSpan:MosaicTimeSpan? = nil
+
+    static func index(url:URL,domain:ClosedRange<Double>,gap:MosaicTimeSpan) async throws -> [Self] {
+        let asset=AVURLAsset(url:url)
+        guard let track=try await asset.loadTracks(withMediaType:.video).first else{throw AdvancedMediaError.unavailable}
+        let duration=try await asset.load(.duration).seconds
+        guard duration.isFinite,duration>0 else{throw AdvancedMediaError.unavailable}
+        let lower=max(0,gap.start-2),upper=min(duration,gap.end+2)
+        guard upper>lower else{throw AdvancedMediaError.unavailable}
+        let reader=try AVAssetReader(asset:asset)
+        let output=AVAssetReaderTrackOutput(track:track,outputSettings:nil)
+        output.alwaysCopiesSampleData=false
+        guard reader.canAdd(output) else{throw AdvancedMediaError.unavailable}
+        reader.add(output)
+        reader.timeRange=CMTimeRange(start:CMTime(seconds:lower,preferredTimescale:60000),
+            end:CMTime(seconds:upper,preferredTimescale:60000))
+        guard reader.startReading() else{throw reader.error ?? AdvancedMediaError.unavailable}
+        defer{if reader.status == .reading{reader.cancelReading()}}
+        let samples:[Double:(timestamp:CMTime,duration:Double)]=try await withTaskCancellationHandler {
+            var values:[Double:(timestamp:CMTime,duration:Double)]=[:]
+            while true {
+                try Task.checkCancellation()
+                let found=autoreleasepool{() -> Bool in
+                    guard let sample=output.copyNextSampleBuffer() else{return false}
+                    // 보통 압축 영상 샘플은 한 프레임입니다. 다중 샘플도 개별 시간을 읽습니다.
+                    let count=CMSampleBufferGetNumSamples(sample)
+                    for i in 0..<count {
+                        var timing=CMSampleTimingInfo(duration:.invalid,presentationTimeStamp:.invalid,decodeTimeStamp:.invalid)
+                        guard CMSampleBufferGetSampleTimingInfo(sample,at:i,timingInfoOut:&timing)==0 else{continue}
+                        let pts=timing.presentationTimeStamp.seconds,d=timing.duration.seconds
+                        if pts.isFinite {
+                            values[pts]=(timing.presentationTimeStamp,d.isFinite && d>0 ? max(values[pts]?.duration ?? 0,d):(values[pts]?.duration ?? 0))
+                        }
+                    }
+                    return true
+                }
+                if !found{break}
+            }
+            try Task.checkCancellation()
+            guard reader.status == .completed else{throw reader.error ?? AdvancedMediaError.unavailable}
+            return values
+        } onCancel: {reader.cancelReading()}
+        let ordered=samples.keys.sorted()
+        var result:[Self]=[]
+        for (i,pts) in ordered.enumerated() {
+            let next=i+1<ordered.count ? ordered[i+1]:nil
+            guard let sample=samples[pts] else{continue}
+            let d=sample.duration
+            // 실제 다음 PTS가 없으면 확인된 샘플 길이까지만 허용합니다.
+            let boundary:Double
+            if let next {
+                boundary=d>0 && next-(pts+d)>0.000001 ? pts+d:next
+            }else if d>0 {boundary=pts+d}
+            else{continue}
+            let a=max(domain.lowerBound,pts),b=min(domain.upperBound,boundary)
+            guard b>a,a<=gap.end,b>gap.start || (b==domain.upperBound && b==gap.start) else{continue}
+            result.append(.init(timestamp:sample.timestamp,start:a,end:b==domain.upperBound ? b.nextUp:b))
+        }
+        guard !result.isEmpty else{throw AdvancedMediaError.unavailable}
+        return result
+    }
+}
+
+private struct MosaicCorrectionSession {
+    let gap:MosaicTimeSpan
+    let frames:[MosaicCorrectionTiming] // 작업 영역 시간, pts만 실제 원본 시간
+    var sourceClipID:UUID? = nil
+    var index=0
+    var regions:[MosaicRepairRegion]=[]
+    var saved:[MosaicRepairRegion]=[]
+    var appearance:MosaicAppearance?
+    var savedAppearance:MosaicAppearance?
+    var selected:UUID?
+    var frame:MosaicCorrectionTiming{frames[index]}
+    var changed:Bool{regions != saved || appearance != savedAppearance}
+    var repair:MosaicFrameRepair{.init(start:frame.start,end:frame.end,regions:regions,appearance:appearance,
+        sourceClipID:sourceClipID,sourceSpan:frame.sourceSpan)}
 }
 
 private struct MosaicDraftSnapshot:Equatable {
@@ -201,6 +313,12 @@ struct MosaicWorkspace:View {
     @State private var reviewSelection:MosaicGapReview?
     @State private var reviewScrollRequest:UUID?
     @State private var loader:MosaicFramePreview
+    @State private var correction:MosaicCorrectionSession?
+    @State private var correctionLoading:Task<Void,Never>?
+    @State private var correctionGeneration=UUID()
+    @State private var confirmEmptyFrame=false
+    @State private var confirmInterpolation=false
+    @State private var confirmDiscardFrame=false
 
     init(draft:MosaicWorkspaceDraft,onCancel:@escaping()->Void,onApply:@escaping(MosaicTrackSet?)->Bool,onReview:@escaping()->Void,onApplyGroup:(([UUID:MosaicTrackSet])->Bool)?=nil,tutorialStep:TutorialStep?=nil) {
         self.draft=draft;self.onCancel=onCancel;self.onApply=onApply;self.onReview=onReview;self.onApplyGroup=onApplyGroup
@@ -236,8 +354,12 @@ struct MosaicWorkspace:View {
               time>=segment.offset,time<segment.end else{return nil}
         return draft.track(track,segment:segment,toSource:true).editableBox(at:draft.sourceTime(time,segment:segment))
     }
-    private var frameRequest:MosaicFrameKey{.init(time:time,version:version,original:original,exact:!scrubbing)}
+    private var frameRequest:MosaicFrameKey{.init(time:time,version:version,original:original,exact:!scrubbing,sourcePTS:correction?.frame.timestamp)}
     private var frameValid:Bool{!scrubbing && answer?.exact == true && answer?.requested==time}
+    private var correctionFrameReady:Bool {
+        guard let session=correction,let answer,frameValid,answer.original==original else{return false}
+        return abs(answer.sourcePTS-session.frame.pts)<0.000001
+    }
     private var canApply:Bool{
         MosaicWorkspaceApplyPolicy.canApply(hasChanges:state != initialState,dirty:!state.dirty.isEmpty,gaps:cachedGaps)
     }
@@ -270,7 +392,8 @@ struct MosaicWorkspace:View {
                     .init(start:draft.localTime($0.lowerBound,segment:segment),end:draft.localTime($0.upperBound,segment:segment))
                 }
             }else{gaps=track.gaps.map{.init(start:$0.lowerBound,end:$0.upperBound)}}
-            if !gaps.isEmpty{result[track.id]=gaps}
+            let remaining=set.excludingRepairs(gaps)
+            if !remaining.isEmpty{result[track.id]=remaining}
         }
         return result
     }
@@ -296,11 +419,23 @@ struct MosaicWorkspace:View {
         .accessibilityIdentifier("editor.mosaic.workspace")
         .onChange(of:frameRequest,initial:true){_,key in requestPreview(key)}
         .task(id:playing){await reviewPlayback()}
-        .onDisappear{cancelAnalysis();cancelPreview();playing=false}
+        .onDisappear{cancelAnalysis();cancelPreview();cancelCorrectionLoading();playing=false}
         .onChange(of:scenePhase){_,phase in
-            if phase != .active {playing=false;scrubbing=false;cancelAnalysis();cancelPreview()}
+            if phase != .active {playing=false;scrubbing=false;cancelAnalysis();cancelPreview();cancelCorrectionLoading()}
             else {requestPreview(frameRequest)}
         }
+        .alert(AppString.mosaicFrameAbsent.localized,isPresented:$confirmEmptyFrame){
+            Button(AppString.cancel.localized,role:.cancel){}
+            Button(AppString.apply.localized,role:.destructive){saveCorrection(empty:true)}
+        }message:{Text(AppString.mosaicFrameAbsentHint.localized)}
+        .alert(AppString.mosaicFrameInterpolate.localized,isPresented:$confirmInterpolation){
+            Button(AppString.cancel.localized,role:.cancel){}
+            Button(AppString.apply.localized){interpolateCorrection()}
+        }message:{Text(AppString.mosaicFrameInterpolateHint.localized)}
+        .alert(AppString.discardChangesReset.localized,isPresented:$confirmDiscardFrame){
+            Button(AppString.cancel.localized,role:.cancel){}
+            Button(AppString.close.localized,role:.destructive){closeCorrection()}
+        }message:{Text(AppString.mosaicFrameDiscardHint.localized)}
         .alert(AppString.reset.localized,isPresented:$confirmReset){
             Button(AppString.cancel.localized,role:.cancel){}
             Button(AppString.reset.localized,role:.destructive){modify{ $0.set=MosaicTrackSet(appearance:.manualDefaults);$0.dirty=[];$0.owners=[:] };selected=nil;allStyle=true;autoMode=false}
@@ -337,12 +472,18 @@ struct MosaicWorkspace:View {
     }
 
     @inline(never) private func header()->some View {
-        EditorWorkspaceHeader(title:AppString.p1AutoMosaic.rawValue){
-            EditorHeaderActionButton(.cancel,label:AppString.cancel.rawValue){playing=false;cancelAnalysis();onCancel()}
+        EditorWorkspaceHeader(title:(correction == nil ? AppString.p1AutoMosaic:AppString.mosaicFrameCorrection).rawValue){
+            if correction != nil {
+                EditorBackButton(label:AppString.back_2df068.rawValue){
+                    if correction?.changed==true{confirmDiscardFrame=true}else{closeCorrection()}
+                }
+            }else{
+                EditorHeaderActionButton(.cancel,label:AppString.cancel.rawValue){playing=false;cancelAnalysis();cancelCorrectionLoading();onCancel()}
+            }
         } trailing:{
-            EditorHeaderActionButton(.confirm,label:AppString.apply.rawValue){
-                confirmChanges()
-            }.disabled(busy)
+            EditorHeaderActionButton(.confirm,label:(correction == nil ? AppString.apply:AppString.done).rawValue){
+                if correction != nil{closeCorrection()}else{confirmChanges()}
+            }.disabled(busy || correctionLoading != nil || correction?.changed==true)
                 .tutorialHighlight(tutorialStep == .mosaic && !busy && (autoMode || !state.set.tracks.isEmpty), priority: 10)
         }
     }
@@ -350,11 +491,17 @@ struct MosaicWorkspace:View {
     @inline(never) private func workspace(_ layout:MosaicWorkspaceLayout)->AnyView {
         let preview=preview()
         let settings=AnyView(ScrollViewReader { proxy in
-            ScrollView(.vertical) { controls().padding(10) }
+            ScrollView(.vertical) { controls().padding(10).id("editor.mosaic.controlsTop") }
                 .tutorialTargetViewport().scrollIndicators(.visible)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 .background(AppTheme.surface,in:RoundedRectangle(cornerRadius:12))
                 .accessibilityIdentifier("editor.mosaic.settingsScroll")
+                .task(id:correction != nil){
+                    guard correction != nil else{return}
+                    try? await Task.sleep(for:.milliseconds(80))
+                    guard !Task.isCancelled,correction != nil else{return}
+                    proxy.scrollTo("editor.mosaic.controlsTop",anchor:.top)
+                }
                 .task(id:reviewScrollRequest) {
                     guard let request=reviewScrollRequest,!busy,!cachedGaps.isEmpty else{return}
                     // 진행 표시가 검토 목록으로 교체되고 레이아웃이 갱신된 뒤 한 번만 이동합니다.
@@ -380,11 +527,23 @@ struct MosaicWorkspace:View {
 
     @inline(never) private func preview()->AnyView {
         AnyView(VStack(spacing:4){
-            if let answer, answer.original == original, let segment=draft.segment(at:answer.requested) {
+            if let answer, answer.original == original, correction == nil || correctionFrameReady || scrubbing,
+               let segment=draft.segment(at:answer.requested) {
                 let local=draft.sourceSet(state.set,owners:state.owners,segment:segment)
-                MosaicSelectionSurface(frame:answer,tracks:local.tracks,selected:selected,correcting:correcting,
-                    time:draft.sourceTime(answer.actual,segment:segment),enabled:frameValid && !busy && !playing,showMarkers:frameValid && !playing,
-                    onSelect:{selected=$0;correcting=nil},onPlace:{id,box in place(id:id,display:box)})
+                MosaicSelectionSurface(frame:answer,tracks:correction.map{ session in
+                    session.regions.map{region in
+                        MosaicTrack(id:region.id,start:segment.clip.start,end:segment.clip.end,
+                            samples:[.init(time:draft.sourceTime(answer.actual,segment:segment),box:region.box)])
+                    }
+                } ?? local.tracks,selected:correction != nil ? correction?.selected:selected,correcting:correction != nil ? nil:correcting,
+                    time:draft.sourceTime(answer.actual,segment:segment),
+                    enabled:correction != nil ? correctionFrameReady && original:frameValid && !busy && !playing && correctionLoading==nil,
+                    showMarkers:correction != nil ? correctionFrameReady && original:frameValid && !playing,
+                    onSelect:{id in
+                        if correction != nil{correction?.selected=id}else{selected=id;correcting=nil}
+                    },onPlace:{id,box in
+                        if correction != nil{placeCorrection(id:id,display:box)}else{place(id:id,display:box)}
+                    })
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     .background(Color.black)
                     .clipped()
@@ -399,17 +558,33 @@ struct MosaicWorkspace:View {
 
     @inline(never) private func transport()->AnyView {
         AnyView(VStack(spacing:0) {
+            if let session=correction {
+                HStack(spacing:8){
+                    Button{stepCorrection(-1)}label:{Image(systemName:"backward.frame").frame(width:44,height:44)}
+                        .accessibilityLabel(AppString.previousFrame.localized)
+                        .disabled(session.index==0 || session.changed)
+                    Spacer()
+                    VStack(spacing:2){
+                        Text(AppString.mosaicFramePosition.format(Int64(session.index+1),Int64(session.frames.count)))
+                        Text(verbatim:AppString.mosaicFrameTime.format(session.frame.start-draft.clip.start)).monospacedDigit()
+                    }.font(.caption)
+                    Spacer()
+                    Button{stepCorrection(1)}label:{Image(systemName:"forward.frame").frame(width:44,height:44)}
+                        .accessibilityLabel(AppString.nextFrame.localized)
+                        .disabled(session.index>=session.frames.count-1 || session.changed)
+                }.buttonStyle(.plain)
+            }else{
             HStack(spacing:8) {
                 Button{playing.toggle();if playing{original=false;correcting=nil;onReview()}}label:{
                     Image(systemName:playing ? "pause.fill":"play.fill").frame(width:44,height:44)
-                }.buttonStyle(.plain).disabled(busy || answer==nil)
+                }.buttonStyle(.plain).disabled(busy || answer==nil || correctionLoading != nil)
                     .accessibilityLabel(AppString.mosaicReviewPlay.localized)
                     .tutorialHighlight(tutorialStep == .mosaicReview && !busy && !playing && answer != nil, priority: 10)
                 VStack(spacing:0) {
                     Slider(value:Binding(get:{time},set:{playing=false;time=$0;correcting=nil}),
                            in:draft.clip.start...max(draft.clip.start+0.001,draft.clip.end-0.002),
                            onEditingChanged:{scrubbing=$0;if $0{playing=false;correcting=nil}})
-                        .tint(AppTheme.accent).disabled(busy)
+                        .tint(AppTheme.accent).disabled(busy || correctionLoading != nil)
                         .accessibilityIdentifier("editor.mosaic.timeSlider")
                     HStack {
                         Text(verbatim:(time-draft.clip.start).timeLabel)
@@ -418,9 +593,10 @@ struct MosaicWorkspace:View {
                     }.font(.caption2).monospacedDigit().foregroundStyle(AppTheme.secondaryText)
                 }
             }
+            }
             HStack(spacing:8) {
                 Toggle(AppString.mosaicShowOriginal.localized,isOn:$original)
-                    .font(.caption).toggleStyle(.switch).disabled(busy)
+                    .font(.caption).toggleStyle(.switch).disabled(busy || correctionLoading != nil)
                 if !original,answer?.original == false,answer?.coverage.uncertain == true {
                     Image(systemName:"exclamationmark.shield.fill").foregroundStyle(.orange)
                         .accessibilityLabel(AppString.mosaicUncertainPreview.localized)
@@ -430,7 +606,13 @@ struct MosaicWorkspace:View {
     }
 
     @inline(never) private func controls()->AnyView {
-        AnyView(VStack(alignment:.leading,spacing:12){
+        if correction != nil{return AnyView(correctionControls())}
+        if correctionLoading != nil{return AnyView(VStack(alignment:.leading,spacing:12){
+            ProgressView()
+            Text(AppString.loadingVideoFrame.localized)
+            Button(AppString.cancel.localized){cancelCorrectionLoading()}.buttonStyle(.bordered)
+        }.frame(maxWidth:.infinity,alignment:.leading))}
+        return AnyView(VStack(alignment:.leading,spacing:12){
             Picker(AppString.p1AutoMosaic.localized,selection:$autoMode){
                 Text(AppString.mosaicManual.localized).tag(false)
                 Text(AppString.mosaicAutoDetect.localized).tag(true)
@@ -482,7 +664,7 @@ struct MosaicWorkspace:View {
                     .disabled(undo.isEmpty).accessibilityLabel(AppString.undo_ce7064.localized)
                 Button{restore(undoing:false)}label:{Image(systemName:"arrow.uturn.forward").frame(width:44,height:44)}
                     .disabled(redo.isEmpty).accessibilityLabel(AppString.redo_078c44.localized)
-                Button(AppString.reset.localized){confirmReset=true}.disabled(state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty)
+                Button(AppString.reset.localized){confirmReset=true}.disabled(!state.set.hasContent)
             }
             if state.set.tracks.isEmpty{Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized).font(.caption)}
             // 장시간 자동 분석은 LazyVStack으로 표시합니다.
@@ -609,6 +791,16 @@ struct MosaicWorkspace:View {
                 ctx.fill(Path(CGRect(x:x,y:0,width:2,height:size.height)),with:.color(AppTheme.accent))
             }.frame(height:16).background(AppTheme.elevated)
             if gaps.isEmpty{Text(AppString.p1NoGaps.localized).font(.caption)}
+            if !savedRepairRanges.isEmpty {
+                DisclosureGroup(AppString.mosaicFrameSavedRanges.localized){
+                    ForEach(Array(savedRepairRanges.enumerated()),id:\.offset){_,span in
+                        Button{openCorrection(span)}label:{
+                            Label((span.start-draft.clip.start).timeLabel+" – "+(span.end-draft.clip.start).timeLabel,systemImage:"square.and.pencil")
+                                .frame(minHeight:44)
+                        }.buttonStyle(.bordered).disabled(!state.dirty.isEmpty)
+                    }
+                }
+            }
             LazyVStack(alignment:.leading){
                 ForEach(Array(gaps.enumerated()),id:\.offset){index,gap in
                     let review=MosaicGapReview(span:gap,target:nil)
@@ -624,6 +816,10 @@ struct MosaicWorkspace:View {
                             reviewButton(review)
                                 .accessibilityIdentifier("editor.mosaic.reviewAction.\(index)")
                         }.font(.caption).buttonStyle(.bordered).disabled(!state.dirty.isEmpty)
+                        Button{openCorrection(gap)}label:{
+                            Label(AppString.mosaicFrameCorrection.localized,systemImage:"square.dashed").frame(minHeight:44)
+                        }.buttonStyle(.borderedProminent).disabled(!state.dirty.isEmpty)
+                            .accessibilityIdentifier("editor.mosaic.repairGap.\(index)")
                     }.padding(.vertical,4)
                 }
                 // 수동 대상의 화면 밖 판정에도 탐색/확정의 두 단계를 동일하게 적용합니다.
@@ -639,6 +835,226 @@ struct MosaicWorkspace:View {
                 }
             }
         })
+    }
+
+    // 보정된 구간을 다시 열어 수정/철회할 수 있습니다. 병합 원본 경계를 넘지 않습니다.
+    private var savedRepairRanges:[MosaicTimeSpan] {
+        guard draft.compound != nil else{return state.set.repairRanges.map{.init(start:$0.start,end:$0.end.nextDown)}}
+        return draft.segments.flatMap{segment in
+            state.set.repairRanges.compactMap{span in
+                let a=max(span.start,segment.offset),b=min(span.end,segment.end)
+                return a<b ? .init(start:a,end:b.nextDown):nil
+            }
+        }
+    }
+
+    private func cancelCorrectionLoading(){
+        correctionGeneration=UUID();correctionLoading?.cancel();correctionLoading=nil
+    }
+
+    private func openCorrection(_ gap:MosaicTimeSpan){
+        guard !busy,correction==nil,correctionLoading==nil,state.dirty.isEmpty,
+              let segment=draft.segment(at:gap.start) else{return}
+        playing=false;scrubbing=false;original=true;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil
+        let segmentLower=draft.compound == nil ? segment.clip.start:segment.offset
+        let prior=state.set.previousFrameRepair(before:gap.start)
+        let contextStart:Double
+        if let prior,prior.start>=segmentLower,prior.end>=gap.start-0.000001,prior.confirmed != false,
+           !prior.regions.isEmpty {contextStart=prior.start}
+        else{contextStart=gap.start}
+        let sourceGap=MosaicTimeSpan(start:max(segment.clip.start,draft.sourceTime(contextStart,segment:segment)),
+            end:min(segment.clip.end,draft.sourceTime(gap.end,segment:segment)))
+        let url=draft.sourceURL(segment),token=UUID()
+        correctionGeneration=token
+        correctionLoading=Task{@MainActor in
+            defer{if correctionGeneration==token{correctionLoading=nil}}
+            do {
+                let source=try await MosaicCorrectionTiming.index(url:url,domain:segment.clip.start...segment.clip.end,gap:sourceGap)
+                try Task.checkCancellation()
+                guard correctionGeneration==token else{return}
+                let frames=source.compactMap{frame -> MosaicCorrectionTiming? in
+                    let start=draft.localTime(frame.start,segment:segment)
+                    let end=draft.compound == nil ? frame.end:min(segment.end,draft.localTime(frame.end,segment:segment))
+                    return end>start ? .init(timestamp:frame.timestamp,start:start,end:end,
+                        sourceSpan:draft.compound != nil ? .init(start:frame.start,end:frame.end):nil):nil
+                }
+                guard !frames.isEmpty else{throw AdvancedMediaError.unavailable}
+                correction=MosaicCorrectionSession(gap:gap,frames:frames,sourceClipID:draft.compound != nil ? segment.clip.id:nil)
+                let initial=frames.firstIndex{ $0.end>gap.start && $0.start<=gap.end } ?? 0
+                showCorrectionFrame(initial)
+            }catch is CancellationError{}
+            catch{if correctionGeneration==token{self.error=error.localizedDescription}}
+        }
+    }
+
+    private func closeCorrection(){
+        correction=nil;scrubbing=false;confirmEmptyFrame=false;confirmInterpolation=false;confirmDiscardFrame=false
+        original=false;version+=1
+        if !cachedGaps.isEmpty{showReviewNeeded()}
+    }
+
+    private func showCorrectionFrame(_ index:Int){
+        guard var session=correction,session.frames.indices.contains(index) else{return}
+        session.index=index
+        let existing=state.set.frameRepair(at:session.frame.start)
+        let regions=existing?.regions ?? []
+        session.regions=regions;session.saved=regions;session.selected=regions.first?.id
+        session.appearance=existing?.appearance;session.savedAppearance=existing?.appearance
+        correction=session
+        time=session.frame.start;original=true;version+=1
+        error=nil
+    }
+
+    private func stepCorrection(_ direction:Int){
+        guard let session=correction,!session.changed else{return}
+        showCorrectionFrame(session.index+direction)
+    }
+
+    private var previousCorrection:(index:Int,repair:MosaicFrameRepair)? {
+        guard let session=correction,session.index>0,
+              let repair=state.set.previousFrameRepair(before:session.frame.start),
+              repair.start>=session.frames[0].start,repair.confirmed != false,!repair.regions.isEmpty else{return nil}
+        var lo=0,hi=session.index
+        while lo<hi {
+            let mid=(lo+hi)/2
+            if session.frames[mid].start<repair.start{lo=mid+1}else{hi=mid}
+        }
+        guard lo<session.index,session.frames[lo].start==repair.start else{return nil}
+        return (lo,repair)
+    }
+
+    private func placeCorrection(id:UUID?,display:CGRect){
+        guard var session=correction,correctionFrameReady,original,let answer,
+              let box=MosaicGeometry.raw(display,size:answer.size,transform:answer.transform) else{return}
+        if let id,let index=session.regions.firstIndex(where:{$0.id==id}){
+            session.regions[index].box=box;session.selected=id
+        }else{
+            guard session.regions.count<8 else{error=AppString.mosaicTargetLimit.localized;return}
+            let region=MosaicRepairRegion(box:box)
+            session.regions.append(region);session.selected=region.id
+        }
+        correction=session;version+=1;error=nil
+    }
+
+    private func saveCorrection(empty:Bool=false){
+        guard var session=correction,correctionFrameReady,state.dirty.isEmpty,
+              empty ? original:!session.regions.isEmpty else{return}
+        if empty{session.regions=[];session.selected=nil}
+        let repair=session.repair
+        guard repair.valid else{return}
+        var next=state.set
+        guard next.replaceFrameRepairs([repair]) else{return}
+        next.reviewedGaps?.removeAll{$0.intersects(.init(start:repair.start,end:repair.end.nextDown))}
+        modify{$0.set=next}
+        session.saved=session.regions;session.savedAppearance=session.appearance;correction=session
+        error=nil;onReview()
+    }
+
+    private var canInterpolateCorrection:Bool{
+        guard let session=correction,let previous=previousCorrection,previous.index<session.index-1,
+              correctionFrameReady,!session.regions.isEmpty,
+              previous.repair.regions.map(\.id)==session.regions.map(\.id) else{return false}
+        // PTS 사이에 실제 영상 샘플이 없거나 확인한 별도 프레임이 있으면 덮어쓰지 않습니다.
+        for i in previous.index..<session.index {
+            if session.frames[i].end<session.frames[i+1].start{return false}
+            if i>previous.index,state.set.frameRepair(at:session.frames[i].start) != nil{return false}
+        }
+        return true
+    }
+
+    private func interpolateCorrection(){
+        guard canInterpolateCorrection,var session=correction,let previous=previousCorrection else{return}
+        let end=session.repair
+        let frames=Array(session.frames[(previous.index+1)...session.index])
+        let repairs=frames.compactMap{frame -> MosaicFrameRepair? in
+            guard var repair=MosaicFrameRepair.interpolate(previous.repair,end,at:frame.start,end:frame.end) else{return nil}
+            repair.sourceClipID=session.sourceClipID;repair.sourceSpan=frame.sourceSpan
+            return repair
+        }
+        guard repairs.count==frames.count else{return}
+        var next=state.set
+        guard next.replaceFrameRepairs(repairs),let first=repairs.first,let last=repairs.last else{return}
+        next.reviewedGaps?.removeAll{$0.intersects(.init(start:first.start,end:last.end.nextDown))}
+        modify{$0.set=next}
+        session.saved=session.regions;session.savedAppearance=session.appearance;correction=session;error=nil;onReview()
+    }
+
+    @inline(never) private func correctionControls()->AnyView {
+        guard let session=correction else{return AnyView(EmptyView())}
+        let saved=state.set.frameRepair(at:session.frame.start)
+        return AnyView(VStack(alignment:.leading,spacing:10){
+            Text(AppString.mosaicFrameCorrection.localized).font(.headline)
+            Text(AppString.mosaicFrameCorrectionHint.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
+            if session.frames.count>1 {
+                Slider(value:Binding(get:{Double(correction?.index ?? session.index)},set:{value in
+                    let index=Int(value.rounded())
+                    if correction?.index != index{showCorrectionFrame(index)}
+                }),in:0...Double(session.frames.count-1),step:1,onEditingChanged:{scrubbing=$0})
+                    .tint(AppTheme.accent).disabled(session.changed)
+                    .accessibilityLabel(AppString.mosaicFrameCorrection.localized)
+            }
+            if !correctionFrameReady{
+                if previewError{
+                    Button(AppString.retry.localized){requestPreview(frameRequest)}.buttonStyle(.bordered)
+                }else{ProgressView()}
+                if !previewError{Text(AppString.loadingVideoFrame.localized).font(.caption)}
+            }
+            if let saved,!session.changed {
+                Label((saved.confirmed == false ? AppString.mosaicFrameRecheck:AppString.mosaicFrameSaved).localized,
+                    systemImage:saved.confirmed == false ? "exclamationmark.circle":"checkmark.circle.fill")
+                    .foregroundStyle(saved.confirmed == false ? Color.orange:Color.green).font(.caption)
+            }
+            ForEach(Array(session.regions.enumerated()),id:\.element.id){index,region in
+                HStack{
+                    Button{correction?.selected=region.id}label:{
+                        Label(AppString.mosaicTarget.format(Int64(index+1)),systemImage:session.selected==region.id ? "checkmark.circle.fill":"circle")
+                            .frame(minHeight:44)
+                    }.buttonStyle(.plain)
+                    Spacer()
+                    Button{
+                        correction?.regions.removeAll{$0.id==region.id}
+                        if correction?.selected==region.id{correction?.selected=nil}
+                        version+=1
+                    }label:{Image(systemName:"trash").frame(width:44,height:44)}
+                        .accessibilityLabel(AppString.delete.localized)
+                }
+            }
+            Button{
+                if let prior=previousCorrection?.repair {
+                    correction?.regions=prior.regions;correction?.selected=prior.regions.first?.id
+                    correction?.appearance=prior.appearance
+                    original=true;version+=1
+                }
+            }label:{Label(AppString.mosaicFrameCopyPrevious.localized,systemImage:"doc.on.doc").frame(minHeight:44)}
+                .buttonStyle(.bordered).disabled(previousCorrection==nil || !correctionFrameReady)
+            Button{saveCorrection()}label:{
+                Label(AppString.mosaicFrameSave.localized,systemImage:"checkmark").frame(maxWidth:.infinity,minHeight:44)
+            }.buttonStyle(.borderedProminent).disabled(!correctionFrameReady || session.regions.isEmpty)
+                .accessibilityIdentifier("editor.mosaic.saveRepairFrame")
+            Button{confirmInterpolation=true}label:{
+                Label(AppString.mosaicFrameInterpolate.localized,systemImage:"point.topleft.down.to.point.bottomright.curvepath").frame(minHeight:44)
+            }.buttonStyle(.bordered).disabled(!canInterpolateCorrection)
+            Button{confirmEmptyFrame=true}label:{
+                Label(AppString.mosaicFrameAbsent.localized,systemImage:"person.crop.rectangle.badge.minus").frame(minHeight:44)
+            }.buttonStyle(.bordered).disabled(!correctionFrameReady || !original)
+            if session.changed {
+                Button(AppString.cancel.localized){
+                    correction?.regions=session.saved;correction?.selected=session.saved.first?.id
+                    correction?.appearance=session.savedAppearance;version+=1
+                }.buttonStyle(.bordered)
+            }
+            if let saved {
+                Button(role:.destructive){
+                    modify(invalidateReviews:false){
+                        $0.set.removeFrameRepair(saved)
+                        $0.set.reviewedGaps?.removeAll{$0.intersects(.init(start:saved.start,end:saved.end.nextDown))}
+                    }
+                    showCorrectionFrame(session.index)
+                }label:{Label(AppString.mosaicFrameRemove.localized,systemImage:"trash").frame(minHeight:44)}
+                    .buttonStyle(.bordered)
+            }
+            if let error{Text(verbatim:error).font(.caption).foregroundStyle(.orange)}
+        }.frame(maxWidth:.infinity,alignment:.leading))
     }
 
     private func reviewAction(_ review:MosaicGapReview)->MosaicReviewNavigationAction {
@@ -723,7 +1139,12 @@ struct MosaicWorkspace:View {
         correcting=nil;reviewSelection=nil;cachedGaps=Self.reviewGaps(draft,set:state.set,owners:state.owners);cachedManualGaps=Self.manualReviewGaps(draft,set:state.set,owners:state.owners);version+=1
     }
     private func remove(_ id:UUID){
-        modify{$0.set.tracks.removeAll{$0.id==id};$0.dirty.remove(id);$0.owners.removeValue(forKey:id)}
+        modify{value in
+            if let existing=value.set.tracks.first(where:{$0.id==id}){
+                value.set.invalidateFrameRepairs(in:existing.start...existing.end)
+            }
+            value.set.tracks.removeAll{$0.id==id};value.dirty.remove(id);value.owners.removeValue(forKey:id)
+        }
         if selected==id{selected=state.set.tracks.first?.id};correcting=nil
         if state.set.tracks.isEmpty{allStyle=true}
     }
@@ -739,6 +1160,7 @@ struct MosaicWorkspace:View {
                     track.anchors=[.init(time:first.time,box:box)]
                 }
                 track.place(box,at:t);value.set.tracks[index]=track;value.dirty.insert(target)
+                value.set.invalidateFrameRepairs(in:track.start...track.end)
             }
             selected=target
         }else{
@@ -753,6 +1175,7 @@ struct MosaicWorkspace:View {
             modify{
                 if empty{$0.set.appearance=manual}
                 $0.set.tracks.append(track);$0.dirty.insert(track.id);$0.owners[track.id]=segment.clip.id
+                $0.set.invalidateFrameRepairs(in:track.start...track.end)
             }
             allStyle=empty;selected=track.id
         }
@@ -769,6 +1192,7 @@ struct MosaicWorkspace:View {
             var track=value.set.tracks[index]
             if a==track.start && b==track.end{return}
             let seed=editableBox(track,at:a)
+            value.set.invalidateFrameRepairs(in:min(track.start,a)...max(track.end,b))
             track.start=a;track.end=b
             track.anchors.removeAll{$0.time<a || $0.time>b}
             if let seed, !track.automatic || a<state.set.tracks[index].start || b>state.set.tracks[index].end {track.place(seed,at:a)}
@@ -787,6 +1211,14 @@ struct MosaicWorkspace:View {
             if allStyle {
                 let previous=value.set.appearance
                 value.set.appearance=next
+                if var repairs=value.set.frameRepairs {
+                    for i in repairs.indices {
+                        var target=repairs[i].appearance ?? previous.manualSelection()
+                        edit(&target);target.boundedSelection=true
+                        repairs[i].appearance=target
+                    }
+                    value.set.frameRepairs=repairs
+                }
                 for i in value.set.tracks.indices {
                     // Change only the requested property; do not replace a target's safety margin
                     // or explicit bounds when its strength/shape is edited in the all-target mode.
@@ -812,7 +1244,7 @@ struct MosaicWorkspace:View {
         case .apply:applyChanges()
         case .manual:analyze(automatic:false)
         case .automatic:
-            if state.set.tracks.contains(where:{!$0.automatic}) {confirmAuto=true}
+            if state.set.tracks.contains(where:{!$0.automatic}) || !(state.set.frameRepairs?.isEmpty ?? true) {confirmAuto=true}
             else {analyze(automatic:true)}
         case .review:showReviewNeeded()
         }
@@ -823,7 +1255,7 @@ struct MosaicWorkspace:View {
         guard !busy,canApply else{return}
         playing=false
         if state==initialState{onCancel();return}
-        let clear=state.set.tracks.isEmpty && state.set.automaticGaps.isEmpty
+        let clear = !state.set.hasContent
         let applied:Bool
         if let onApplyGroup {
             let sets=Dictionary(uniqueKeysWithValues:draft.segments.map{($0.clip.id,draft.sourceSet(state.set,owners:state.owners,segment:$0))})
@@ -839,6 +1271,7 @@ struct MosaicWorkspace:View {
         var aggregate=MosaicTrackSet(appearance:snapshot.set.appearance)
         var owners:[UUID:UUID]=draft.compound==nil ? snapshot.owners:[:]
         let segments=draft.segments
+        let recoveryStarted=ProcessInfo.processInfo.systemUptime
         for (segmentIndex,segment) in segments.enumerated() {
             try Task.checkCancellation()
             var set=draft.sourceSet(snapshot.set,owners:snapshot.owners,segment:segment)
@@ -850,43 +1283,114 @@ struct MosaicWorkspace:View {
                 return .init(start:draft.sourceTime(a,segment:segment),end:draft.sourceTime(b,segment:segment))
             }
             let clip=segment.clip,url=draft.sourceURL(segment)
-            let detail:@Sendable (FaceMosaicAnalysisProgress) async -> Void={status in
-                let fraction=(Double(segmentIndex)+status.fraction)/Double(segments.count)
-                await MainActor.run{if generation==token {
-                    progress = .init(phase:.retrying,fraction:fraction,elapsed:status.elapsed,remaining:status.remaining)
-                }}
-            }
-            // 실제 자동 검출 미확인만 다시 전체 얼굴을 감지합니다. 수동 영역은 별도로 추적합니다.
+            let initialManualTracks=Dictionary(set.tracks.filter{!$0.automatic}.map{($0.id,$0)},uniquingKeysWith:{first,_ in first})
+            // 한 원본 안에서 겹치는 정밀 검출 컨텍스트를 합칩니다. 실제 교체 범위는 각각 유지.
             let autoOnly=MosaicTrackSet(tracks:set.tracks.filter{$0.automatic},appearance:set.appearance,
-                                        automaticGaps:set.automaticGaps,automatic:set.automatic,reviewedGaps:set.reviewedGaps)
-            for gap in autoOnly.unreviewedGaps where sourceRequested.contains(where:{$0.intersects(gap)}) {
+                                        automaticGaps:set.automaticGaps,automatic:set.automatic,
+                                        reviewedGaps:set.reviewedGaps,frameRepairs:set.frameRepairs)
+            let autoGaps=autoOnly.unreviewedGaps.filter{gap in sourceRequested.contains{$0.intersects(gap)}}
+            let autoBatches=MosaicRetryBatch.make(autoGaps,padding:0.3,domain:0...max(clip.end,clip.sourceDuration))
+            struct ManualPlan {
+                let index:Int
+                var window:MosaicTrack
+                var gaps:[MosaicTimeSpan]
+                var dense:Bool{window.end-window.start<=2}
+            }
+            var plans:[ManualPlan]=[]
+            for i in set.tracks.indices where !set.tracks[i].automatic {
+                let track=set.tracks[i]
+                let localGaps=set.excludingRepairs(track.gaps.map{.init(start:$0.lowerBound,end:$0.upperBound)})
+                var own:[ManualPlan]=[]
+                for gap in localGaps where sourceRequested.contains(where:{$0.intersects(gap)}) {
+                    guard !(set.reviewedGaps?.contains{$0.covers(gap)} ?? false),
+                          let window=track.retryWindow(for:gap) else{continue}
+                    if let previous=own.last,window.start<=previous.window.end,
+                       var union=track.retryWindow(for:.init(start:previous.gaps[0].start,end:gap.end)),
+                       (union.end-union.start<=2)==previous.dense,previous.dense==(window.end-window.start<=2) {
+                        // 각 종전 단독 재시도의 원래 관측 시드를 보존합니다.
+                        for anchor in previous.window.anchors+window.anchors where !union.anchors.contains(where:{abs($0.time-anchor.time)<0.000001}){
+                            union.anchors.append(anchor)
+                        }
+                        union.anchors.sort{$0.time<$1.time}
+                        own[own.count-1].window=union;own[own.count-1].gaps.append(gap)
+                    }else{own.append(.init(index:i,window:window,gaps:[gap]))}
+                }
+                plans += own
+            }
+            // 같은 시간대의 서로 다른 수동 대상은 한 디코더/프레임 패치를 공유합니다.
+            // 정밀 샘플링 그룹을 섞지 않고 동일 ID는 한 묶음에 중복하지 않습니다.
+            var manualBatches:[[ManualPlan]]=[]
+            for plan in plans.sorted(by:{$0.window.start<$1.window.start}) {
+                if let last=manualBatches.last,last.count<8,last[0].dense==plan.dense,
+                   !last.contains(where:{$0.index==plan.index}),
+                   plan.window.start <= (last.map{ $0.window.end }.max() ?? 0) {
+                    manualBatches[manualBatches.count-1].append(plan)
+                }else{manualBatches.append([plan])}
+            }
+            func weight(_ batch:[ManualPlan])->Double{
+                max(0.001,(batch.map{$0.window.end}.max() ?? 0)-(batch.map{$0.window.start}.min() ?? 0))
+            }
+            let automaticWeight=autoBatches.reduce(0.0){$0+$1.window.end-$1.window.start}
+            let total=max(0.001,automaticWeight + manualBatches.reduce(0.0){$0+weight($1)})
+            var completed=0.0
+            func report(_ prefix:Double,_ cost:Double)->@Sendable (FaceMosaicAnalysisProgress) async -> Void {
+                return {status in
+                    let fraction=(Double(segmentIndex)+min(1,(prefix+cost*status.fraction)/total))/Double(segments.count)
+                    let elapsed=ProcessInfo.processInfo.systemUptime-recoveryStarted
+                    await MainActor.run{if generation==token {
+                        let shown=max(progress?.phase == .retrying ? (progress?.fraction ?? 0):0,fraction)
+                        progress = .init(phase:.retrying,fraction:shown,elapsed:elapsed,
+                            remaining:fraction>0.02 ? elapsed*(1-fraction)/fraction:nil)
+                    }}
+                }
+            }
+            for batch in autoBatches {
                 try Task.checkCancellation()
-                var window=clip
-                window.start=max(0,gap.start-0.3)
-                window.end=min(max(clip.end,clip.sourceDuration),gap.end+0.3)
-                guard window.end>window.start else{continue}
+                var window=clip;window.start=batch.window.start;window.end=batch.window.end
+                let cost=window.end-window.start
                 do {
                     let raw=try await AdvancedSubjectAnalyzer.shared.subjects(url:url,clip:window,facesOnly:true,
-                        blur:set.appearance.blur,progress:{_ in},detail:detail,retryUnresolved:true,detailed:true)
+                        blur:set.appearance.blur,progress:{_ in},detail:report(completed,cost),retryUnresolved:true,detailed:true)
                     let detected=MosaicTrackSet.fromDetectedFaces(raw,range:window.start...window.end,appearance:set.appearance)
-                    _=set.replaceAutomaticGap(gap,with:detected)
+                    for gap in batch.gaps {_=set.replaceAutomaticGap(gap,with:detected)}
                 }catch is CancellationError{throw CancellationError()}
                 catch{/* 실패 구간은 보존하고 다음 구간을 검사합니다. */}
+                completed+=cost
             }
-            for i in set.tracks.indices where !set.tracks[i].automatic {
-                let originalTrack=set.tracks[i]
-                let localGaps=originalTrack.gaps.map{MosaicTimeSpan(start:$0.lowerBound,end:$0.upperBound)}
-                for gap in localGaps where sourceRequested.contains(where:{$0.intersects(gap)}) {
-                    try Task.checkCancellation()
-                    guard !(set.reviewedGaps?.contains{$0.covers(gap)} ?? false),
-                          let window=set.tracks[i].retryWindow(for:gap) else{continue}
-                    do {
-                        let output=try await ManualMosaicAnalyzer.shared.analyze(url:url,clip:clip,tracks:[window],
-                            retryUnresolved:true,dense:window.end-window.start<=2){status in await detail(status)}
-                        if let recovered=output.first {set.tracks[i].mergeRetry(recovered,in:gap)}
-                    }catch is CancellationError{throw CancellationError()}
-                    catch{/* 실제 분석 실패는 미확인 그대로 둡니다. */}
+            for batch in manualBatches {
+                try Task.checkCancellation()
+                let cost=weight(batch)
+                do {
+                    let detail=report(completed,cost)
+                    let output=try await ManualMosaicAnalyzer.shared.analyze(url:url,clip:clip,tracks:batch.map(\.window),
+                        retryUnresolved:true,dense:batch[0].dense){status in await detail(status)}
+                    for plan in batch {
+                        if let recovered=output.first(where:{$0.id==plan.window.id}),
+                           let index=set.tracks.firstIndex(where:{$0.id==plan.window.id}) {
+                            for gap in plan.gaps{set.tracks[index].mergeRetry(recovered,in:gap)}
+                        }
+                    }
+                }catch is CancellationError{throw CancellationError()}
+                catch{/* 실제 분석 실패는 미확인 그대로 둡니다. */}
+                // 합친 작업에서만 실패했다면 기존의 개별 창으로 한 번 재시도합니다.
+                // 다른 대상과의 모호한 일치 때문에 기존보다 추적을 덜 확인하는 상황을 방지합니다.
+                for plan in batch where batch.count>1 || plan.gaps.count>1 {
+                    guard let index=set.tracks.firstIndex(where:{$0.id==plan.window.id}) else{continue}
+                    for gap in plan.gaps {
+                        try Task.checkCancellation()
+                        let unresolved=set.excludingRepairs(set.tracks[index].gaps.map{.init(start:$0.lowerBound,end:$0.upperBound)})
+                        guard unresolved.contains(where:{$0.intersects(gap)}),
+                              let original=initialManualTracks[plan.window.id]?.retryWindow(for:gap) else{continue}
+                        do{
+                            let detail=report(completed,cost)
+                            let isolated=try await ManualMosaicAnalyzer.shared.analyze(url:url,clip:clip,tracks:[original],
+                                retryUnresolved:true,dense:original.end-original.start<=2){status in await detail(status)}
+                            if let recovered=isolated.first{set.tracks[index].mergeRetry(recovered,in:gap)}
+                        }catch is CancellationError{throw CancellationError()}
+                        catch{/* 미확인 보존 */}
+                    }
                 }
+                completed+=cost
             }
             draft.append(set,segment:segment,to:&aggregate,owners:&owners)
         }
@@ -906,7 +1410,7 @@ struct MosaicWorkspace:View {
                 guard generation==token,state==snapshot else{return}
                 modify(invalidateReviews:false){$0=next};original=false
                 if selectedIndex==nil{selected=state.set.tracks.first?.id}
-                if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:!next.set.tracks.isEmpty,dirty:false,gaps:cachedGaps){
+                if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:next.set.hasTargets,dirty:false,gaps:cachedGaps){
                     task=nil;progress=nil;applyChanges()
                 } else if cachedGaps.isEmpty {error=AppString.p1NoSubject.localized}
                 else{task=nil;progress=nil;showReviewNeeded()}
@@ -981,7 +1485,7 @@ struct MosaicWorkspace:View {
                 }
                 modify{$0=next};original=false
                 if selectedIndex==nil{selected=state.set.tracks.first?.id}
-                if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:!next.set.tracks.isEmpty,dirty:!next.dirty.isEmpty,gaps:gaps){
+                if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:next.set.hasTargets,dirty:!next.dirty.isEmpty,gaps:gaps){
                     task=nil;progress=nil
                     applyChanges()
                 }else if next.set.tracks.isEmpty && gaps.isEmpty{
@@ -1015,14 +1519,25 @@ struct MosaicWorkspace:View {
     private func loadFrame(_ request:MosaicFrameKey,token:UUID) async {
         let requested=request.time,raw=request.original
         guard let segment=draft.segment(at:requested) else{return}
-        let set=draft.sourceSet(state.set,owners:state.owners,segment:segment)
+        var set=draft.sourceSet(state.set,owners:state.owners,segment:segment)
+        if let session=correction,request.sourcePTS==session.frame.timestamp,!raw {
+            var repair=session.repair.mapped{draft.sourceTime($0,segment:segment)}
+            if let exact=session.frame.sourceSpan{repair.start=exact.start;repair.end=exact.end}
+            else if draft.compound != nil,session.frame.end==segment.end{repair.end=segment.clip.end.nextUp}
+            repair.sourceClipID=nil;repair.sourceSpan=nil
+            // 저장하지 않은 결과도 프리뷰만 가능하며 실제 미확인을 해제하지 않습니다.
+            repair.confirmed=state.set.frameRepair(at:session.frame.start)?.confirmed
+            if session.changed || state.set.frameRepair(at:session.frame.start)==nil{repair.confirmed=false}
+            _=set.replaceFrameRepairs([repair])
+        }
         let pending=state.dirty
         do{
-            let source=min(segment.clip.end-0.002,max(segment.clip.start,draft.sourceTime(requested,segment:segment)))
-            let frame=try await loader.frame(time:source,set:set,pendingAnchors:pending,original:raw,sourceURL:draft.sourceURL(segment),sourceDomain:segment.clip.start...segment.clip.end,exact:request.exact)
+            let source=request.sourcePTS?.seconds ?? min(segment.clip.end-0.002,max(segment.clip.start,draft.sourceTime(requested,segment:segment)))
+            let frame=try await loader.frame(time:source,set:set,pendingAnchors:pending,original:raw,sourceURL:draft.sourceURL(segment),sourceDomain:segment.clip.start...segment.clip.end,exact:request.exact,sourceTimestamp:request.sourcePTS)
             let image=MosaicDisplayedFrame(image:frame.image,requested:requested,exact:frame.exact,original:frame.original,
-                actual:draft.localTime(frame.actual,segment:segment),size:frame.size,transform:frame.transform,coverage:frame.coverage)
+                actual:draft.localTime(frame.actual,segment:segment),sourcePTS:frame.sourcePTS,size:frame.size,transform:frame.transform,coverage:frame.coverage)
             try Task.checkCancellation()
+            if request.exact,let expected=request.sourcePTS,abs(frame.sourcePTS-expected.seconds)>=0.000001{throw AdvancedMediaError.unavailable}
             guard previewGeneration==token,original==raw else{return}
             answer=image;previewError=false
         }catch is CancellationError{}

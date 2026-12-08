@@ -12710,5 +12710,65 @@
   "ui.subject_tracking_worker_stopping": {
     "key": "ui.subject_tracking_worker_stopping",
     "member": "subjectTrackingWorkerStopping"
+  },
+  "editor.mosaic.frame_correction": {
+    "key": "editor.mosaic.frame_correction",
+    "member": "mosaicFrameCorrection"
+  },
+  "editor.mosaic.frame_correction_hint": {
+    "key": "editor.mosaic.frame_correction_hint",
+    "member": "mosaicFrameCorrectionHint"
+  },
+  "editor.mosaic.frame_position": {
+    "key": "editor.mosaic.frame_position",
+    "member": "mosaicFramePosition"
+  },
+  "editor.mosaic.frame_time": {
+    "key": "editor.mosaic.frame_time",
+    "member": "mosaicFrameTime"
+  },
+  "editor.mosaic.frame_saved": {
+    "key": "editor.mosaic.frame_saved",
+    "member": "mosaicFrameSaved"
+  },
+  "editor.mosaic.frame_saved_ranges": {
+    "key": "editor.mosaic.frame_saved_ranges",
+    "member": "mosaicFrameSavedRanges"
+  },
+  "editor.mosaic.frame_copy_previous": {
+    "key": "editor.mosaic.frame_copy_previous",
+    "member": "mosaicFrameCopyPrevious"
+  },
+  "editor.mosaic.frame_save": {
+    "key": "editor.mosaic.frame_save",
+    "member": "mosaicFrameSave"
+  },
+  "editor.mosaic.frame_interpolate": {
+    "key": "editor.mosaic.frame_interpolate",
+    "member": "mosaicFrameInterpolate"
+  },
+  "editor.mosaic.frame_interpolate_hint": {
+    "key": "editor.mosaic.frame_interpolate_hint",
+    "member": "mosaicFrameInterpolateHint"
+  },
+  "editor.mosaic.frame_absent": {
+    "key": "editor.mosaic.frame_absent",
+    "member": "mosaicFrameAbsent"
+  },
+  "editor.mosaic.frame_absent_hint": {
+    "key": "editor.mosaic.frame_absent_hint",
+    "member": "mosaicFrameAbsentHint"
+  },
+  "editor.mosaic.frame_discard_hint": {
+    "key": "editor.mosaic.frame_discard_hint",
+    "member": "mosaicFrameDiscardHint"
+  },
+  "editor.mosaic.frame_remove": {
+    "key": "editor.mosaic.frame_remove",
+    "member": "mosaicFrameRemove"
+  },
+  "editor.mosaic.frame_recheck": {
+    "key": "editor.mosaic.frame_recheck",
+    "member": "mosaicFrameRecheck"
   }
 }

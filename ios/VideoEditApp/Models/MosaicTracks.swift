@@ -282,6 +282,73 @@ enum MosaicWorkspaceApplyPolicy {
     }
 }
 
+// 실제 원본 PTS와 다음 프레임 PTS 사이의 반열린 범위입니다.
+// 자동 추적 관측/위험 승인과 분리하여 사용자가 지정한 영역만 해당 프레임에 추가합니다.
+struct MosaicRepairRegion: Codable, Equatable, Identifiable, Sendable {
+    var id = UUID()
+    var box: CGRect
+}
+
+struct MosaicFrameRepair: Codable, Equatable, Sendable {
+    var start: Double
+    var end: Double
+    var regions: [MosaicRepairRegion]
+    var appearance:MosaicAppearance? = nil
+    // 대상의 범위/영역 변경 뒤에는 가림은 유지하되 미확인 해제만 다시 확인받습니다.
+    var confirmed:Bool? = nil
+    // 병합 클립 초안에서만 원본 시간의 부동소수점 왕복 오차를 막기 위한 메타데이터.
+    // 개별 원본에 저장할 때 제거합니다.
+    var sourceClipID:UUID? = nil
+    var sourceSpan:MosaicTimeSpan? = nil
+    var valid: Bool {
+        start.isFinite && end.isFinite && end>start &&
+        Set(regions.map(\.id)).count==regions.count &&
+        regions.allSatisfy{MosaicGeometry.valid($0.box) != nil}
+    }
+    func contains(_ time:Double)->Bool {time>=start && time<end}
+    func mapped(_ map:(Double)->Double)->Self {
+        .init(start:map(start),end:map(end),regions:regions,appearance:appearance,confirmed:confirmed,sourceClipID:sourceClipID,sourceSpan:sourceSpan)
+    }
+    func clipped(to range:ClosedRange<Double>)->Self? {
+        guard start<range.upperBound else{return nil}
+        let result=Self(start:max(start,range.lowerBound),end:min(end,range.upperBound.nextUp),regions:regions,appearance:appearance,confirmed:confirmed)
+        return result.valid ? result:nil
+    }
+    // 동일 ID의 영역만 보간합니다. 대상 추가·삭제/순서 변화는 자동 대응하지 않습니다.
+    static func interpolate(_ a:Self,_ b:Self,at time:Double,end:Double)->Self? {
+        guard a.valid,b.valid,b.start>a.start,time>=a.start,time<=b.start,
+              !a.regions.isEmpty,a.regions.map(\.id)==b.regions.map(\.id) else{return nil}
+        let t=CGFloat((time-a.start)/(b.start-a.start))
+        let regions=zip(a.regions,b.regions).map { pair -> MosaicRepairRegion in
+            let (x,y)=pair
+            return .init(id:x.id,box:CGRect(x:x.box.minX+(y.box.minX-x.box.minX)*t,
+                y:x.box.minY+(y.box.minY-x.box.minY)*t,
+                width:x.box.width+(y.box.width-x.box.width)*t,
+                height:x.box.height+(y.box.height-x.box.height)*t))
+        }
+        let result=Self(start:time,end:end,regions:regions,appearance:b.appearance)
+        return result.valid ? result:nil
+    }
+}
+
+// 겹치는 재분석 컨텍스트는 한 번만 디코딩하되, 실제 교체 대상은 원래 구간 목록 그대로 유지합니다.
+struct MosaicRetryBatch {
+    var window:MosaicTimeSpan
+    var gaps:[MosaicTimeSpan]
+    static func make(_ gaps:[MosaicTimeSpan],padding:Double,domain:ClosedRange<Double>)->[Self] {
+        var result:[Self]=[]
+        for gap in gaps.sorted(by:{$0.start<$1.start}) {
+            let a=max(domain.lowerBound,gap.start-padding),b=min(domain.upperBound,gap.end+padding)
+            guard a<b else{continue}
+            if let last=result.last,a<=last.window.end {
+                result[result.count-1].window.end=max(last.window.end,b)
+                result[result.count-1].gaps.append(gap)
+            }else{result.append(.init(window:.init(start:a,end:b),gaps:[gap]))}
+        }
+        return result
+    }
+}
+
 struct MosaicTrackSet: Codable, Equatable, Sendable {
     var tracks: [MosaicTrack] = []
     var appearance = MosaicAppearance.defaults
@@ -291,6 +358,101 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
     // 사용자가 원본 전체 구간을 검토하고 현재 확인된 영역만 적용하기로 명시적으로 승인한 범위.
     // 관측 자체는 바꾸지 않으며, 구형 데이터에는 승인값이 없습니다.
     var reviewedGaps: [MosaicTimeSpan]? = nil
+    // Optional로 구버전 프로젝트를 그대로 읽습니다. 항상 원본 PTS 순서, 비중첩.
+    var frameRepairs: [MosaicFrameRepair]? = nil
+
+    var hasContent:Bool {!tracks.isEmpty || !automaticGaps.isEmpty || !(frameRepairs?.isEmpty ?? true)}
+    var hasTargets:Bool {!tracks.isEmpty || (frameRepairs?.contains{!$0.regions.isEmpty} ?? false)}
+
+    func frameRepair(at time:Double)->MosaicFrameRepair? {
+        guard let repairs=frameRepairs,!repairs.isEmpty else{return nil}
+        var lo=0,hi=repairs.count
+        while lo<hi {
+            let mid=(lo+hi)/2
+            if repairs[mid].start<=time {lo=mid+1}else{hi=mid}
+        }
+        guard lo>0,repairs[lo-1].valid,repairs[lo-1].contains(time) else{return nil}
+        return repairs[lo-1]
+    }
+
+    // 유효한 새 프레임만 원자적으로 교체. 앞뒤 수정 및 자동 관측은 보존합니다.
+    @discardableResult mutating func replaceFrameRepairs(_ incoming:[MosaicFrameRepair])->Bool {
+        let sorted=incoming.sorted{$0.start<$1.start}
+        guard !sorted.isEmpty,sorted.allSatisfy(\.valid),
+              zip(sorted,sorted.dropFirst()).allSatisfy({$0.0.end<=$0.1.start}) else{return false}
+        var retained:[MosaicFrameRepair]=[]
+        var i=0
+        for old in frameRepairs ?? [] where old.valid {
+            while i<sorted.count,sorted[i].end<=old.start{i+=1}
+            guard i<sorted.count,sorted[i].start<old.end else{retained.append(old);continue}
+            var j=i, cursor=old.start
+            while j<sorted.count,sorted[j].start<old.end {
+                if cursor<sorted[j].start {
+                    retained.append(.init(start:cursor,end:sorted[j].start,regions:old.regions,appearance:old.appearance,confirmed:old.confirmed))
+                }
+                cursor=max(cursor,sorted[j].end);j+=1
+            }
+            if cursor<old.end{retained.append(.init(start:cursor,end:old.end,regions:old.regions,appearance:old.appearance,confirmed:old.confirmed))}
+        }
+        frameRepairs=(retained+sorted).sorted{$0.start<$1.start}
+        return true
+    }
+
+    mutating func removeFrameRepair(_ repair:MosaicFrameRepair) {
+        frameRepairs?.removeAll{$0.start==repair.start && $0.end==repair.end}
+        if frameRepairs?.isEmpty==true{frameRepairs=nil}
+    }
+
+    mutating func invalidateFrameRepairs(in range:ClosedRange<Double>) {
+        guard var frames=frameRepairs else{return}
+        for i in frames.indices where frames[i].start<=range.upperBound && frames[i].end>range.lowerBound {
+            frames[i].confirmed=false
+        }
+        frameRepairs=frames
+    }
+
+    func previousFrameRepair(before time:Double)->MosaicFrameRepair? {
+        guard let repairs=frameRepairs,!repairs.isEmpty else{return nil}
+        var lo=0,hi=repairs.count
+        while lo<hi {
+            let mid=(lo+hi)/2
+            if repairs[mid].start<time{lo=mid+1}else{hi=mid}
+        }
+        guard lo>0 else{return nil}
+        return repairs[lo-1]
+    }
+
+    // 반열린 프레임 범위를 병합한 뒤 폐구간인 분석 실패 범위에서 정확하게 제외합니다.
+    var repairRanges:[MosaicTimeSpan] { mergedRepairRanges(confirmedOnly:false) }
+    private func mergedRepairRanges(confirmedOnly:Bool)->[MosaicTimeSpan] {
+        var merged:[MosaicTimeSpan]=[]
+        for frame in frameRepairs ?? [] where frame.valid && (!confirmedOnly || frame.confirmed != false) {
+            if let last=merged.last,frame.start<=last.end {
+                merged[merged.count-1].end=max(last.end,frame.end)
+            }else{merged.append(.init(start:frame.start,end:frame.end))}
+        }
+        return merged
+    }
+    func excludingRepairs(_ gaps:[MosaicTimeSpan])->[MosaicTimeSpan] {
+        let ranges=mergedRepairRanges(confirmedOnly:true)
+        var result:[MosaicTimeSpan]=[],i=0
+        for gap in gaps.sorted(by:{$0.start<$1.start}) {
+            var cursor=gap.start
+            while i<ranges.count,ranges[i].end<=cursor{i+=1}
+            var j=i
+            while j<ranges.count,ranges[j].start<=gap.end {
+                let repair=ranges[j]
+                if cursor<repair.start {
+                    result.append(.init(start:cursor,end:min(gap.end,repair.start.nextDown)))
+                }
+                cursor=max(cursor,repair.end)
+                if cursor>gap.end{break}
+                j+=1
+            }
+            if cursor<=gap.end{result.append(.init(start:cursor,end:gap.end))}
+        }
+        return result
+    }
 
     func coverage(at time: Double, pendingAnchors: Set<UUID> = []) -> MosaicCoverage {
         let active = tracks.filter { $0.active(at: time) }
@@ -312,6 +474,11 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
             case .uncertain: uncertain = true
             }
         }
+        if pendingAnchors.isEmpty,let repair=frameRepair(at:time) {
+            // 사용자 확인 프레임의 추가 가림은 확정된 자동/수동 영역을 지우지 않습니다.
+            regions += repair.regions.map{MosaicRenderRegion(box:$0.box,appearance:repair.appearance ?? appearance.manualSelection(),trackID:$0.id)}
+            if repair.confirmed != false{uncertain=false}
+        }
         let reviewed=pendingAnchors.isEmpty && (reviewedGaps?.contains{$0.contains(time)} ?? false)
         return MosaicCoverage(regions: regions, uncertain: uncertain && !reviewed)
     }
@@ -325,7 +492,7 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
                 merged[merged.count-1].end = max(last.end,span.end)
             } else { merged.append(span) }
         }
-        return merged
+        return excludingRepairs(merged)
     }
 
     var unreviewedGaps:[MosaicTimeSpan] {
@@ -377,7 +544,13 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
             retained.append(track)
         }
         // 선택된 합집합 구간의 자동 미확인만 지웁니다.
-        automaticGaps.removeAll{gap.covers($0)}
+        automaticGaps=automaticGaps.flatMap { old -> [MosaicTimeSpan] in
+            guard old.intersects(gap) else{return [old]}
+            var remaining:[MosaicTimeSpan]=[]
+            if old.start<gap.start{remaining.append(.init(start:old.start,end:gap.start.nextDown))}
+            if old.end>gap.end{remaining.append(.init(start:gap.end.nextUp,end:old.end))}
+            return remaining
+        }
         tracks=retained
         return true
     }
@@ -541,6 +714,7 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
             let start=max(span.start,range.lowerBound),end=min(span.end,range.upperBound)
             return start<=end ? .init(start:start,end:end):nil
         }
+        result.frameRepairs=frameRepairs?.compactMap{$0.clipped(to:range)}
         return result
     }
 

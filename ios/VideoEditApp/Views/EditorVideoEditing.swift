@@ -2364,7 +2364,7 @@ extension EditorView {
             var next=project
             _=next.editCompound(scope){clip in
                 guard let set=sets[clip.id] else{return}
-                clip.subjectMosaic=(set.tracks.isEmpty && set.automaticGaps.isEmpty) ? nil:set.analysis(file:clip.fileName)
+                clip.subjectMosaic = !set.hasContent ? nil:set.analysis(file:clip.fileName)
             }
             if next.clips != project.clips, !commitEditorChange(next){return false}
             mosaicWorkspace=nil;refreshPreview();return true

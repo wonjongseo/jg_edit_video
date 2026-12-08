@@ -3197,10 +3197,10 @@
 "editor.mosaic.show_original" = "Show original";
 "editor.mosaic.protected" = "Tracking uncertain: full-frame protection";
 "editor.mosaic.preview_uncertain" = "Tracking uncertain: preview shows confirmed regions only";
-"editor.mosaic.analysis_needs_review" = "Some intervals remain unverified after recovery. Retry an interval, correct the region, or approve after reviewing the entire original interval.";
+"editor.mosaic.analysis_needs_review" = "Some intervals remain unverified after recovery. Retry an interval, correct individual frames, or approve after reviewing the entire original interval.";
 "editor.mosaic.actual_boundary" = "Automatic outlines and manual orange dashed lines show the actual mosaic area. New subjects default to 0% margin.";
 "editor.mosaic.reset_hint" = "Clear all subjects and mosaic settings. The project stays unchanged until you apply.";
-"editor.mosaic.auto_replace" = "Replace draft subjects with auto-detection results. Current subjects are kept until analysis succeeds.";
+"editor.mosaic.auto_replace" = "Replace draft subjects and manual frame corrections with auto-detection results. The current draft is kept until analysis succeeds.";
 "editor.mosaic.mark_offscreen" = "Mark subject offscreen";
 "editor.mosaic.mark_offscreen_hint" = "Mark only after checking the original and confirming this subject is absent throughout the unverified interval. Confirmed mosaic regions stay unchanged. Incorrect marking may expose the subject.";
 "editor.mosaic.reviewed" = "Mark automatic gap reviewed";
@@ -3264,3 +3264,20 @@
 "ui.subject_tracking_read_failed_at" = "Could not read a video frame at %@. Check the video segment and retry. No tracking result was saved.";
 "ui.subject_tracking_stalled_at" = "Tracking stopped responding at %@. Try again. No tracking result was saved.";
 "ui.subject_tracking_worker_stopping" = "The previous tracking analysis is still stopping. Wait and try again. If this persists, restart the app.";
+
+// QA-85: frame correction
+"editor.mosaic.frame_correction" = "Frame correction";
+"editor.mosaic.frame_correction_hint" = "Draw every missed region on the original. Previously confirmed regions remain. Saving confirms only this frame. Switch off Original to preview the result.";
+"editor.mosaic.frame_position" = "Frame %lld / %lld";
+"editor.mosaic.frame_time" = "%.3f s";
+"editor.mosaic.frame_saved" = "Correction saved";
+"editor.mosaic.frame_saved_ranges" = "Manually corrected intervals";
+"editor.mosaic.frame_copy_previous" = "Copy previous correction";
+"editor.mosaic.frame_save" = "Save this frame";
+"editor.mosaic.frame_interpolate" = "Interpolate from previous correction";
+"editor.mosaic.frame_interpolate_hint" = "Interpolate and save the same regions between the two corrected frames. This is not automatic tracking; verify that intermediate frames are fully covered.";
+"editor.mosaic.frame_absent" = "No additional region needed";
+"editor.mosaic.frame_absent_hint" = "Have you checked that no additional region needs covering in this original frame? Only existing confirmed regions remain and uncertainty is cleared for this frame.";
+"editor.mosaic.frame_discard_hint" = "Discard only unsaved changes to this frame. Saved corrections are kept.";
+"editor.mosaic.frame_remove" = "Remove this frame correction";
+"editor.mosaic.frame_recheck" = "Recheck after target changes";
