@@ -764,3 +764,8 @@
 - 최신 main 119eaab (QA-90 포함) 기반. 이전 실제 시간 셀 유지 및 투명 미준비 셀, 동일 물리 픽셀 경계, 가시 우선 양쪽 제한 prefetch. 개별 AVAssetImageGenerator 및 단일 디코더는 QA-33b 회귀 방지를 위해 유지(공유 generator로 재작성하지 않음). 파형 원본 시간 타일(최대 4개 가시 창), 이전 완료/부분 데이터의 해상도별 보존(최대 6개·768KiB), 실제 경계·무음/미분석 점선, 픽셀 밀도·감쇠 의미 유지. 표시 전용 Accelerate 전체 PCM 진폭 집계 및 비정렬 안전 폴백, 타일 캐시 v2. 자동 편집·멀티캠·출력 불변.
 - Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,209 키·7개 언어, QA-91 소스 계약/독립 수치 4,200건 및 diff check 통과. 실제 Swift/Accelerate 연산·타일 WAV 및 픽셀/메타데이터 독립성 XCTest를 iPhone/iPad 최적화 CI에 등록. Linux에 Apple SDK/Swift/실기기 없음: 실제 빌드·XCTest 및 4K/177분·8/20/50트랙에서 첫 썸네일/파형 빈 부분, p95/FPS/RSS/발열 실측 별도. 기존 알려진 CI 실패는 이 표시 전용 수정 범위 외이며 완전 통과를 주장하지 않음.
 - Google Sheets 04 #1/#4, 10 #6, 29 #2의 F/G/I 12셀 갱신, 3탭 A:I 재조회 비교 불일치 0, 다른 값·미검증/5개 상태 드롭다운 및 WRAP 보존. 실제 네이티브 화면 렌더 미검증. QA_TEST_CASES 동일 동작/수용 기준 반영, Android 기존 보류.
+
+## 2026-12-08 — QA-92 오디오 파형 표시
+- 원격 main 282abd7 기준, QA-91 보존. 전체 표시용 파형 구조적 OFF, 공유 표시 캐시 대기 취소·메모리 해제, 진행바/페이드/키 및 녹음·사용자 분석/출력 보존.
+- Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,211 키/7개 언어. 기존 `testTimelineWaveformTileCacheRetainsAdjacentCoverage`에 OFF/ON 실제 호스트·표시 캐시 해제·PCM 분석 독립성 검사 추가, iPhone/iPad SDK CI 등록. Apple SDK/실기기 미사용, 실제 스크롤/메모리/CPU/FPS 성능 개선율 미측정.
+- Google Sheets 04 #1, 06 #7, 10 #6, 22 #4, 29 #2 F/G/I 갱신·재조회, 기존 미검증/드롭다운/WRAP 및 데이터 보존.

@@ -93,6 +93,7 @@ struct EditorView: View {
     @State var timelineTextDropTarget: TimelineTextDropTarget?
     var trackRowGestureActive: Bool { trackRowGestureID != nil }
     @State var timelineDensity: TimelineAudioLaneHeight = .standard
+    @AppStorage(TimelineWaveformDisplay.preferenceKey) var waveformDisplayEnabled = TimelineWaveformDisplay.defaultEnabled
     @State var timelineHeaderExpandedPreference: Bool? = nil
     @State var timelineHeaderActualWidth: CGFloat = 94
     @State var timelineCollapsedGroups: Set<TimelineLaneGroup> = []
@@ -615,6 +616,9 @@ struct EditorView: View {
                     guard !showExport, scenePhase != .background, !Task.isCancelled else { return }
                     await loadTrackMetadata()
                 }
+            }
+            .onChange(of: waveformDisplayEnabled, initial: true) { _, enabled in
+                if !enabled { TimelineWaveformCache.cancelDisplayWork() }
             }
             .onChange(of: playhead) { _, _ in checkpointEditorCursor() }
             .onChange(of: wantsPlayback) { _, playing in

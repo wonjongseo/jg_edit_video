@@ -3302,3 +3302,6 @@
 
 "editor.mosaic.existing_coverage" = "Masque suivi existant · modifier dans l’écran mosaïque";
 "ui.tracking_region_size" = "Taille de la zone de suivi";
+
+"ui.waveform_display" = "Afficher les formes d’onde audio";
+"ui.fade_handles_hint" = "Faites glisser les poignées horizontalement pour ajuster la durée du fondu.";

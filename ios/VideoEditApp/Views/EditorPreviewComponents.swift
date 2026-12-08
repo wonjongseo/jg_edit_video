@@ -618,6 +618,15 @@ enum TimelineWaveformCache {
     private static let recent: NSCache<NSString, RecentKeys> = {
         let cache = NSCache<NSString, RecentKeys>(); cache.countLimit = 80; return cache
     }()
+    // 표시 기능만 중단합니다. 분석 기능과 디스크 타일 캐시는 유지합니다.
+    static func cancelDisplayWork() {
+        let active = pending.values.map(\.task)
+        pending.removeAll()
+        active.forEach { $0.cancel() }
+        values.removeAllObjects()
+        recent.removeAllObjects()
+    }
+
     static func sourceKey(_ url: URL) -> String { TimelineThumbnailSource.diskIdentity(url) ?? url.path }
 
     private static func cacheKey(source: String, window: TimelineWaveformWindow?) -> String {
@@ -637,6 +646,7 @@ enum TimelineWaveformCache {
     // 같은 원본의 분할 구간은 요청을 공유하고, 모든 표시 뷰가 없어지면 읽기를 취소합니다.
     static func waveform(for url: URL, window: TimelineWaveformWindow?,
                          onPartial: @escaping (AudioWaveform) -> Void = { _ in }) async -> AudioWaveform? {
+        guard !Task.isCancelled else { return nil }
         let identity = TimelineThumbnailSource.diskIdentity(url)
         let source = identity ?? url.path
         let cacheID = cacheKey(source: source, window: window)
@@ -651,7 +661,11 @@ enum TimelineWaveformCache {
         } else {
             let id = UUID()
             let task = Task.detached(priority: .utility) { () -> AudioWaveform? in
-                if identity != nil, let cached = await TimelineWaveformDiskCache.shared.read(cacheID) { return cached }
+                guard !Task.isCancelled else { return nil }
+                if identity != nil, let cached = await TimelineWaveformDiskCache.shared.read(cacheID) {
+                    return Task.isCancelled ? nil : cached
+                }
+                guard !Task.isCancelled else { return nil }
                 let value = try? await TimelineDecodeGate.waveforms.run {
                     try await AudioWaveform.read(url: url, sourceRange: window?.range, timelineDisplay: true, onPartial: { value in
                         await Self.publishPartial(value, cacheID: cacheID, id: id)
@@ -669,7 +683,7 @@ enum TimelineWaveformCache {
         let result = await withTaskCancellationHandler(operation: {
             await entry.task.value
         }, onCancel: { Task { @MainActor in release(cacheID, id: entry.id, ticket: ticket) } })
-        if pending[cacheID]?.id == entry.id, let result, TimelineThumbnailSource.diskIdentity(url) == identity {
+        if !Task.isCancelled, pending[cacheID]?.id == entry.id, let result, TimelineThumbnailSource.diskIdentity(url) == identity {
             values.setObject(WaveformBox(result), forKey: key, cost: result.cacheByteCount)
             let index = recent.object(forKey: source as NSString) ?? RecentKeys()
             index.keys.removeAll { $0 == cacheID }
@@ -677,8 +691,9 @@ enum TimelineWaveformCache {
             if index.keys.count > 12 { index.keys.removeFirst(index.keys.count - 12) }
             recent.setObject(index, forKey: source as NSString)
         }
+        let stillActive = pending[cacheID]?.id == entry.id
         release(cacheID, id: entry.id, ticket:ticket)
-        return Task.isCancelled ? nil : result
+        return Task.isCancelled || !stillActive ? nil : result
     }
 
     private static func publishPartial(_ waveform: AudioWaveform, cacheID: String, id: UUID) {
@@ -787,6 +802,30 @@ struct TimelineWaveformBars {
 }
 
 struct AudioWaveformView: View {
+    @AppStorage(TimelineWaveformDisplay.preferenceKey) private var waveformDisplayEnabled = TimelineWaveformDisplay.defaultEnabled
+    let url: URL
+    let sourceStart: Double
+    let sourceLength: Double
+    var progress: Double? = nil
+    var showsStatus = false
+    var tint: Color? = nil
+    var barSpacing: CGFloat = 3
+    var gain: ((Double) -> Double)? = nil
+    var showsOriginalWithGain = true
+
+    var body: some View {
+        if waveformDisplayEnabled {
+            AudioWaveformRenderer(url: url, sourceStart: sourceStart, sourceLength: sourceLength,
+                progress: progress, showsStatus: showsStatus, tint: tint, barSpacing: barSpacing,
+                gain: gain, showsOriginalWithGain: showsOriginalWithGain)
+        } else {
+            // 탐색 커서/제스처는 호출자가 유지하며 가림막을 렌더링하지 않습니다.
+            Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
+private struct AudioWaveformRenderer: View {
     @Environment(\.locale) private var frameDisplayLocale
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
     @Environment(\.timelineMediaPlaybackActive) private var playbackActive
@@ -854,6 +893,7 @@ struct AudioWaveformView: View {
         .allowsHitTesting(false)
         .task(id: url.path + "|" + TimelineWaveformWindow.tiles(start: sourceStart, length: sourceLength)
             .map(\.key).joined(separator: ";") + "|" + String(mediaSuspended)) {
+            guard !Task.isCancelled else { return }
             let token = UUID()
             requestID = token
             failed = false

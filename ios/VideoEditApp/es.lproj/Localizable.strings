@@ -3302,3 +3302,6 @@
 
 "editor.mosaic.existing_coverage" = "Máscara de seguimiento existente · editar en la vista de mosaico";
 "ui.tracking_region_size" = "Tamaño de la zona de seguimiento";
+
+"ui.waveform_display" = "Mostrar formas de onda de audio";
+"ui.fade_handles_hint" = "Arrastra los controles horizontalmente para ajustar la duración del fundido.";

@@ -12834,5 +12834,13 @@
   "ui.tracking_region_size": {
     "key": "ui.tracking_region_size",
     "member": "trackingRegionSize"
+  },
+  "ui.waveform_display": {
+    "key": "ui.waveform_display",
+    "member": "waveformDisplay"
+  },
+  "ui.fade_handles_hint": {
+    "key": "ui.fade_handles_hint",
+    "member": "fadeHandlesHint"
   }
 }

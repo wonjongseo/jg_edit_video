@@ -3302,3 +3302,6 @@
 
 "editor.mosaic.existing_coverage" = "已有跟踪遮挡 · 在马赛克界面编辑";
 "ui.tracking_region_size" = "跟踪区域大小";
+
+"ui.waveform_display" = "显示音频波形";
+"ui.fade_handles_hint" = "水平拖动手柄以调整淡入淡出的时长。";

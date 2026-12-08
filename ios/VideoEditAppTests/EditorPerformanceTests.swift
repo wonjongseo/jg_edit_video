@@ -1624,6 +1624,47 @@ final class EditorPerformanceTests: XCTestCase {
         }
         XCTAssertEqual(coverage.peak(from: 14.9, to: 15.1), 0.5)
         XCTAssertNil(coverage.peak(from: 31, to: 32))
+        // OFF는 표시용 캐시만 해제하며 같은 원본의 타일은 ON에서 다시 사용됩니다.
+        TimelineWaveformCache.cancelDisplayWork()
+        XCTAssertTrue(TimelineWaveformCache.cachedCoverage(source: source, start: 14, end: 20).isEmpty)
+        for window in tiles { XCTAssertNil(TimelineWaveformCache.cached(for: url, window: window)) }
+        XCTAssertFalse(TimelineWaveformDisplay.defaultEnabled)
+
+        let key = TimelineWaveformDisplay.preferenceKey
+        let previousValue = UserDefaults.standard.object(forKey: key)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousWindow = scene.windows.first(where: { $0.isKeyWindow })
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true; window.rootViewController = nil
+            previousWindow?.makeKeyAndVisible()
+            UserDefaults.standard.set(previousValue, forKey: key)
+            TimelineWaveformCache.cancelDisplayWork()
+        }
+        UserDefaults.standard.set(false, forKey: key)
+        let host = UIHostingController(rootView: AudioWaveformView(url: url, sourceStart: 10, sourceLength: 10)
+            .frame(width: 300, height: 50))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        XCTAssertTrue(host.view.window === window)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(TimelineWaveformCache.cachedCoverage(source: source, start: 14, end: 20).isEmpty)
+
+        UserDefaults.standard.set(true, forKey: key)
+        for _ in 0..<60 {
+            host.view.layoutIfNeeded()
+            if tiles.allSatisfy({ TimelineWaveformCache.cached(for: url, window: $0) != nil }) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(tiles.allSatisfy { TimelineWaveformCache.cached(for: url, window: $0) != nil })
+        UserDefaults.standard.set(false, forKey: key)
+        TimelineWaveformCache.cancelDisplayWork()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(TimelineWaveformCache.cachedCoverage(source: source, start: 14, end: 20).isEmpty)
+        // 표시 OFF와 무관하게 실제 PCM 분석을 호출할 수 있습니다.
+        let analysis = try await AudioWaveform.read(url: url, sourceRange: 10..<11)
+        XCTAssertFalse(analysis.peaks.isEmpty)
     }
 
     func testKeyframeSnapHysteresisAndToggle() {

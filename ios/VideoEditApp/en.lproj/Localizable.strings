@@ -3302,3 +3302,6 @@
 
 "editor.mosaic.existing_coverage" = "Existing tracked coverage · edit in mosaic workspace";
 "ui.tracking_region_size" = "Tracking region size";
+
+"ui.waveform_display" = "Show audio waveforms";
+"ui.fade_handles_hint" = "Drag the handles horizontally to adjust the fade duration.";

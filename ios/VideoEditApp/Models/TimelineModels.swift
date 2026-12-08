@@ -2,6 +2,12 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+// 기기별 표시 설정입니다. 프로젝트의 편집 값·오디오 분석·내보내기는 변경하지 않습니다.
+enum TimelineWaveformDisplay {
+    static let preferenceKey = "editor.waveformDisplayEnabled"
+    static let defaultEnabled = false
+}
+
 // 타임라인 이동 시 길이는 유지하고 프로젝트 범위를 벗어나지 않습니다.
 // 합성 결과가 달라질 수 있는 경계는 미리보기에서도 보존합니다.
 enum PreviewClipOptimizer {

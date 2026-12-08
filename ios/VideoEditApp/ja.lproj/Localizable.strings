@@ -3302,3 +3302,6 @@
 
 "editor.mosaic.existing_coverage" = "既存の追跡マスク · モザイク画面で編集";
 "ui.tracking_region_size" = "追跡範囲のサイズ";
+
+"ui.waveform_display" = "オーディオ波形を表示";
+"ui.fade_handles_hint" = "ハンドルを左右に動かしてフェードの長さを調整します。";

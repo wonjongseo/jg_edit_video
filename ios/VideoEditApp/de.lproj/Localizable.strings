@@ -3302,3 +3302,6 @@
 
 "editor.mosaic.existing_coverage" = "Vorhandene Verfolgungsmaske · im Mosaikbereich bearbeiten";
 "ui.tracking_region_size" = "Größe des Verfolgungsbereichs";
+
+"ui.waveform_display" = "Audiowellenformen anzeigen";
+"ui.fade_handles_hint" = "Ziehe die Griffe horizontal, um die Dauer der Überblendung anzupassen.";

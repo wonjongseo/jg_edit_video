@@ -774,6 +774,10 @@ extension EditorView {
                 Toggle(isOn: $timelineFocused) {
                     Label(AppString.timelineFocusMode.localized, systemImage: "arrow.up.left.and.arrow.down.right")
                 }
+                Toggle(isOn: $waveformDisplayEnabled) {
+                    Label(AppString.waveformDisplay.localized, systemImage: "waveform")
+                }.accessibilityIdentifier("editor.timeline.waveformDisplay")
+
                 Menu {
                     ForEach(TimelineAudioLaneHeight.allCases, id: \.self) { value in
                         Button { setTimelineDensity(value) } label: {
@@ -1753,6 +1757,7 @@ extension EditorView {
                 .padding(.horizontal, 5).frame(height: header)
                 .foregroundStyle(row.color).background(row.color.opacity(0.16))
             ZStack(alignment: .leading) {
+                if waveformDisplayEnabled {
                 ForEach(children) { child in
                     if let media = timelineAudioMedia(child, display: displayRange(child)),
                        let part = timelineAudioSlice(child, range: displayRange(child), width: width, pps: pps) {
@@ -1766,6 +1771,7 @@ extension EditorView {
                             .frame(width: part.width, height: max(1, height - header))
                             .offset(x: part.x - slice.x)
                     }
+                }
                 }
             }.frame(width: slice.width, height: max(1, height - header), alignment: .leading)
                 .allowsHitTesting(false)
@@ -1859,20 +1865,22 @@ extension EditorView {
         }
         .offset(x: slice.x)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(linked ? AppString.movesWithTheVideoTapWaveformToSelect.localized : AppString.holdAndDragSidewaysToMoveClipTapWaveformToSelect.localized)
+        .accessibilityHint(linked ? AppString.tapToSelectDetachToMoveIndependently.localized : AppString.tapToSelectHoldAndDragLeftOrRightToMove.localized)
     }
 
     func audioTimelineWaveform(_ row: StudioTrack, media: TimelineAudioMedia, slice: TimelineAudioSlice,
                                        displayCue: AudioCue?, annotations: TimelineAudioAnnotations, pps: CGFloat, height: CGFloat) -> some View {
         let range = media.range
-        let gain = AudioWaveformGain(cue: waveformDisplayCue(displayCue), range: range, muted: isTrackHidden(row.id))
-        let fractionSpan = slice.endFraction - slice.startFraction
         return ZStack {
-            AudioWaveformView(url: library.projectFile(media.file, projectID: project.id),
-                              sourceStart: range.sourceStart + range.sourceLength * slice.startFraction,
-                              sourceLength: range.sourceLength * fractionSpan,
-                              showsStatus: slice.width >= 110, tint: row.color.opacity(0.90), barSpacing: 2,
-                              gain: { gain.level(at: slice.startFraction + fractionSpan * $0) }, showsOriginalWithGain: false)
+            if waveformDisplayEnabled {
+                let gain = AudioWaveformGain(cue: waveformDisplayCue(displayCue), range: range, muted: isTrackHidden(row.id))
+                let fractionSpan = slice.endFraction - slice.startFraction
+                AudioWaveformView(url: library.projectFile(media.file, projectID: project.id),
+                                  sourceStart: range.sourceStart + range.sourceLength * slice.startFraction,
+                                  sourceLength: range.sourceLength * fractionSpan,
+                                  showsStatus: slice.width >= 110, tint: row.color.opacity(0.90), barSpacing: 2,
+                                  gain: { gain.level(at: slice.startFraction + fractionSpan * $0) }, showsOriginalWithGain: false)
+            }
             TimelineAudioAnnotationsView(annotations: annotations, slice: slice,
                                          activeFraction: audioTimelineTool == .keyframe && selectedTrack == row.id &&
                                             playhead >= range.start && playhead <= range.end ? range.fraction(at: playhead) : nil,
@@ -1897,7 +1905,7 @@ extension EditorView {
                 }
             })
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(AppString.valueWaveformFromValueToValue.format( String(describing: row.title), String(describing: range.start.timeLabel), String(describing: range.end.timeLabel)))
+            .accessibilityLabel(waveformDisplayEnabled ? AppString.valueWaveformFromValueToValue.format(String(describing: row.title), range.start.timeLabel, range.end.timeLabel) : row.title + " · " + range.start.timeLabel + " – " + range.end.timeLabel)
             .accessibilityHint(isLinkedOriginalTrack(row.id) ? AppString.tapToSelectDragHorizontallyToSeekDetachToMoveIndependently.localized : AppString.tapToSelectDragHorizontallyToSeekHoldAndDragToMove.localized)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
