@@ -3281,3 +3281,17 @@
 "editor.mosaic.frame_discard_hint" = "仅放弃当前帧未保存的更改。已保存的修正将保留。";
 "editor.mosaic.frame_remove" = "删除当前帧修正";
 "editor.mosaic.frame_recheck" = "目标更改后需重新确认";
+
+/* QA-87: Mosaic workspace action tiles */
+"editor.mosaic.retry_short" = "重新分析";
+"editor.mosaic.navigate_short" = "跳转区间";
+"editor.mosaic.approve_short" = "确认审核";
+"editor.mosaic.frame_correction_short" = "逐帧修正";
+"editor.mosaic.revoke_short" = "撤销审核";
+"editor.mosaic.frame_save_short" = "保存帧";
+"editor.mosaic.frame_copy_short" = "复制上一帧";
+"editor.mosaic.frame_interpolate_short" = "区间插值";
+"editor.mosaic.frame_absent_short" = "无需再遮挡";
+"editor.mosaic.frame_remove_short" = "移除修正";
+"editor.mosaic.frame_loading_short" = "加载中";
+"editor.mosaic.frame_unsaved" = "当前帧有未保存的更改";

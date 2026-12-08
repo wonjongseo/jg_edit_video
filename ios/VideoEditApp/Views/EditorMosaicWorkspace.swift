@@ -177,7 +177,7 @@ actor MosaicFramePreview {
     }
 }
 
-// 압축 샘플의 실제 PTS를 읽습니다. 명목 FPS로 건너뛰지 않아 VFR/재정렬 프레임도 탐색할 수 있습니다.
+// 디코딩한 실제 표시 PTS를 읽습니다. 명목 FPS로 건너뛰지 않아 VFR/재정렬 프레임도 탐색할 수 있습니다.
 struct MosaicCorrectionTiming: Equatable, Sendable {
     let timestamp:CMTime
     var pts:Double{timestamp.seconds}
@@ -192,39 +192,20 @@ struct MosaicCorrectionTiming: Equatable, Sendable {
         guard duration.isFinite,duration>0 else{throw AdvancedMediaError.unavailable}
         let lower=max(0,gap.start-2),upper=min(duration,gap.end+2)
         guard upper>lower else{throw AdvancedMediaError.unavailable}
-        let reader=try AVAssetReader(asset:asset)
-        let output=AVAssetReaderTrackOutput(track:track,outputSettings:nil)
-        output.alwaysCopiesSampleData=false
-        guard reader.canAdd(output) else{throw AdvancedMediaError.unavailable}
-        reader.add(output)
-        reader.timeRange=CMTimeRange(start:CMTime(seconds:lower,preferredTimescale:60000),
+        let timeRange=CMTimeRange(start:CMTime(seconds:lower,preferredTimescale:60000),
             end:CMTime(seconds:upper,preferredTimescale:60000))
-        guard reader.startReading() else{throw reader.error ?? AdvancedMediaError.unavailable}
-        defer{if reader.status == .reading{reader.cancelReading()}}
-        let samples:[Double:(timestamp:CMTime,duration:Double)]=try await withTaskCancellationHandler {
-            var values:[Double:(timestamp:CMTime,duration:Double)]=[:]
-            while true {
-                try Task.checkCancellation()
-                let found=autoreleasepool{() -> Bool in
-                    guard let sample=output.copyNextSampleBuffer() else{return false}
-                    // 보통 압축 영상 샘플은 한 프레임입니다. 다중 샘플도 개별 시간을 읽습니다.
-                    let count=CMSampleBufferGetNumSamples(sample)
-                    for i in 0..<count {
-                        var timing=CMSampleTimingInfo(duration:.invalid,presentationTimeStamp:.invalid,decodeTimeStamp:.invalid)
-                        guard CMSampleBufferGetSampleTimingInfo(sample,at:i,timingInfoOut:&timing)==0 else{continue}
-                        let pts=timing.presentationTimeStamp.seconds,d=timing.duration.seconds
-                        if pts.isFinite {
-                            values[pts]=(timing.presentationTimeStamp,d.isFinite && d>0 ? max(values[pts]?.duration ?? 0,d):(values[pts]?.duration ?? 0))
-                        }
-                    }
-                    return true
-                }
-                if !found{break}
-            }
+        // 압축 샘플 시간은 B-frame/edit list가 존재할 때 미디어 타임라인으로 반환될 수 있습니다.
+        // 미리보기와 같은 표현 타임라인의 실제 디코딩 PTS를 사용합니다. 픽셀은 보관하지 않습니다.
+        let samples:[Double:(timestamp:CMTime,duration:Double)]
+        do {
+            samples=try await presentationSamples(asset:asset,track:track,range:timeRange,
+                pixelFormat:kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        }catch is CancellationError{throw CancellationError()}
+        catch{
             try Task.checkCancellation()
-            guard reader.status == .completed else{throw reader.error ?? AdvancedMediaError.unavailable}
-            return values
-        } onCancel: {reader.cancelReading()}
+            samples=try await presentationSamples(asset:asset,track:track,range:timeRange,
+                pixelFormat:kCVPixelFormatType_32BGRA)
+        }
         let ordered=samples.keys.sorted()
         var result:[Self]=[]
         for (i,pts) in ordered.enumerated() {
@@ -243,6 +224,43 @@ struct MosaicCorrectionTiming: Equatable, Sendable {
         }
         guard !result.isEmpty else{throw AdvancedMediaError.unavailable}
         return result
+    }
+
+    private static func presentationSamples(asset:AVAsset,track:AVAssetTrack,range:CMTimeRange,
+                                            pixelFormat:OSType) async throws -> [Double:(timestamp:CMTime,duration:Double)] {
+        let reader=try AVAssetReader(asset:asset)
+        let output=AVAssetReaderTrackOutput(track:track,
+            outputSettings:[kCVPixelBufferPixelFormatTypeKey as String:pixelFormat])
+        output.alwaysCopiesSampleData=false
+        guard reader.canAdd(output) else{throw AdvancedMediaError.unavailable}
+        reader.add(output);reader.timeRange=range
+        guard reader.startReading() else{throw reader.error ?? AdvancedMediaError.unavailable}
+        defer{if reader.status == .reading{reader.cancelReading()}}
+        return try await withTaskCancellationHandler {
+            var values:[Double:(timestamp:CMTime,duration:Double)]=[:]
+            while true {
+                try Task.checkCancellation()
+                let found=autoreleasepool{() -> Bool in
+                    guard let sample=output.copyNextSampleBuffer() else{return false}
+                    // 디코딩 성공한 표시 샘플만 포함하고, 명목 FPS로 없는 프레임을 생성하지 않습니다.
+                    guard CMSampleBufferGetImageBuffer(sample) != nil else{return true}
+                    for i in 0..<CMSampleBufferGetNumSamples(sample) {
+                        var timing=CMSampleTimingInfo(duration:.invalid,presentationTimeStamp:.invalid,decodeTimeStamp:.invalid)
+                        guard CMSampleBufferGetSampleTimingInfo(sample,at:i,timingInfoOut:&timing)==0 else{continue}
+                        let timestamp=CMSampleBufferGetNumSamples(sample)==1 ? CMSampleBufferGetPresentationTimeStamp(sample):timing.presentationTimeStamp
+                        let pts=timestamp.seconds,d=timing.duration.seconds
+                        if pts.isFinite {
+                            values[pts]=(timestamp,d.isFinite && d>0 ? max(values[pts]?.duration ?? 0,d):(values[pts]?.duration ?? 0))
+                        }
+                    }
+                    return true
+                }
+                if !found{break}
+            }
+            try Task.checkCancellation()
+            guard reader.status == .completed,!values.isEmpty else{throw reader.error ?? AdvancedMediaError.unavailable}
+            return values
+        } onCancel: {reader.cancelReading()}
     }
 }
 
@@ -271,6 +289,97 @@ private struct MosaicDraftSnapshot:Equatable {
 private struct MosaicGapReview:Equatable {
     let span:MosaicTimeSpan
     let target:UUID? // nil: 현재 결과로 명시적 승인, 값 있음: 특정 수동 대상의 실제 부재 확인
+}
+
+// 상세 도구와 기본 도구 모두 FRAME 공통 타일을 사용합니다.
+struct MosaicWorkspaceTool: View {
+    @Environment(\.locale) private var frameDisplayLocale
+    let title: AppString
+    var fullTitle: AppString? = nil
+    let icon: String
+    var toolbar = false
+    var emphasized = false
+    var destructive = false
+    var action: () -> Void
+
+    var body: some View {
+        let _ = frameDisplayLocale
+        Button(action: action) {
+            EditorActionTile(title: title.rawValue, icon: icon, emphasized: emphasized,
+                             destructive: destructive, toolbar: toolbar, multilineTitle: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel((fullTitle ?? title).localized)
+        .editorPointerHelp((fullTitle ?? title).rawValue)
+    }
+}
+
+// 한 구간은 시간과 관련 동작을 한 행에 묶습니다. 시간 자체는 중복 이동 버튼이 아닙니다.
+struct MosaicReviewCard<Actions: View>: View {
+    let title: String
+    var selected = false
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "clock")
+                    .accessibilityHidden(true)
+                Text(verbatim: title).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "location.fill").accessibilityHidden(true)
+                }
+            }
+            .font(.system(size: EditorPlatformUI.label(12), weight: .semibold))
+            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            HStack(spacing: EditorActionLayout.spacing, content: actions)
+        }
+        .padding(8)
+        .background(AppTheme.background, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(selected ? AppTheme.accent : AppTheme.line, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct MosaicReviewRowID:Hashable { let span:MosaicTimeSpan }
+
+enum MosaicReviewTimeLabel {
+    // 1초 이내 미확인 구간도 서로 구분할 수 있도록 원본 기준 밀리초를 표시합니다.
+    static func timestamp(_ time: Double) -> String {
+        let ms = Int((max(0, time) * 1000).rounded(.down))
+        return String(format: "%02d:%02d.%03d", ms / 60_000, (ms / 1000) % 60, ms % 1000)
+    }
+}
+
+// 현재 프레임 저장은 스크롤과 무관하게 항상 첫 슬롯에 유지합니다.
+// 다른 보정 명령은 기본 편집 도구와 동일한 단일 가로 스크롤 타일입니다.
+struct MosaicCorrectionToolBar<Primary: View, Secondary: View>: View {
+    @ViewBuilder var primary: () -> Primary
+    @ViewBuilder var secondary: () -> Secondary
+
+    var body: some View {
+        HStack(spacing: 4) {
+            primary()
+            Rectangle().fill(AppTheme.line).frame(width: 1, height: EditorToolbarMetrics.height - 8)
+                .accessibilityHidden(true)
+            ScrollView(.horizontal, showsIndicators: true) {
+                HStack(spacing: EditorToolbarMetrics.spacing, content: secondary)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, 8)
+            }
+            .accessibilityIdentifier("editor.mosaic.frameSecondaryTools")
+        }
+        .padding(.leading, 4)
+        .frame(height: EditorToolbarMetrics.rowHeight)
+        .background(AppTheme.background)
+        .accessibilityIdentifier("editor.mosaic.frameTools")
+    }
 }
 
 struct MosaicWorkspace:View {
@@ -312,6 +421,7 @@ struct MosaicWorkspace:View {
     @State private var gapToClear:MosaicGapReview?
     @State private var reviewSelection:MosaicGapReview?
     @State private var reviewScrollRequest:UUID?
+    @State private var reviewReturnSpan:MosaicTimeSpan?
     @State private var loader:MosaicFramePreview
     @State private var correction:MosaicCorrectionSession?
     @State private var correctionLoading:Task<Void,Never>?
@@ -484,13 +594,14 @@ struct MosaicWorkspace:View {
             EditorHeaderActionButton(.confirm,label:(correction == nil ? AppString.apply:AppString.done).rawValue){
                 if correction != nil{closeCorrection()}else{confirmChanges()}
             }.disabled(busy || correctionLoading != nil || correction?.changed==true)
-                .tutorialHighlight(tutorialStep == .mosaic && !busy && (autoMode || !state.set.tracks.isEmpty), priority: 10)
+                .tutorialHighlight(tutorialStep == .mosaic && correction == nil && correctionLoading == nil && !busy && (autoMode || !state.set.tracks.isEmpty), priority: 10)
         }
     }
 
     @inline(never) private func workspace(_ layout:MosaicWorkspaceLayout)->AnyView {
         let preview=preview()
-        let settings=AnyView(ScrollViewReader { proxy in
+        let settings=AnyView(VStack(spacing:0){
+            ScrollViewReader { proxy in
             ScrollView(.vertical) { controls().padding(10).id("editor.mosaic.controlsTop") }
                 .tutorialTargetViewport().scrollIndicators(.visible)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -503,16 +614,27 @@ struct MosaicWorkspace:View {
                     proxy.scrollTo("editor.mosaic.controlsTop",anchor:.top)
                 }
                 .task(id:reviewScrollRequest) {
-                    guard let request=reviewScrollRequest,!busy,!cachedGaps.isEmpty else{return}
+                    guard let request=reviewScrollRequest,!busy,correction==nil,correctionLoading==nil,!cachedGaps.isEmpty else{return}
                     // 진행 표시가 검토 목록으로 교체되고 레이아웃이 갱신된 뒤 한 번만 이동합니다.
                     try? await Task.sleep(for:.milliseconds(80))
-                    guard !Task.isCancelled,reviewScrollRequest==request,!busy,!cachedGaps.isEmpty else{return}
+                    guard !Task.isCancelled,reviewScrollRequest==request,!busy,correction==nil,correctionLoading==nil,!cachedGaps.isEmpty else{return}
                     withAnimation(reduceMotion ? nil:.easeInOut(duration:0.25)){
-                        proxy.scrollTo("editor.mosaic.reviewSection",anchor:.top)
+                        if let previous=reviewReturnSpan,
+                           let remaining=cachedGaps.first(where:{$0.intersects(previous)}) {
+                            proxy.scrollTo(MosaicReviewRowID(span:remaining),anchor:.top)
+                        }else{
+                            proxy.scrollTo("editor.mosaic.reviewSection",anchor:.top)
+                        }
                     }
-                    reviewScrollRequest=nil
+                    reviewScrollRequest=nil;reviewReturnSpan=nil
                 }
-        })
+            }
+            if correction != nil {
+                Divider()
+                correctionToolBar()
+            }
+        }.background(AppTheme.surface,in:RoundedRectangle(cornerRadius:12))
+            .clipShape(RoundedRectangle(cornerRadius:12)))
         if layout.wide {
             return AnyView(HStack(alignment:.top,spacing:12) {
                 preview.frame(width:layout.previewWidth,height:layout.previewHeight)
@@ -559,20 +681,35 @@ struct MosaicWorkspace:View {
     @inline(never) private func transport()->AnyView {
         AnyView(VStack(spacing:0) {
             if let session=correction {
-                HStack(spacing:8){
-                    Button{stepCorrection(-1)}label:{Image(systemName:"backward.frame").frame(width:44,height:44)}
-                        .accessibilityLabel(AppString.previousFrame.localized)
-                        .disabled(session.index==0 || session.changed)
-                    Spacer()
+                HStack(spacing:4){
+                    correctionStepButton(-1, title:.previousFrame, icon:"backward.frame",
+                        enabled:session.index>0 && !session.changed)
                     VStack(spacing:2){
-                        Text(AppString.mosaicFramePosition.format(Int64(session.index+1),Int64(session.frames.count)))
-                        Text(verbatim:AppString.mosaicFrameTime.format(session.frame.start-draft.clip.start)).monospacedDigit()
-                    }.font(.caption)
-                    Spacer()
-                    Button{stepCorrection(1)}label:{Image(systemName:"forward.frame").frame(width:44,height:44)}
-                        .accessibilityLabel(AppString.nextFrame.localized)
-                        .disabled(session.index>=session.frames.count-1 || session.changed)
-                }.buttonStyle(.plain)
+                        if session.frames.count>1 {
+                            Slider(value:Binding(get:{Double(correction?.index ?? session.index)},set:{value in
+                                let index=Int(value.rounded())
+                                if correction?.index != index{showCorrectionFrame(index)}
+                            }),in:0...Double(session.frames.count-1),step:1,onEditingChanged:{scrubbing=$0})
+                                .tint(AppTheme.accent).disabled(session.changed)
+                                .accessibilityLabel(AppString.mosaicFramePosition.format(Int64(session.index+1),Int64(session.frames.count)))
+                                .accessibilityIdentifier("editor.mosaic.frameSlider")
+                        }
+                        ViewThatFits(in:.horizontal) {
+                            HStack(spacing:6){
+                                Text(AppString.mosaicFramePosition.format(Int64(session.index+1),Int64(session.frames.count)))
+                                Text(verbatim:AppString.mosaicFrameTime.format(session.frame.start-draft.clip.start)).monospacedDigit()
+                            }.fixedSize(horizontal:true,vertical:false)
+                            VStack(spacing:2){
+                                Text(AppString.mosaicFramePosition.format(Int64(session.index+1),Int64(session.frames.count)))
+                                Text(verbatim:AppString.mosaicFrameTime.format(session.frame.start-draft.clip.start)).monospacedDigit()
+                            }
+                        }
+                        .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    }.frame(maxWidth:.infinity)
+                    correctionStepButton(1, title:.nextFrame, icon:"forward.frame",
+                        enabled:session.index<session.frames.count-1 && !session.changed)
+                }
             }else{
             HStack(spacing:8) {
                 Button{playing.toggle();if playing{original=false;correcting=nil;onReview()}}label:{
@@ -605,12 +742,27 @@ struct MosaicWorkspace:View {
         }.padding(.horizontal,8))
     }
 
+    private func correctionStepButton(_ direction:Int,title:AppString,icon:String,enabled:Bool)->some View {
+        Button{stepCorrection(direction)}label:{
+            Image(systemName:icon)
+                .font(.system(size:EditorPlatformUI.label(18),weight:.semibold))
+                .foregroundStyle(AppTheme.secondaryText)
+                .opacity(enabled ? 1:0.4)
+                .frame(width:44,height:44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled)
+        .accessibilityLabel(title.localized).editorPointerHelp(title.rawValue)
+    }
+
     @inline(never) private func controls()->AnyView {
         if correction != nil{return AnyView(correctionControls())}
         if correctionLoading != nil{return AnyView(VStack(alignment:.leading,spacing:12){
-            ProgressView()
-            Text(AppString.loadingVideoFrame.localized)
-            Button(AppString.cancel.localized){cancelCorrectionLoading()}.buttonStyle(.bordered)
+            HStack(spacing:8){
+                ProgressView()
+                Text(AppString.loadingVideoFrame.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength:0)
+                MosaicWorkspaceTool(title:.cancel,icon:"xmark",toolbar:true){cancelCorrectionLoading()}
+            }
         }.frame(maxWidth:.infinity,alignment:.leading))}
         return AnyView(VStack(alignment:.leading,spacing:12){
             Picker(AppString.p1AutoMosaic.localized,selection:$autoMode){
@@ -623,7 +775,6 @@ struct MosaicWorkspace:View {
             if busy {progressControls}
             else {
                 if !state.dirty.isEmpty{Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)}
-                else if !cachedGaps.isEmpty{Text(AppString.mosaicAnalysisNeedsReview.localized).font(.caption).foregroundStyle(.orange)}
                 if !original,answer?.original == false,answer?.coverage.uncertain == true {
                     Label(AppString.mosaicUncertainPreview.localized,systemImage:"exclamationmark.shield")
                         .font(.caption).foregroundStyle(.orange)
@@ -776,9 +927,13 @@ struct MosaicWorkspace:View {
                     .font(.caption).foregroundStyle(.orange)
             }
             if let reviewed=state.set.reviewedGaps,!reviewed.isEmpty {
-                Text(AppString.mosaicApprovedSummary.format(Int64(reviewed.count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
-                Button(AppString.mosaicRevokeReviews.localized){modify(invalidateReviews:false){$0.set.reviewedGaps=nil}}
-                    .font(.caption)
+                HStack(spacing:8){
+                    Text(AppString.mosaicApprovedSummary.format(Int64(reviewed.count))).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Spacer(minLength:0)
+                    MosaicWorkspaceTool(title:.mosaicRevokeShort,fullTitle:.mosaicRevokeReviews,icon:"arrow.uturn.backward",toolbar:true){
+                        modify(invalidateReviews:false){$0.set.reviewedGaps=nil}
+                    }
+                }
             }
             Canvas{ctx,size in
                 let length=max(0.001,draft.clip.end-draft.clip.start)
@@ -793,48 +948,59 @@ struct MosaicWorkspace:View {
             if gaps.isEmpty{Text(AppString.p1NoGaps.localized).font(.caption)}
             if !savedRepairRanges.isEmpty {
                 DisclosureGroup(AppString.mosaicFrameSavedRanges.localized){
-                    ForEach(Array(savedRepairRanges.enumerated()),id:\.offset){_,span in
+                    ForEach(Array(savedRepairRanges.enumerated()),id:\.element){
+                        _,span in
                         Button{openCorrection(span)}label:{
-                            Label((span.start-draft.clip.start).timeLabel+" – "+(span.end-draft.clip.start).timeLabel,systemImage:"square.and.pencil")
-                                .frame(minHeight:44)
-                        }.buttonStyle(.bordered).disabled(!state.dirty.isEmpty)
+                            HStack(spacing:8){
+                                Image(systemName:"checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                                Text(verbatim:reviewTimeLabel(span)).monospacedDigit()
+                                    .lineLimit(1).minimumScaleFactor(0.75)
+                                Spacer(minLength:0)
+                                Image(systemName:"chevron.right").foregroundStyle(AppTheme.secondaryText)
+                            }
+                            .font(.subheadline).padding(.horizontal,8).frame(minHeight:44)
+                            .contentShape(Rectangle())
+                            .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+                        }.buttonStyle(.plain).disabled(!state.dirty.isEmpty)
                     }
                 }
             }
-            LazyVStack(alignment:.leading){
-                ForEach(Array(gaps.enumerated()),id:\.offset){index,gap in
+            LazyVStack(alignment:.leading,spacing:8){
+                ForEach(Array(gaps.enumerated()),id:\.element){index,gap in
                     let review=MosaicGapReview(span:gap,target:nil)
-                    VStack(alignment:.leading,spacing:4){
-                        Button{navigateReview(review,fromStart:true)}label:{
-                            Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel)
-                                .frame(minHeight:44)
-                        }
-                        HStack{
-                            Button{retryGaps([gap])}label:{
-                                Label(AppString.mosaicRetryGap.localized,systemImage:"arrow.clockwise").frame(minHeight:44)
-                            }
-                            reviewButton(review)
-                                .accessibilityIdentifier("editor.mosaic.reviewAction.\(index)")
-                        }.font(.caption).buttonStyle(.bordered).disabled(!state.dirty.isEmpty)
-                        Button{openCorrection(gap)}label:{
-                            Label(AppString.mosaicFrameCorrection.localized,systemImage:"square.dashed").frame(minHeight:44)
-                        }.buttonStyle(.borderedProminent).disabled(!state.dirty.isEmpty)
+                    MosaicReviewCard(title:reviewTimeLabel(gap),selected:reviewSelection==review){
+                        MosaicWorkspaceTool(title:.mosaicRetryShort,fullTitle:.mosaicRetryGap,icon:"arrow.clockwise"){retryGaps([gap])}
+                        reviewButton(review)
+                            .accessibilityIdentifier("editor.mosaic.reviewAction.\(index)")
+                        MosaicWorkspaceTool(title:.mosaicFrameCorrectionShort,fullTitle:.mosaicFrameCorrection,icon:"square.and.pencil"){openCorrection(gap)}
                             .accessibilityIdentifier("editor.mosaic.repairGap.\(index)")
-                    }.padding(.vertical,4)
+                    }
+                    .disabled(!state.dirty.isEmpty)
+                    .id(MosaicReviewRowID(span:gap))
                 }
-                // 수동 대상의 화면 밖 판정에도 탐색/확정의 두 단계를 동일하게 적용합니다.
-                if let selected,!state.dirty.contains(selected),let ownGaps=cachedManualGaps[selected] {
-                    ForEach(Array(ownGaps.filter{gap in cachedGaps.contains{$0.intersects(gap)}}.enumerated()),id:\.offset){_,gap in
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(verbatim:(gap.start-draft.clip.start).timeLabel+" – "+(gap.end-draft.clip.start).timeLabel)
-                            reviewButton(.init(span:gap,target:selected))
-                                .buttonStyle(.bordered)
+                // 수동 대상 화면 밖 판정도 동일한 행·타일과 탐색/승인 흐름을 사용합니다.
+                if let selected,!state.dirty.contains(selected),let ownGaps=cachedManualGaps[selected],
+                   let targetIndex=state.set.tracks.firstIndex(where:{$0.id==selected}) {
+                    let remaining=ownGaps.filter{gap in cachedGaps.contains{$0.intersects(gap)}}
+                    if !remaining.isEmpty {
+                        Text(AppString.mosaicTarget.format(Int64(targetIndex+1)))
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+                    }
+                    ForEach(remaining,id:\.self){gap in
+                        let review=MosaicGapReview(span:gap,target:selected)
+                        MosaicReviewCard(title:reviewTimeLabel(gap),selected:reviewSelection==review){
+                            reviewButton(review)
                                 .accessibilityIdentifier("editor.mosaic.markOffscreen")
-                        }.font(.caption)
+                        }
                     }
                 }
             }
         })
+    }
+
+    private func reviewTimeLabel(_ span:MosaicTimeSpan)->String {
+        MosaicReviewTimeLabel.timestamp(span.start-draft.clip.start) + " – " +
+            MosaicReviewTimeLabel.timestamp(span.end-draft.clip.start)
     }
 
     // 보정된 구간을 다시 열어 수정/철회할 수 있습니다. 병합 원본 경계를 넘지 않습니다.
@@ -849,13 +1015,16 @@ struct MosaicWorkspace:View {
     }
 
     private func cancelCorrectionLoading(){
+        let loading=correctionLoading != nil
         correctionGeneration=UUID();correctionLoading?.cancel();correctionLoading=nil
+        if loading,!cachedGaps.isEmpty{reviewScrollRequest=UUID()}
     }
 
     private func openCorrection(_ gap:MosaicTimeSpan){
         guard !busy,correction==nil,correctionLoading==nil,state.dirty.isEmpty,
               let segment=draft.segment(at:gap.start) else{return}
         playing=false;scrubbing=false;original=true;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil
+        reviewReturnSpan=gap
         let segmentLower=draft.compound == nil ? segment.clip.start:segment.offset
         let prior=state.set.previousFrameRepair(before:gap.start)
         let contextStart:Double
@@ -883,14 +1052,18 @@ struct MosaicWorkspace:View {
                 let initial=frames.firstIndex{ $0.end>gap.start && $0.start<=gap.end } ?? 0
                 showCorrectionFrame(initial)
             }catch is CancellationError{}
-            catch{if correctionGeneration==token{self.error=error.localizedDescription}}
+            catch{if correctionGeneration==token{
+                self.error=error.localizedDescription
+                if !cachedGaps.isEmpty{reviewScrollRequest=UUID()}
+            }}
         }
     }
 
     private func closeCorrection(){
+        reviewReturnSpan=correction?.gap
         correction=nil;scrubbing=false;confirmEmptyFrame=false;confirmInterpolation=false;confirmDiscardFrame=false
         original=false;version+=1
-        if !cachedGaps.isEmpty{showReviewNeeded()}
+        if !cachedGaps.isEmpty{showReviewNeeded()}else{reviewReturnSpan=nil}
     }
 
     private func showCorrectionFrame(_ index:Int){
@@ -983,78 +1156,97 @@ struct MosaicWorkspace:View {
         guard let session=correction else{return AnyView(EmptyView())}
         let saved=state.set.frameRepair(at:session.frame.start)
         return AnyView(VStack(alignment:.leading,spacing:10){
-            Text(AppString.mosaicFrameCorrection.localized).font(.headline)
-            Text(AppString.mosaicFrameCorrectionHint.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
-            if session.frames.count>1 {
-                Slider(value:Binding(get:{Double(correction?.index ?? session.index)},set:{value in
-                    let index=Int(value.rounded())
-                    if correction?.index != index{showCorrectionFrame(index)}
-                }),in:0...Double(session.frames.count-1),step:1,onEditingChanged:{scrubbing=$0})
-                    .tint(AppTheme.accent).disabled(session.changed)
-                    .accessibilityLabel(AppString.mosaicFrameCorrection.localized)
-            }
-            if !correctionFrameReady{
-                if previewError{
-                    Button(AppString.retry.localized){requestPreview(frameRequest)}.buttonStyle(.bordered)
-                }else{ProgressView()}
-                if !previewError{Text(AppString.loadingVideoFrame.localized).font(.caption)}
-            }
-            if let saved,!session.changed {
+            // 제목과 프레임 이동은 각각 공통 헤더와 미리보기 재생 영역에서 담당합니다.
+            if !correctionFrameReady {
+                HStack(spacing:8){
+                    if previewError {
+                        MosaicWorkspaceTool(title:.retry,icon:"arrow.clockwise",toolbar:true){requestPreview(frameRequest)}
+                    }else{
+                        ProgressView()
+                        Text(AppString.loadingVideoFrame.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    }
+                }
+            }else if session.changed {
+                Label(AppString.mosaicFrameUnsaved.localized,systemImage:"pencil.circle")
+                    .font(.caption).foregroundStyle(.orange)
+            }else if let saved {
                 Label((saved.confirmed == false ? AppString.mosaicFrameRecheck:AppString.mosaicFrameSaved).localized,
-                    systemImage:saved.confirmed == false ? "exclamationmark.circle":"checkmark.circle.fill")
-                    .foregroundStyle(saved.confirmed == false ? Color.orange:Color.green).font(.caption)
+                      systemImage:saved.confirmed == false ? "exclamationmark.circle":"checkmark.circle.fill")
+                    .font(.caption).foregroundStyle(saved.confirmed == false ? Color.orange:AppTheme.accent)
             }
+            Text(AppString.mosaicFrameCorrectionHint.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                .fixedSize(horizontal:false,vertical:true)
+            Divider()
+            Text(AppString.mosaicTargets.format(Int64(session.regions.count))).font(.subheadline.weight(.semibold))
             ForEach(Array(session.regions.enumerated()),id:\.element.id){index,region in
-                HStack{
+                let active=session.selected==region.id
+                HStack(spacing:4){
                     Button{correction?.selected=region.id}label:{
-                        Label(AppString.mosaicTarget.format(Int64(index+1)),systemImage:session.selected==region.id ? "checkmark.circle.fill":"circle")
-                            .frame(minHeight:44)
-                    }.buttonStyle(.plain)
-                    Spacer()
+                        HStack(spacing:8){
+                            Image(systemName:active ? "checkmark.circle.fill":"circle")
+                                .foregroundStyle(active ? AppTheme.accent:AppTheme.secondaryText)
+                            Text(AppString.mosaicTarget.format(Int64(index+1)))
+                            Spacer(minLength:0)
+                        }.frame(minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
                     Button{
                         correction?.regions.removeAll{$0.id==region.id}
                         if correction?.selected==region.id{correction?.selected=nil}
                         version+=1
-                    }label:{Image(systemName:"trash").frame(width:44,height:44)}
-                        .accessibilityLabel(AppString.delete.localized)
-                }
+                    }label:{
+                        Image(systemName:"trash").font(.system(size:EditorPlatformUI.label(15),weight:.semibold))
+                            .foregroundStyle(AppTheme.secondaryText).frame(width:44,height:44)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(AppString.delete.localized+" "+AppString.mosaicTarget.format(Int64(index+1)))
+                        .editorPointerHelp(AppString.delete.rawValue)
+                }.padding(.horizontal,6)
+                    .background(active ? AppTheme.accent.opacity(0.13):AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
             }
-            Button{
+            if let error{Text(verbatim:error).font(.caption).foregroundStyle(.orange)}
+        }.frame(maxWidth:.infinity,alignment:.leading))
+    }
+
+    @inline(never) private func correctionToolBar()->AnyView {
+        guard let session=correction else{return AnyView(EmptyView())}
+        let saved=state.set.frameRepair(at:session.frame.start)
+        return AnyView(MosaicCorrectionToolBar {
+            MosaicWorkspaceTool(title:.mosaicFrameSaveShort,fullTitle:.mosaicFrameSave,icon:"checkmark.circle",
+                toolbar:true,emphasized:true){saveCorrection()}
+                .disabled(!correctionFrameReady || session.regions.isEmpty)
+                .accessibilityIdentifier("editor.mosaic.saveRepairFrame")
+        } secondary:{
+            MosaicWorkspaceTool(title:.mosaicFrameCopyShort,fullTitle:.mosaicFrameCopyPrevious,icon:"doc.on.doc",toolbar:true){
                 if let prior=previousCorrection?.repair {
                     correction?.regions=prior.regions;correction?.selected=prior.regions.first?.id
                     correction?.appearance=prior.appearance
                     original=true;version+=1
                 }
-            }label:{Label(AppString.mosaicFrameCopyPrevious.localized,systemImage:"doc.on.doc").frame(minHeight:44)}
-                .buttonStyle(.bordered).disabled(previousCorrection==nil || !correctionFrameReady)
-            Button{saveCorrection()}label:{
-                Label(AppString.mosaicFrameSave.localized,systemImage:"checkmark").frame(maxWidth:.infinity,minHeight:44)
-            }.buttonStyle(.borderedProminent).disabled(!correctionFrameReady || session.regions.isEmpty)
-                .accessibilityIdentifier("editor.mosaic.saveRepairFrame")
-            Button{confirmInterpolation=true}label:{
-                Label(AppString.mosaicFrameInterpolate.localized,systemImage:"point.topleft.down.to.point.bottomright.curvepath").frame(minHeight:44)
-            }.buttonStyle(.bordered).disabled(!canInterpolateCorrection)
-            Button{confirmEmptyFrame=true}label:{
-                Label(AppString.mosaicFrameAbsent.localized,systemImage:"person.crop.rectangle.badge.minus").frame(minHeight:44)
-            }.buttonStyle(.bordered).disabled(!correctionFrameReady || !original)
-            if session.changed {
-                Button(AppString.cancel.localized){
-                    correction?.regions=session.saved;correction?.selected=session.saved.first?.id
-                    correction?.appearance=session.savedAppearance;version+=1
-                }.buttonStyle(.bordered)
-            }
-            if let saved {
-                Button(role:.destructive){
-                    modify(invalidateReviews:false){
-                        $0.set.removeFrameRepair(saved)
-                        $0.set.reviewedGaps?.removeAll{$0.intersects(.init(start:saved.start,end:saved.end.nextDown))}
-                    }
-                    showCorrectionFrame(session.index)
-                }label:{Label(AppString.mosaicFrameRemove.localized,systemImage:"trash").frame(minHeight:44)}
-                    .buttonStyle(.bordered)
-            }
-            if let error{Text(verbatim:error).font(.caption).foregroundStyle(.orange)}
-        }.frame(maxWidth:.infinity,alignment:.leading))
+            }.disabled(previousCorrection==nil || !correctionFrameReady)
+                .accessibilityIdentifier("editor.mosaic.copyRepairFrame")
+            MosaicWorkspaceTool(title:.mosaicFrameInterpolateShort,fullTitle:.mosaicFrameInterpolate,
+                icon:"point.topleft.down.to.point.bottomright.curvepath",toolbar:true){confirmInterpolation=true}
+                .disabled(!canInterpolateCorrection)
+                .accessibilityIdentifier("editor.mosaic.interpolateRepairFrame")
+            MosaicWorkspaceTool(title:.mosaicFrameAbsentShort,fullTitle:.mosaicFrameAbsent,
+                icon:"person.crop.rectangle.badge.minus",toolbar:true){confirmEmptyFrame=true}
+                .disabled(!correctionFrameReady || !original)
+                .accessibilityIdentifier("editor.mosaic.emptyRepairFrame")
+            MosaicWorkspaceTool(title:.cancel,fullTitle:.cancelChanges,icon:"arrow.uturn.backward",toolbar:true){
+                correction?.regions=session.saved;correction?.selected=session.saved.first?.id
+                correction?.appearance=session.savedAppearance;version+=1
+            }.disabled(!session.changed)
+                .accessibilityIdentifier("editor.mosaic.discardRepairFrame")
+            MosaicWorkspaceTool(title:.mosaicFrameRemoveShort,fullTitle:.mosaicFrameRemove,icon:"trash",toolbar:true,destructive:true){
+                guard let saved else{return}
+                modify(invalidateReviews:false){
+                    $0.set.removeFrameRepair(saved)
+                    $0.set.reviewedGaps?.removeAll{$0.intersects(.init(start:saved.start,end:saved.end.nextDown))}
+                }
+                showCorrectionFrame(session.index)
+            }.disabled(saved==nil)
+                .accessibilityIdentifier("editor.mosaic.removeRepairFrame")
+        })
     }
 
     private func reviewAction(_ review:MosaicGapReview)->MosaicReviewNavigationAction {
@@ -1064,12 +1256,12 @@ struct MosaicWorkspace:View {
             previewFailed:previewError)
     }
 
-    private func navigateReview(_ review:MosaicGapReview,fromStart:Bool=false){
+    private func navigateReview(_ review:MosaicGapReview){
         let oldRequest=frameRequest
         reviewSelection=review
         playing=false;scrubbing=false;original=true;correcting=nil
         let gap=review.span
-        time=min(draft.clip.end-0.002,max(draft.clip.start,fromStart ? gap.start:(gap.start+gap.end)/2))
+        time=min(draft.clip.end-0.002,max(draft.clip.start,(gap.start+gap.end)/2))
         if let target=review.target {selected=target}
         else {
             selected=state.set.tracks.first(where:{
@@ -1091,15 +1283,19 @@ struct MosaicWorkspace:View {
         let symbol=action == .approve
             ? (review.target==nil ? "checkmark.shield":"person.crop.rectangle.badge.minus")
             : (action == .waiting ? "hourglass":"location")
-        return Button{
+        let shortTitle:AppString
+        switch action {
+        case .waiting:shortTitle = .mosaicFrameLoadingShort
+        case .navigate:shortTitle = review.target==nil ? .mosaicNavigateShort:.mosaicReviewAbsence
+        case .approve:shortTitle = review.target==nil ? .mosaicApproveShort:.mosaicMarkOffscreen
+        }
+        return MosaicWorkspaceTool(title:shortTitle,fullTitle:title,icon:symbol,emphasized:action == .approve){
             // 실제 클릭 시에도 다시 확인하여 이전 프레임/다른 구간 승인을 차단합니다.
             switch reviewAction(review){
             case .navigate:navigateReview(review)
             case .waiting:break
             case .approve:gapToClear=review
             }
-        }label:{
-            Label(title.localized,systemImage:symbol).frame(minHeight:44)
         }.disabled(action == .waiting)
     }
 

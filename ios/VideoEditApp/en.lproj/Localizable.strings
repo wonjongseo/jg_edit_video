@@ -3281,3 +3281,17 @@
 "editor.mosaic.frame_discard_hint" = "Discard only unsaved changes to this frame. Saved corrections are kept.";
 "editor.mosaic.frame_remove" = "Remove this frame correction";
 "editor.mosaic.frame_recheck" = "Recheck after target changes";
+
+/* QA-87: Mosaic workspace action tiles */
+"editor.mosaic.retry_short" = "Reanalyze";
+"editor.mosaic.navigate_short" = "Go to interval";
+"editor.mosaic.approve_short" = "Approve review";
+"editor.mosaic.frame_correction_short" = "Frame correction";
+"editor.mosaic.revoke_short" = "Revoke";
+"editor.mosaic.frame_save_short" = "Save frame";
+"editor.mosaic.frame_copy_short" = "Copy previous";
+"editor.mosaic.frame_interpolate_short" = "Interpolate";
+"editor.mosaic.frame_absent_short" = "No more masks";
+"editor.mosaic.frame_remove_short" = "Remove repair";
+"editor.mosaic.frame_loading_short" = "Loading";
+"editor.mosaic.frame_unsaved" = "Unsaved frame changes";

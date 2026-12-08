@@ -735,3 +735,8 @@
 - 재분석 범위 병합, 동일 원본 배치/개별 실패 복구, 새 창 하드웨어 우선, 후보 격자 동일 점수/조기 종료. 15/30Hz 및 기존 분석 해상도 유지. 처리 시간 개선율은 실제 측정 전 미확정.
 - 정적 전체 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` 로컬 통과(7개 언어 각 3,193 키, QA-86 정적 계약 포함, Python 테스트 포함). 신규 XCTest 5개 등록: 프레임별 가림/인접 미확인/직렬화·철회/변경, 동일 ID 보간·재시도 창, 병합 PTS 및 VFR 실제 원본, 후보 점수 일치. 기존 Apple CI 시뮬레이터/런타임 분기에 등록. Linux에는 Swift/Xcode/Apple SDK 및 실기기 없음; Swift 컴파일과 XCTest 실행, 사용자 제공 장시간 실제 영상의 속도/정확도/내보내기 검증 미실시. Android 기존 보류.
 - 통합: 최신 main `7d80222` (QA-85 효과음 Full 500/Lite 50) 및 모자이크 원 작업 `4c611b7` 병합. CI 47859256844의 face-mosaic-sdk와 editor-phone-runtime-sdk에서 `EditorVideoEditing.swift:2367`의 `=!` 연산자로 Swift 컴파일 실패를 확인, 대입과 부정 연산자 사이 공백 수정. 문서/CI 조건 충돌 4개 해결, QA-86(v1.1.152)으로 분리. 통합 정적 회귀 exit 0, 3,193 키와 7개 언어, 효과음 및 모자이크 검증 보존. 통합 Apple SDK 재실행 및 실기기 검증 별도.
+
+## 2026-12-08 — QA-87 모자이크 구간/프레임 UI
+- 기준 실제 원격 main `945c71f`. 공통 타일/헤더·고정 저장/프레임 탐색·영역 및 선택 구간·복귀·다국어를 통합. 분석/가림·저장 범위의 기존 조건 유지.
+- main Actions 47956512154: 정적 및 튜토리얼 SDK 성공, VFR 프레임 PTS 테스트 실패(압축 샘플 시간 +0.14초, 미리보기와 불일치). 보정 인덱스를 NV12 디코딩 실제 표시 PTS로 변경, BGRA 대체 및 데이터 미보관, 원래 VFR 테스트 유지. 동일 run에서 수동 이탈·재진입 검증과 원본 오디오 경로 검사도 실패했으며 이 UI 작업에서는 해당 분석·오디오 동작을 변경하지 않음. 새 CI에서 재확인 필요.
+- Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3205개 UI 키·7개 언어, QA-83/86/87 안전/배치 계약 통과. 신규 `testMosaicReviewAndCorrectionToolsRuntime` (240/320/560pt, 7개 표시 언어, 구간 선택·고정 도구 호스팅과 초기 부작용 없음) iPhone/iPad runtime CI 추가. Xcode 없는 환경이므로 SDK/실기기 실제 화면·VFR·손동작·속도 검증 별도.

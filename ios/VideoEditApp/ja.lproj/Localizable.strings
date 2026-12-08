@@ -3281,3 +3281,17 @@
 "editor.mosaic.frame_discard_hint" = "現在のフレームの未保存変更のみ破棄します。保存済みの補正は維持されます。";
 "editor.mosaic.frame_remove" = "このフレームの補正を削除";
 "editor.mosaic.frame_recheck" = "対象変更後に再確認が必要";
+
+/* QA-87: Mosaic workspace action tiles */
+"editor.mosaic.retry_short" = "区間再解析";
+"editor.mosaic.navigate_short" = "区間へ移動";
+"editor.mosaic.approve_short" = "確認承認";
+"editor.mosaic.frame_correction_short" = "フレーム補正";
+"editor.mosaic.revoke_short" = "承認取消";
+"editor.mosaic.frame_save_short" = "フレーム保存";
+"editor.mosaic.frame_copy_short" = "前の補正";
+"editor.mosaic.frame_interpolate_short" = "区間補間";
+"editor.mosaic.frame_absent_short" = "追加不要";
+"editor.mosaic.frame_remove_short" = "補正削除";
+"editor.mosaic.frame_loading_short" = "読込中";
+"editor.mosaic.frame_unsaved" = "フレームに未保存の変更あり";

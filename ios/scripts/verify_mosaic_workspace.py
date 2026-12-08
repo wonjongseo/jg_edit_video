@@ -42,7 +42,7 @@ assert 'guard ProcessInfo.processInfo.systemUptime < deadline' in fixture
 assert 'guard writer.status == .writing' in fixture
 
 # QA-68: timeline transport owns no scrolling parent; settings use their own bounded viewport.
-assert 'let settings=AnyView(ScrollViewReader' in workspace and 'ScrollView(.vertical) { controls().padding(10).id(' in workspace
+assert 'ScrollViewReader { proxy in' in workspace and 'ScrollView(.vertical) { controls().padding(10).id(' in workspace
 assert 'preview.frame(width:layout.previewWidth,height:layout.previewHeight)' in workspace
 assert 'transport()' in workspace and 'editor.mosaic.timeSlider' in workspace
 assert 'appearanceControls()\n                Divider()\n                targetControls()' in workspace
@@ -147,3 +147,37 @@ for name in ['testMosaicPatchScoreKeepsEligibleCandidates','testMosaicManualFram
              'testMosaicManualFrameRepairsCompoundSourceMapping','testMosaicCorrectionTimingUsesActualFramePTS']:
     assert name in workflow and name in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text(),name
 print('QA-86 exact-frame repair storage, shared render coverage, PTS navigation, interpolation and batched retry: static OK; SDK/device separate.')
+
+# QA-87: 공통 타일, 구간의 단일 탐색/승인, 고정 프레임 탐색/저장과 스크롤 복귀.
+card=workspace.split('struct MosaicReviewCard',1)[1].split('enum MosaicReviewTimeLabel',1)[0]
+review=workspace.split('private func reviewControls()',1)[1].split('private func reviewTimeLabel',1)[0]
+correction_panel=workspace.split('private func correctionControls()',1)[1].split('private func correctionToolBar()',1)[0]
+correction_toolbar=workspace.split('private func correctionToolBar()',1)[1].split('private func reviewAction',1)[0]
+transport=workspace.split('private func transport()',1)[1].split('private func controls()',1)[0]
+assert 'EditorActionTile(title: title.rawValue' in workspace and 'multilineTitle: true' in workspace
+assert 'MosaicReviewCard(title:reviewTimeLabel(gap),selected:reviewSelection==review)' in review
+assert 'Button{navigateReview' not in review and 'buttonStyle(.bordered' not in review
+assert 'HStack(spacing: EditorActionLayout.spacing, content: actions)' in card
+assert 'proxy.scrollTo(MosaicReviewRowID(span:remaining),anchor:.top)' in workspace
+assert 'reviewReturnSpan=correction?.gap' in workspace
+assert 'editor.mosaic.frameSlider' in transport and 'Slider(' not in correction_panel
+assert 'correctionStepButton(-1' in transport and 'correctionStepButton(1' in transport
+assert 'guard let session=correction,!session.changed' in workspace
+assert 'if correction != nil {\n                Divider()\n                correctionToolBar()' in workspace
+assert 'MosaicCorrectionToolBar {' in correction_toolbar and '} secondary:{' in correction_toolbar
+assert 'editor.mosaic.saveRepairFrame' in correction_toolbar.split('} secondary:{')[0]
+assert 'buttonStyle(.bordered' not in correction_panel+correction_toolbar
+for marker in ['saveCorrection()', 'confirmInterpolation=true','confirmEmptyFrame=true',
+               'previousCorrection?.repair','session.saved','removeFrameRepair(saved)']:
+    assert marker in correction_toolbar, marker
+assert 'EditorToolbarMetrics.rowHeight' in workspace
+assert 'testMosaicReviewAndCorrectionToolsRuntime' in workflow
+assert 'testMosaicReviewAndCorrectionToolsRuntime' in (root/'VideoEditAppTests/EditorPerformanceTests.swift').read_text()
+print('QA-87 shared action tiles, independent PTS transport, pinned frame save, review identity/return and SDK registration: static OK; SDK/device separate.')
+
+timing=workspace.split('struct MosaicCorrectionTiming',1)[1].split('private struct MosaicCorrectionSession',1)[0]
+assert 'presentationSamples(asset:asset,track:track,range:timeRange' in timing
+assert 'kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange' in timing and 'kCVPixelFormatType_32BGRA' in timing
+assert 'CMSampleBufferGetImageBuffer(sample) != nil' in timing and 'CMSampleBufferGetPresentationTimeStamp(sample)' in timing
+assert 'outputSettings:nil' not in timing
+assert 'Task.checkCancellation()' in timing and 'reader.cancelReading()' in timing

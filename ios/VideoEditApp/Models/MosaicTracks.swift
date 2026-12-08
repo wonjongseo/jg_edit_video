@@ -724,7 +724,7 @@ struct MosaicTrackSet: Codable, Equatable, Sendable {
     }
 }
 
-struct MosaicTimeSpan: Codable, Equatable, Sendable {
+struct MosaicTimeSpan: Codable, Hashable, Sendable {
     var start: Double
     var end: Double
     func contains(_ time: Double) -> Bool { time >= start && time <= end }

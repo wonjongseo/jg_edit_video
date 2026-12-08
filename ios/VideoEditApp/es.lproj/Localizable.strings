@@ -3281,3 +3281,17 @@
 "editor.mosaic.frame_discard_hint" = "Descartar solo los cambios sin guardar de este fotograma. Se conservan las correcciones guardadas.";
 "editor.mosaic.frame_remove" = "Eliminar la corrección de este fotograma";
 "editor.mosaic.frame_recheck" = "Revisar tras cambios en los objetivos";
+
+/* QA-87: Mosaic workspace action tiles */
+"editor.mosaic.retry_short" = "Reanalizar";
+"editor.mosaic.navigate_short" = "Ir al tramo";
+"editor.mosaic.approve_short" = "Aprobar";
+"editor.mosaic.frame_correction_short" = "Corregir fotograma";
+"editor.mosaic.revoke_short" = "Revocar";
+"editor.mosaic.frame_save_short" = "Guardar";
+"editor.mosaic.frame_copy_short" = "Copiar ant.";
+"editor.mosaic.frame_interpolate_short" = "Interpolar";
+"editor.mosaic.frame_absent_short" = "Sin más zonas";
+"editor.mosaic.frame_remove_short" = "Quitar ajuste";
+"editor.mosaic.frame_loading_short" = "Cargando";
+"editor.mosaic.frame_unsaved" = "Cambios del fotograma sin guardar";

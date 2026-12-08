@@ -3281,3 +3281,17 @@
 "editor.mosaic.frame_discard_hint" = "저장하지 않은 현재 프레임 변경만 버립니다. 이미 저장한 보정은 유지됩니다.";
 "editor.mosaic.frame_remove" = "현재 프레임 보정 제거";
 "editor.mosaic.frame_recheck" = "대상 변경으로 다시 확인 필요";
+
+/* QA-87: Mosaic workspace action tiles */
+"editor.mosaic.retry_short" = "구간 재분석";
+"editor.mosaic.navigate_short" = "구간 이동";
+"editor.mosaic.approve_short" = "검토 승인";
+"editor.mosaic.frame_correction_short" = "프레임별 보정";
+"editor.mosaic.revoke_short" = "승인 철회";
+"editor.mosaic.frame_save_short" = "프레임 저장";
+"editor.mosaic.frame_copy_short" = "이전 복사";
+"editor.mosaic.frame_interpolate_short" = "구간 보간";
+"editor.mosaic.frame_absent_short" = "추가 가림 없음";
+"editor.mosaic.frame_remove_short" = "보정 제거";
+"editor.mosaic.frame_loading_short" = "불러오는 중";
+"editor.mosaic.frame_unsaved" = "저장하지 않은 프레임 변경";

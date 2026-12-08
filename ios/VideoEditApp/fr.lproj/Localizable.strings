@@ -3281,3 +3281,17 @@
 "editor.mosaic.frame_discard_hint" = "Seules les modifications non enregistrées de cette image seront supprimées. Les corrections enregistrées sont conservées.";
 "editor.mosaic.frame_remove" = "Supprimer la correction de cette image";
 "editor.mosaic.frame_recheck" = "Revérifier après modification des cibles";
+
+/* QA-87: Mosaic workspace action tiles */
+"editor.mosaic.retry_short" = "Réanalyser";
+"editor.mosaic.navigate_short" = "Aller à la zone";
+"editor.mosaic.approve_short" = "Approuver";
+"editor.mosaic.frame_correction_short" = "Corriger image";
+"editor.mosaic.revoke_short" = "Révoquer";
+"editor.mosaic.frame_save_short" = "Enregistrer";
+"editor.mosaic.frame_copy_short" = "Copier préc.";
+"editor.mosaic.frame_interpolate_short" = "Interpoler";
+"editor.mosaic.frame_absent_short" = "Sans ajout";
+"editor.mosaic.frame_remove_short" = "Retirer corr.";
+"editor.mosaic.frame_loading_short" = "Chargement";
+"editor.mosaic.frame_unsaved" = "Modifications de l’image non enregistrées";

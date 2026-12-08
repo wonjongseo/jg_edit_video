@@ -2147,6 +2147,67 @@ final class EditorPerformanceTests: XCTestCase {
     }
 
     @MainActor
+    func testMosaicReviewAndCorrectionToolsRuntime() async throws {
+        XCTAssertEqual(MosaicReviewTimeLabel.timestamp(0), "00:00.000")
+        XCTAssertEqual(MosaicReviewTimeLabel.timestamp(0.125), "00:00.125")
+        XCTAssertEqual(MosaicReviewTimeLabel.timestamp(61.5), "01:01.500")
+        XCTAssertNotEqual(MosaicReviewTimeLabel.timestamp(0.125), MosaicReviewTimeLabel.timestamp(0.25))
+        XCTAssertEqual(Set([MosaicTimeSpan(start:0.125,end:0.25),MosaicTimeSpan(start:0.25,end:0.5)]).count,2)
+
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let previous=scene.windows.first(where:{$0.isKeyWindow})
+        let window=UIWindow(windowScene:scene)
+        defer{window.isHidden=true;window.rootViewController=nil;previous?.makeKeyAndVisible()}
+        var actions=0
+        let languageKey=FrameLocalization.preferenceKey
+        let previousLanguage=UserDefaults.standard.object(forKey:languageKey)
+        defer{UserDefaults.standard.set(previousLanguage,forKey:languageKey)}
+        // 모든 표시 언어와 좁은/일반/넓은 화면을 실제 호스팅합니다.
+        for (index,language) in ["ko","en","ja","zh-Hans","es","fr","de"].enumerated() {
+            let width=[CGFloat(240),320,560][index%3]
+            UserDefaults.standard.set(language,forKey:languageKey)
+            var mounted=false
+            let host=UIHostingController(rootView:AnyView(VStack(spacing:8){
+                MosaicReviewCard(title:"00:00.125 – 00:00.250"){
+                    MosaicWorkspaceTool(title:.mosaicRetryShort,fullTitle:.mosaicRetryGap,icon:"arrow.clockwise"){actions+=1}
+                    MosaicWorkspaceTool(title:.mosaicNavigateShort,fullTitle:.mosaicNavigateGap,icon:"location"){actions+=1}
+                    MosaicWorkspaceTool(title:.mosaicFrameCorrectionShort,fullTitle:.mosaicFrameCorrection,icon:"square.and.pencil"){actions+=1}
+                }
+                MosaicReviewCard(title:"00:00.250 – 00:00.500",selected:true){
+                    MosaicWorkspaceTool(title:.mosaicRetryShort,fullTitle:.mosaicRetryGap,icon:"arrow.clockwise"){actions+=1}
+                    MosaicWorkspaceTool(title:.mosaicApproveShort,fullTitle:.mosaicApproveReview,icon:"checkmark.shield",emphasized:true){actions+=1}
+                    MosaicWorkspaceTool(title:.mosaicFrameCorrectionShort,fullTitle:.mosaicFrameCorrection,icon:"square.and.pencil"){actions+=1}
+                }
+                MosaicCorrectionToolBar {
+                    MosaicWorkspaceTool(title:.mosaicFrameSaveShort,fullTitle:.mosaicFrameSave,icon:"checkmark.circle",toolbar:true,emphasized:true){actions+=1}
+                } secondary:{
+                    MosaicWorkspaceTool(title:.mosaicFrameCopyShort,fullTitle:.mosaicFrameCopyPrevious,icon:"doc.on.doc",toolbar:true){actions+=1}
+                        .disabled(true)
+                    MosaicWorkspaceTool(title:.mosaicFrameInterpolateShort,fullTitle:.mosaicFrameInterpolate,icon:"point.topleft.down.to.point.bottomright.curvepath",toolbar:true){actions+=1}
+                    MosaicWorkspaceTool(title:.mosaicFrameAbsentShort,fullTitle:.mosaicFrameAbsent,icon:"person.crop.rectangle.badge.minus",toolbar:true){actions+=1}
+                    MosaicWorkspaceTool(title:.cancel,fullTitle:.cancelChanges,icon:"arrow.uturn.backward",toolbar:true){actions+=1}
+                    MosaicWorkspaceTool(title:.mosaicFrameRemoveShort,fullTitle:.mosaicFrameRemove,icon:"trash",toolbar:true,destructive:true){actions+=1}
+                }
+            }.frame(width:width).environment(\.locale,Locale(identifier:language)).onAppear{mounted=true}))
+            window.rootViewController=host
+            window.makeKeyAndVisible()
+            for _ in 0..<30 {
+                host.view.setNeedsLayout();host.view.layoutIfNeeded()
+                if mounted,host.view.window === window{break}
+                try await Task.sleep(for:.milliseconds(100))
+            }
+            XCTAssertTrue(mounted)
+            XCTAssertTrue(host.view.window === window)
+            let size=host.sizeThatFits(in:CGSize(width:width,height:600))
+            XCTAssertEqual(size.width,width,accuracy:1)
+            XCTAssertGreaterThanOrEqual(size.height,EditorToolbarMetrics.rowHeight+2*EditorActionLayout.tileHeight)
+            XCTAssertLessThan(size.height,300)
+            XCTAssertEqual(actions,0)
+            window.isHidden=true;window.rootViewController=nil
+        }
+    }
+
+    @MainActor
     func testMosaicPreviewScrubThenExactFrame() async throws {
         let url=try XCTUnwrap(Bundle.main.url(forResource:"EffectSample",withExtension:"mp4"))
         let duration=try await AVURLAsset(url:url).load(.duration).seconds

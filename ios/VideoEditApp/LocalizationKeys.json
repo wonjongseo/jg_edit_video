@@ -12770,5 +12770,53 @@
   "editor.mosaic.frame_recheck": {
     "key": "editor.mosaic.frame_recheck",
     "member": "mosaicFrameRecheck"
+  },
+  "editor.mosaic.retry_short": {
+    "key": "editor.mosaic.retry_short",
+    "member": "mosaicRetryShort"
+  },
+  "editor.mosaic.navigate_short": {
+    "key": "editor.mosaic.navigate_short",
+    "member": "mosaicNavigateShort"
+  },
+  "editor.mosaic.approve_short": {
+    "key": "editor.mosaic.approve_short",
+    "member": "mosaicApproveShort"
+  },
+  "editor.mosaic.frame_correction_short": {
+    "key": "editor.mosaic.frame_correction_short",
+    "member": "mosaicFrameCorrectionShort"
+  },
+  "editor.mosaic.revoke_short": {
+    "key": "editor.mosaic.revoke_short",
+    "member": "mosaicRevokeShort"
+  },
+  "editor.mosaic.frame_save_short": {
+    "key": "editor.mosaic.frame_save_short",
+    "member": "mosaicFrameSaveShort"
+  },
+  "editor.mosaic.frame_copy_short": {
+    "key": "editor.mosaic.frame_copy_short",
+    "member": "mosaicFrameCopyShort"
+  },
+  "editor.mosaic.frame_interpolate_short": {
+    "key": "editor.mosaic.frame_interpolate_short",
+    "member": "mosaicFrameInterpolateShort"
+  },
+  "editor.mosaic.frame_absent_short": {
+    "key": "editor.mosaic.frame_absent_short",
+    "member": "mosaicFrameAbsentShort"
+  },
+  "editor.mosaic.frame_remove_short": {
+    "key": "editor.mosaic.frame_remove_short",
+    "member": "mosaicFrameRemoveShort"
+  },
+  "editor.mosaic.frame_loading_short": {
+    "key": "editor.mosaic.frame_loading_short",
+    "member": "mosaicFrameLoadingShort"
+  },
+  "editor.mosaic.frame_unsaved": {
+    "key": "editor.mosaic.frame_unsaved",
+    "member": "mosaicFrameUnsaved"
   }
 }
