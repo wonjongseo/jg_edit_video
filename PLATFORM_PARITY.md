@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## QA-95 — 스토어 스크린샷 촬영 도구 (v1.1.161)
+
+- 개발자의 iPhone/iPad Simulator 전용 도구. 배포 앱 공통 기능 변경 없음; Mac Catalyst/Android 대상 외. 실제 Apple SDK 및 캡처 확인 별도.
+
 ## QA-85 — 녹음 효과음 500종 확장 (v1.1.151)
 
 - Apple iPhone/iPad/Mac Catalyst 공통 Full 500/Lite 50·13개 카테고리·7개 언어. 기존 200/30 ID·파일·표시·순서 보존. BGM 및 Android 변경 없음.

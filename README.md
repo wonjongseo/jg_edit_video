@@ -14,6 +14,7 @@ Xcode 26에서 `ios/VideoEditApp.xcodeproj`를 열어 iOS 17 이상 대상으로
 
 ## 문서
 
+- [스토어 스크린샷 자동 촬영](ios/STORE_SCREENSHOTS.md)
 - [아키텍처](ARCHITECTURE.md)
 - [UI/UX 명세](UI_UX_SPEC.md)
 - [개발 계획](DEVELOPMENT_PLAN.md)

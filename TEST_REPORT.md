@@ -1,5 +1,11 @@
 # 테스트 보고서
 
+## 2026-12-08 — QA-95 스토어 스크린샷 자동 촬영
+
+- main `e945ab5` 및 승인된 미병합 QA-94 캡처·그리기 브랜치 `97285a8`을 보존해 통합. Linux 전체 정적 회귀 및 신규 호스트 테스트 5건 통과(7개 언어 × 10장 × 2개 크기 레이아웃, 모의 READY/ERROR 및 원본/출력 안전성). Git diff 검사 통과.
+- Google Sheets 32 스토어 스크린샷 5개 수용 기준 신규 추가, 9열/WRAP 및 5개 상태 드롭다운 재조회 일치. 실제 촬영 상태는 모두 미검증.
+- Apple SDK가 없는 Linux 환경: 5개 빌드 구성 컴파일, iPhone/iPad 네이티브 편집 UI·렌더/촬영·권한 및 최종 App Store 이미지 수용 여부 미검증. 사용자 허가 영상 필요. 실행 가이드: ios/STORE_SCREENSHOTS.md.
+
 ## 2026-12-08 — QA-85 녹음 효과음 500종 확장
 
 - 최종 통합: main `5e9a8d7`의 QA-84 공통 피사체 추적과 원 작업 `989f05f` 합침. 문서 충돌 6개 해결 및 효과음 QA-85(v1.1.151)로 구분(시트의 원 작업 QA-84 이력 보존). 양쪽 CI/테스트 보존, 통합 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,178 키·7개 언어, diff 검사 통과. SDK 및 실기기 별도.
