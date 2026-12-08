@@ -612,3 +612,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-90 — v1.1.156
 - iPhone/iPad/Mac Catalyst 공유 코드: 정확한 현재 프레임의 기존 추적 가림 집계 및 읽기 전용 행, 별도 수동 영역 저장 유지. 텍스트/스티커 추적 준비의 실제 크기·회전 조작 잠금, 공통 5~80% 추적 영역 슬라이더, 7개 언어. Android 보류. SDK 및 실제 기기 별도.
+
+## QA-91 — v1.1.157 타임라인 미디어 연속성
+- iPhone/iPad/Mac Catalyst: 공유 SwiftUI 타임라인의 물리 픽셀 경계, 실제 이전 시간대 썸네일 캐시와 가시 셀 우선 prefetch, 파형 원본 시간 타일·다해상도 표시/Accelerate PCM 분석. Apple 실제 호스팅·PCM/캐시 XCTest 등록, 실기기 4K·장시간·다중 트랙 실측 필요. Android 기존 보류.

@@ -1444,6 +1444,11 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertNotNil(TimelineThumbnailCache.cachedRepresentative(url: file, cell: wider))
         let unrelated = TimelineThumbnailGrid.Cell(index: 9, start: 1.5, end: 2)
         XCTAssertNil(TimelineThumbnailCache.cachedRepresentative(url: file, cell: unrelated))
+        let overlap = TimelineThumbnailCache.cachedOverlapping(url: file, start: 0, end: 1,
+            visibleStart: 0.1, visibleEnd: 0.9, excluding: [cells[1].id])
+        XCTAssertEqual(Set(overlap.map(\.id)), Set([cells[0].id, cells[2].id, cells[3].id]))
+        XCTAssertTrue(TimelineThumbnailCache.cachedOverlapping(url: file, start: 2, end: 3,
+            visibleStart: 2, visibleEnd: 3, excluding: []).isEmpty)
         XCTAssertNil(TimelineThumbnailCache.cachedSource(file), "실제 프레임 생성은 메타데이터 캐시에 의존하지 않습니다.")
     }
 
@@ -1492,7 +1497,7 @@ final class EditorPerformanceTests: XCTestCase {
                 _ = host.view.drawHierarchy(in: bounds, afterScreenUpdates: true)
             }
             guard let cgImage = screenshot.cgImage else { continue }
-            allBlue = [-80.0, 0.0, 80.0].allSatisfy { offset in
+            allBlue = stride(from: -116.0, through: 116.0, by: 1.0).allSatisfy { offset in
                 let rect = CGRect(x: floor(bounds.midX + offset), y: floor(bounds.midY), width: 1, height: 1)
                 guard let sample = cgImage.cropping(to: rect) else { return false }
                 var rgba = [UInt8](repeating: 0, count: 4)
@@ -1508,6 +1513,117 @@ final class EditorPerformanceTests: XCTestCase {
             if allBlue { break }
         }
         XCTAssertTrue(allBlue, "타임라인의 왼쪽·중앙·오른쪽에 실제 영상 픽셀이 표시되어야 합니다.")
+    }
+
+    func testTimelineMediaContinuityGeometryAndWaveformCoverage() throws {
+        // 177분 원본을 확대/축소해도 동일 경계의 물리 픽셀은 같은 값입니다.
+        for scale in [1.0, 2.0, 3.0] {
+            for width in [320.0, 4000.0, 1_000_000.0] {
+                let viewportStart = width * 0.25
+                let cells = TimelineThumbnailGrid.visible(start: 5, end: 10625, width: width,
+                    viewportStart: viewportStart, viewportWidth: 320, prefetchCells: 2)
+                let spans = cells.map { TimelineThumbnailGrid.pixelSpan(cell: $0, start: 5, duration: 10620,
+                    width: width, viewportStart: viewportStart, scale: scale) }
+                for (a,b) in zip(spans, spans.dropFirst()) { XCTAssertEqual(a.upperBound, b.lowerBound, accuracy: 0.000001) }
+                XCTAssertFalse(cells.isEmpty)
+                XCTAssertLessThanOrEqual(cells.count, 40)
+            }
+        }
+        let before = TimelineWaveformWindow.tiles(start: 12, length: 10)
+        let after = TimelineWaveformWindow.tiles(start: 18, length: 10)
+        XCTAssertEqual(before.count, 2)
+        XCTAssertEqual(after, [before[1]])
+        let long = TimelineWaveformWindow.tiles(start: 8200, length: 2000)
+        XCTAssertLessThanOrEqual(long.count, 4)
+        XCTAssertTrue(long.first!.start <= 8200 && long.last!.end >= 10200)
+
+        var coverage = TimelineWaveformCoverage()
+        coverage.insert(AudioWaveform(start: 0, duration: 30, peaks: [0.8, 0.6, 0.4]), visible: 0..<30)
+        coverage.insert(AudioWaveform(start: 10, duration: 5, peaks: [0.1, 0, 0.3, 0.2, 0.1]), visible: 8..<20)
+        XCTAssertEqual(coverage.peak(from: 11, to: 12), 0) // 실제 무음
+        XCTAssertEqual(coverage.peak(from: 10, to: 11), 0.1)
+        XCTAssertEqual(coverage.peak(from: 14, to: 16), 0.6) // 정밀 부분 + 넓은 범위
+        XCTAssertEqual(coverage.peak(from: 18, to: 19), 0.6)
+        XCTAssertNil(coverage.peak(from: 30, to: 32)) // 미분석
+        coverage.insert(AudioWaveform(start: 10, duration: 2, peaks: [1, 1]), visible: 8..<20)
+        XCTAssertEqual(coverage.peak(from: 10, to: 11), 0.1) // 재시도 prefix로 기존 데이터 손실 금지
+        for i in 0..<20 {
+            coverage.insert(AudioWaveform(start: Double(i)*15, duration: 15, peaks: [0.2]), visible: 150..<180)
+            XCTAssertLessThanOrEqual(coverage.waves.count, TimelineWaveformCoverage.limit)
+        }
+        let wide = TimelineWaveformBars(start: 10, length: 120, width: 1800, spacing: 2)
+        XCTAssertGreaterThan(wide.count, 640)
+        let a = TimelineWaveformBars(start: 10, length: 10, width: 500, spacing: 2)
+        let b = TimelineWaveformBars(start: 10.013, length: 10, width: 500, spacing: 2)
+        XCTAssertEqual(a.step, b.step, accuracy: 0.0000001)
+        XCTAssertEqual(a.first, b.first, accuracy: 0.0000001)
+    }
+
+    func testTimelinePCMFullPeakMatchesScalarReference() {
+        for channels in [1, 2, 4] {
+            let frames = 127
+            var pcm = (0..<frames*channels).map { Int16(truncatingIfNeeded: $0*709+13) }
+            pcm[channels+channels-1] = Int16.min // 기존 4프레임 간격에서 누락되던 피크
+            for first in [-2.5, -0.01, 0.0, 0.3, 3.0] {
+                for step in [0.0005, 0.1, 0.5, 1.0, 2.7] {
+                    var expected = [Float](repeating: 0, count: 32)
+                    for frame in 0..<frames {
+                        let position = first+Double(frame)*step
+                        guard position >= 0, position < Double(expected.count) else { continue }
+                        for channel in 0..<channels {
+                            expected[Int(position)] = max(expected[Int(position)], Float(abs(Int(pcm[frame*channels+channel])))/32768)
+                        }
+                    }
+                    var accelerated = [Float](repeating: 0, count: expected.count)
+                    pcm.withUnsafeBufferPointer { raw in
+                        AudioWaveform.accumulateTimelinePCM(UnsafeRawPointer(raw.baseAddress!), frames: frames, channels: channels,
+                            firstBin: first, binStep: step, peaks: &accelerated)
+                    }
+                    XCTAssertEqual(accelerated, expected)
+                    let raw = UnsafeMutableRawPointer.allocate(byteCount: pcm.count*2+1, alignment: 16)
+                    defer { raw.deallocate() }
+                    pcm.withUnsafeBufferPointer {
+                        raw.advanced(by: 1).copyMemory(from: UnsafeRawPointer($0.baseAddress!), byteCount: $0.count*2)
+                    }
+                    var unaligned = [Float](repeating: 0, count: expected.count)
+                    AudioWaveform.accumulateTimelinePCM(UnsafeRawPointer(raw.advanced(by: 1)), frames: frames,
+                        channels: channels, firstBin: first, binStep: step, peaks: &unaligned)
+                    XCTAssertEqual(unaligned, expected)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testTimelineWaveformTileCacheRetainsAdjacentCoverage() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("wave.wav")
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 8000, channels: 1, interleaved: true))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000))
+        buffer.frameLength = 8000
+        let samples = try XCTUnwrap(buffer.int16ChannelData?[0])
+        for n in 0..<8000 { samples[n] = n % 8 == 1 ? 16384 : 0 }
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatInt16, interleaved: true)
+            for _ in 0..<30 { try file.write(from: buffer) }
+        }
+        let tiles = TimelineWaveformWindow.tiles(start: 10, length: 10)
+        XCTAssertEqual(tiles.count, 2)
+        for window in tiles {
+            let value = await TimelineWaveformCache.waveform(for: url, window: window)
+            let wave = try XCTUnwrap(value)
+            XCTAssertTrue(wave.peaks.allSatisfy { $0 == 0.5 })
+            XCTAssertNotNil(TimelineWaveformCache.cached(for: url, window: window))
+        }
+        let source = TimelineWaveformCache.sourceKey(url)
+        var coverage = TimelineWaveformCoverage()
+        for wave in TimelineWaveformCache.cachedCoverage(source: source, start: 14, end: 20) {
+            coverage.insert(wave, visible: 14..<20)
+        }
+        XCTAssertEqual(coverage.peak(from: 14.9, to: 15.1), 0.5)
+        XCTAssertNil(coverage.peak(from: 31, to: 32))
     }
 
     func testKeyframeSnapHysteresisAndToggle() {

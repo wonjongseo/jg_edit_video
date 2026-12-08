@@ -447,7 +447,8 @@ print("QA-33a static continuous fill, pacing, key stability, bounded retry and r
 # QA-33b: 메타데이터/공유 디코더에 종속되지 않는 실제 장면 표시.
 assert "if !mediaSuspended {" in strip and "if let source, source.url == url" not in strip
 assert "TimelineThumbnailCell(url: url" in strip and ".equatable()" not in strip
-assert "size: CGSize(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)" in strip
+assert "TimelineThumbnailGrid.pixelSpan(cell: cell" in strip
+assert "size: CGSize(width: CGFloat(span.upperBound-span.lowerBound), height: geometry.size.height)" in strip
 assert ".frame(width: slice.width, height: mainTimelineLaneHeight)" in timeline
 assert "TimelineThumbnailCache.thumbnail(url: url, cell: cell" in strip
 frame_request = between(media_views, "static func thumbnail(url: URL", "private static func release(")

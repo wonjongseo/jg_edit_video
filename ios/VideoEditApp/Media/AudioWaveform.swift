@@ -325,7 +325,54 @@ struct AudioWaveform: Sendable {
     }
 
     // 오디오를 모두 메모리에 올리지 않고 디코딩한 구간별 최대 진폭만 보관합니다.
-    static func read(url: URL, bins: Int? = nil, sourceRange: Range<Double>? = nil, onPartial: (@Sendable (AudioWaveform) async -> Void)? = nil) async throws -> AudioWaveform {
+    // 표시 전용: PCM 전체의 최대 진폭을 원본 시간 bin에 배정합니다.
+    // Accelerate로 정렬된 16-bit PCM을 변환하고 bin별 최대 절댓값을 구합니다.
+    // 비정렬 버퍼는 안전한 unaligned 읽기로 동일 결과를 계산합니다.
+    static func accumulateTimelinePCM(_ bytes: UnsafeRawPointer, frames: Int, channels: Int,
+                                      firstBin: Double, binStep: Double, peaks: inout [Float]) {
+        guard frames > 0, channels > 0, firstBin.isFinite, binStep.isFinite, binStep > 0, !peaks.isEmpty else { return }
+        let sampleCount = frames * channels
+        let aligned = Int(bitPattern: bytes) % MemoryLayout<Int16>.alignment == 0
+        var converted = [Float]()
+        if aligned {
+            converted = [Float](repeating: 0, count: sampleCount)
+            converted.withUnsafeMutableBufferPointer { output in
+                if let base = output.baseAddress {
+                    vDSP_vflt16(bytes.assumingMemoryBound(to: Int16.self), 1, base, 1, vDSP_Length(sampleCount))
+                }
+            }
+        }
+        var frame = Int(min(Double(frames), max(0, ceil(-firstBin/binStep))))
+        while frame > 0 && firstBin+Double(frame-1)*binStep >= 0 { frame -= 1 }
+        while frame < frames {
+            let position = firstBin + Double(frame)*binStep
+            if position < 0 { frame += 1; continue }
+            if position >= Double(peaks.count) { break }
+            let bin = Int(position)
+            var next = Int(min(Double(frames), max(Double(frame+1), ceil((Double(bin+1)-firstBin)/binStep))))
+            // 부동소수점 경계의 실제 샘플 배정을 원래 PTS 수식과 맞춥니다.
+            while next > frame+1 && firstBin+Double(next-1)*binStep >= Double(bin+1) { next -= 1 }
+            while next < frames && firstBin+Double(next)*binStep < Double(bin+1) { next += 1 }
+            var maximum: Float = 0
+            if aligned {
+                converted.withUnsafeBufferPointer { buffer in
+                    if let base = buffer.baseAddress {
+                        vDSP_maxmgv(base.advanced(by: frame*channels), 1, &maximum, vDSP_Length((next-frame)*channels))
+                    }
+                }
+            } else {
+                for sample in frame*channels..<next*channels {
+                    let value = bytes.loadUnaligned(fromByteOffset: sample*MemoryLayout<Int16>.size, as: Int16.self)
+                    maximum = max(maximum, Float(abs(Int(value))))
+                }
+            }
+            peaks[bin] = max(peaks[bin], min(1, maximum/32768))
+            frame = next
+        }
+    }
+
+    static func read(url: URL, bins: Int? = nil, sourceRange: Range<Double>? = nil,
+                     timelineDisplay: Bool = false, onPartial: (@Sendable (AudioWaveform) async -> Void)? = nil) async throws -> AudioWaveform {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw ProjectError.cannotReadSelectedMedia }
         let available = try await track.load(.timeRange)
@@ -381,6 +428,11 @@ struct AudioWaveform: Sendable {
             let firstBin = (bufferTime - start) * binsPerSecond
             let binStep = binsPerSecond / format.mSampleRate
             func accumulate(_ bytes: UnsafeRawPointer) {
+                if timelineDisplay {
+                    accumulateTimelinePCM(bytes, frames: frames, channels: channels, firstBin: firstBin,
+                                          binStep: binStep, peaks: &peaks)
+                    return
+                }
                 for frame in stride(from: 0, to: frames, by: 4) {
                     let position = firstBin + Double(frame) * binStep
                     guard position >= 0 && position < Double(binCount) else { continue }
@@ -412,7 +464,7 @@ struct AudioWaveform: Sendable {
             // 차례대로 디코딩한 완전한 bin까지만 공개합니다. 미분석 나머지는 무음처럼 그리지 않습니다.
             if let onPartial {
                 let now = ProcessInfo.processInfo.systemUptime
-                if now - lastPartial >= 0.75 {
+                if now - lastPartial >= (timelineDisplay ? 0.25 : 0.75) {
                     let end = bufferTime + Double(frames) / format.mSampleRate
                     let complete = Int(max(0, min(Double(binCount), floor((end - start) * binsPerSecond))))
                     if complete > publishedBins && complete < binCount,

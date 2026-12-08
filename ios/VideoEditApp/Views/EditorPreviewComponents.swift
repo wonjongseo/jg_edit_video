@@ -146,7 +146,7 @@ struct TimelineThumbnailGrid {
 
     static func visible(start: Double, end: Double, width: Double,
                         viewportStart: Double, viewportWidth: Double, densityViewportWidth: Double? = nil,
-                        policy: TimelineThumbnailPolicy = .normal) -> [Cell] {
+                        policy: TimelineThumbnailPolicy = .normal, prefetchCells: Int = 1) -> [Cell] {
         let duration = end - start
         guard start.isFinite, end.isFinite, duration.isFinite, duration > 0, width.isFinite, width > 0,
               viewportStart.isFinite, viewportWidth.isFinite, viewportWidth > 0 else { return [] }
@@ -158,14 +158,25 @@ struct TimelineThumbnailGrid {
         let desired = max(100, (densityViewportWidth ?? viewportWidth) / 32)
         let step = pow(2, (log2(duration / width * desired)).rounded()) * (policy.spacing / 100)
         guard step.isFinite, step > 0, duration / step < Double(Int.max / 2) else { return [] }
-        let first = max(0, Int(floor(lower / width * duration / step)) - 1)
-        let last = min(Int(ceil(duration / step)), Int(ceil(upper / width * duration / step)) + 1)
+        let margin = min(2, max(0, prefetchCells))
+        let first = max(0, Int(floor(lower / width * duration / step)) - margin)
+        let last = min(Int(ceil(duration / step)), Int(ceil(upper / width * duration / step)) + margin)
         guard first < last else { return [] }
         return (first..<last).compactMap { index in
             let a = start + Double(index) * step
             let b = min(end, start + Double(index + 1) * step)
             return b > a ? Cell(index: index, start: a, end: b) : nil
         }
+    }
+
+    // 인접 셀은 같은 원본 경계에서 같은 물리 픽셀로 반올림합니다.
+    static func pixelSpan(cell: Cell, start: Double, duration: Double, width: Double,
+                          viewportStart: Double, scale: Double) -> Range<Double> {
+        let scale = max(1, scale)
+        let a = ((cell.start - start) / duration * width - viewportStart) * scale
+        let b = ((cell.end - start) / duration * width - viewportStart) * scale
+        let lower = a.rounded() / scale
+        return lower..<max(lower, b.rounded() / scale)
     }
 }
 
@@ -177,6 +188,25 @@ struct TimelineWaveformWindow: Hashable, Sendable {
         let bucket = max(15,pow(2,ceil(log2(length))))
         let lower = floor(start/bucket)*bucket
         return Self(start: lower, end: lower+2*bucket)
+    }
+    // 고정 원본 시간 타일. 스크롤로 다음 타일이 필요해도 기존 타일은 다시 분석하지 않습니다.
+    // 전체 보기도 가시 소스 범위에 맞춰 해상도를 낮추고 원본 전체를 불필요하게 읽지 않습니다.
+    static func tiles(start: Double, length: Double) -> [Self] {
+        guard start.isFinite, length.isFinite, start >= 0, length > 0,
+              (start + length).isFinite else { return [] }
+        let bucket = max(15, pow(2, ceil(log2(length / 3))))
+        guard bucket.isFinite, bucket > 0 else { return [] }
+        var lower = floor(start / bucket) * bucket
+        var result: [Self] = []
+        // 넓은 전체 보기에서도 최대 4개 시간 타일로 먼저 보이는 부분부터 공개합니다.
+        for _ in 0..<4 {
+            let upper = lower + bucket
+            guard upper.isFinite, upper > lower else { return [] }
+            result.append(Self(start: lower, end: upper))
+            if upper >= start + length { return result }
+            lower = upper
+        }
+        return result
     }
     var range: Range<Double> { start..<end }
     var key: String { "\(start)|\(end)" }
@@ -360,6 +390,30 @@ enum TimelineThumbnailCache {
             }
         }
         return best
+    }
+
+    struct DisplaySample: Identifiable {
+        var id: String { cell.id }
+        let cell: TimelineThumbnailGrid.Cell
+        let image: UIImage
+    }
+
+    // 이전 배율의 실제 프레임은 원래 그 프레임이 대표하던 구간에만 배경으로 표시합니다.
+    // 확대 시 좁은 셀을 다른 시각 이미지로 복제하지 않습니다.
+    static func cachedOverlapping(url: URL, start: Double, end: Double,
+                                  visibleStart: Double, visibleEnd: Double, excluding: Set<String>) -> [DisplaySample] {
+        guard let index = sampleIndices.object(forKey: url.path as NSString) else { return [] }
+        return index.samples.compactMap { sample -> DisplaySample? in
+            guard !excluding.contains(sample.cell.id),
+                  sample.cell.end > visibleStart, sample.cell.start < visibleEnd,
+                  sample.cell.sample - sample.cell.tolerance >= start,
+                  sample.cell.sample + sample.cell.tolerance <= end,
+                  let image = images.object(forKey: sample.key as NSString) else { return nil }
+            return DisplaySample(cell: sample.cell, image: image)
+        }.sorted {
+            let a = $0.cell.end - $0.cell.start, b = $1.cell.end - $1.cell.start
+            return a == b ? $0.cell.start < $1.cell.start : a > b
+        }
     }
 
     private static func rememberRepresentative(url: URL, key: String, cell: TimelineThumbnailGrid.Cell) {
@@ -558,17 +612,34 @@ enum TimelineWaveformCache {
         var latest: AudioWaveform?
     }
     private static var pending: [String: Entry] = [:]
+    private final class RecentKeys: NSObject {
+        var keys: [String] = []
+    }
+    private static let recent: NSCache<NSString, RecentKeys> = {
+        let cache = NSCache<NSString, RecentKeys>(); cache.countLimit = 80; return cache
+    }()
+    static func sourceKey(_ url: URL) -> String { TimelineThumbnailSource.diskIdentity(url) ?? url.path }
 
+    private static func cacheKey(source: String, window: TimelineWaveformWindow?) -> String {
+        source + "|display-v2|" + (window?.key ?? "all")
+    }
     static func cached(for url: URL, window: TimelineWaveformWindow?) -> AudioWaveform? {
-        let source = TimelineThumbnailSource.diskIdentity(url) ?? url.path
-        return values.object(forKey: (source + "|" + (window?.key ?? "all")) as NSString)?.value
+        values.object(forKey: cacheKey(source: sourceKey(url), window: window) as NSString)?.value
+    }
+    static func cachedCoverage(source: String, start: Double, end: Double) -> [AudioWaveform] {
+        (recent.object(forKey: source as NSString)?.keys ?? []).compactMap {
+            guard let wave = values.object(forKey: $0 as NSString)?.value,
+                  wave.start < end, wave.start + wave.duration > start else { return nil }
+            return wave
+        }
     }
 
     // 같은 원본의 분할 구간은 요청을 공유하고, 모든 표시 뷰가 없어지면 읽기를 취소합니다.
     static func waveform(for url: URL, window: TimelineWaveformWindow?,
                          onPartial: @escaping (AudioWaveform) -> Void = { _ in }) async -> AudioWaveform? {
         let identity = TimelineThumbnailSource.diskIdentity(url)
-        let cacheID = (identity ?? url.path) + "|" + (window?.key ?? "all")
+        let source = identity ?? url.path
+        let cacheID = cacheKey(source: source, window: window)
         let key = cacheID as NSString
         if let cached = values.object(forKey: key) { return cached.value }
         let ticket = UUID()
@@ -582,7 +653,7 @@ enum TimelineWaveformCache {
             let task = Task.detached(priority: .utility) { () -> AudioWaveform? in
                 if identity != nil, let cached = await TimelineWaveformDiskCache.shared.read(cacheID) { return cached }
                 let value = try? await TimelineDecodeGate.waveforms.run {
-                    try await AudioWaveform.read(url: url, sourceRange: window?.range, onPartial: { value in
+                    try await AudioWaveform.read(url: url, sourceRange: window?.range, timelineDisplay: true, onPartial: { value in
                         await Self.publishPartial(value, cacheID: cacheID, id: id)
                     })
                 }
@@ -598,8 +669,13 @@ enum TimelineWaveformCache {
         let result = await withTaskCancellationHandler(operation: {
             await entry.task.value
         }, onCancel: { Task { @MainActor in release(cacheID, id: entry.id, ticket: ticket) } })
-        if pending[cacheID]?.id == entry.id, let result {
+        if pending[cacheID]?.id == entry.id, let result, TimelineThumbnailSource.diskIdentity(url) == identity {
             values.setObject(WaveformBox(result), forKey: key, cost: result.cacheByteCount)
+            let index = recent.object(forKey: source as NSString) ?? RecentKeys()
+            index.keys.removeAll { $0 == cacheID }
+            index.keys.append(cacheID)
+            if index.keys.count > 12 { index.keys.removeFirst(index.keys.count - 12) }
+            recent.setObject(index, forKey: source as NSString)
         }
         release(cacheID, id: entry.id, ticket:ticket)
         return Task.isCancelled ? nil : result
@@ -620,6 +696,96 @@ enum TimelineWaveformCache {
     }
 }
 
+// 짧은 정밀 타일과 이전 넓은 범위/부분 분석을 함께 유지합니다. 0은 실제 무음,
+// nil은 아직 읽지 않은 영역입니다. 새 분석이 기존 정상 범위를 지우지 않습니다.
+struct TimelineWaveformCoverage: Sendable {
+    private(set) var waves: [AudioWaveform] = []
+    static let limit = 6
+    static let byteLimit = 768 * 1024
+    private static func resolution(_ wave: AudioWaveform) -> Double { wave.duration / Double(wave.peaks.count) }
+
+    mutating func insert(_ wave: AudioWaveform, visible: Range<Double>) {
+        guard !wave.peaks.isEmpty, wave.start.isFinite, wave.duration.isFinite, wave.duration > 0 else { return }
+        let resolution = Self.resolution(wave)
+        // 같은 창의 완료 prefix가 더 짧게 재시작해도 이전 데이터가 우선합니다.
+        if waves.contains(where: { abs($0.start-wave.start) < 0.000001 &&
+            abs(Self.resolution($0)-resolution) < 0.000001 * max(1, resolution) &&
+            $0.duration >= wave.duration }) { return }
+        waves.removeAll { abs($0.start-wave.start) < 0.000001 &&
+            abs(Self.resolution($0)-resolution) < 0.000001 * max(1, resolution) && $0.duration <= wave.duration }
+        waves.append(wave)
+        if waves.count > Self.limit || waves.reduce(0, { $0+$1.cacheByteCount }) > Self.byteLimit {
+            let center = visible.lowerBound + (visible.upperBound-visible.lowerBound)/2
+            waves.sort { a, b in
+                func distance(_ w: AudioWaveform) -> Double {
+                    max(0, max(w.start-visible.upperBound, visible.lowerBound-(w.start+w.duration)))
+                }
+                let da = distance(a), db = distance(b)
+                if da != db { return da < db }
+                let ra = Self.resolution(a), rb = Self.resolution(b)
+                if ra != rb { return ra < rb }
+                return abs(a.start+a.duration/2-center) < abs(b.start+b.duration/2-center)
+            }
+            var retained: [AudioWaveform] = []
+            var bytes = 0
+            for item in waves where retained.count < Self.limit && bytes + item.cacheByteCount <= Self.byteLimit {
+                retained.append(item)
+                bytes += item.cacheByteCount
+            }
+            waves = retained
+        }
+        waves.sort { Self.resolution($0) < Self.resolution($1) }
+    }
+
+    func peak(from lower: Double, to upper: Double) -> Float? {
+        guard upper > lower else { return nil }
+        guard let finest = waves.first(where: { $0.start < upper && $0.start+$0.duration > lower }) else { return nil }
+        if finest.start <= lower && finest.start + finest.duration >= upper {
+            return finest.peak(from: lower, to: upper)
+        }
+        let overlapping = waves.filter { $0.start < upper && $0.start+$0.duration > lower }
+        // 경계가 겹칠 때 가장 정밀한 관측이 있는 구간은 저해상도 값으로 덮지 않습니다.
+        let cuts = ([lower, upper] + overlapping.flatMap {
+            [max(lower, $0.start), min(upper, $0.start+$0.duration)]
+        }).sorted()
+        var peak: Float?
+        for (a, b) in zip(cuts, cuts.dropFirst()) where b > a {
+            let mid = a+(b-a)/2
+            if let wave = overlapping.first(where: { $0.start <= mid && $0.start+$0.duration > mid }) {
+                peak = max(peak ?? 0, wave.peak(from: a, to: b))
+            }
+        }
+        return peak
+    }
+}
+
+struct TimelineWaveformBars {
+    let step: Double
+    let first: Double
+    let count: Int
+    let spacing: CGFloat
+    init(start: Double, length: Double, width: CGFloat, spacing requested: CGFloat) {
+        let spacing = max(1, max(requested, width / 2048))
+        let step = length / Double(width) * Double(spacing)
+        self.spacing = spacing
+        guard step.isFinite, step > 0, start.isFinite, length.isFinite, width > 1 else {
+            self.step = 1; first = 0; count = 0; return
+        }
+        self.step = step
+        let anchor = floor(start / step) * step
+        guard anchor.isFinite else { first = 0; count = 0; return }
+        first = anchor
+        let required = ceil((start+length-first)/step)
+        count = Int(min(2050, max(0, required.isFinite ? required : 0)))
+    }
+
+    func bounds(_ index: Int, start: Double, length: Double) -> Range<Double>? {
+        let lower = max(start, first + Double(index)*step)
+        let upper = min(start+length, first + Double(index+1)*step)
+        return upper > lower ? lower..<upper : nil
+    }
+}
+
 struct AudioWaveformView: View {
     @Environment(\.locale) private var frameDisplayLocale
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
@@ -633,28 +799,31 @@ struct AudioWaveformView: View {
     var barSpacing: CGFloat = 3
     var gain: ((Double) -> Double)? = nil
     var showsOriginalWithGain = true
-    @State private var waveform: AudioWaveform?
+    @State private var coverage = TimelineWaveformCoverage()
+    @State private var loadedSource: String?
     @State private var loadedURL: URL?
     @State private var failed = false
-    @State private var reading = false
     @State private var requestID = UUID()
 
     var body: some View {
         let _ = frameDisplayLocale
         Canvas(rendersAsynchronously: gain == nil) { context, size in
-            guard loadedURL == url, let waveform, !waveform.peaks.isEmpty, waveform.duration > 0, sourceLength > 0, size.width > 1 else { return }
-            let count = max(1, min(640, Int(size.width / max(1, barSpacing))))
+            guard loadedURL == url, !mediaSuspended, sourceLength > 0, size.width > 1 else { return }
+            let bars = TimelineWaveformBars(start: sourceStart, length: sourceLength, width: size.width, spacing: barSpacing)
             var path = Path()
             var played = Path()
             var processed = Path()
-            for index in 0..<count {
-                let lower = sourceStart + sourceLength * Double(index) / Double(count)
-                let upper = sourceStart + sourceLength * Double(index + 1) / Double(count)
-                // 새 분석 구간 준비 중 이전 캐시 범위 밖을 무음으로 잘못 그리지 않습니다.
-                guard upper > waveform.start, lower < waveform.start + waveform.duration else { continue }
-                let peak = waveform.peak(from: lower, to: upper)
+            var pendingPath = Path()
+            for index in 0..<bars.count {
+                guard let interval = bars.bounds(index, start: sourceStart, length: sourceLength) else { continue }
+                let x = CGFloat(((interval.lowerBound+interval.upperBound)/2-sourceStart)/sourceLength) * size.width
+                guard let peak = coverage.peak(from: interval.lowerBound, to: interval.upperBound) else {
+                    // 미분석 영역은 중립색의 얇은 점선으로만 구분합니다. 가짜 파형/무음을 그리지 않습니다.
+                    pendingPath.move(to: CGPoint(x: x, y: size.height/2-1.5))
+                    pendingPath.addLine(to: CGPoint(x: x, y: size.height/2-0.5))
+                    continue
+                }
                 let height = max(1, CGFloat(sqrt(max(0, peak))) * max(1, size.height - 6))
-                let x = (CGFloat(index) + 0.5) * size.width / CGFloat(count)
                 path.move(to: CGPoint(x: x, y: (size.height - height) / 2))
                 path.addLine(to: CGPoint(x: x, y: (size.height + height) / 2))
                 if let gain {
@@ -668,49 +837,70 @@ struct AudioWaveformView: View {
                 }
             }
             let color = tint ?? (showsStatus ? AppTheme.secondaryText.opacity(0.55) : .white.opacity(0.28))
+            let strokeWidth = min(2, bars.spacing * 0.82)
             if gain == nil || showsOriginalWithGain {
-                context.stroke(path, with: .color(color), lineWidth: min(1.5, barSpacing * 0.7))
+                context.stroke(path, with: .color(color), lineWidth: strokeWidth)
             }
-            context.stroke(played, with: .color(AppTheme.audio), lineWidth: 1.5)
-            context.stroke(processed, with: .color(showsOriginalWithGain ? AppTheme.audio : color), lineWidth: 1.5)
+            context.stroke(played, with: .color(AppTheme.audio), lineWidth: strokeWidth)
+            context.stroke(processed, with: .color(showsOriginalWithGain ? AppTheme.audio : color), lineWidth: strokeWidth)
+            context.stroke(pendingPath, with: .color(AppTheme.secondaryText.opacity(0.18)), lineWidth: 0.5)
         }
         .overlay {
-            if showsStatus && (waveform == nil || failed || reading) && !mediaSuspended {
+            if showsStatus && (coverage.waves.isEmpty || failed) && !mediaSuspended {
                 Text(verbatim: failed ? AppString.couldNotLoadWaveform.localized : AppString.loadingWaveform.localized).font(.system(size: 11))
                     .foregroundStyle(AppTheme.secondaryText)
             }
         }
         .allowsHitTesting(false)
-        .task(id: url.path + "|" + (TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)?.key ?? "all") + "|" + String(mediaSuspended)) {
+        .task(id: url.path + "|" + TimelineWaveformWindow.tiles(start: sourceStart, length: sourceLength)
+            .map(\.key).joined(separator: ";") + "|" + String(mediaSuspended)) {
             let token = UUID()
             requestID = token
             failed = false
-            if loadedURL != url || mediaSuspended { waveform = nil }
-            guard !mediaSuspended else { reading = false; return }
-            let window = TimelineWaveformWindow.visible(start: sourceStart,length: sourceLength)
-            if let cached = TimelineWaveformCache.cached(for: url, window: window) {
-                waveform = cached; loadedURL = url; reading = false; return
+            let source = TimelineWaveformCache.sourceKey(url)
+            if loadedSource != source || mediaSuspended { coverage = TimelineWaveformCoverage() }
+            loadedSource = source
+            loadedURL = url
+            guard !mediaSuspended else { return }
+            let windows = TimelineWaveformWindow.tiles(start: sourceStart, length: sourceLength)
+            guard !windows.isEmpty else { return }
+            let visible = sourceStart..<(sourceStart+sourceLength)
+            for prior in TimelineWaveformCache.cachedCoverage(source: source, start: visible.lowerBound, end: visible.upperBound) {
+                coverage.insert(prior, visible: visible)
             }
-            reading = true
-            defer { if requestID == token { reading = false } }
-            // 동일 원본/창은 재생·일시정지 전환 때 재시작하지 않습니다.
-            // 새 창은 기존 파형을 유지하고 안정화 후 한 번에 한 개씩 채웁니다.
-            if playbackActive { try? await Task.sleep(for: .milliseconds(350)) }
-            guard !Task.isCancelled, requestID == token else { return }
-            for attempt in 0..<3 {
-                let value = await TimelineWaveformCache.waveform(for: url, window: window, onPartial: { partial in
-                    guard requestID == token else { return }
-                    waveform = partial; loadedURL = url
-                })
-                guard !Task.isCancelled, requestID == token else { return }
-                if let value {
-                    waveform = value; loadedURL = url
-                    return
+            // 캐시가 있는 타일을 먼저 모두 표시하고 누락 타일만 읽습니다.
+            let missing = windows.filter { window in
+                if let cached = TimelineWaveformCache.cached(for: url, window: window) {
+                    coverage.insert(cached, visible: visible)
+                    return false
                 }
-                if attempt < 2 { try? await Task.sleep(for: .milliseconds(350 * (attempt + 1))) }
-                guard !Task.isCancelled, requestID == token else { return }
+                return true
             }
-            failed = true
+            guard !missing.isEmpty else { return }
+            if playbackActive { try? await Task.sleep(for: .milliseconds(120)) }
+            for window in missing.sorted(by: {
+                min($0.end, visible.upperBound)-max($0.start, visible.lowerBound) >
+                min($1.end, visible.upperBound)-max($1.start, visible.lowerBound)
+            }) {
+                guard !Task.isCancelled, requestID == token else { return }
+                var success = false
+                for attempt in 0..<3 {
+                    let value = await TimelineWaveformCache.waveform(for: url, window: window, onPartial: { partial in
+                        guard requestID == token else { return }
+                        coverage.insert(partial, visible: visible)
+                    })
+                    guard !Task.isCancelled, requestID == token else { return }
+                    if let value {
+                        coverage.insert(value, visible: visible)
+                        success = true
+                        break
+                    }
+                    if attempt < 2 { try? await Task.sleep(for: .milliseconds(250 * (attempt + 1))) }
+                    guard !Task.isCancelled, requestID == token else { return }
+                }
+                // 한 타일의 오류가 나머지 가시 타일의 정상 분석을 막지 않습니다.
+                if !success { failed = true }
+            }
         }
     }
 }
@@ -719,6 +909,7 @@ struct ClipThumbnailStrip: View {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
     @Environment(\.timelineThumbnailBusy) private var busy
     @Environment(\.timelineThumbnailResourceLimited) private var limited
+    @Environment(\.displayScale) private var displayScale
     let url: URL
     let start: Double
     let end: Double
@@ -736,17 +927,36 @@ struct ClipThumbnailStrip: View {
             let duration = max(0.000001, end - start)
             ZStack(alignment: .leading) {
                 if !mediaSuspended {
-                    let sourcePolicy = source?.url == url ? source?.policy : nil
+                    let sourcePolicy = source?.url == url ? source?.policy : TimelineThumbnailCache.cachedSource(url)?.policy
                     let policy = (still ? TimelineThumbnailPolicy.normal : (sourcePolicy ?? .unknown)).adjusted(limited: limited)
                     let cells = TimelineThumbnailGrid.visible(start: start, end: end, width: width,
                         viewportStart: viewportStart, viewportWidth: Double(geometry.size.width),
-                        densityViewportWidth: Double(densityViewportWidth), policy: policy)
+                        densityViewportWidth: Double(densityViewportWidth), policy: policy, prefetchCells: limited ? 1 : 2)
+                    let visibleStart = start + max(0, viewportStart)/width*duration
+                    let visibleEnd = start + min(width, viewportStart+Double(geometry.size.width))/width*duration
+                    AppTheme.elevated
+                    if !still {
+                        let previous = TimelineThumbnailCache.cachedOverlapping(url: url, start: start, end: end,
+                            visibleStart: visibleStart, visibleEnd: visibleEnd, excluding: Set(cells.map(\.id)))
+                        ForEach(previous) { sample in
+                            let span = TimelineThumbnailGrid.pixelSpan(cell: sample.cell, start: start, duration: duration,
+                                width: width, viewportStart: viewportStart, scale: Double(displayScale))
+                            if span.upperBound > span.lowerBound {
+                                TimelineThumbnailImage(image: sample.image, rotation: rotation, mirrored: mirrored,
+                                    size: CGSize(width: CGFloat(span.upperBound-span.lowerBound), height: geometry.size.height))
+                                    .offset(x: CGFloat(span.lowerBound))
+                            }
+                        }
+                    }
                     ForEach(cells) { cell in
-                        let cellWidth = (cell.end - cell.start) / duration * width
-                        TimelineThumbnailCell(url: url, cell: cell, still: still, rotation: rotation, mirrored: mirrored,
-                                              size: CGSize(width: max(1, CGFloat(cellWidth)), height: geometry.size.height))
-                            .frame(width: max(1, CGFloat(cellWidth)), height: geometry.size.height)
-                            .offset(x: CGFloat((cell.start - start) / duration * width - viewportStart))
+                        let span = TimelineThumbnailGrid.pixelSpan(cell: cell, start: start, duration: duration,
+                            width: width, viewportStart: viewportStart, scale: Double(displayScale))
+                        if span.upperBound > span.lowerBound {
+                            TimelineThumbnailCell(url: url, cell: cell, still: still, rotation: rotation, mirrored: mirrored,
+                                size: CGSize(width: CGFloat(span.upperBound-span.lowerBound), height: geometry.size.height),
+                                prefetch: cell.end <= visibleStart || cell.start >= visibleEnd)
+                                .offset(x: CGFloat(span.lowerBound))
+                        }
                     }
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
@@ -775,6 +985,26 @@ struct ClipThumbnailStrip: View {
     }
 }
 
+private struct TimelineThumbnailImage: View {
+    let image: UIImage
+    let rotation: Double
+    let mirrored: Bool
+    let size: CGSize
+
+    var body: some View {
+        // 원본 방향은 디코딩에서 적용되고 편집 중 회전/반전만 추가합니다.
+        let angle = ClipCropGeometry.angle(rotation)
+        let radians = angle * .pi / 180
+        let w = abs(cos(radians)) * size.width + abs(sin(radians)) * size.height
+        let h = abs(sin(radians)) * size.width + abs(cos(radians)) * size.height
+        Image(uiImage: image).resizable().scaledToFill()
+            .frame(width: w, height: h).clipped()
+            .rotationEffect(.degrees(angle))
+            .scaleEffect(x: mirrored ? -1 : 1, y: 1)
+            .frame(width: size.width, height: size.height).clipped()
+    }
+}
+
 private struct TimelineThumbnailCell: View {
     @Environment(\.timelineMediaSuspended) private var mediaSuspended
     @Environment(\.timelineThumbnailBusy) private var busy
@@ -785,6 +1015,7 @@ private struct TimelineThumbnailCell: View {
     let rotation: Double
     let mirrored: Bool
     let size: CGSize
+    let prefetch: Bool
     @State private var image: UIImage?
     @State private var loadedKey: String?
     @State private var representative: UIImage?
@@ -793,19 +1024,10 @@ private struct TimelineThumbnailCell: View {
 
     var body: some View {
         ZStack {
-            AppTheme.elevated
-            if let image = (loadedKey == key ? image : (representativeKey == key ? representative : nil)) {
-                // 원본 메타데이터 방향은 이미 디코딩 때 적용됩니다.
-                // 사용자 회전/반전은 이미지 뷰만 갱신하여 같은 캐시를 재사용합니다.
-                let angle = ClipCropGeometry.angle(rotation)
-                let radians = angle * .pi / 180
-                let w = abs(cos(radians)) * size.width + abs(sin(radians)) * size.height
-                let h = abs(sin(radians)) * size.width + abs(cos(radians)) * size.height
-                Image(uiImage: image).resizable().scaledToFill()
-                    .frame(width: w, height: h).clipped()
-                    .rotationEffect(.degrees(angle))
-                    .scaleEffect(x: mirrored ? -1 : 1, y: 1)
-                    .frame(width: size.width, height: size.height)
+            // 투명한 미준비 셀은 이전 배율의 유효한 실제 프레임을 덮지 않습니다.
+            if let image = (loadedKey == key ? image : (representativeKey == key ? representative : nil))
+                ?? TimelineThumbnailCache.cached(url: url, cell: cell, still: still) {
+                TimelineThumbnailImage(image: image, rotation: rotation, mirrored: mirrored, size: size)
             }
         }.frame(width: size.width, height: size.height).clipped()
         .task(id: key + "|" + String(mediaSuspended)) {
@@ -819,7 +1041,8 @@ private struct TimelineThumbnailCell: View {
             representative = still ? nil : TimelineThumbnailCache.cachedRepresentative(url: url, cell: cell)
             representativeKey = representative == nil ? nil : request
             let work = TimelineThumbnailWorkPolicy(busy: busy, limited: limited)
-            do { try await Task.sleep(for: .milliseconds(work.frameDelay)) } catch { return }
+            // 가시 셀이 먼저 단일 디코더를 획득하고 양쪽 두 셀만 미리 준비합니다.
+            do { try await Task.sleep(for: .milliseconds(work.frameDelay + (prefetch ? 160 : 0))) } catch { return }
             for attempt in 0...TimelineThumbnailWorkPolicy.retryDelays.count {
                 guard !Task.isCancelled else { return }
                 let result = await TimelineThumbnailCache.thumbnail(url: url, cell: cell, still: still, work: work)
