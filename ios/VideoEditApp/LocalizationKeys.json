@@ -12826,5 +12826,13 @@
   "editor.mosaic.direct_frame_timeline": {
     "key": "editor.mosaic.direct_frame_timeline",
     "member": "mosaicDirectFrameTimeline"
+  },
+  "editor.mosaic.existing_coverage": {
+    "key": "editor.mosaic.existing_coverage",
+    "member": "mosaicExistingCoverage"
+  },
+  "ui.tracking_region_size": {
+    "key": "ui.tracking_region_size",
+    "member": "trackingRegionSize"
   }
 }

@@ -299,7 +299,7 @@ extension EditorView {
         let editingTab: EditorPanelTab? = editingOverlay == item.id ? (textMode ? textTab : stickerMode ? stickerTab : nil) : nil
         let isAnimationPreview = animationDraftPreview && editingOverlay == item.id
         let guide = PreviewSelectionPolicy.mode(selected:selected,playing:wantsPlayback,fullScreen:showFullPreview,
-            animating:isAnimationPreview,tab:editingTab == .transform ? .stickerAdjust : editingTab,moving:moving,canResize:item.locked != true)
+            animating:isAnimationPreview,tab:editingTab == .transform ? .stickerAdjust : editingTab,moving:moving,canResize:item.locked != true && contextualOption != .tracking)
         let animation: OverlayAnimationState = {
             if !wantsPlayback && overlayDraftMode && editingOverlay == item.id {
                 if !isAnimationPreview {
@@ -359,6 +359,9 @@ extension EditorView {
 
     func beginDirectPreviewTransform(target: TrackKind, operation: PreviewObjectOperation,
                                      geometry: PreviewObjectGeometry, pose: VisualMotionValue, canvas: CGSize) -> Bool {
+        // 핀치가 진행 중인 이동 초안을 취소하기 전 추적 모드의 허용 여부를 확인합니다.
+        guard contextualOption != .tracking || (target == selectedTrack &&
+                  target.allowsSubjectTrackingOperation(operation)) else { return false }
         var initialGeometry = geometry
         var initialPose = pose
         if let draft = previewObjectDraft {
@@ -372,7 +375,7 @@ extension EditorView {
               motionDraft == nil, advancedVisualDraft == nil, !showFullPreview,
               (!usesDedicatedTrackWorkspace || contextualOption == .tracking),
               (contextualOption != .tracking || (target == selectedTrack &&
-                  (operation == .move || target.isOverlayTrackingTransform))),
+                  target.allowsSubjectTrackingOperation(operation))),
               trackDrag == nil, trimDragClipID == nil, canvas.width > 0, canvas.height > 0,
               geometry.size.width > 0, geometry.size.height > 0 else { return false }
         let pip: VideoLayer?

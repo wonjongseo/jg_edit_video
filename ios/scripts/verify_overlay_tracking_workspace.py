@@ -21,8 +21,8 @@ assert runner.index("guard try apply(positions, snapshot)") < runner.index("cont
 assert "subjectTrackingError = error.localizedDescription" in runner and "catch is CancellationError" in runner
 assert "subjectTrackingTask?.cancel()" in panel and editor.count("subjectTrackingTask?.cancel()") >= 3
 assert "ProgressView(value: subjectTrackingProgress)" in panel and "option == .tracking && trackingOverlay" in panel
-assert "target == selectedTrack &&" in preview and "target.isOverlayTrackingTransform" in preview
-assert "if case .overlay = self { return true }" in state
+assert "target == selectedTrack &&" in preview and "target.allowsSubjectTrackingOperation(operation)" in preview
+assert "guard operation == .move else { return false }" in state
 assert "!trackingOverlay && !previewLoading" in preview and "guard scenePhase == .active, !trackingOverlay" in preview
 assert "strip.disabled(contextualOption == .tracking && trackingOverlay)" in video
 assert "guard !trackingOverlay else { return }" in playback
@@ -47,4 +47,9 @@ assert "firstMissing == nil, pendingRecovery == nil" in tracker and "reader.stat
 for test,count in [("testQA84ObjectTrackingRecoveryPolicyAndOverlayTransform",2),("testQA84ThreeMinuteSubjectTrackingSequentialMedia",1)]:
     assert "func "+test in tests and ci.count(test)==count
 assert ci.count("fix/overlay-tracking-mosaic-recovery")==3
-print("QA-84 tracking workspace/resize, sequential PTS decoder, 20s confirmed checkpoints, isolated alternate retry, bounded recovery, cancellation/error/progress, 3-minute SDK test registration: static OK; Apple runtime separate.")
+print("QA-84 tracking workspace/size lock, sequential PTS decoder, 20s confirmed checkpoints, isolated alternate retry, bounded recovery, cancellation/error/progress, 3-minute SDK test registration: static OK; Apple runtime separate.")
+
+assert "trackingSizeControl()" in panel
+assert "Slider(value: $trackingBoxSize, in: 0.05...0.8, step: 0.01)" in layers
+assert "canResize:item.locked != true && contextualOption != .tracking" in preview
+assert "mainClipAction(.smallSubject" not in panel

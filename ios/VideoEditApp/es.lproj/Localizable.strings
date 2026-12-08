@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "Abre Filtros > Ajustar, cambia un valor avanzado como intensidad y confirma.";
 
-"ui.tracking_selection_guide" = "1. Mueve el texto, el adhesivo o la imagen en imagen al centro del sujeto en la vista previa. Ajusta el tamaño del texto y los adhesivos desde las esquinas o con un gesto de pinza.\n2. Elige Pequeño, Mediano o Grande para ajustar el marco punteado de seguimiento.\n3. Aplicar realiza el seguimiento hasta el final de la capa y vuelve al terminar.";
+"ui.tracking_selection_guide" = "Mueve la capa al centro del sujeto en la vista previa. Ajusta solo la zona punteada de seguimiento con el deslizador; el tamaño de la capa no cambia. Aplicar realiza el seguimiento desde la posición actual hasta el final de la capa.";
 
 "ui.settings_data_management" = "Gestión de datos";
 
@@ -3299,3 +3299,6 @@
 /* QA-88: Direct frame correction */
 "editor.mosaic.direct_frame_hint" = "Añade o modifica el mosaico fotograma a fotograma desde la posición actual sin analizar el seguimiento.";
 "editor.mosaic.direct_frame_timeline" = "Posición del fotograma en el clip completo";
+
+"editor.mosaic.existing_coverage" = "Máscara de seguimiento existente · editar en la vista de mosaico";
+"ui.tracking_region_size" = "Tamaño de la zona de seguimiento";

@@ -741,6 +741,7 @@ struct MosaicWorkspace:View {
                     enabled:correction != nil ? correctionFrameReady:frameValid && !busy && !playing && correctionLoading==nil,
                     showMarkers:correction != nil ? correctionFrameReady:frameValid && !playing,
                     repairEditing:correction != nil,
+                    repairIndexOffset:correction != nil ? answer.coverage.trackedRegions(in:state.set.tracks).count:0,
                     onSelect:{id in
                         if correction != nil{correction?.selected=id}else{selected=id;correcting=nil}
                     },onPlace:{id,box in
@@ -1398,6 +1399,8 @@ struct MosaicWorkspace:View {
     @inline(never) private func correctionControls()->AnyView {
         guard let session=correction else{return AnyView(EmptyView())}
         let saved=state.set.frameRepair(at:session.frame.start)
+        // 표시된 정확한 프레임의 추적 결과와 편집 가능한 추가 가림을 따로 유지합니다.
+        let existingRegions = correctionFrameReady ? (answer?.coverage.trackedRegions(in:state.set.tracks) ?? []) : []
         return AnyView(VStack(alignment:.leading,spacing:10){
             // 제목과 프레임 이동은 각각 공통 헤더와 미리보기 재생 영역에서 담당합니다.
             if !correctionFrameReady {
@@ -1420,7 +1423,23 @@ struct MosaicWorkspace:View {
             Text(AppString.mosaicFrameCorrectionHint.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
                 .fixedSize(horizontal:false,vertical:true)
             Divider()
-            Text(AppString.mosaicTargets.format(Int64(session.regions.count))).font(.subheadline.weight(.semibold))
+            if correctionFrameReady {
+                Text(AppString.mosaicTargets.format(Int64(existingRegions.count + session.regions.count)))
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("editor.mosaic.frameTargetCount")
+                ForEach(Array(existingRegions.enumerated()),id:\.offset){index,_ in
+                    HStack(spacing:8){
+                        Image(systemName:"checkmark.shield").foregroundStyle(AppTheme.accent)
+                        VStack(alignment:.leading,spacing:3){
+                            Text(AppString.mosaicTarget.format(Int64(index+1)))
+                            Text(AppString.mosaicExistingCoverage.localized).font(.caption)
+                                .foregroundStyle(AppTheme.secondaryText)
+                        }
+                        Spacer(minLength:0)
+                    }.frame(minHeight:44).padding(.horizontal,6)
+                        .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+                }
+            }
             ForEach(Array(session.regions.enumerated()),id:\.element.id){index,region in
                 let active=session.selected==region.id
                 HStack(spacing:4){
@@ -1428,7 +1447,7 @@ struct MosaicWorkspace:View {
                         HStack(spacing:8){
                             Image(systemName:active ? "checkmark.circle.fill":"circle")
                                 .foregroundStyle(active ? AppTheme.accent:AppTheme.secondaryText)
-                            Text(AppString.mosaicTarget.format(Int64(index+1)))
+                            Text(AppString.mosaicTarget.format(Int64(existingRegions.count+index+1)))
                             Spacer(minLength:0)
                         }.frame(minHeight:44).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
@@ -1441,7 +1460,7 @@ struct MosaicWorkspace:View {
                             .foregroundStyle(AppTheme.secondaryText).frame(width:44,height:44)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                        .accessibilityLabel(AppString.delete.localized+" "+AppString.mosaicTarget.format(Int64(index+1)))
+                        .accessibilityLabel(AppString.delete.localized+" "+AppString.mosaicTarget.format(Int64(existingRegions.count+index+1)))
                         .editorPointerHelp(AppString.delete.rawValue)
                 }.padding(.horizontal,6)
                     .background(active ? AppTheme.accent.opacity(0.13):AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
@@ -2005,6 +2024,7 @@ private struct MosaicSelectionSurface:View {
     let enabled:Bool
     let showMarkers:Bool
     var repairEditing=false
+    var repairIndexOffset=0
     let onSelect:(UUID?)->Void
     let onPlace:(UUID?,CGRect)->Void
     @State private var gesture:GestureState?
@@ -2035,19 +2055,20 @@ private struct MosaicSelectionSurface:View {
             ZStack(alignment:.topLeading){
                 Image(decorative:frame.image,scale:1).resizable().frame(width:size.width,height:size.height)
                 if showMarkers && !frame.original {
-                    ForEach(Array(frame.coverage.regions.enumerated()),id:\.offset){_,region in
+                    ForEach(Array(frame.coverage.regions.enumerated()),id:\.offset){index,region in
                         if !tracks.contains(where:{$0.id==region.trackID && ($0.automatic ||
                             (repairEditing && region.footprint==region.box))}),
                            let footprint=region.footprint,
                            let box=MosaicGeometry.display(footprint,size:frame.size,transform:frame.transform,clipped:false) {
-                            coverageMarker(box,ellipse:region.appearance.ellipse,size:size)
+                            coverageMarker(box,ellipse:region.appearance.ellipse,size:size,
+                                index:repairEditing && index<repairIndexOffset ? index+1:nil)
                         }
                     }
                 }
                 ForEach(Array(tracks.enumerated().filter{$0.element.active(at:time)}),id:\.element.id){index,track in
                     if showMarkers,let box=(gesture?.id==track.id ? draftBox:nil) ?? shown(track){
                         let region=applied(track)
-                        marker(box,active:selected==track.id,index:index+1,size:size,
+                        marker(box,active:selected==track.id,index:repairIndexOffset+index+1,size:size,
                                ellipse:(region?.appearance.ellipse == true || (repairEditing && track.appearance?.ellipse==true)) && gesture?.id != track.id,
                                handles:region==nil)
                     }
@@ -2102,13 +2123,20 @@ private struct MosaicSelectionSurface:View {
                        CGPoint(x:box.minX,y:box.minY),CGPoint(x:box.maxX,y:box.minY)]
         return positions.indices.first{let p=positions[$0];return hypot(p.x*size.width-point.x,(1-p.y)*size.height-point.y)<22}
     }
-    private func coverageMarker(_ box:CGRect,ellipse:Bool,size:CGSize)->some View {
+    private func coverageMarker(_ box:CGRect,ellipse:Bool,size:CGSize,index:Int?=nil)->some View {
         let rect=CGRect(x:box.minX*size.width,y:(1-box.maxY)*size.height,width:box.width*size.width,height:box.height*size.height)
         return Path{path in
             if ellipse {path.addEllipse(in:rect)}
             else {path.addRect(rect)}
         }.stroke(Color.orange,style:StrokeStyle(lineWidth:1.5,dash:[4,3]))
             .frame(width:size.width,height:size.height)
+            .overlay(alignment:.topLeading) {
+                if let index {
+                    Text(verbatim:String(index)).font(.caption2.bold()).padding(3)
+                        .background(AppTheme.elevated).foregroundStyle(.orange)
+                        .position(x:min(size.width-10,max(10,rect.minX+10)),y:min(size.height-10,max(10,rect.minY+10)))
+                }
+            }
             .allowsHitTesting(false).accessibilityHidden(true)
     }
     private func marker(_ box:CGRect,active:Bool,index:Int?,size:CGSize,ellipse:Bool=false,handles:Bool=true)->some View{

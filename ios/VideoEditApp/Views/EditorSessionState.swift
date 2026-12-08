@@ -128,10 +128,13 @@ struct OriginalAudioReconnectRequest: Equatable {
 enum TrackKind: Hashable {
     case overlay(UUID), pip(UUID), cue(UUID), music
 
-    // 피사체 추적 준비 중 텍스트/스티커는 실제 크기·회전도 편집할 수 있습니다.
-    var isOverlayTrackingTransform: Bool {
-        if case .overlay = self { return true }
-        return false
+    // 추적 준비에서는 대상 위치만 이동합니다. 크기/회전 키를 만들지 않습니다.
+    func allowsSubjectTrackingOperation(_ operation: PreviewObjectOperation) -> Bool {
+        guard operation == .move else { return false }
+        switch self {
+        case .overlay, .pip: return true
+        default: return false
+        }
     }
 
     var storageID: String {

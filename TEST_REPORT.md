@@ -753,3 +753,8 @@
 - 실제 원격 main b5007a0 기준. 구간 이동은 중간 시각으로 요청하지만 보정 진입이 무조건 구간 첫 프레임을 선택하던 문제를 수정. 최신 표시 프레임의 실제 원본 PTS 및 구간 내부 비교 상태를 보존하며 구간 외 진입만 시작점 선택. 정확 PTS 부재 시 실패로 표시; 기존 직접 전체 영상 탐색 및 미확인 저장 정책 유지.
 - Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어·3,207 키 및 QA-89 정적 계약 통과. 신규 XCTest `testMosaicCorrectionEntryPreservesDisplayedPlayhead` (5.8~6.798초 구간, 정확 PTS, 경계/구간 밖, 직접 진입 및 변환 시각) face/phone/iPad CI 등록. Apple SDK/Swift 및 실기기 없음; 실제 장면과 커서 동일성·사용자 영상·UI 확인 별도.
 - Sheets 17 모자이크 #9 F:I 갱신, A1:I22 재조회에서 F/G/I만 변경, 미검증 상태, 5개 값 드롭다운과 WRAP 보존. 실제 Google 화면 렌더 별도. Android 기존 보류.
+
+## 2026-12-08 — QA-90 모자이크 피사체 목록·추적 준비
+- 최신 원격 main 5ceca42 기준. 기존 보정 목록이 수동 추가 영역만 집계하던 경로 수정, 현재 정확 표시 PTS의 기존 추적 가림 및 추가 영역 합계/읽기 전용 분리. 추적 준비에서 크기·회전 제스처/핸들 차단, 점선 영역 1% 조절. 기존 분석·저장 정책은 그대로.
+- Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,209 UI 키·7개 언어. 신규 `testMosaicCorrectionCountsExistingVisibleRegions`와 기존 QA-84 테스트의 이동 허용·크기 잠금 및 여러 범위 검사 등록. Apple SDK 및 실기기 환경 없음; 실제 0초 장면·원본 전환·누적/삭제·슬라이더/제스처 및 UI 확인 별도. 기존 미확인 추적 및 카드 높이 CI 문제는 변경 범위 아님.
+- Google Sheets 07 #7, 09 #4, 14 #2, 17 #9 F/G/I 갱신·재조회, 드롭다운 유효성/WRAP 및 기존 미검증 상태 유지.

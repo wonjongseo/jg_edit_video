@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "Ouvrez Filtres > Ajuster, modifiez un paramètre avancé comme la vibrance et confirmez.";
 
-"ui.tracking_selection_guide" = "1. Déplacez le texte, le sticker ou l’incrustation au centre du sujet dans l’aperçu. Redimensionnez le texte et les stickers avec les coins ou en pinçant.\n2. Choisissez Petit, Moyen ou Grand pour ajuster le cadre de suivi pointillé.\n3. Appliquer lance le suivi jusqu’à la fin du calque et revient une fois terminé.";
+"ui.tracking_selection_guide" = "Déplacez le calque au centre du sujet dans l’aperçu. Ajustez uniquement la zone de suivi pointillée avec le curseur ; la taille du calque reste inchangée. Appliquer lance le suivi de la position actuelle à la fin du calque.";
 
 "ui.settings_data_management" = "Gestion des données";
 
@@ -3299,3 +3299,6 @@
 /* QA-88: Direct frame correction */
 "editor.mosaic.direct_frame_hint" = "Ajoutez ou modifiez la mosaïque image par image à partir de la position actuelle, sans analyse de suivi.";
 "editor.mosaic.direct_frame_timeline" = "Position de l’image dans tout le clip";
+
+"editor.mosaic.existing_coverage" = "Masque suivi existant · modifier dans l’écran mosaïque";
+"ui.tracking_region_size" = "Taille de la zone de suivi";

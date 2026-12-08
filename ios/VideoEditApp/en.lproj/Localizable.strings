@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "Open Filters > Adjust, change an advanced color value such as vibrance and confirm.";
 
-"ui.tracking_selection_guide" = "1. Move the text, sticker or PIP to the center of the subject in the preview. Resize text and stickers with the corners or a pinch.\n2. Choose Small, Medium or Large to fit the dashed tracking box.\n3. Apply tracks from the current playhead to the end of the layer and returns when finished.";
+"ui.tracking_selection_guide" = "Move the layer to the subject center in the preview. Adjust only the dashed tracking region with the slider; the layer size stays unchanged. Apply tracks from the current position to the end of the layer.";
 
 "ui.settings_data_management" = "Data management";
 
@@ -3299,3 +3299,6 @@
 /* QA-88: Direct frame correction */
 "editor.mosaic.direct_frame_hint" = "Add or edit frame-by-frame mosaic at the current position without tracking analysis.";
 "editor.mosaic.direct_frame_timeline" = "Frame position in entire clip";
+
+"editor.mosaic.existing_coverage" = "Existing tracked coverage · edit in mosaic workspace";
+"ui.tracking_region_size" = "Tracking region size";

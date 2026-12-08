@@ -7167,9 +7167,16 @@ final class ProjectModelTests: XCTestCase {
 
     func testQA84ObjectTrackingRecoveryPolicyAndOverlayTransform() {
         let overlay = TrackKind.overlay(UUID()), pip = TrackKind.pip(UUID())
-        XCTAssertTrue(overlay.isOverlayTrackingTransform)
-        XCTAssertFalse(pip.isOverlayTrackingTransform)
-        XCTAssertFalse(TrackKind.music.isOverlayTrackingTransform)
+        for target in [overlay, pip] {
+            XCTAssertTrue(target.allowsSubjectTrackingOperation(.move))
+            XCTAssertFalse(target.allowsSubjectTrackingOperation(.resize(.topLeading)))
+            XCTAssertFalse(target.allowsSubjectTrackingOperation(.transform))
+        }
+        XCTAssertFalse(TrackKind.music.allowsSubjectTrackingOperation(.move))
+        let center=CGPoint(x:0.5,y:0.5)
+        for size in [0.05,0.13,0.2,0.37,0.8] {
+            XCTAssertEqual(ObjectTracker.normalizedRegion(center:center,boxSize:size).width,CGFloat(size),accuracy:0.000001)
+        }
         let box = CGRect(x: 0.3, y: 0.4, width: 0.2, height: 0.2)
         XCTAssertTrue(ObjectTrackingRecoveryPolicy.plausible(box.offsetBy(dx: 0.07, dy: 0.05), from: box, elapsed: 0.1))
         XCTAssertFalse(ObjectTrackingRecoveryPolicy.plausible(CGRect(x: 0.95, y: 0.95, width: 0.03, height: 0.03), from: box, elapsed: 0.1))
@@ -10076,6 +10083,22 @@ extension ProjectModelTests {
         let mappedGap=MosaicTimeSpan(start:10,end:10.14)
         XCTAssertEqual(MosaicCorrectionNavigation.entryIndex(mapped,at:10.05,gap:mappedGap,preferredPTS:mapped[1].pts),1)
         XCTAssertNil(MosaicCorrectionNavigation.entryIndex(mapped,at:10.05,gap:.init(start:10,end:10.03),preferredPTS:mapped[1].pts))
+    }
+
+    func testMosaicCorrectionCountsExistingVisibleRegions() {
+        let face=CGRect(x:0.2,y:0.3,width:0.25,height:0.3)
+        let visible=MosaicTrack(start:0,end:0.1,samples:[.init(time:0,box:face),.init(time:0.1,box:face)],automatic:true)
+        let absent=MosaicTrack(start:0,end:0.1,samples:[.init(time:0,box:nil,offscreen:true),.init(time:0.1,box:nil,offscreen:true)],automatic:true)
+        var set=MosaicTrackSet(tracks:[visible,absent])
+        let coverage=set.coverage(at:0)
+        XCTAssertEqual(coverage.trackedRegions(in:set.tracks).map(\.trackID),[visible.id])
+        XCTAssertNil(set.frameRepair(at:0))
+        let additional=MosaicRepairRegion(box:face.offsetBy(dx:0.3,dy:0))
+        XCTAssertTrue(set.replaceFrameRepairs([.init(start:0,end:0.04,regions:[additional])]))
+        let repaired=set.coverage(at:0)
+        XCTAssertEqual(repaired.regions.count,2)
+        XCTAssertEqual(repaired.trackedRegions(in:set.tracks).map(\.trackID),[visible.id])
+        XCTAssertEqual(set.coverage(at:0.04).regions.count,1)
     }
 
     func testMosaicDirectFrameNavigationAndLiveDraftRendering() throws {

@@ -648,6 +648,9 @@ extension EditorView {
             ScrollView {
                 if option == .tracking {
                     subjectTrackingStatus()
+                    trackingSizeControl()
+                        .disabled(item?.locked == true || layer?.locked == true)
+                        .padding(.horizontal, 10)
                 }
                 EditorActionGrid {
                     if let item {
@@ -716,11 +719,25 @@ extension EditorView {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(12))
     }
 
+    private func trackingSizeControl() -> some View {
+        // 추적 상자만 1% 단위로 조절하며 레이어의 실제 크기는 변경하지 않습니다.
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(AppString.trackingRegionSize.localized)
+                Spacer(minLength: 0)
+                Text(verbatim: trackingBoxSize.formatted(.percent.precision(.fractionLength(0))))
+                    .monospacedDigit().foregroundStyle(AppTheme.accent)
+            }.font(.caption)
+            Slider(value: $trackingBoxSize, in: 0.05...0.8, step: 0.01)
+                .tint(AppTheme.accent)
+                .accessibilityLabel(AppString.trackingRegionSize.localized)
+                .accessibilityValue(trackingBoxSize.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityIdentifier("editor.subjectTracking.regionSize")
+        }.padding(8)
+    }
+
     @ViewBuilder
     func trackingChoices(_ action: @escaping (Double) -> Void) -> some View {
-        mainClipAction(.smallSubject, icon: "viewfinder", applied: trackingBoxSize == 0.1) { trackingBoxSize = 0.1 }
-        mainClipAction(.mediumSubject, icon: "viewfinder", applied: trackingBoxSize == 0.2) { trackingBoxSize = 0.2 }
-        mainClipAction(.largeSubject, icon: "viewfinder", applied: trackingBoxSize == 0.4) { trackingBoxSize = 0.4 }
         mainClipAction(.apply, icon: "checkmark.circle", emphasized: true) { action(trackingBoxSize) }
             .disabled(previewObjectDraft != nil || trackingOverlay || wantsPlayback || previewLoading || previewError != nil || scrubStart != nil)
     }

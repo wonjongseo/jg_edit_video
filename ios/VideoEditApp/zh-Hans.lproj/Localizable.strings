@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "打开滤镜 > 调整，修改自然饱和度等高级色彩参数并确认。";
 
-"ui.tracking_selection_guide" = "1. 将预览中的文字、贴纸或画中画移动到主体中心。可拖动四角或双指缩放来调整文字和贴纸的大小。\n2. 选择小、中或大，调整虚线跟踪框。\n3. 点击应用，从当前播放位置跟踪到图层结束，完成后返回。";
+"ui.tracking_selection_guide" = "在预览中将图层移到主体中心，用滑块仅调整虚线跟踪区域。图层大小保持不变。点击应用，从当前位置跟踪到图层结束。";
 
 "ui.settings_data_management" = "数据管理";
 
@@ -3299,3 +3299,6 @@
 /* QA-88: Direct frame correction */
 "editor.mosaic.direct_frame_hint" = "无需追踪分析，从当前位置逐帧添加或修改马赛克。";
 "editor.mosaic.direct_frame_timeline" = "整段视频帧位置";
+
+"editor.mosaic.existing_coverage" = "已有跟踪遮挡 · 在马赛克界面编辑";
+"ui.tracking_region_size" = "跟踪区域大小";

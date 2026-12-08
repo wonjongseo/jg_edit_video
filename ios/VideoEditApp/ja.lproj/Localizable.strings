@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "フィルター > 調整で自然な彩度などの高度な色調整値を変更し、確定します。";
 
-"ui.tracking_selection_guide" = "1. プレビューでテキスト、ステッカーまたはPIPを被写体の中心へ移動します。テキストとステッカーは四隅やピンチでサイズを調整できます。\n2. 小・中・大から選び、点線の追跡枠を合わせます。\n3. 適用を押すと現在の再生位置からレイヤーの終了まで追跡し、完了後に戻ります。";
+"ui.tracking_selection_guide" = "プレビューでレイヤーを被写体の中心へ移動し、スライダーで点線の追跡範囲だけを調整します。レイヤーのサイズは変わりません。適用すると現在位置からレイヤーの終了まで追跡します。";
 
 "ui.settings_data_management" = "データ管理";
 
@@ -3299,3 +3299,6 @@
 /* QA-88: Direct frame correction */
 "editor.mosaic.direct_frame_hint" = "追跡解析せず、現在位置からフレームごとにモザイクを追加・修正します。";
 "editor.mosaic.direct_frame_timeline" = "動画全体のフレーム位置";
+
+"editor.mosaic.existing_coverage" = "既存の追跡マスク · モザイク画面で編集";
+"ui.tracking_region_size" = "追跡範囲のサイズ";

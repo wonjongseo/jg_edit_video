@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "Öffne Filter > Anpassen, ändere einen erweiterten Farbwert wie Dynamik und bestätige.";
 
-"ui.tracking_selection_guide" = "1. Verschiebe Text, Sticker oder Bild-in-Bild in der Vorschau zur Mitte des Motivs. Ändere die Größe von Text und Stickern über die Ecken oder durch Zusammenziehen.\n2. Wähle Klein, Mittel oder Groß für den gestrichelten Verfolgungsrahmen.\n3. Anwenden verfolgt das Motiv bis zum Ende der Ebene und kehrt nach Abschluss zurück.";
+"ui.tracking_selection_guide" = "Verschiebe die Ebene in der Vorschau zur Motivmitte. Passe mit dem Regler nur den gestrichelten Verfolgungsbereich an; die Ebenengröße bleibt gleich. Anwenden verfolgt ab der aktuellen Position bis zum Ebenenende.";
 
 "ui.settings_data_management" = "Datenverwaltung";
 
@@ -3299,3 +3299,6 @@
 /* QA-88: Direct frame correction */
 "editor.mosaic.direct_frame_hint" = "Mosaik ohne Verfolgungsanalyse ab der aktuellen Position bildweise hinzufügen oder bearbeiten.";
 "editor.mosaic.direct_frame_timeline" = "Bildposition im gesamten Clip";
+
+"editor.mosaic.existing_coverage" = "Vorhandene Verfolgungsmaske · im Mosaikbereich bearbeiten";
+"ui.tracking_region_size" = "Größe des Verfolgungsbereichs";

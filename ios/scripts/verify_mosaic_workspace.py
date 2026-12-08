@@ -216,3 +216,10 @@ assert 'reviewTimeLabel(session.gap)' in transport and 'editor.mosaic.correction
 assert 'testMosaicCorrectionEntryPreservesDisplayedPlayhead' in workflow
 assert 'testMosaicCorrectionEntryPreservesDisplayedPlayhead' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
 print('QA-89 current displayed PTS, review entry, direct entry and range transport: static OK; SDK/device separate.')
+
+# QA-90: 현재 정확 PTS에 렌더된 추적 결과와 수동 추가 영역은 중복 저장하지 않고 함께 표시합니다.
+assert "answer?.coverage.trackedRegions(in:state.set.tracks)" in workspace
+assert "existingRegions.count + session.regions.count" in workspace
+assert "editor.mosaic.frameTargetCount" in workspace
+assert "func trackedRegions(in tracks:" in model
+assert "testMosaicCorrectionCountsExistingVisibleRegions" in workflow

@@ -247,6 +247,12 @@ struct MosaicRenderRegion {
 struct MosaicCoverage {
     let regions: [MosaicRenderRegion]
     let uncertain: Bool
+
+    // 실제 렌더된 추적 영역만 집계하고 프레임 추가 가림과 화면 밖 대상은 제외합니다.
+    func trackedRegions(in tracks: [MosaicTrack]) -> [MosaicRenderRegion] {
+        let ids = Set(tracks.map(\.id))
+        return regions.filter { region in region.trackID.map { ids.contains($0) } ?? false }
+    }
 }
 
 // 구간 탐색과 실제 승인을 구분합니다. 선택한 구간의 정확한 원본 프레임이

@@ -3108,7 +3108,7 @@
 
 "ui.tutorial_guide_color" = "필터 > 조정에서 생동감 등 고급 색상 값을 변경하고 확인하세요.";
 
-"ui.tracking_selection_guide" = "1. 미리보기에서 텍스트, 스티커 또는 PIP를 피사체 중앙으로 옮기세요. 텍스트와 스티커의 크기는 모서리 또는 핀치로 조절할 수 있습니다.\n2. 작은·중간·큰 피사체를 선택하여 점선 추적 영역을 맞추세요.\n3. 적용을 누르면 현재 커서부터 표시 종료까지 추적하고 완료 후 돌아갑니다.";
+"ui.tracking_selection_guide" = "미리보기에서 레이어를 피사체 중앙으로 옮기고 슬라이더로 점선 추적 영역 크기만 조절하세요. 레이어의 크기는 유지됩니다. 적용을 누르면 현재 위치부터 레이어 종료까지 추적합니다.";
 
 "ui.settings_data_management" = "데이터 관리";
 
@@ -3299,3 +3299,6 @@
 /* QA-88: Direct frame correction */
 "editor.mosaic.direct_frame_hint" = "추적 분석 없이 현재 위치에서 프레임별 모자이크를 추가하거나 수정합니다.";
 "editor.mosaic.direct_frame_timeline" = "전체 영상 프레임 위치";
+
+"editor.mosaic.existing_coverage" = "기존 추적 가림 · 모자이크 기본 화면에서 편집";
+"ui.tracking_region_size" = "추적 영역 크기";
