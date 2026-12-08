@@ -3319,3 +3319,7 @@
 "ui.ux_curve_output" = "Salida de curva";
 "ui.ux_search_voices" = "Buscar voces";
 "ui.ux_preview_recovery" = "Vuelve a intentar la vista previa. Si el problema continúa, comprueba que los medios originales estén disponibles.";
+
+
+"ui.waveform_display" = "Mostrar formas de onda de audio";
+"ui.fade_handles_hint" = "Arrastra los controles horizontalmente para ajustar la duración del fundido.";

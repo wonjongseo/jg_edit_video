@@ -618,3 +618,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-92 종합 UI — Apple 우선 (v1.1.158)
 - iPhone/iPad/Mac Catalyst SwiftUI 공용 구현 변경. 소형 창/가로 검토 배치·주요 조작 접근성 및 7개 언어. 검수 상태: 정적 검사 중심, Apple SDK·실기기 별도. Android는 사용자 기존 보류 사항 유지, 동등 기능 구현으로 표시하지 않음.
+
+## QA-93 — v1.1.159
+- iPhone/iPad/Mac Catalyst 공통 기기 로컬 표시 설정 OFF 기본, 모든 시각 오디오 파형의 분석·렌더 중단과 기존 진행바/키/페이드·내보내기·QA-91 캐시/썸네일 유지. 7개 언어, Android 보류. SDK·실기기 및 성능 실측 별도.

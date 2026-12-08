@@ -770,3 +770,8 @@
 - 새로운 XCTest `testQA92ReviewPlaybackBoundsAndMotionViewport` 및 기존 모자이크/스티커 검사, Mac Catalyst 컴파일을 전용 CI 작업에 등록.
 - 7개 로케일 17개 신규 키, 생성 계약 3226개. 기능별 검수 Google Sheets `30 UI 개선 종합` A1:I14 값과 미검증 드롭다운/줄바꿈 조회 일치. Google 렌더 화면은 별도.
 - 기존 자동 적용 정적 계약은 명시적 검토 후 적용 계약으로 변경. 관련 이전 검사에서 실패한 기존 UI 형태 조건을 새로운 동작을 검증하도록 수정. 원본/PTS/Undo/실패 보호 조건 유지.
+
+## 2026-12-08 — QA-93 오디오 파형 표시
+- 원격 main 37f3e83 기준으로 재통합, QA-91 및 QA-92 보존. 전체 표시용 파형 구조적 OFF, 공유 표시 캐시 대기 취소·메모리 해제, 진행바/페이드/키 및 녹음·사용자 분석/출력 보존.
+- Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,228 키/7개 언어. 기존 `testTimelineWaveformTileCacheRetainsAdjacentCoverage`에 OFF/ON 실제 호스트·표시 캐시 해제·PCM 분석 독립성 검사 추가, iPhone/iPad SDK CI 등록. Apple SDK/실기기 미사용, 실제 스크롤/메모리/CPU/FPS 성능 개선율 미측정.
+- Google Sheets 04 #1, 06 #7, 10 #6, 22 #4, 29 #2 F/G/I 갱신·재조회, 기존 미검증/드롭다운/WRAP 및 데이터 보존.

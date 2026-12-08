@@ -454,7 +454,7 @@ extension EditorView {
                 // 로딩 중에도 실제 파형과 동일한 높이의 빈 영역을 유지합니다.
                 RoundedRectangle(cornerRadius: 7).fill(AppTheme.background)
                     .overlay {
-                        Text(verbatim: audioAssetLoading == nil ? AppString.waveformPreview.localized : AppString.preparing_44f859.localized)
+                        Text(verbatim: audioAssetLoading == nil ? (waveformDisplayEnabled ? AppString.waveformPreview.localized : AppString.previewAudio.localized) : AppString.preparing_44f859.localized)
                             .font(.system(size: 10)).lineLimit(1)
                     }.frame(height: 28)
             }
@@ -894,7 +894,7 @@ extension EditorView {
         switch tool {
         case .volume:
             VStack(alignment: .leading, spacing: 12) {
-                if let range = audioRange(cue) {
+                if waveformDisplayEnabled, let range = audioRange(cue) {
                     let gain = AudioWaveformGain(cue: waveformDisplayCue(cue), range: range, muted: isTrackHidden(.cue(cue.id)))
                     AudioWaveformView(url: library.projectFile(cue.file, projectID: project.id),
                         sourceStart: range.sourceStart, sourceLength: range.sourceLength,

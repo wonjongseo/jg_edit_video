@@ -3319,3 +3319,7 @@
 "ui.ux_curve_output" = "カーブの出力値";
 "ui.ux_search_voices" = "音声名を検索";
 "ui.ux_preview_recovery" = "プレビューを再試行してください。問題が続く場合は元の素材があるか確認してください。";
+
+
+"ui.waveform_display" = "オーディオ波形を表示";
+"ui.fade_handles_hint" = "ハンドルを左右に動かしてフェードの長さを調整します。";

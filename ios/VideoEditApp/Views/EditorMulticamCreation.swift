@@ -27,6 +27,7 @@ private struct MulticamSourceInfo {
 }
 
 struct MulticamCreationWorkspace: View {
+    @AppStorage(TimelineWaveformDisplay.preferenceKey) private var waveformDisplayEnabled = TimelineWaveformDisplay.defaultEnabled
     let draft: MulticamCreationDraft
     let onCancel: () -> Void
     let onApply: (MulticamCreationPlan, Int?) -> Bool
@@ -266,7 +267,7 @@ struct MulticamCreationWorkspace: View {
                         }.accessibilityLabel(AppString.p1SyncManual.localized + " +0.001")
                     }.buttonStyle(.plain)
                 } else { Text(AppString.p1Camera.format(1)).font(.caption) }
-                if infos.indices.contains(i), infos[i].audioRange != nil {
+                if waveformDisplayEnabled, infos.indices.contains(i), infos[i].audioRange != nil {
                     let plan = previewPlan
                     let sourceStart = plan?.angles[i].start ?? draft.clips[i].start
                     let length = plan?.duration ?? draft.clips[i].duration

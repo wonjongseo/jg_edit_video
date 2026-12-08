@@ -3319,3 +3319,7 @@
 "ui.ux_curve_output" = "Kurvenausgabe";
 "ui.ux_search_voices" = "Stimmen suchen";
 "ui.ux_preview_recovery" = "Vorschau erneut versuchen. Falls das Problem bleibt, prüfen Sie die Verfügbarkeit der Originalmedien.";
+
+
+"ui.waveform_display" = "Audiowellenformen anzeigen";
+"ui.fade_handles_hint" = "Ziehe die Griffe horizontal, um die Dauer der Überblendung anzupassen.";

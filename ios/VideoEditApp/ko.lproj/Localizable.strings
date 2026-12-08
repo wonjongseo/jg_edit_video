@@ -3319,3 +3319,7 @@
 "ui.ux_curve_output" = "곡선 출력값";
 "ui.ux_search_voices" = "음성 이름 검색";
 "ui.ux_preview_recovery" = "미리보기를 다시 시도하세요. 문제가 계속되면 원본 미디어가 있는지 확인하세요.";
+
+
+"ui.waveform_display" = "오디오 파형 표시";
+"ui.fade_handles_hint" = "손잡이를 좌우로 이동하여 페이드 길이를 조절하세요.";

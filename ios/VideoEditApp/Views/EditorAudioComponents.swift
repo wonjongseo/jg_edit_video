@@ -152,6 +152,7 @@ struct TimelineAudioAnnotationsView: View {
 
 // 재생 위치에 따라 실제 파형의 색상과 커서를 갱신합니다.
 struct AudioWaveformScrubber: View {
+    @AppStorage(TimelineWaveformDisplay.preferenceKey) private var waveformDisplayEnabled = TimelineWaveformDisplay.defaultEnabled
     @Environment(\.locale) private var frameDisplayLocale
     let url: URL
     let sourceStart: Double
@@ -193,8 +194,15 @@ struct AudioWaveformScrubber: View {
             let p = displayedProgress
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 9).fill(AppTheme.background)
-                AudioWaveformView(url: url, sourceStart: sourceStart, sourceLength: sourceLength,
-                                  progress: p, showsStatus: true, gain: gain)
+                if waveformDisplayEnabled {
+                    AudioWaveformView(url: url, sourceStart: sourceStart, sourceLength: sourceLength,
+                                      progress: p, showsStatus: true, gain: gain)
+                } else {
+                    // 파형 없이도 현재 위치와 진행 구간을 동일한 탐색 영역에서 표시합니다.
+                    Capsule().fill(AppTheme.secondaryText.opacity(0.2)).frame(height: 3)
+                    Capsule().fill(AppTheme.accent).frame(width: geometry.size.width * p, height: 3)
+                        .allowsHitTesting(false)
+                }
                 Rectangle().fill(AppTheme.accent).frame(width: 2)
                     .offset(x: max(0, min(geometry.size.width - 2, geometry.size.width * p)))
                     .allowsHitTesting(false)
@@ -227,7 +235,7 @@ struct AudioWaveformScrubber: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(AppString.audioWaveformPlayhead.localized)
+            .accessibilityLabel((waveformDisplayEnabled ? AppString.audioWaveformPlayhead : AppString.previewPlayhead).localized)
             .accessibilityValue(AppString.valuePercent.format( String(describing: Int(displayedProgress * 100))))
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -292,6 +300,7 @@ struct AudioValueSlider: View {
 
 // 실제 파형 위에 음량의 시작/끝 변화 구간을 표시합니다.
 struct AudioFadeSettings: View {
+    @AppStorage(TimelineWaveformDisplay.preferenceKey) private var waveformDisplayEnabled = TimelineWaveformDisplay.defaultEnabled
     @Environment(\.locale) private var frameDisplayLocale
     let range: AudioEditorRange
     let url: URL
@@ -345,12 +354,12 @@ struct AudioFadeSettings: View {
     var body: some View {
         let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
-            Text(AppString.fadeWaveform.localized).font(.system(size: 13, weight: .semibold))
+            Text((waveformDisplayEnabled ? AppString.fadeWaveform : AppString.fade).localized).font(.system(size: 13, weight: .semibold))
             waveform
             HStack {
                 Text(verbatim: range.start.timeLabel); Spacer(); Text(verbatim: range.end.timeLabel)
             }.font(.caption2.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
-            Text(AppString.grayOriginalColorFadeAppliedDragHandlesHorizontally.localized)
+            Text((waveformDisplayEnabled ? AppString.grayOriginalColorFadeAppliedDragHandlesHorizontally : AppString.fadeHandlesHint).localized)
                 .font(.caption2).foregroundStyle(AppTheme.secondaryText)
             HStack(spacing: 8) {
                 Button(AppString.listenToStart.localized, systemImage: "play.circle") { audition(true) }

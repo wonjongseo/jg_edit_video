@@ -12902,5 +12902,13 @@
   "미리보기를 다시 시도하세요. 문제가 계속되면 원본 미디어가 있는지 확인하세요.": {
     "key": "ui.ux_preview_recovery",
     "member": "uxPreviewRecovery"
+  },
+  "ui.waveform_display": {
+    "key": "ui.waveform_display",
+    "member": "waveformDisplay"
+  },
+  "ui.fade_handles_hint": {
+    "key": "ui.fade_handles_hint",
+    "member": "fadeHandlesHint"
   }
 }

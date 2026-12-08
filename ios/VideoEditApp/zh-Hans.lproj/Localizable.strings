@@ -3319,3 +3319,7 @@
 "ui.ux_curve_output" = "曲线输出值";
 "ui.ux_search_voices" = "搜索语音名称";
 "ui.ux_preview_recovery" = "请重试预览。如果问题持续，请检查原始媒体是否可用。";
+
+
+"ui.waveform_display" = "显示音频波形";
+"ui.fade_handles_hint" = "水平拖动手柄以调整淡入淡出的时长。";

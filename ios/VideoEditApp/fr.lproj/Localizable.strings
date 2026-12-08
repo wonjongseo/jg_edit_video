@@ -3319,3 +3319,7 @@
 "ui.ux_curve_output" = "Sortie de courbe";
 "ui.ux_search_voices" = "Rechercher des voix";
 "ui.ux_preview_recovery" = "Réessayez l’aperçu. Si le problème persiste, vérifiez que les médias d’origine sont disponibles.";
+
+
+"ui.waveform_display" = "Afficher les formes d’onde audio";
+"ui.fade_handles_hint" = "Faites glisser les poignées horizontalement pour ajuster la durée du fondu.";

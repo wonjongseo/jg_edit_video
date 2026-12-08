@@ -3319,3 +3319,7 @@
 "ui.ux_curve_output" = "Curve output";
 "ui.ux_search_voices" = "Search voices";
 "ui.ux_preview_recovery" = "Retry the preview. If the problem persists, check that the original media is available.";
+
+
+"ui.waveform_display" = "Show audio waveforms";
+"ui.fade_handles_hint" = "Drag the handles horizontally to adjust the fade duration.";

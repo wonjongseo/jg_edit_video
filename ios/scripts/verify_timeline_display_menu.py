@@ -13,8 +13,9 @@ menu = timeline.split("func timelineSettingsMenu(", 1)[1].split("// 실제 반�
 header = timeline.split("func timelineHeaderOptions(", 1)[1].split("func timelineZoomMenu(", 1)[0]
 zoom = timeline.split("func timelineZoomActions(", 1)[1].split("func timelineHeaderOptions(", 1)[0]
 
-# 일반 폭에서 기본 조작은 세 가지뿐이며, 좁은 폭/드래그에서는 줌만 추가한다.
-assert menu.count("Toggle(") == 1
+# 일반 폭에서 기본 표시 조작은 네 가지이며, 좁은 폭/드래그에서는 줌만 추가한다.
+assert menu.count("Toggle(") == 2
+assert "Toggle(isOn: $waveformDisplayEnabled)" in menu
 assert menu.count("Menu {") == 3
 assert menu.count("Button {") == 2
 assert menu.count("Section(") == 1
