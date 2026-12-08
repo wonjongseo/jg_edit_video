@@ -3267,7 +3267,7 @@
 
 // QA-85: frame correction
 "editor.mosaic.frame_correction" = "프레임별 보정";
-"editor.mosaic.frame_correction_hint" = "원본에서 놓친 모든 영역을 직접 그리세요. 기존에 확인된 영역은 유지됩니다. 프레임을 저장하면 해당 프레임만 확정됩니다. 원본 보기 스위치로 결과를 확인하세요.";
+"editor.mosaic.frame_correction_hint" = "미리보기에서 놓친 모든 영역을 그리세요. 모자이크가 바로 표시되며 원본 보기로 비교할 수 있습니다. 저장은 현재 프레임만 확정합니다. 추가 가림 없음은 원본 확인 후 선택하세요.";
 "editor.mosaic.frame_position" = "프레임 %lld / %lld";
 "editor.mosaic.frame_time" = "%.3f초";
 "editor.mosaic.frame_saved" = "보정 저장됨";
@@ -3295,3 +3295,7 @@
 "editor.mosaic.frame_remove_short" = "보정 제거";
 "editor.mosaic.frame_loading_short" = "불러오는 중";
 "editor.mosaic.frame_unsaved" = "저장하지 않은 프레임 변경";
+
+/* QA-88: Direct frame correction */
+"editor.mosaic.direct_frame_hint" = "추적 분석 없이 현재 위치에서 프레임별 모자이크를 추가하거나 수정합니다.";
+"editor.mosaic.direct_frame_timeline" = "전체 영상 프레임 위치";

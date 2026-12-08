@@ -3267,7 +3267,7 @@
 
 // QA-85: frame correction
 "editor.mosaic.frame_correction" = "Frame correction";
-"editor.mosaic.frame_correction_hint" = "Draw every missed region on the original. Previously confirmed regions remain. Saving confirms only this frame. Switch off Original to preview the result.";
+"editor.mosaic.frame_correction_hint" = "Draw every missed region in the preview. Mosaic appears immediately; use Original to compare. Saving confirms only this frame. Select No more masks after checking the original.";
 "editor.mosaic.frame_position" = "Frame %lld / %lld";
 "editor.mosaic.frame_time" = "%.3f s";
 "editor.mosaic.frame_saved" = "Correction saved";
@@ -3295,3 +3295,7 @@
 "editor.mosaic.frame_remove_short" = "Remove repair";
 "editor.mosaic.frame_loading_short" = "Loading";
 "editor.mosaic.frame_unsaved" = "Unsaved frame changes";
+
+/* QA-88: Direct frame correction */
+"editor.mosaic.direct_frame_hint" = "Add or edit frame-by-frame mosaic at the current position without tracking analysis.";
+"editor.mosaic.direct_frame_timeline" = "Frame position in entire clip";

@@ -3267,7 +3267,7 @@
 
 // QA-85: frame correction
 "editor.mosaic.frame_correction" = "フレーム補正";
-"editor.mosaic.frame_correction_hint" = "原本上で見落とした領域をすべて指定してください。確認済みの領域は維持され、保存したフレームだけが確定します。原本表示をオフにして結果を確認できます。";
+"editor.mosaic.frame_correction_hint" = "プレビューで見落とした領域をすべて指定してください。モザイクがすぐ表示され、原本表示で比較できます。保存は現在のフレームのみ確定します。追加不要は原本を確認してから選択してください。";
 "editor.mosaic.frame_position" = "フレーム %lld / %lld";
 "editor.mosaic.frame_time" = "%.3f秒";
 "editor.mosaic.frame_saved" = "補正済み";
@@ -3295,3 +3295,7 @@
 "editor.mosaic.frame_remove_short" = "補正削除";
 "editor.mosaic.frame_loading_short" = "読込中";
 "editor.mosaic.frame_unsaved" = "フレームに未保存の変更あり";
+
+/* QA-88: Direct frame correction */
+"editor.mosaic.direct_frame_hint" = "追跡解析せず、現在位置からフレームごとにモザイクを追加・修正します。";
+"editor.mosaic.direct_frame_timeline" = "動画全体のフレーム位置";

@@ -11,7 +11,8 @@ struct MosaicAppearance: Codable, Equatable, Sendable {
     // New manual regions are bounded by the user's selection unless padding is explicitly increased.
     var boundedSelection: Bool? = nil
     static let defaults = Self()
-    static let manualDefaults = Self(padding: 0, boundedSelection: true)
+    // 기존 저장/레거시의 defaults는 사각형 의미를 유지하고 신규 작업공간만 타원으로 시작합니다.
+    static let manualDefaults = Self(ellipse: true, padding: 0, boundedSelection: true)
 
     func manualSelection() -> Self {
         var result = self

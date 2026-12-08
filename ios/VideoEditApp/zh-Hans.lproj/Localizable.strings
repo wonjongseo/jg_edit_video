@@ -3267,7 +3267,7 @@
 
 // QA-85: frame correction
 "editor.mosaic.frame_correction" = "逐帧修正";
-"editor.mosaic.frame_correction_hint" = "在原始画面中绘制所有遗漏区域。已确认的区域将保留。保存仅确认当前帧。关闭原始画面显示即可预览结果。";
+"editor.mosaic.frame_correction_hint" = "在预览中绘制所有遗漏区域。马赛克会立即显示，可切换原始画面进行比较。保存仅确认当前帧。确认原始画面后再选择无需添加。";
 "editor.mosaic.frame_position" = "帧 %lld / %lld";
 "editor.mosaic.frame_time" = "%.3f 秒";
 "editor.mosaic.frame_saved" = "修正已保存";
@@ -3295,3 +3295,7 @@
 "editor.mosaic.frame_remove_short" = "移除修正";
 "editor.mosaic.frame_loading_short" = "加载中";
 "editor.mosaic.frame_unsaved" = "当前帧有未保存的更改";
+
+/* QA-88: Direct frame correction */
+"editor.mosaic.direct_frame_hint" = "无需追踪分析，从当前位置逐帧添加或修改马赛克。";
+"editor.mosaic.direct_frame_timeline" = "整段视频帧位置";

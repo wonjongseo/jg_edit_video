@@ -1531,6 +1531,8 @@ extension AppString {
     static let mosaicAutoReplace = AppString("editor.mosaic.auto_replace")
     static let mosaicCorrect = AppString("editor.mosaic.correct")
     static let mosaicCorrectionHint = AppString("editor.mosaic.correction_hint")
+    static let mosaicDirectFrameHint = AppString("editor.mosaic.direct_frame_hint")
+    static let mosaicDirectFrameTimeline = AppString("editor.mosaic.direct_frame_timeline")
     static let mosaicEllipse = AppString("editor.mosaic.ellipse")
     static let mosaicFrameAbsent = AppString("editor.mosaic.frame_absent")
     static let mosaicFrameAbsentHint = AppString("editor.mosaic.frame_absent_hint")

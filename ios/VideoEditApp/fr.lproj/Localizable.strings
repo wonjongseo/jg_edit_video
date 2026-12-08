@@ -3267,7 +3267,7 @@
 
 // QA-85: frame correction
 "editor.mosaic.frame_correction" = "Correction image par image";
-"editor.mosaic.frame_correction_hint" = "Dessinez toutes les zones manquantes sur l’original. Les zones confirmées sont conservées. Seule cette image est confirmée lors de l’enregistrement. Désactivez l’original pour voir le résultat.";
+"editor.mosaic.frame_correction_hint" = "Dessinez toutes les zones manquantes dans l’aperçu. La mosaïque s’affiche immédiatement ; affichez l’original pour comparer. Seule cette image est confirmée lors de l’enregistrement. Vérifiez l’original avant d’indiquer qu’aucun ajout n’est nécessaire.";
 "editor.mosaic.frame_position" = "Image %lld / %lld";
 "editor.mosaic.frame_time" = "%.3f s";
 "editor.mosaic.frame_saved" = "Correction enregistrée";
@@ -3295,3 +3295,7 @@
 "editor.mosaic.frame_remove_short" = "Retirer corr.";
 "editor.mosaic.frame_loading_short" = "Chargement";
 "editor.mosaic.frame_unsaved" = "Modifications de l’image non enregistrées";
+
+/* QA-88: Direct frame correction */
+"editor.mosaic.direct_frame_hint" = "Ajoutez ou modifiez la mosaïque image par image à partir de la position actuelle, sans analyse de suivi.";
+"editor.mosaic.direct_frame_timeline" = "Position de l’image dans tout le clip";

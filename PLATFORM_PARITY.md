@@ -606,3 +606,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 ## QA-87 — 모자이크 검토/프레임 보정 UI
 - iPhone/iPad/Mac Catalyst: 공통 타일/헤더와 고정 프레임 탐색/저장, 선택 및 scroll 복귀, 7개 언어·원본 표시 PTS 보정 인덱스를 공통 구현. SDK mount·VFR·실기기 화면/제스처/성능 검증 필요.
 - Android: 기존 사용자 보류, 변경 없음.
+
+## QA-88 — 모자이크 실제 프레임 보정·직접 진입 (v1.1.154)
+- iPhone/iPad/Mac Catalyst 공유: 선택 테두리+실제 공통 렌더 미리보기, 전체 시간 직접 진입/실제 PTS 제한 창, 정확 원본 비교·기존 저장 안전, 신규 타원 기본 및 기존 모양 보존. 7개 언어, 신규 모델/픽셀 XCTest. SDK/실기기 검증 별도. Android 기존 보류.

@@ -10049,6 +10049,82 @@ extension ProjectModelTests {
         XCTAssertGreaterThan(eligible,0)
     }
 
+    func testMosaicDirectFrameNavigationAndLiveDraftRendering() throws {
+        // 이전 저장 및 레거시의 사각형은 그대로, 새 수동/자동 기본만 타원.
+        XCTAssertFalse(MosaicAppearance.defaults.ellipse)
+        XCTAssertTrue(MosaicAppearance.manualDefaults.ellipse)
+        XCTAssertTrue(MosaicAppearance.manualDefaults.detectedFaceSelection().ellipse)
+        let legacy=SubjectMotionAnalysis(sourceFile:"legacy.mov",samples:[],strength:0.9,padding:0.35,blur:false)
+        XCTAssertFalse(MosaicTrackSet.fromLegacy(legacy,range:0...2).appearance.ellipse)
+        var rectangle=MosaicAppearance.manualDefaults;rectangle.ellipse=false
+        XCTAssertFalse(try JSONDecoder().decode(MosaicAppearance.self,from:JSONEncoder().encode(rectangle)).ellipse)
+
+        // 전체 클립을 읽지 않는 직접 탐색 창과 실제 PTS의 반열린 프레임 선택.
+        XCTAssertEqual(MosaicCorrectionNavigation.window(at:900,domain:0...1800),.init(start:898,end:902))
+        XCTAssertEqual(MosaicCorrectionNavigation.window(at:5,domain:5...10),.init(start:5,end:7))
+        XCTAssertEqual(MosaicCorrectionNavigation.window(at:10,domain:5...10),.init(start:8,end:10))
+        let frames:[MosaicCorrectionTiming]=[
+            .init(timestamp:CMTime(value:0,timescale:100),start:0,end:0.04),
+            .init(timestamp:CMTime(value:4,timescale:100),start:0.04,end:0.11),
+            .init(timestamp:CMTime(value:15,timescale:100),start:0.15,end:0.2)]
+        XCTAssertEqual(MosaicCorrectionNavigation.containing(frames,at:0.04),1)
+        XCTAssertNil(MosaicCorrectionNavigation.containing(frames,at:0.12))
+        XCTAssertEqual(MosaicCorrectionNavigation.initialIndex(frames,at:0.12),2)
+        XCTAssertEqual(MosaicCorrectionNavigation.initialIndex(frames,at:0.2,direction:-1,anchor:0.15),1)
+        XCTAssertEqual(MosaicCorrectionNavigation.initialIndex(frames,at:0.11,direction:1,anchor:0.04),2)
+        XCTAssertNil(MosaicCorrectionNavigation.initialIndex(frames,at:0.2,direction:1,anchor:0.15))
+
+        let clip=EditClip(fileName:"source.mov",sourceDuration:5,end:5)
+        let draft=MosaicWorkspaceDraft(revision:EditorProjectState(project:EditProject(name:"Direct repair",clips:[clip])),
+            clip:clip,url:URL(fileURLWithPath:"/tmp/source.mov"),time:1)
+        let segment=try XCTUnwrap(draft.segment(at:1))
+        let existing=MosaicTrack(start:0.95,end:1.05,samples:[.init(time:0.95,box:CGRect(x:0.04,y:0.05,width:0.1,height:0.1)),
+                     .init(time:1.05,box:CGRect(x:0.04,y:0.05,width:0.1,height:0.1))])
+        let gap=MosaicTimeSpan(start:0.95,end:1.05)
+        let set=MosaicTrackSet(tracks:[existing],appearance:.manualDefaults,automaticGaps:[gap])
+        let area=CGRect(x:0.25,y:0.25,width:0.45,height:0.5)
+        var repair=MosaicFrameRepair(start:1,end:1.04,regions:[.init(box:area)])
+        let draftSet=draft.correctionPreviewSet(set,owners:[:],segment:segment,repair:repair,savedConfirmed:nil,changed:true)
+        let live=draftSet.coverage(at:1)
+        XCTAssertTrue(live.uncertain) // 표시 변경만으로 미확인이 해제되어서는 안 됩니다.
+        XCTAssertEqual(live.regions.count,2)
+        XCTAssertEqual(live.regions.last?.footprint,area)
+        XCTAssertEqual(live.regions.last?.appearance.ellipse,true)
+        XCTAssertEqual(draftSet.tracks,set.tracks)
+        XCTAssertNil(set.frameRepairs)
+        XCTAssertEqual(draftSet.frameRepair(at:1)?.confirmed,false)
+        XCTAssertEqual(draftSet.coverage(at:1.04).regions.count,1)
+
+        let bounds=CGRect(x:0,y:0,width:200,height:120)
+        let input=try XCTUnwrap(CIFilter(name:"CICheckerboardGenerator",parameters:["inputWidth":2,"inputSharpness":1])?.outputImage).cropped(to:bounds)
+        let context=CIContext(options:[.useSoftwareRenderer:true])
+        func pixels(_ image:CIImage,_ rect:CGRect) throws -> Data {
+            let cg=try XCTUnwrap(context.createCGImage(image,from:rect))
+            return try XCTUnwrap(cg.dataProvider?.data) as Data
+        }
+        let center=CGRect(x:86,y:53,width:16,height:14),outside=CGRect(x:155,y:85,width:12,height:10)
+        let first=FrameRenderPipeline.renderMosaic(input,coverage:live,protectUncertain:false)
+        XCTAssertNotEqual(try pixels(first,center),try pixels(input,center))
+        XCTAssertEqual(try pixels(first,outside),try pixels(input,outside))
+        // 영역 이동 후 이전 위치에 가림이 남지 않고 새 위치에만 나타납니다.
+        repair.regions[0].box=CGRect(x:0.72,y:0.6,width:0.25,height:0.35)
+        let moved=draft.correctionPreviewSet(set,owners:[:],segment:segment,repair:repair,savedConfirmed:nil,changed:true)
+        let movedImage=FrameRenderPipeline.renderMosaic(input,coverage:moved.coverage(at:1),protectUncertain:false)
+        XCTAssertEqual(try pixels(movedImage,center),try pixels(input,center))
+        XCTAssertNotEqual(try pixels(movedImage,outside),try pixels(input,outside))
+        repair.regions=[]
+        let deleted=draft.correctionPreviewSet(set,owners:[:],segment:segment,repair:repair,savedConfirmed:nil,changed:true)
+        XCTAssertEqual(deleted.coverage(at:1).regions.count,1)
+        XCTAssertTrue(deleted.coverage(at:1).uncertain)
+
+        // 분석 없는 신규 작업도 프레임만 저장한 뒤 정상적으로 전체 모자이크 초안 확정 가능.
+        var direct=MosaicTrackSet(appearance:.manualDefaults)
+        XCTAssertTrue(direct.replaceFrameRepairs([.init(start:1,end:1.04,regions:[.init(box:area)])]))
+        XCTAssertTrue(direct.hasTargets);XCTAssertTrue(direct.unreviewedGaps.isEmpty)
+        XCTAssertEqual(MosaicWorkspaceApplyPolicy.confirmation(autoMode:false,automaticResult:false,
+            hasManualWork:false,canAnalyze:false,hasChanges:true,dirty:false,gaps:direct.unreviewedGaps),.apply)
+    }
+
     func testMosaicManualFrameRepairsExactCoverageAndRoundTrip() throws {
         let visible=CGRect(x:0.1,y:0.1,width:0.2,height:0.2)
         let missing=CGRect(x:0.65,y:0.6,width:0.2,height:0.25)

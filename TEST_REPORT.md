@@ -740,3 +740,10 @@
 - 기준 실제 원격 main `945c71f`. 공통 타일/헤더·고정 저장/프레임 탐색·영역 및 선택 구간·복귀·다국어를 통합. 분석/가림·저장 범위의 기존 조건 유지.
 - main Actions 47956512154: 정적 및 튜토리얼 SDK 성공, VFR 프레임 PTS 테스트 실패(압축 샘플 시간 +0.14초, 미리보기와 불일치). 보정 인덱스를 NV12 디코딩 실제 표시 PTS로 변경, BGRA 대체 및 데이터 미보관, 원래 VFR 테스트 유지. 동일 run에서 수동 이탈·재진입 검증과 원본 오디오 경로 검사도 실패했으며 이 UI 작업에서는 해당 분석·오디오 동작을 변경하지 않음. 새 CI에서 재확인 필요.
 - Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3205개 UI 키·7개 언어, QA-83/86/87 안전/배치 계약 통과. 신규 `testMosaicReviewAndCorrectionToolsRuntime` (240/320/560pt, 7개 표시 언어, 구간 선택·고정 도구 호스팅과 초기 부작용 없음) iPhone/iPad runtime CI 추가. Xcode 없는 환경이므로 SDK/실기기 실제 화면·VFR·손동작·속도 검증 별도.
+
+## 2026-12-08 — QA-88 모자이크 실제 프레임 미리보기/직접 진입/타원 기본값
+
+- 기준 실제 원격 main `4d23743`. 기존 보정 진입 및 이동에서 원본 보기 강제, 원본에서만 위치 조작되던 문제를 개선. 초안 프레임의 가림을 공통 렌더러로 실제 표시, 선택 테두리·조작 유지 및 최신 PTS/렌더 저장 제한. 직접 진입, 전체 영상 탐색·원본별 제한 PTS 창·명시적 보간, 기존 미확인 승인 제한. 신규 수동/자동 및 초기화 타원, 이전 사각형 저장 보존.
+- QA-87 Actions 47972159620 검증 실패 로그: VFR 실제 5개 프레임 중 4개 인덱싱, iPhone 검토 카드 호스팅 높이 329pt(기준 300pt 미만). 전체 소스 읽기는 timeRange 생략, 실제 마지막 디코딩 PTS/샘플 길이 또는 실제 트랙 끝으로 종료(추정 FPS 없음), 카드 내용의 고유 높이 제한. 기존 XCTest 조건 유지, 재실행 필요. 동 run의 추적 이탈·재진입 실패와 자동 분석 정체(subjectAnalysisStalled)는 별도 기존 문제이며 추적 엔진 미변경.
+- 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, diff 검사 및 모자이크 계약, 3,207 키·7개 언어. 신규 `testMosaicDirectFrameNavigationAndLiveDraftRendering` Apple face/phone/iPad CI에 등록. Linux 환경 Swift/Apple SDK·실기기 없음. 실제 렌더·프레임 탐색·저장과 출력·제스처 및 SDK 회귀 재검증 필요.
+- Google Sheets 17 #9·#11의 F:I 갱신 후 A1:I22 재조회. 다른 값/기존 데이터 유효성 검사/WRAP 동일, 미검증 상태와 이전 비고 보존. Android 기존 보류.

@@ -3267,7 +3267,7 @@
 
 // QA-85: frame correction
 "editor.mosaic.frame_correction" = "Corrección por fotograma";
-"editor.mosaic.frame_correction_hint" = "Dibuje todas las zonas omitidas en el original. Se conservan las zonas confirmadas. Guardar solo confirma este fotograma. Desactive el original para previsualizar el resultado.";
+"editor.mosaic.frame_correction_hint" = "Dibuja todas las zonas omitidas en la vista previa. El mosaico aparece enseguida; muestra el original para comparar. Guardar solo confirma este fotograma. Comprueba el original antes de indicar que no hacen falta más zonas.";
 "editor.mosaic.frame_position" = "Fotograma %lld / %lld";
 "editor.mosaic.frame_time" = "%.3f s";
 "editor.mosaic.frame_saved" = "Corrección guardada";
@@ -3295,3 +3295,7 @@
 "editor.mosaic.frame_remove_short" = "Quitar ajuste";
 "editor.mosaic.frame_loading_short" = "Cargando";
 "editor.mosaic.frame_unsaved" = "Cambios del fotograma sin guardar";
+
+/* QA-88: Direct frame correction */
+"editor.mosaic.direct_frame_hint" = "Añade o modifica el mosaico fotograma a fotograma desde la posición actual sin analizar el seguimiento.";
+"editor.mosaic.direct_frame_timeline" = "Posición del fotograma en el clip completo";

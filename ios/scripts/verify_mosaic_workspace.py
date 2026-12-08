@@ -46,7 +46,7 @@ assert 'ScrollViewReader { proxy in' in workspace and 'ScrollView(.vertical) { c
 assert 'preview.frame(width:layout.previewWidth,height:layout.previewHeight)' in workspace
 assert 'transport()' in workspace and 'editor.mosaic.timeSlider' in workspace
 assert 'appearanceControls()\n                Divider()\n                targetControls()' in workspace
-assert 'manualDefaults = Self(padding: 0, boundedSelection: true)' in model
+assert 'manualDefaults = Self(ellipse: true, padding: 0, boundedSelection: true)' in model
 assert 'let coverage=set.coverage(at:effectivePTS,pendingAnchors:pendingAnchors)' in workspace
 assert 'item.paddedBox,let footprint=item.footprint' in render
 assert 'region.footprint' in workspace and 'clipped:false' in workspace
@@ -142,7 +142,7 @@ for token in ['MosaicCorrectionTiming.index','CMSampleBufferGetSampleTimingInfo'
 assert 'let path = cachedUnresolved ? 1-attempt:attempt' in auto
 assert 'let path=cachedUnresolved ? 1-attempt:attempt' in engine
 assert 'withUnsafeTemporaryAllocation' in engine and 'difference>limit' in engine
-assert 'repair.confirmed=false' in workspace and 'sourceTimestamp' in workspace
+assert 'previewRepair.confirmed=changed ? false:savedConfirmed' in workspace and 'sourceTimestamp' in workspace
 for name in ['testMosaicPatchScoreKeepsEligibleCandidates','testMosaicManualFrameRepairsExactCoverageAndRoundTrip','testMosaicManualInterpolationAndRetryBatch',
              'testMosaicManualFrameRepairsCompoundSourceMapping','testMosaicCorrectionTimingUsesActualFramePTS']:
     assert name in workflow and name in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text(),name
@@ -168,7 +168,7 @@ assert 'MosaicCorrectionToolBar {' in correction_toolbar and '} secondary:{' in 
 assert 'editor.mosaic.saveRepairFrame' in correction_toolbar.split('} secondary:{')[0]
 assert 'buttonStyle(.bordered' not in correction_panel+correction_toolbar
 for marker in ['saveCorrection()', 'confirmInterpolation=true','confirmEmptyFrame=true',
-               'previousCorrection?.repair','session.saved','removeFrameRepair(saved)']:
+               'previousRepairForCopy','session.saved','removeFrameRepair(saved)']:
     assert marker in correction_toolbar, marker
 assert 'EditorToolbarMetrics.rowHeight' in workspace
 assert 'testMosaicReviewAndCorrectionToolsRuntime' in workflow
@@ -181,3 +181,25 @@ assert 'kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange' in timing and 'kCVPixel
 assert 'CMSampleBufferGetImageBuffer(sample) != nil' in timing and 'CMSampleBufferGetPresentationTimeStamp(sample)' in timing
 assert 'outputSettings:nil' not in timing
 assert 'Task.checkCancellation()' in timing and 'reader.cancelReading()' in timing
+
+# QA-88: 직접 진입 및 편집 중 실제 모자이크, 레거시 기본값과 신규 타원 분리.
+assert 'static let defaults = Self()' in model and 'var ellipse = false' in model
+assert 'static let manualDefaults = Self(ellipse: true, padding: 0, boundedSelection: true)' in model
+assert 'openCorrectionAtPlayhead()' in workspace and 'editor.mosaic.directFrameCorrection' in workspace
+assert 'editor.mosaic.directFrameTimeline' in transport
+assert 'MosaicCorrectionNavigation.window(at:' in workspace and 'center-2' in workspace and 'center+2' in workspace
+assert 'seekDirectCorrection(to:target,direction:direction)' in workspace
+assert 'enabled:correction != nil ? correctionFrameReady:' in preview
+assert 'showMarkers:correction != nil ? correctionFrameReady:' in preview
+assert 'correction=session;original=false;version+=1' in workspace
+assert 'original=false;version+=1' in correction_toolbar
+assert 'correctionPreviewSet(state.set' in workspace and 'presentedFrameKey==frameRequest' in workspace
+assert 'guard var session=correction,correctionPreviewCurrent,state.dirty.isEmpty' in workspace
+assert 'empty ? original:!session.regions.isEmpty' in workspace
+assert 'if session.direct{autoMode=false}' in workspace
+assert 'previousRepairForCopy' in workspace and 'interpolationFrames(local,previous:previous,current:session.repair)' in workspace
+assert 'if let range{reader.timeRange=range}' in timing and 'trackEnd.isFinite,upper>=trackEnd,trackEnd>pts' in timing
+assert '.fixedSize(horizontal: false, vertical: true)' in card
+assert 'testMosaicDirectFrameNavigationAndLiveDraftRendering' in workflow
+assert 'testMosaicDirectFrameNavigationAndLiveDraftRendering' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
+print('QA-88 direct PTS windows, editable rendered draft, original comparison, safe save, ellipse and legacy defaults: static OK; SDK/device separate.')
