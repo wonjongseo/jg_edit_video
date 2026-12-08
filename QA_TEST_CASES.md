@@ -440,3 +440,7 @@
 ## QA-88 모자이크 실제 프레임 미리보기·직접 진입
 
 - 17 모자이크 #9·#11 정의 및 실제 시트를 갱신하여 이전 테스트와 상태를 보존. 신규 XCTest `testMosaicDirectFrameNavigationAndLiveDraftRendering`: 제한된 시각 창, 실제 PTS 경계, 수정된 임시 보정의 픽셀·구형 모양·미확인 보호 및 수동 프레임만 적용 검증. Apple SDK/실기기 미검증.
+
+## QA-89 모자이크 구간 이동 후 프레임 보정
+
+- 17 모자이크 #9: 5.800~6.798초 미확인 구간에서 구간 이동→6초대 미리보기 및 커서 확인→프레임별 보정→동일 실제 PTS/원본 보기 상태 확인. 구간 외 진입은 시작점, 직접 진입은 현재 시각 및 전체 영상 탐색. 트림/배속/VFR, 이전/다음, 실패/취소/복귀, 기존 보정 및 저장 보호 확인. 실제 Sheets #9 F:I 갱신(기존 미검증·유효성 유지). 신규 XCTest `testMosaicCorrectionEntryPreservesDisplayedPlayhead` 등록.

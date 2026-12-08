@@ -303,6 +303,28 @@ enum MosaicCorrectionNavigation {
         return lo-1
     }
 
+    // 구간 이동으로 확인한 실제 표시 프레임을 먼저 유지합니다. 구간 밖에서만 시작점으로 이동합니다.
+    static func entryTime(playhead:Double,displayed:Double?,gap:MosaicTimeSpan?)->Double {
+        if let gap {
+            if let displayed,gap.contains(displayed){return displayed}
+            return gap.contains(playhead) ? playhead:gap.start
+        }
+        return displayed ?? playhead
+    }
+
+    static func entryIndex(_ frames:[MosaicCorrectionTiming],at time:Double,gap:MosaicTimeSpan?,preferredPTS:Double?)->Int? {
+        let eligible=frames.indices.filter{index in
+            guard let gap else{return true}
+            return frames[index].end>gap.start && frames[index].start<=gap.end
+        }
+        if let preferredPTS {
+            // 이미 확인한 프레임을 인덱스에서 찾지 못하면 다른 장면으로 몰래 이동하지 않습니다.
+            return eligible.first{abs(frames[$0].pts-preferredPTS)<0.000001}
+        }
+        if let index=containing(frames,at:time),eligible.contains(index){return index}
+        return eligible.first{frames[$0].start>=time} ?? eligible.last
+    }
+
     static func initialIndex(_ frames:[MosaicCorrectionTiming],at time:Double,direction:Int=0,anchor:Double?=nil)->Int? {
         if let anchor,direction>0{return frames.firstIndex{$0.start>anchor}}
         if let anchor,direction<0{return frames.lastIndex{$0.start<anchor}}
@@ -764,6 +786,10 @@ struct MosaicWorkspace:View {
                                 Text(verbatim:(draft.clip.end-draft.clip.start).timeLabel)
                             }.font(.caption2).monospacedDigit().foregroundStyle(AppTheme.secondaryText)
                         }else{
+                            Text(verbatim:reviewTimeLabel(session.gap))
+                                .font(.caption2).monospacedDigit().foregroundStyle(AppTheme.secondaryText)
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .accessibilityIdentifier("editor.mosaic.correctionRange")
                             if session.frames.count>1 {
                                 Slider(value:Binding(get:{Double(correction?.index ?? session.index)},set:{value in
                                     let index=Int(value.rounded())
@@ -1110,11 +1136,25 @@ struct MosaicWorkspace:View {
     }
 
     private func openCorrection(_ gap:MosaicTimeSpan){
-        prepareCorrection(at:gap.start,reviewGap:gap)
+        enterCorrection(reviewGap:gap)
     }
 
     private func openCorrectionAtPlayhead(){
-        seekDirectCorrection(to:time)
+        enterCorrection(reviewGap:nil)
+    }
+
+    private func enterCorrection(reviewGap:MosaicTimeSpan?){
+        // 요청 시각과 디코더가 실제 표시한 PTS를 구분합니다(VFR/트림/병합 포함).
+        let displayed=frameValid && presentedFrameKey==frameRequest ? answer:nil
+        let target=MosaicCorrectionNavigation.entryTime(playhead:time,displayed:displayed?.actual,gap:reviewGap)
+        let requested=min(draft.clip.end.nextDown,max(draft.clip.start,target))
+        let sameFrame=displayed.map{frame in
+            (reviewGap?.contains(frame.actual) ?? true) &&
+            draft.segment(at:frame.requested)?.clip.id==draft.segment(at:requested)?.clip.id
+        } ?? false
+        prepareCorrection(at:requested,reviewGap:reviewGap,
+            preferredPTS:sameFrame ? displayed?.sourcePTS:nil,
+            retainOriginal:reviewGap != nil && sameFrame && original)
     }
 
     private func seekDirectCorrection(to requested:Double,direction:Int=0){
@@ -1129,14 +1169,15 @@ struct MosaicWorkspace:View {
         prepareCorrection(at:target,reviewGap:nil,direction:direction)
     }
 
-    private func prepareCorrection(at requested:Double,reviewGap:MosaicTimeSpan?,direction:Int=0){
+    private func prepareCorrection(at requested:Double,reviewGap:MosaicTimeSpan?,direction:Int=0,
+                                   preferredPTS:Double?=nil,retainOriginal:Bool=false){
         guard !busy,correctionLoading==nil,state.dirty.isEmpty,
               correction==nil || (reviewGap==nil && correction?.direct==true && correction?.changed==false),
               let segment=draft.segment(at:requested) else{return}
         let entering=correction==nil
         let anchor=correction?.frame.start
         if entering {
-            playing=false;scrubbing=false;original=false;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil
+            playing=false;scrubbing=false;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil
             reviewReturnSpan=reviewGap
         }
         let sourceGap:MosaicTimeSpan
@@ -1163,12 +1204,16 @@ struct MosaicWorkspace:View {
                 guard correctionGeneration==token else{return}
                 let frames=correctionFrames(source,segment:segment)
                 let initial:Int?
-                if let gap=reviewGap {initial=frames.firstIndex{ $0.end>gap.start && $0.start<=gap.end }}
-                else{initial=MosaicCorrectionNavigation.initialIndex(frames,at:requested,direction:direction,anchor:anchor)}
+                if entering {
+                    initial=MosaicCorrectionNavigation.entryIndex(frames,at:requested,gap:reviewGap,preferredPTS:preferredPTS)
+                }else{
+                    initial=MosaicCorrectionNavigation.initialIndex(frames,at:requested,direction:direction,anchor:anchor)
+                }
                 guard let initial else{throw AdvancedMediaError.unavailable}
                 let range=reviewGap ?? .init(start:frames[0].start,end:frames[frames.count-1].end.nextDown)
                 correction=MosaicCorrectionSession(gap:range,frames:frames,direct:reviewGap==nil,
                     sourceClipID:draft.compound != nil ? segment.clip.id:nil)
+                if entering{original=retainOriginal}
                 showCorrectionFrame(initial)
             }catch is CancellationError{}
             catch{if correctionGeneration==token{

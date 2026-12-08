@@ -747,3 +747,9 @@
 - QA-87 Actions 47972159620 검증 실패 로그: VFR 실제 5개 프레임 중 4개 인덱싱, iPhone 검토 카드 호스팅 높이 329pt(기준 300pt 미만). 전체 소스 읽기는 timeRange 생략, 실제 마지막 디코딩 PTS/샘플 길이 또는 실제 트랙 끝으로 종료(추정 FPS 없음), 카드 내용의 고유 높이 제한. 기존 XCTest 조건 유지, 재실행 필요. 동 run의 추적 이탈·재진입 실패와 자동 분석 정체(subjectAnalysisStalled)는 별도 기존 문제이며 추적 엔진 미변경.
 - 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, diff 검사 및 모자이크 계약, 3,207 키·7개 언어. 신규 `testMosaicDirectFrameNavigationAndLiveDraftRendering` Apple face/phone/iPad CI에 등록. Linux 환경 Swift/Apple SDK·실기기 없음. 실제 렌더·프레임 탐색·저장과 출력·제스처 및 SDK 회귀 재검증 필요.
 - Google Sheets 17 #9·#11의 F:I 갱신 후 A1:I22 재조회. 다른 값/기존 데이터 유효성 검사/WRAP 동일, 미검증 상태와 이전 비고 보존. Android 기존 보류.
+
+## 2026-12-08 — QA-89 모자이크 구간 이동 후 보정 위치 유지
+
+- 실제 원격 main b5007a0 기준. 구간 이동은 중간 시각으로 요청하지만 보정 진입이 무조건 구간 첫 프레임을 선택하던 문제를 수정. 최신 표시 프레임의 실제 원본 PTS 및 구간 내부 비교 상태를 보존하며 구간 외 진입만 시작점 선택. 정확 PTS 부재 시 실패로 표시; 기존 직접 전체 영상 탐색 및 미확인 저장 정책 유지.
+- Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 7개 언어·3,207 키 및 QA-89 정적 계약 통과. 신규 XCTest `testMosaicCorrectionEntryPreservesDisplayedPlayhead` (5.8~6.798초 구간, 정확 PTS, 경계/구간 밖, 직접 진입 및 변환 시각) face/phone/iPad CI 등록. Apple SDK/Swift 및 실기기 없음; 실제 장면과 커서 동일성·사용자 영상·UI 확인 별도.
+- Sheets 17 모자이크 #9 F:I 갱신, A1:I22 재조회에서 F/G/I만 변경, 미검증 상태, 5개 값 드롭다운과 WRAP 보존. 실제 Google 화면 렌더 별도. Android 기존 보류.

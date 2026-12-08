@@ -203,3 +203,16 @@ assert '.fixedSize(horizontal: false, vertical: true)' in card
 assert 'testMosaicDirectFrameNavigationAndLiveDraftRendering' in workflow
 assert 'testMosaicDirectFrameNavigationAndLiveDraftRendering' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
 print('QA-88 direct PTS windows, editable rendered draft, original comparison, safe save, ellipse and legacy defaults: static OK; SDK/device separate.')
+
+# QA-89: 리뷰에서 확인한 실제 프레임과 원본 비교 상태를 진입 중 보존.
+assert 'prepareCorrection(at:gap.start,reviewGap:gap)' not in workspace
+assert 'enterCorrection(reviewGap:gap)' in workspace and 'enterCorrection(reviewGap:nil)' in workspace
+assert 'frameValid && presentedFrameKey==frameRequest ? answer:nil' in workspace
+assert 'preferredPTS:sameFrame ? displayed?.sourcePTS:nil' in workspace
+assert 'MosaicCorrectionNavigation.entryIndex(frames,at:requested,gap:reviewGap,preferredPTS:preferredPTS)' in workspace
+assert 'return eligible.first{abs(frames[$0].pts-preferredPTS)<0.000001}' in workspace
+assert 'if entering{original=retainOriginal}' in workspace
+assert 'reviewTimeLabel(session.gap)' in transport and 'editor.mosaic.correctionRange' in transport
+assert 'testMosaicCorrectionEntryPreservesDisplayedPlayhead' in workflow
+assert 'testMosaicCorrectionEntryPreservesDisplayedPlayhead' in (root/'VideoEditAppTests/ProjectModelTests.swift').read_text()
+print('QA-89 current displayed PTS, review entry, direct entry and range transport: static OK; SDK/device separate.')

@@ -10049,6 +10049,35 @@ extension ProjectModelTests {
         XCTAssertGreaterThan(eligible,0)
     }
 
+    func testMosaicCorrectionEntryPreservesDisplayedPlayhead() {
+        let gap=MosaicTimeSpan(start:5.8,end:6.798)
+        let frames=(0..<30).map { index -> MosaicCorrectionTiming in
+            let pts=CMTime(value:Int64(174+index),timescale:30)
+            return .init(timestamp:pts,start:pts.seconds,end:pts.seconds+1.0/30)
+        }
+        // 구간 이동은 중간 시각을 요청하지만 실제 디코딩한 프레임이 우선입니다.
+        let displayed=frames[15].start
+        let target=MosaicCorrectionNavigation.entryTime(playhead:6.299,displayed:displayed,gap:gap)
+        XCTAssertEqual(target,displayed)
+        XCTAssertEqual(MosaicCorrectionNavigation.entryIndex(frames,at:target,gap:gap,preferredPTS:frames[15].pts),15)
+        XCTAssertEqual(MosaicCorrectionNavigation.entryIndex(frames,at:6.299,gap:gap,preferredPTS:nil),14)
+        XCTAssertNil(MosaicCorrectionNavigation.entryIndex(frames,at:target,gap:gap,preferredPTS:42))
+        XCTAssertEqual(MosaicCorrectionNavigation.entryTime(playhead:2,displayed:2,gap:gap),gap.start)
+        XCTAssertEqual(MosaicCorrectionNavigation.entryTime(playhead:8,displayed:nil,gap:gap),gap.start)
+        XCTAssertEqual(MosaicCorrectionNavigation.entryTime(playhead:6.5,displayed:nil,gap:gap),6.5)
+        XCTAssertEqual(MosaicCorrectionNavigation.entryIndex(frames,at:gap.start,gap:gap,preferredPTS:nil),0)
+        // 전체 영상 직접 진입과 원본 시간/작업 시간(트림·배속) 분리.
+        XCTAssertEqual(MosaicCorrectionNavigation.entryTime(playhead:6.299,displayed:displayed,gap:nil),displayed)
+        XCTAssertEqual(MosaicCorrectionNavigation.entryIndex(frames,at:displayed,gap:nil,preferredPTS:frames[15].pts),15)
+        let mapped:[MosaicCorrectionTiming]=[
+            .init(timestamp:CMTime(value:120,timescale:30),start:10,end:10.04),
+            .init(timestamp:CMTime(value:121,timescale:30),start:10.04,end:10.09),
+            .init(timestamp:CMTime(value:122,timescale:30),start:10.09,end:10.15)]
+        let mappedGap=MosaicTimeSpan(start:10,end:10.14)
+        XCTAssertEqual(MosaicCorrectionNavigation.entryIndex(mapped,at:10.05,gap:mappedGap,preferredPTS:mapped[1].pts),1)
+        XCTAssertNil(MosaicCorrectionNavigation.entryIndex(mapped,at:10.05,gap:.init(start:10,end:10.03),preferredPTS:mapped[1].pts))
+    }
+
     func testMosaicDirectFrameNavigationAndLiveDraftRendering() throws {
         // 이전 저장 및 레거시의 사각형은 그대로, 새 수동/자동 기본만 타원.
         XCTAssertFalse(MosaicAppearance.defaults.ellipse)
