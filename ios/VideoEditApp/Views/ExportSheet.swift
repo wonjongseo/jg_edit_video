@@ -29,6 +29,7 @@ struct ExportSheet: View {
     @State private var adGate = FrameExportAdGate()
     @State private var adAnchor: UIViewController?
     @State private var finishingResult = false
+    @State private var showAdvancedEncoding = false
     private enum ScrollAnchor: Hashable { case exportActions }
 
     init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true, tutorialHighlightStart: Bool = false, onTutorialExportStart: @escaping () -> Void = {}) {
@@ -52,18 +53,19 @@ struct ExportSheet: View {
         let _ = frameDisplayLocale
         ZStack {
             AppTheme.background.ignoresSafeArea()
-            ScrollViewReader { scrollProxy in
-                ScrollView {
-                    VStack(spacing: 20) {
-                        Capsule().fill(.white.opacity(0.2)).frame(width: 38, height: 5).padding(.top, 10)
-                        EditorWorkspaceHeader(title: AppString.exportVideo.rawValue) {
-                            EditorHeaderActionButton(.cancel, label: AppString.closeExport.rawValue) {
-                                if exporter.isExporting || exportTask != nil { cancelExport() }
-                                else if !saving { finishResult { dismiss() } }
-                            }.disabled(saving || finishingResult || exporter.stage == .cancelling && exporter.isExporting)
-                        } trailing: {
-                            EmptyView()
-                        }
+            VStack(spacing: 0) {
+                EditorWorkspaceHeader(title: AppString.exportVideo.rawValue) {
+                    EditorHeaderActionButton(.cancel, label: AppString.closeExport.rawValue) {
+                if exporter.isExporting || exportTask != nil { cancelExport() }
+                else if !saving { finishResult { dismiss() } }
+                    }.disabled(saving || finishingResult || exporter.stage == .cancelling && exporter.isExporting)
+                } trailing: {
+                    EmptyView()
+                }
+                Divider()
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        VStack(spacing: 16) {
                         HStack(spacing: 16) {
                             Image(systemName: "film.stack").font(.system(size: 26, weight: .light)).foregroundStyle(AppTheme.accent)
                             VStack(alignment: .leading, spacing: 5) {
@@ -76,9 +78,19 @@ struct ExportSheet: View {
                         sourceInformation
                         geometryControls.disabled(controlsLocked)
                             .tutorialHighlight(tutorialHighlightStart && !controlsLocked && outputURL == nil)
-                        ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis)
-                            .disabled(controlsLocked)
-                        exportActions.id(ScrollAnchor.exportActions)
+                        if !showAdvancedEncoding {
+                            exportEncodingSummary
+                        }
+                        DisclosureGroup(isExpanded: $showAdvancedEncoding) {
+                            ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis)
+                                .disabled(controlsLocked)
+                        } label: {
+                            Label(AppString.uxAdvancedSettings.localized, systemImage: "slider.horizontal.3")
+                                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        }.tint(AppTheme.accent)
+                        if exporter.isExporting || outputURL != nil || exportTask != nil {
+                            exportActions.id(ScrollAnchor.exportActions)
+                        }
                     }.padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: 620)
                         .frame(maxWidth: .infinity)
                 }
@@ -93,6 +105,11 @@ struct ExportSheet: View {
                             scrollProxy.scrollTo(ScrollAnchor.exportActions, anchor: .top)
                         }
                     }
+                }
+            }
+                if !exporter.isExporting && outputURL == nil && exportTask == nil {
+                    Divider()
+                    exportStartFooter
                 }
             }
         }
@@ -122,6 +139,42 @@ struct ExportSheet: View {
         }
         #endif
         .alert(AppString.exportFailed.localized, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button(AppString.ok.localized, role: .cancel) {} } message: { Text(FrameLocalization.text(error ?? "")) }
+    }
+
+    private var exportStartFooter: some View {
+        VStack(spacing: 6) {
+            if let plan {
+                LabeledContent(AppString.estimatedFileSize.localized, value: FrameLocalization.byteCount(plan.estimatedBytes, style: .file))
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+            } else if analyzing {
+                ProgressView(AppString.sourceMediaInformation.localized).font(.caption)
+            } else {
+                Text(AppString.selectValidExportSettings.localized).font(.caption).foregroundStyle(.orange)
+            }
+            Button {
+                guard !controlsLocked, plan != nil else { return }
+                onTutorialExportStart(); exportTask = Task { await render(); exportTask = nil }
+            } label: {
+                Text(AppString.startExport.localized).font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                    .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
+            }.buttonStyle(.plain).disabled(controlsLocked || plan == nil)
+                .opacity(controlsLocked || plan == nil ? 0.5 : 1)
+                .tutorialHighlight(tutorialHighlightStart && !controlsLocked && plan != nil, priority: 10)
+        }.padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: 620)
+            .frame(maxWidth: .infinity).background(AppTheme.surface)
+    }
+
+    private var exportEncodingSummary: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent(AppString.codec.localized, value: settings.codec.title)
+            LabeledContent(AppString.dynamicRange.localized, value: FrameLocalization.text(settings.color.title))
+            LabeledContent(AppString.compressionMode.localized, value: FrameLocalization.text(settings.mode.title))
+            if let plan {
+                ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis).estimate(plan)
+            } else if analysis != nil {
+                Text(AppString.selectValidExportSettings.localized).font(.caption).foregroundStyle(.orange)
+            }
+        }.font(.subheadline).padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var exportActions: some View {
@@ -201,9 +254,9 @@ struct ExportSheet: View {
                         .buttonStyle(.borderedProminent).disabled(finishingResult || saving)
                 }
                 Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? AppString.savedToPhotos.localized : (saving ? AppString.savingToPhotos.localized : AppString.saveToPhotos.localized), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos || finishingResult)
-            } else {
-                Button { onTutorialExportStart(); exportTask = Task { await render(); exportTask = nil } } label: { Text(AppString.startExport.localized).font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity).padding(16).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 16)) }.disabled(controlsLocked || plan == nil)
-                    .tutorialHighlight(tutorialHighlightStart && !controlsLocked && plan != nil, priority: 10)
+            } else if exportTask != nil {
+                ProgressView().tint(AppTheme.accent)
+                Button(AppString.cancel.localized, role: .cancel) { cancelExport() }
             }
         }
     }
@@ -460,7 +513,7 @@ private struct ExportEncodingControls: View {
         }
     }
 
-    private func estimate(_ plan: ExportPlan) -> some View {
+    fileprivate func estimate(_ plan: ExportPlan) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if plan.transfer != .none {
                 Label(FrameLocalization.text(plan.transfer == .copyMP4 ? AppString.copyOriginalNoReEncoding.rawValue : AppString.keepSourceStreamsNoReEncoding.rawValue), systemImage: "checkmark.circle")

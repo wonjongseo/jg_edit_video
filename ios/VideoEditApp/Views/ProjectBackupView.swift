@@ -37,8 +37,8 @@ struct ProjectBackupView: View {
     var body: some View {
         let _ = frameDisplayLocale
         Form {
-            automaticSection
             statusSection
+            automaticSection
             transferSection
             restoreSection
             storageSection

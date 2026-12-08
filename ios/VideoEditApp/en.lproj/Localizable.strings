@@ -3302,3 +3302,20 @@
 
 "editor.mosaic.existing_coverage" = "Existing tracked coverage · edit in mosaic workspace";
 "ui.tracking_region_size" = "Tracking region size";
+"ui.ux_advanced_settings" = "Advanced export settings";
+"ui.ux_search_captions" = "Search caption text";
+"ui.ux_apply_selected_captions" = "Apply selected captions";
+"ui.ux_target_settings" = "Target settings";
+"ui.ux_analysis" = "Analysis";
+"ui.ux_previous_range" = "Previous review range";
+"ui.ux_next_range" = "Next review range";
+"ui.ux_tracking_size_unchanged" = "Adjust the tracking area without resizing the layer.";
+"ui.ux_review_results" = "Review analysis results";
+"ui.ux_changed_properties" = "Show changed properties only";
+"ui.ux_no_changed_properties" = "No properties have changed.";
+"ui.ux_selected_key" = "Selected keyframe";
+"ui.ux_reorder_media" = "Drag to reorder media";
+"ui.ux_precise_values" = "Precise values";
+"ui.ux_curve_output" = "Curve output";
+"ui.ux_search_voices" = "Search voices";
+"ui.ux_preview_recovery" = "Retry the preview. If the problem persists, check that the original media is available.";

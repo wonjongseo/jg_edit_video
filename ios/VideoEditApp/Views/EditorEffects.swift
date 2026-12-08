@@ -304,12 +304,7 @@ extension EditorView {
                                 }
                             }
                             if visibleEffectKinds.isEmpty {
-                                VStack(spacing: 8) {
-                                    Image(systemName: "magnifyingglass").font(.system(size: 25))
-                                    Text(AppString.noResults.localized).font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
-                                    Text(AppString.trySearchingForAnotherEffect.localized).font(.system(size: EditorPlatformUI.label(11)))
-                                }.foregroundStyle(AppTheme.secondaryText)
-                                    .frame(maxWidth: .infinity).padding(.vertical, 24)
+                                EditorCatalogEmptyState(clear:{resetEffectSearch()},canClear:!browseMemory.effect.query.isEmpty)
                             }
                         }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 7)
                     }
@@ -368,13 +363,7 @@ extension EditorView {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(fxCategories, id: \.self) { category in
-                            Button { browseMemory.effect.category = category } label: {
-                                Text(verbatim: category == AppString.all.rawValue ? AppString.allValue.format( VideoEffectCatalog.entries.count) : FrameLocalization.text(category))
-                                    .font(.system(size: 12, weight: browseMemory.effect.category == category ? .semibold : .medium))
-                                    .padding(.horizontal, 13).frame(minHeight: 34)
-                                    .foregroundStyle(browseMemory.effect.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
-                                    .background(browseMemory.effect.category == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
-                            }.buttonStyle(.plain).accessibilityAddTraits(browseMemory.effect.category == category ? .isSelected : []).id(category)
+                            EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.effect.category==category){browseMemory.effect.category=category; browseMemory.effect.query=""}.id(category)
                         }
                     }.scrollTargetLayout()
                 }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.categories"), anchor: .leading)

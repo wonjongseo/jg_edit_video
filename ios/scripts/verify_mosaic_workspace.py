@@ -45,7 +45,7 @@ assert 'guard writer.status == .writing' in fixture
 assert 'ScrollViewReader { proxy in' in workspace and 'ScrollView(.vertical) { controls().padding(10).id(' in workspace
 assert 'preview.frame(width:layout.previewWidth,height:layout.previewHeight)' in workspace
 assert 'transport()' in workspace and 'editor.mosaic.timeSlider' in workspace
-assert 'appearanceControls()\n                Divider()\n                targetControls()' in workspace
+assert 'targetControls()' in workspace and 'DisclosureGroup(AppString.p1MosaicSettings.localized) { appearanceControls() }' in workspace
 assert 'manualDefaults = Self(ellipse: true, padding: 0, boundedSelection: true)' in model
 assert 'let coverage=set.coverage(at:effectivePTS,pendingAnchors:pendingAnchors)' in workspace
 assert 'item.paddedBox,let footprint=item.footprint' in render
@@ -68,14 +68,16 @@ assert '!scrubbing && answer?.exact == true && answer?.requested==time' in works
 assert 'previewGeneration==token,original==raw' in workspace
 assert 'protectUncertain:false' in workspace and 'protectUncertain: Bool = true' in render
 assert 'coverage.uncertain && protectUncertain' in render
-assert workspace.count('applyChanges()') == 4 # 정의, 확인 버튼, 분석 완료, 구간 재분석
+assert workspace.count('applyChanges()') == 2 # 정의, 검토 단계의 명시적 확인
+assert 'if workspaceStep == .review { applyChanges() }' in workspace
+assert workspace.count('workspaceStep = .review') >= 4
 assert 'guard generation==token,state==snapshot else{return}' in workspace
 assert 'hasTargets && !dirty && gaps.isEmpty' in model
 assert 'start < first.time-0.025' in model and 'end > last.time+0.025' in model
 for name in ['testMosaicRegionalPreviewAndAutoApplyPolicy','testMosaicPreviewScrubThenExactFrame']:
     assert name in workflow
     assert any(name in f.read_text() for f in (root/'VideoEditAppTests').glob('*.swift'))
-print('QA-71 bottom transport, coalesced frame decode, regional-only workspace preview, verified auto apply: static OK; SDK/device separate.')
+print('QA-71 bottom transport, coalesced frame decode, regional-only workspace preview, verified explicit review apply: static OK; SDK/device separate.')
 
 # QA-73: 화면 밖 상태는 nil(미확인)과 별도 저장하고, 진짜 이탈/재등장 근거만 허용.
 for token in ['var offscreen: Bool? = nil','case .offscreen','case .uncertain','sample.observation != .uncertain','markReviewedOffscreen','case (.offscreen,.offscreen)']:
@@ -156,7 +158,8 @@ correction_toolbar=workspace.split('private func correctionToolBar()',1)[1].spli
 transport=workspace.split('private func transport()',1)[1].split('private func controls()',1)[0]
 assert 'EditorActionTile(title: title.rawValue' in workspace and 'multilineTitle: true' in workspace
 assert 'MosaicReviewCard(title:reviewTimeLabel(gap),selected:reviewSelection==review)' in review
-assert 'Button{navigateReview' not in review and 'buttonStyle(.bordered' not in review
+assert 'Button{navigateReview' not in review and 'buttonStyle(.bordered' not in review.split('if !savedRepairRanges.isEmpty',1)[1]
+assert 'AppString.uxPreviousRange' in review and 'AppString.uxNextRange' in review
 assert 'HStack(spacing: EditorActionLayout.spacing, content: actions)' in card
 assert 'proxy.scrollTo(MosaicReviewRowID(span:remaining),anchor:.top)' in workspace
 assert 'reviewReturnSpan=correction?.gap' in workspace

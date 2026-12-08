@@ -17,7 +17,8 @@ panel=layers.split("func contextualOptionsPanel(",1)[1].split("func overlayMoreG
 tracker=media.split("enum ObjectTracker {",1)[1].split("enum AudioPitchError",1)[0]
 assert "contextualOption = nil; trackOverlay" not in panel
 assert "contextualOption = nil; trackVideoLayer" not in panel
-assert runner.index("guard try apply(positions, snapshot)") < runner.index("contextualOption = nil")
+assert runner.index("let candidate = try apply(positions, snapshot)") < runner.index("subjectTrackingReview = SubjectTrackingReview") < runner.index("guard commitEditorChange(review.result)") < runner.index("contextualOption = nil")
+assert "project == review.base" in runner
 assert "subjectTrackingError = error.localizedDescription" in runner and "catch is CancellationError" in runner
 assert "subjectTrackingTask?.cancel()" in panel and editor.count("subjectTrackingTask?.cancel()") >= 3
 assert "ProgressView(value: subjectTrackingProgress)" in panel and "option == .tracking && trackingOverlay" in panel

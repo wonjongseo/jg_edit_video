@@ -104,7 +104,7 @@ extension EditorView {
                   project.overlays?[index] == item else { throw ObjectTrackingError.changed }
             var next = project
             next.overlays?[index].applySubjectTracking(positions, range: range, duration: snapshot.duration)
-            return commitEditorChange(next)
+            return next
         }
     }
 
@@ -131,13 +131,13 @@ extension EditorView {
                 }
                 next.videoLayers?[index].visualTracks = tracks
             } else { next.videoLayers?[index].motion = (old + relative).sorted { $0.time < $1.time } }
-            return commitEditorChange(next)
+            return next
         }
     }
 
-    // 실제 분석 및 원자적 저장이 성공한 뒤에만 직전 도구 화면으로 복귀합니다.
+    // 분석 결과를 별도 검토 초안으로 보존한 뒤 명시적으로 확정합니다.
     private func startSubjectTracking(target: TrackKind, range: ClosedRange<Double>, center: CGPoint, boxSize: Double,
-                                      apply: @escaping ([MotionPoint], EditProject) throws -> Bool) {
+                                      apply: @escaping ([MotionPoint], EditProject) throws -> EditProject) {
         guard !trackingOverlay, contextualOption == .tracking, selectedTrack == target,
               previewObjectDraft == nil, scrubStart == nil, !wantsPlayback, !previewLoading, previewError == nil else { return }
         let snapshot = project
@@ -158,13 +158,9 @@ extension EditorView {
                 guard contextualOption == .tracking, selectedTrack == target,
                       project.id == snapshot.id, project.clips == snapshot.clips, project.canvas == snapshot.canvas else { throw ObjectTrackingError.changed }
                 guard !positions.isEmpty else { throw ObjectTrackingError.unavailable }
-                guard try apply(positions, snapshot) else {
-                    subjectTrackingError = AppString.saveFailedRetry.localized
-                    return
-                }
-                contextualOption = nil
-                refreshPreview()
-                showEditorSnackbar(AppString.subjectTrackingApplied.rawValue, icon: "checkmark.circle.fill")
+                let base = project
+                let candidate = try apply(positions, snapshot)
+                subjectTrackingReview = SubjectTrackingReview(target: target, base: base, result: candidate, range: range)
             } catch is CancellationError {
                 // 취소나 화면 전환 시 기존 프로젝트와 추적 선택을 보존합니다.
             } catch {
@@ -173,6 +169,20 @@ extension EditorView {
                 }
             }
         }
+    }
+
+    func confirmSubjectTracking(_ review: SubjectTrackingReview) -> Bool {
+        guard contextualOption == .tracking, selectedTrack == review.target, project == review.base else {
+            subjectTrackingError = AppString.projectChangedDuringAnalysisAnalyzeAgain.localized
+            subjectTrackingReview = nil
+            return false
+        }
+        guard commitEditorChange(review.result) else { return false }
+        subjectTrackingReview = nil
+        contextualOption = nil
+        refreshPreview()
+        showEditorSnackbar(AppString.subjectTrackingApplied.rawValue, icon: "checkmark.circle.fill")
+        return true
     }
 
     func generateSpeech(for item: CanvasOverlay, voiceIdentifier: String) {
@@ -709,8 +719,10 @@ extension EditorView {
                 Button(AppString.cancel.localized) { subjectTrackingTask?.cancel() }
                     .buttonStyle(.bordered).accessibilityIdentifier("editor.subjectTracking.cancel")
             } else {
+                Label(AppString.uxTargetSettings.localized, systemImage: "scope").font(.headline)
                 Text(AppString.trackingSelectionGuide.localized)
                     .font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                Text(AppString.uxTrackingSizeUnchanged.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
                 if let error = subjectTrackingError {
                     Text(verbatim: error).font(.subheadline).foregroundStyle(.orange)
                         .accessibilityIdentifier("editor.subjectTracking.error")
@@ -738,7 +750,7 @@ extension EditorView {
 
     @ViewBuilder
     func trackingChoices(_ action: @escaping (Double) -> Void) -> some View {
-        mainClipAction(.apply, icon: "checkmark.circle", emphasized: true) { action(trackingBoxSize) }
+        mainClipAction(.startAnalysis, icon: "scope", emphasized: true) { action(trackingBoxSize) }
             .disabled(previewObjectDraft != nil || trackingOverlay || wantsPlayback || previewLoading || previewError != nil || scrubStart != nil)
     }
 

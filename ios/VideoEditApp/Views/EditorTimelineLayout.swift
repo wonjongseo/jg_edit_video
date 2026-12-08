@@ -435,8 +435,19 @@ extension EditorView {
 
     var timelineManager: some View {
         NavigationStack {
-            List {
-                Section(AppString.track.localized) {
+            VStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: true) {
+                    HStack(spacing: 6) {
+                        EditorControlTab(title:AppString.all.rawValue,selected:trackManagerFilter == nil){trackManagerFilter = nil}
+                        ForEach(TimelineLaneGroup.allCases,id:\.self){group in
+                            EditorControlTab(title: group.titleKey.rawValue, selected:trackManagerFilter == group){trackManagerFilter = group}
+                        }
+                    }.fixedSize(horizontal:true,vertical:false).padding(8)
+                }
+                List {
+                if trackManagerFilter == nil || trackManagerFilter == .video {
+                Section {
+                    DisclosureGroup(AppString.mainVideo.localized, isExpanded: $trackManagerMainExpanded) {
                     HStack {
                         Label(timelineTrackName("main", fallback: AppString.mainVideo.localized), systemImage: "film.fill")
                         Spacer()
@@ -468,12 +479,23 @@ extension EditorView {
                             }.buttonStyle(.borderless)
                         }
                     }
-                    let lanes = studioLanes
-                    ForEach(Array(lanes.enumerated()), id: \.element.id) { index, lane in
+                    }
+                }
+                }
+                let lanes = studioLanes
+                ForEach(TimelineLaneGroup.allCases, id: \.self) { group in
+                    let members = Array(lanes.enumerated()).filter { timelineGroup($0.element) == group }
+                    if !members.isEmpty && (trackManagerFilter == nil || trackManagerFilter == group) {
+                        Section {
+                            DisclosureGroup(isExpanded:Binding(get:{ !trackManagerCollapsed.contains(group) },set:{ expanded in
+                                if expanded { trackManagerCollapsed.remove(group) } else { trackManagerCollapsed.insert(group) }
+                            })) {
+                    ForEach(members, id: \.element.id) { index, lane in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Label(timelineTrackName(lane.id.storageID, fallback: lane.title), systemImage: lane.icon)
-                                    .lineLimit(1)
+                                    .foregroundStyle(lane.color).lineLimit(2)
+                                Text(verbatim: String(index + 1)).font(.caption2.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
                                 Spacer(minLength: 4)
                                 Button { moveTrackRow(lane.id, to: index - 1) } label: { Image(systemName: "arrow.up") }
                                     .disabled(index == 0).accessibilityLabel(AppString.moveUp.localized)
@@ -490,7 +512,19 @@ extension EditorView {
                             }
                         }
                     }
+                            } label: {
+                                HStack {
+                                    Text(group.titleKey.localized).font(.subheadline.weight(.semibold))
+                                    Spacer(); Text(verbatim: String(members.count)).font(.caption.monospacedDigit())
+                                }
+                            }
+                        }
+                    }
                 }
+                if let filter = trackManagerFilter, filter != .video, !lanes.contains(where:{timelineGroup($0)==filter}) {
+                    Text(AppString.noResults.localized).foregroundStyle(AppTheme.secondaryText)
+                }
+            }
             }
             .navigationTitle(AppString.manageTracks.localized)
             .navigationBarTitleDisplayMode(.inline)

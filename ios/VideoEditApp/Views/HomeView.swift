@@ -111,6 +111,39 @@ struct HomeView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
                         }
+                        if sync.enabled {
+                            HStack(spacing: 8) {
+                                Label(FrameLocalization.text(sync.preferences.mode == .automatic ? AppString.automaticSyncOn.rawValue : AppString.manualSyncOn.rawValue),
+                                      systemImage: "icloud").font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                                Spacer(minLength: 0)
+                                Button { runHomeSync { try await sync.syncNow(library: library, backup: backup) } } label: {
+                                    Image(systemName: "arrow.triangle.2.circlepath").frame(width: 44, height: 44)
+                                }.buttonStyle(.plain).accessibilityLabel(AppString.syncNow.localized).disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
+                                Button { syncRoute = HomeSyncRoute() } label: {
+                                    Image(systemName: "icloud").frame(width: 44, height: 44)
+                                }.buttonStyle(.plain).accessibilityLabel(AppString.deviceSync.localized)
+                            }.padding(.horizontal, 10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                                .accessibilityIdentifier("home.syncStatusRow")
+                        }
+                        syncConflictNotice
+                        if backup.automatic && (autoBackup || sync.enabled) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "icloud.and.arrow.up").foregroundStyle(AppTheme.accent)
+                                Text(FrameLocalization.text(backup.status)).font(.caption)
+                                Spacer()
+                                if backup.totalBytes > 0 { ProgressView(value: backup.progress).frame(maxWidth: 100) }
+                                else if backup.busy { ProgressView() }
+                            }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        if syncOpenTask != nil {
+                            HStack {
+                                Text(AppString.syncInProgress.localized).font(.caption)
+                                if backup.totalBytes > 0 { ProgressView(value: backup.progress) }
+                                else { ProgressView() }
+                                Button(AppString.cancel.localized) { syncOpenTask?.cancel() }
+                            }.padding(10)
+                        }
+                        if importing { ProgressView(AppString.importingMedia.localized).tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
                         Button { startNewProject() } label: {
                             ZStack(alignment: .topLeading) {
                                 RoundedRectangle(cornerRadius: 26).fill(
@@ -164,14 +197,6 @@ struct HomeView: View {
                         HStack {
                             Text(AppString.recentProjects.localized).font(.system(size: 19, weight: .semibold))
                             Spacer()
-                            if sync.enabled {
-                                Button { runHomeSync { try await sync.syncNow(library: library, backup: backup) } } label: {
-                                    Image(systemName: "arrow.triangle.2.circlepath").font(.subheadline)
-                                }.accessibilityLabel(AppString.syncNow.localized).disabled(syncManualBusy || syncOpenTask != nil || backup.editing)
-                                Button { syncRoute = HomeSyncRoute() } label: {
-                                    Image(systemName: "icloud").font(.subheadline)
-                                }.accessibilityLabel(AppString.deviceSync.localized)
-                            }
                             if !libraryEntries.isEmpty {
                                 Button { sortNewestFirst.toggle() } label: {
                                     Label(FrameLocalization.text(sortNewestFirst ? AppString.newestFirst.rawValue : AppString.name.rawValue), systemImage: "arrow.up.arrow.down")
@@ -179,10 +204,6 @@ struct HomeView: View {
                                 }
                             }
                         }.accessibilityIdentifier("home.recentProjects")
-                        if sync.enabled {
-                            Label(FrameLocalization.text(sync.preferences.mode == .automatic ? AppString.automaticSyncOn.rawValue : AppString.manualSyncOn.rawValue),
-                                  systemImage: "icloud").font(.caption).foregroundStyle(AppTheme.secondaryText)
-                        }
                         if !libraryEntries.isEmpty {
                             HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField(AppString.searchProjects.localized, text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                         }
@@ -206,25 +227,6 @@ struct HomeView: View {
                             }
                             homeProjectsWithAdvertisement
                         }
-                        syncConflictNotice
-                        if backup.automatic && (autoBackup || sync.enabled) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "icloud.and.arrow.up").foregroundStyle(AppTheme.accent)
-                                Text(FrameLocalization.text(backup.status)).font(.caption)
-                                Spacer()
-                                if backup.totalBytes > 0 { ProgressView(value: backup.progress).frame(maxWidth: 100) }
-                                else { ProgressView() }
-                            }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        if syncOpenTask != nil {
-                            HStack {
-                                Text(AppString.syncInProgress.localized).font(.caption)
-                                if backup.totalBytes > 0 { ProgressView(value: backup.progress) }
-                                else { ProgressView() }
-                                Button(AppString.cancel.localized) { syncOpenTask?.cancel() }
-                            }.padding(10)
-                        }
-                        if importing { ProgressView(AppString.importingMedia.localized).tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
                     }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
                         .frame(maxWidth: 1100).frame(maxWidth: .infinity)
                 }
@@ -1571,6 +1573,7 @@ struct MediaSelectionView: View {
     @State private var fileError: String?
     @State private var gridFrames: [String: CGRect] = [:]
     @State private var dragSelection: MediaDragSelection?
+    @State private var selectedReorderID: String?
     @State private var dragAssets: [String: PHAsset] = [:]
     @State private var dragFrames: [String: CGRect] = [:]
     @State private var lastDragID: String?
@@ -1766,13 +1769,23 @@ struct MediaSelectionView: View {
                 ForEach(Array(selected.enumerated()), id: \.element.localIdentifier) { index, asset in
                     VStack(spacing: 4) {
                         selectedStripTile(asset, index: index)
+                            .dropDestination(for: String.self) { items, _ in
+                                guard dragSelection == nil, let source = items.first, source == selectedReorderID,
+                                      let from = selected.firstIndex(where:{$0.localIdentifier == source}),
+                                      let to = selected.firstIndex(where:{$0.localIdentifier == asset.localIdentifier}), from != to else { return false }
+                                let moved = selected.remove(at:from); selected.insert(moved,at:min(to,selected.count)); selectedReorderID = nil
+                                return true
+                            }
                         HStack(spacing: 4) {
                             selectedStripMoveButton(asset, offset: -1, icon: "chevron.left",
                                 label: AppString.moveForward.localized, enabled: index > 0)
+                            Image(systemName: "line.3.horizontal").frame(width: 44,height:44).contentShape(Rectangle())
+                                .onDrag { selectedReorderID = asset.localIdentifier; return NSItemProvider(object: asset.localIdentifier as NSString) }
+                                .accessibilityLabel(AppString.uxReorderMedia.localized)
                             selectedStripMoveButton(asset, offset: 1, icon: "chevron.right",
                                 label: AppString.moveBackward.localized, enabled: index + 1 < selected.count)
                         }.font(.caption)
-                    }
+                    }.frame(minWidth: 140)
                 }
             }.padding(.horizontal, 12).padding(.top, 8)
         }

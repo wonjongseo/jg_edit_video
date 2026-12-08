@@ -3302,3 +3302,20 @@
 
 "editor.mosaic.existing_coverage" = "已有跟踪遮挡 · 在马赛克界面编辑";
 "ui.tracking_region_size" = "跟踪区域大小";
+"ui.ux_advanced_settings" = "高级导出设置";
+"ui.ux_search_captions" = "搜索字幕内容";
+"ui.ux_apply_selected_captions" = "应用所选字幕";
+"ui.ux_target_settings" = "目标设置";
+"ui.ux_analysis" = "分析";
+"ui.ux_previous_range" = "上一检查区间";
+"ui.ux_next_range" = "下一检查区间";
+"ui.ux_tracking_size_unchanged" = "仅调整跟踪区域，保持图层大小。";
+"ui.ux_review_results" = "检查分析结果";
+"ui.ux_changed_properties" = "仅显示已修改属性";
+"ui.ux_no_changed_properties" = "没有已修改的属性。";
+"ui.ux_selected_key" = "所选关键帧";
+"ui.ux_reorder_media" = "长按拖动调整媒体顺序";
+"ui.ux_precise_values" = "精确数值";
+"ui.ux_curve_output" = "曲线输出值";
+"ui.ux_search_voices" = "搜索语音名称";
+"ui.ux_preview_recovery" = "请重试预览。如果问题持续，请检查原始媒体是否可用。";

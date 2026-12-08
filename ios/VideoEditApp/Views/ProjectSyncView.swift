@@ -64,10 +64,10 @@ struct ProjectSyncView: View {
         Form {
             accountSection
             if sync.enabled {
+                statusSection
                 preferencesSection
                 targetSection
                 conditionsSection
-                statusSection
                 projectSection
                 cloudSection
                 conflictSection

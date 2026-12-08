@@ -34,6 +34,22 @@ private struct PlaybackToolbarFrames: PreferenceKey {
 }
 
 final class EditorPerformanceTests: XCTestCase {
+    func testQA92ReviewPlaybackBoundsAndMotionViewport() throws {
+        XCTAssertEqual(EditorReviewUXMath.playbackRange(start: 3, end: 5, duration: 10), 3...5)
+        XCTAssertEqual(EditorReviewUXMath.playbackRange(start: -2, end: 99, duration: 10), 0...10)
+        XCTAssertNil(EditorReviewUXMath.playbackRange(start: .nan, end: 3, duration: 10))
+        XCTAssertNil(EditorReviewUXMath.playbackRange(start: 1, end: .infinity, duration: 10))
+        XCTAssertNil(EditorReviewUXMath.playbackRange(start: 0, end: 1, duration: 0))
+        let tail = try XCTUnwrap(EditorReviewUXMath.playbackRange(start: 12, end: 12, duration: 10))
+        XCTAssertEqual(tail.lowerBound, 9.999, accuracy: 0.000001)
+        XCTAssertEqual(tail.upperBound, 10, accuracy: 0.000001)
+        XCTAssertEqual(EditorReviewUXMath.motionWindow(full: 10...26, center: 18, zoom: 1), 10...26)
+        XCTAssertEqual(EditorReviewUXMath.motionWindow(full: 10...26, center: 18, zoom: 4), 16...20)
+        XCTAssertEqual(EditorReviewUXMath.motionWindow(full: 10...26, center: -1, zoom: 16), 10...11)
+        XCTAssertEqual(EditorReviewUXMath.motionWindow(full: 10...26, center: 90, zoom: 16), 25...26)
+        XCTAssertEqual(EditorReviewUXMath.motionWindow(full: 2...2, center: 2, zoom: 4), 2...2)
+    }
+
     @MainActor
     func testQA72PlaybackToolbarRuntimeLayout() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

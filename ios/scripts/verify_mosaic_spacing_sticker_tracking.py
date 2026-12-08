@@ -37,7 +37,7 @@ tracking = between(layers, "func trackOverlay(", "func trackVideoLayer(")
 assert "item.subjectTrackingRange(at: playhead, duration: project.duration)" in tracking
 assert "startSubjectTracking(target: .overlay(item.id)" in tracking and "applySubjectTracking(positions, range: range" in tracking
 assert "ObjectTracker.analyze" in layers
-assert "project.overlays?[index] == item" in tracking and "commitEditorChange(next)" in tracking
+assert "project.overlays?[index] == item" in tracking and "return next" in tracking and "commitEditorChange(review.result)" in layers
 assert "includeOverlays: Bool = false" in composition
 assert "ObjectTracker.normalizedRegion(center: center, boxSize: trackingBoxSize)" in preview
 assert "item.motionValue(at: time).position" in preview
@@ -49,7 +49,7 @@ tests = (ios / "VideoEditAppTests/ProjectModelTests.swift").read_text()
 perf = (ios / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
 workflow = (ios.parent / ".github/workflows/apple-localization.yml").read_text()
 for name, suite in [("testQA79StickerTrackingUsesSharedPipelineAndRestoresKeys", tests), ("testQA79StickerTrackingOrderMigration", perf)]:
-    assert f"func {name}(" in suite and workflow.count(name) == 2
+    assert f"func {name}(" in suite and workflow.count(name) >= 2
 assert workflow.count("fix/mosaic-spacing-sticker-tracking") == 3
 assert workflow.count("fix/integrate-mosaic-spacing-sticker-tracking") == 3
 print("QA-79 mosaic transport gap, direct sticker-only tracking, shared range/commit/removal/preview and SDK test registration: OK; Apple SDK and actual media separate.")

@@ -22,7 +22,7 @@ extension EditorView {
         selectMainTimelineClip(clip)
         activeTool = .filters
         colorDraft = ColorEditDraft(clip: clip)
-        colorCompare = false; colorSearchFocused = false
+        colorCompare = false; colorSearchFocused = false; colorChangedOnly = false; colorActiveControl = nil
         colorDraftLUTFiles = []
         colorSavedPresets = library.loadColorPresets()
         hslBand = 0; curveChannel = "master"
@@ -438,13 +438,7 @@ extension EditorView {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
                         ForEach(ColorFilterCatalog.categories, id: \.self) { category in
-                            Button { browseMemory.color.category = category; browseMemory.color.query = "" } label: {
-                                Text(FrameLocalization.text(category)).font(.system(size: 12, weight: .medium))
-                                    .padding(.horizontal, 10).frame(height: 30)
-                                    .foregroundStyle(browseMemory.color.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
-                                    .background(browseMemory.color.category == category ? AppTheme.accent : AppTheme.elevated, in: Capsule())
-                                    .frame(minHeight: 36).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityAddTraits(browseMemory.color.category == category ? .isSelected : []).id(category)
+                            EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.color.category==category){browseMemory.color.category=category; browseMemory.color.query=""}.id(category)
                         }
                     }.scrollTargetLayout()
                 }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.categories"), anchor: .leading)
@@ -478,6 +472,7 @@ extension EditorView {
                     ForEach(entries) { entry in
                         colorFilterCard(entry).id(entry.id)
                     }
+                    if entries.isEmpty { EditorCatalogEmptyState(clear: { resetColorSearch() }, canClear: !browseMemory.color.query.isEmpty) }
                 }.scrollTargetLayout().padding(.horizontal, 8).padding(.vertical, 5)
             }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.list", category: browseMemory.color.category, search: browseMemory.color.query), validIDs: ["color.none"] + entries.map(\.id))
                 .scrollDismissesKeyboard(.interactively)
@@ -607,10 +602,19 @@ extension EditorView {
     func colorValueSlider(_ title: String, value: Double, range: ClosedRange<Double>, resetValue: Double,
                                   read: @escaping () -> Double, write: @escaping (Double) -> Void,
                                   percent: Bool = false) -> some View {
-        EditorLayerValueSlider(title: title, value: read(), range: range, step: nil,
-            format: percent ? "%.0f%%" : "%.2f", multiplier: percent ? 100 : 1, resetValue: resetValue,
-            onEditingChanged: { if !$0 { scheduleColorPreview(immediate: true) } },
-            onCommit: { next in write(next); scheduleColorPreview(immediate: true) }, change: write)
+        let changed = abs(read() - resetValue) > 0.000001
+        return Group {
+            if !colorChangedOnly || changed || colorActiveControl == title {
+                EditorLayerValueSlider(title: title, value: read(), range: range, step: nil,
+                    format: percent ? "%.0f%%" : "%.2f", multiplier: percent ? 100 : 1, resetValue: resetValue,
+                    onEditingChanged: { editing in
+                        colorActiveControl = editing ? title : nil
+                        if !editing { scheduleColorPreview(immediate: true) }
+                    },
+                    onCommit: { next in write(next); scheduleColorPreview(immediate: true) }, change: write)
+                    .padding(6).background(changed ? AppTheme.accent.opacity(0.10) : Color.clear,in:RoundedRectangle(cornerRadius:8))
+            }
+        }
     }
 
     var colorAdjustmentContent: some View {
@@ -620,12 +624,24 @@ extension EditorView {
                 textSegment(AppString.advanced.rawValue, selected: colorAdvancedTab) { colorAdvancedTab = true }
                 Spacer(minLength: 0)
             }
+            Toggle(AppString.uxChangedProperties.localized, isOn: $colorChangedOnly).tint(AppTheme.accent).font(.subheadline)
             if colorAdvancedTab {
                 colorAdvancedContent
             } else {
+                if colorChangedOnly && !hasChangedBasicColor {
+                    Text(AppString.uxNoChangedProperties.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
                 colorBasicContent
             }
         }
+    }
+
+    private var hasChangedBasicColor: Bool {
+        guard let grade = colorDraft?.grade else { return false }
+        let values: [Double] = [grade.brightness ?? 0,grade.exposure ?? 0,(grade.contrast ?? 1)-1,
+            (grade.highlights ?? 1)-1,grade.shadows ?? 0,(grade.saturation ?? 1)-1,grade.warmth ?? 0,
+            grade.hue ?? 0,grade.sharpness ?? 0,grade.vignetteAmount ?? 0,grade.advancedColor?.vibrance ?? 0]
+        return values.contains { abs($0) > 0.000001 }
     }
 
     var colorBasicContent: some View {
@@ -698,17 +714,34 @@ extension EditorView {
                 Text(AppString.p1Vectorscope.localized).font(.system(size: 12, weight: .semibold))
                 sourceScope(histogram.vectorscope, circular: true).id("vectorscope")
             }
-            colorCurveContent.id("curve")
-            Divider()
-            colorHSLContent.id("hsl")
-            Divider()
+            let grade = colorDraft?.grade
+            let curves = grade?.rgbCurves ?? RGBCurves()
+            let identity = RGBCurves()
+            let hasCurves = curves.red != identity.red || curves.green != identity.green || curves.blue != identity.blue ||
+                (curves.master ?? identity.red) != identity.red
+            let hasHSL = (grade?.hslAdjustments ?? HSLAdjustments()) != HSLAdjustments()
+            let hasWheel = grade?.advancedColor?.hasWheel == true
+            if !colorChangedOnly || hasCurves || colorActiveControl == "curve" {
+                colorCurveContent.id("curve").padding(6).background(hasCurves ? AppTheme.accent.opacity(0.08) : Color.clear)
+                Divider()
+            }
+            if !colorChangedOnly || hasHSL || colorActiveControl != nil {
+                colorHSLContent.id("hsl").padding(6).background(hasHSL ? AppTheme.accent.opacity(0.08) : Color.clear)
+                Divider()
+            }
+            if !colorChangedOnly || hasWheel || colorActiveControl == "wheel" {
             Text(AppString.colorWheel.localized).font(.system(size: 13, weight: .bold))
             HStack(alignment: .top, spacing: 10) {
                 colorWheel(AppString.shadow.rawValue, key: \.shadows)
                 colorWheel(AppString.midtones.rawValue, key: \.midtones)
                 colorWheel(AppString.highlights_1b7d4d.rawValue, key: \.highlights)
             }
+            }
             Divider()
+            if colorChangedOnly && !hasCurves && !hasHSL && !hasWheel &&
+                abs(grade?.advancedColor?.dehaze ?? 0) < 0.000001 && abs(grade?.advancedColor?.grain ?? 0) < 0.000001 {
+                Text(AppString.uxNoChangedProperties.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
             colorAdvancedSlider(AppString.dehazeContrast.rawValue, key: \.dehaze, range: 0...1).id("dehaze")
             colorAdvancedSlider(AppString.filmGrain.rawValue, key: \.grain, range: 0...1).id("grain")
         }.scrollTargetLayout()
@@ -729,12 +762,13 @@ extension EditorView {
     func colorWheel(_ title: String, key: WritableKeyPath<AdvancedColorGrade, ColorWheelValue>) -> some View {
         ColorWheelControl(title: title, value: (colorDraft?.grade.advancedColor ?? AdvancedColorGrade())[keyPath: key],
                           write: { value in
+            colorActiveControl = "wheel"
             updateColorDraft {
                 var settings = $0.advancedColor ?? AdvancedColorGrade()
                 settings[keyPath: key] = value
                 $0.advancedColor = settings.isNeutral ? nil : settings
             }
-        }, finish: { scheduleColorPreview(immediate: true) })
+        }, finish: { colorActiveControl = nil; scheduleColorPreview(immediate: true) })
     }
 
     func sourceScope(_ density: [Int], circular: Bool) -> some View {
@@ -844,6 +878,7 @@ extension EditorView {
             }
             let color: Color = curveChannel == "red" ? .red : curveChannel == "green" ? .green : curveChannel == "blue" ? .blue : AppTheme.primaryText
             ColorCurveControl(values: colorCurveValues(), color: color, write: { index, value in
+                colorActiveControl = "curve"
                 updateColorDraft {
                     var curves = $0.rgbCurves ?? RGBCurves()
                     let normal = [0.0, 0.25, 0.5, 0.75, 1.0]
@@ -859,7 +894,7 @@ extension EditorView {
                     }
                     $0.rgbCurves = curves
                 }
-            }, finish: { scheduleColorPreview(immediate: true) })
+            }, finish: { colorActiveControl = nil; scheduleColorPreview(immediate: true) })
             Text(AppString.dragCurvePointsUpOrDownToAdjustTheCorrespondingBrightnessRange.localized)
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
         }

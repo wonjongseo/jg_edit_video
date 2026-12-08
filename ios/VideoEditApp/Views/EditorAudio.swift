@@ -287,7 +287,7 @@ extension EditorView {
                         TextField(AppString.searchTitleOrMood.localized, text: audioSearchBinding(for: audioBrowsePage)).font(.system(size: 13))
                             .focused($audioSearchFocused).submitLabel(.search)
                         if !audioSearch.isEmpty {
-                            Button { audioSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            Button { audioSearch = "" } label: { Image(systemName: "xmark.circle.fill").frame(width:44,height:44) }
                                 .accessibilityLabel(AppString.clearAudioSearch.localized)
                         }
                     }.padding(10).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
@@ -300,14 +300,7 @@ extension EditorView {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
                                 ForEach(categories, id: \.self) { category in
-                                    Button { audioCategory = category } label: {
-                                        Text(verbatim: AudioCatalog.categoryTitle(category, language: editorLocale.identifier))
-                                            .font(.system(size: 12, weight: .medium))
-                                            .padding(.horizontal, 10).frame(height: 34)
-                                            .foregroundStyle(audioCategory == category ? AppTheme.accent : AppTheme.secondaryText)
-                                            .background(audioCategory == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated, in: Capsule())
-                                    }.buttonStyle(.plain)
-                                        .accessibilityAddTraits(audioCategory == category ? .isSelected : []).id(category)
+                                    EditorCatalogCategory(title:AudioCatalog.categoryTitle(category, language:editorLocale.identifier),selected:audioCategory==category){audioCategory=category}.id(category)
                                 }
                             }.scrollTargetLayout()
                         }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "audio.categories:" + audioBrowsePage), anchor: .leading)
@@ -319,10 +312,9 @@ extension EditorView {
                     }.foregroundStyle(AppTheme.secondaryText)
                 }.id("audio.header")
                 if entries.isEmpty {
-                    VStack(spacing: 7) {
-                    Image(systemName: audioTab == .favorites ? "star" : "magnifyingglass").font(.system(size: 25))
-                    Text(verbatim: audioTab == .favorites && audioSearch.isEmpty ? AppString.noSavedAudioYet.localized : AppString.noResults.localized).font(.system(size: 12))
-                    }.frame(maxWidth: .infinity).padding(22).foregroundStyle(AppTheme.secondaryText)
+                    EditorCatalogEmptyState(title:audioTab == .favorites && audioSearch.isEmpty ? .noSavedAudioYet : .noResults,
+                        icon:audioTab == .favorites && audioSearch.isEmpty ? "star" : "magnifyingglass",
+                        clear:{audioSearch=""},canClear:!audioSearch.isEmpty)
                 }
                 ForEach(entries) { entry in audioCatalogTile(entry).id(entry.id) }
             }.scrollTargetLayout().padding(12)
@@ -608,6 +600,30 @@ extension EditorView {
             }, panel: audioDetailPanel(cue, tool: tool))
     }
 
+    private func audioDetailSummary(_ cue: AudioCue) -> some View {
+        let current = (audioKeyframeDraft?.id == cue.id ? audioKeyframeDraft : nil) ?? cue
+        let range = audioRange(current)
+        return VStack(spacing:4) {
+            if let range {
+                HStack {
+                    Label(AppString.start.localized,systemImage:"arrow.right.to.line")
+                    Text(verbatim:range.start.timeLabel).monospacedDigit()
+                    Spacer(minLength:4)
+                    Text(AppString.duration.localized)
+                    Text(verbatim:range.duration.timeLabel).monospacedDigit()
+                }
+                HStack {
+                    Text(AppString.time.localized)
+                    Text(verbatim:(range.fraction(at:playhead)*range.duration).timeLabel).monospacedDigit()
+                    Spacer(minLength:4)
+                    Text(AppString.volume.localized)
+                    Text(verbatim:current.muted == true ? AppString.muted.localized : AudioWaveformGain(cue:current,range:range,muted:current.muted == true).level(at:range.fraction(at:playhead)).formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                }
+            } else { Label(AppString.loadingWaveform.localized,systemImage:"waveform") }
+        }.font(.caption).foregroundStyle(AppTheme.secondaryText).padding(8)
+            .frame(maxWidth:.infinity).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8)).padding(.horizontal,8)
+    }
+
     func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> some View {
         VStack(spacing: 0) {
             EditorWorkspaceHeader(title: tool.displayKey,
@@ -626,6 +642,7 @@ extension EditorView {
                     .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
             }
             if tool == .keyframe { audioKeyframeHistoryButtons(cue) }
+            audioDetailSummary(cue)
             audioDetailResetRow(cue, tool: tool).disabled(audioBusy || cue.locked == true)
             Divider()
             ScrollView(.vertical, showsIndicators: true) {

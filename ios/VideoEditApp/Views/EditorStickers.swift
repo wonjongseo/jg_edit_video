@@ -280,7 +280,7 @@ extension EditorView {
                     .autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
                     .onSubmit { stickerSearchFocused = false }
                 if !browseMemory.sticker.query.isEmpty {
-                    Button { browseMemory.sticker.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { browseMemory.sticker.query = "" } label: { Image(systemName: "xmark.circle.fill").frame(width:44,height:44) }
                         .accessibilityLabel(AppString.clearSearch_3201d0.localized)
                 }
                 Menu {
@@ -292,20 +292,14 @@ extension EditorView {
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease.circle")
                         .font(.system(size: 19)).foregroundStyle(AppTheme.accent)
-                        .frame(minWidth: 28, minHeight: 28)
+                        .frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel(AppString.chooseStickerCategory.localized)
             }.padding(9).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
-                            Button { browseMemory.sticker.category = category } label: {
-                                Text(FrameLocalization.text(category)).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10)
-                                    .frame(minHeight: 34)
-                                    .foregroundStyle(browseMemory.sticker.category == category ? AppTheme.accent : AppTheme.secondaryText)
-                                    .background(browseMemory.sticker.category == category ? AppTheme.accent.opacity(0.15) : AppTheme.elevated,
-                                                in: Capsule())
-                            }.accessibilityAddTraits(browseMemory.sticker.category == category ? .isSelected : []).id(category)
+                            EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.sticker.category==category){browseMemory.sticker.category=category}.id(category)
                         }
                     }.scrollTargetLayout()
                 }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.categories"), anchor: .leading)
@@ -314,8 +308,8 @@ extension EditorView {
                 }
             }
             if count == 0 {
-                Text(verbatim: browseMemory.sticker.category == AppString.favorites.rawValue && browseMemory.sticker.query.isEmpty ? AppString.tapTheStarToAddFavorites.localized : AppString.noStickersToDisplay.localized)
-                    .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText).padding(18)
+                EditorCatalogEmptyState(title:browseMemory.sticker.category == AppString.favorites.rawValue && browseMemory.sticker.query.isEmpty ? .tapTheStarToAddFavorites : .noStickersToDisplay,
+                    clear:{browseMemory.sticker.query=""},canClear:!browseMemory.sticker.query.isEmpty)
             } else {
                 HStack {
                     Text(AppString.valueItems_9d715b.format( Int64(count))).font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)

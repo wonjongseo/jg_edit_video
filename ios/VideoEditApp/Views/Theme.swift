@@ -1153,3 +1153,37 @@ extension View {
         }
     }
 }
+
+
+// 카탈로그의 빈 목록과 선택된 카테고리를 공통 색상·크기·접근성으로 표시합니다.
+struct EditorCatalogEmptyState: View {
+    var title: AppString = .noResults
+    var icon = "magnifyingglass"
+    var clear: () -> Void
+    var canClear: Bool
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon).font(.title2).accessibilityHidden(true)
+            Text(title.localized).font(.subheadline).multilineTextAlignment(.center)
+            if canClear {
+                Button(AppString.clearSearch_13121d.localized, action: clear).buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+            }
+        }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth:.infinity).padding(16)
+    }
+}
+
+struct EditorCatalogCategory: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(verbatim: title).font(.subheadline.weight(selected ? .semibold : .medium))
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .foregroundStyle(selected ? AppTheme.accentForeground : AppTheme.secondaryText)
+                .background(selected ? AppTheme.accent : AppTheme.elevated,in:Capsule())
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

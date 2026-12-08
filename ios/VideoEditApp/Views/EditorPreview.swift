@@ -90,8 +90,9 @@ extension EditorView {
                 VStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle").font(.title2)
                     Text(FrameLocalization.text(previewError)).font(.footnote).multilineTextAlignment(.center)
+                    Text(AppString.uxPreviewRecovery.localized).font(.caption).multilineTextAlignment(.center)
                     Button(AppString.reloadPreview.localized) { refreshPreview() }
-                        .buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                        .buttonStyle(.borderedProminent).tint(AppTheme.accent).frame(minHeight:44)
                 }.foregroundStyle(.white).padding(16)
                     .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14)).padding()
             } else if trimDragClipID == nil && pipTrimID == nil && !wantsPlayback, let stillError = previewStillError {

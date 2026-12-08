@@ -473,6 +473,8 @@ struct MosaicWorkspace:View {
     @State private var selected:UUID?
     @State private var correcting:UUID?
     @State private var time:Double
+    private enum WorkspaceStep: Int, CaseIterable { case target, analysis, review }
+    @State private var workspaceStep: WorkspaceStep = .target
     @State private var autoMode=false
     @State private var original=true
     @State private var allStyle=true
@@ -669,8 +671,8 @@ struct MosaicWorkspace:View {
                 EditorHeaderActionButton(.cancel,label:AppString.cancel.rawValue){playing=false;cancelAnalysis();cancelCorrectionLoading();onCancel()}
             }
         } trailing:{
-            EditorHeaderActionButton(.confirm,label:(correction == nil ? AppString.apply:AppString.done).rawValue){
-                if correction != nil{closeCorrection()}else{confirmChanges()}
+            EditorHeaderActionButton(.confirm,label:(correction != nil ? AppString.done : workspaceStep == .review ? AppString.apply : AppString.review).rawValue){
+                if correction != nil{closeCorrection()}else if workspaceStep == .target{workspaceStep = .analysis}else{confirmChanges()}
             }.disabled(busy || correctionLoading != nil || correction?.changed==true)
                 .tutorialHighlight(tutorialStep == .mosaic && correction == nil && correctionLoading == nil && !busy && (autoMode || !state.set.tracks.isEmpty), priority: 10)
         }
@@ -679,12 +681,22 @@ struct MosaicWorkspace:View {
     @inline(never) private func workspace(_ layout:MosaicWorkspaceLayout)->AnyView {
         let preview=preview()
         let settings=AnyView(VStack(spacing:0){
+            if correction == nil && correctionLoading == nil {
+                HStack(spacing: 6) {
+                    EditorControlTab(title:AppString.uxTargetSettings.rawValue,icon:"scope",selected:workspaceStep == .target){workspaceStep = .target}.disabled(busy)
+                    EditorControlTab(title:AppString.uxAnalysis.rawValue,icon:"waveform.path",selected:workspaceStep == .analysis){workspaceStep = .analysis}.disabled(busy)
+                    EditorControlTab(title:AppString.review.rawValue,icon:"checkmark.shield",selected:workspaceStep == .review){workspaceStep = .review}.disabled(busy)
+                }.padding(8)
+            }
             ScrollViewReader { proxy in
             ScrollView(.vertical) { controls().padding(10).id("editor.mosaic.controlsTop") }
                 .tutorialTargetViewport().scrollIndicators(.visible)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 .background(AppTheme.surface,in:RoundedRectangle(cornerRadius:12))
                 .accessibilityIdentifier("editor.mosaic.settingsScroll")
+                .onChange(of: workspaceStep) { _, _ in
+                    proxy.scrollTo("editor.mosaic.controlsTop", anchor: .top)
+                }
                 .task(id:correction != nil){
                     guard correction != nil || restoreMosaicTools else{return}
                     try? await Task.sleep(for:.milliseconds(80))
@@ -872,13 +884,6 @@ struct MosaicWorkspace:View {
         }.frame(maxWidth:.infinity,alignment:.leading))}
         if correction != nil{return AnyView(correctionControls())}
         return AnyView(VStack(alignment:.leading,spacing:12){
-            Picker(AppString.p1AutoMosaic.localized,selection:$autoMode){
-                Text(AppString.mosaicManual.localized).tag(false)
-                Text(AppString.mosaicAutoDetect.localized).tag(true)
-            }.pickerStyle(.segmented).disabled(busy)
-                .tutorialHighlight(tutorialStep == .mosaic && !busy && state.set.tracks.isEmpty)
-            Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized)
-                .font(.footnote).foregroundStyle(AppTheme.secondaryText)
             if busy {progressControls}
             else {
                 if !state.dirty.isEmpty{Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)}
@@ -886,25 +891,54 @@ struct MosaicWorkspace:View {
                     Label(AppString.mosaicUncertainPreview.localized,systemImage:"exclamationmark.shield")
                         .font(.caption).foregroundStyle(.orange)
                 }
-                HStack(spacing:8){
-                    MosaicWorkspaceTool(title:.mosaicFrameCorrectionShort,fullTitle:.mosaicFrameCorrection,
-                        icon:"square.and.pencil"){openCorrectionAtPlayhead()}
-                        .disabled(!state.dirty.isEmpty)
-                        .accessibilityIdentifier("editor.mosaic.directFrameCorrection")
-                    Text(AppString.mosaicDirectFrameHint.localized)
-                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                        .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
+                switch workspaceStep {
+                case .target:
+                    Picker(AppString.p1AutoMosaic.localized,selection:$autoMode){
+                        Text(AppString.mosaicManual.localized).tag(false)
+                        Text(AppString.mosaicAutoDetect.localized).tag(true)
+                    }.pickerStyle(.segmented).disabled(busy)
+                        .tutorialHighlight(tutorialStep == .mosaic && !busy && state.set.tracks.isEmpty)
+                    Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized)
+                        .font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                    targetControls()
+                    DisclosureGroup(AppString.p1MosaicSettings.localized) { appearanceControls() }
+                    directCorrectionEntry()
+                    Button { workspaceStep = .analysis } label: {
+                        Label(AppString.uxAnalysis.localized,systemImage:"chevron.right").frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                case .analysis:
+                    Text(AppString.mosaicTargets.format(Int64(state.set.tracks.count))).font(.headline)
+                    Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Button {
+                        switch confirmation {
+                        case .apply: workspaceStep = .review
+                        default: confirmChanges()
+                        }
+                    } label: {
+                        Label((confirmation == .apply ? AppString.review : AppString.startAnalysis).localized,systemImage:"scope").frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                    Button(AppString.review.localized) { workspaceStep = .review }.buttonStyle(.bordered)
+                case .review:
+                    directCorrectionEntry()
+                    reviewControls().id("editor.mosaic.reviewSection")
                 }
-                appearanceControls()
-                Divider()
-                targetControls()
-                Divider()
-                reviewControls().id("editor.mosaic.reviewSection")
             }
             if let error,cachedGaps.isEmpty || error != AppString.mosaicAnalysisNeedsReview.localized {
                 Text(verbatim:error).font(.footnote).foregroundStyle(.orange)
             }
         }.frame(maxWidth:.infinity,alignment:.leading))
+    }
+
+    private func directCorrectionEntry()->some View {
+        HStack(spacing:8){
+            MosaicWorkspaceTool(title:.mosaicFrameCorrectionShort,fullTitle:.mosaicFrameCorrection,
+                icon:"square.and.pencil"){openCorrectionAtPlayhead()}
+                .disabled(!state.dirty.isEmpty)
+                .accessibilityIdentifier("editor.mosaic.directFrameCorrection")
+            Text(AppString.mosaicDirectFrameHint.localized)
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
+        }
     }
     private var progressControls:some View {
         VStack(alignment:.leading,spacing:8){
@@ -1062,6 +1096,17 @@ struct MosaicWorkspace:View {
                 ctx.fill(Path(CGRect(x:x,y:0,width:2,height:size.height)),with:.color(AppTheme.accent))
             }.frame(height:16).background(AppTheme.elevated)
             if gaps.isEmpty{Text(AppString.p1NoGaps.localized).font(.caption)}
+            else {
+                let index = reviewSelection.flatMap { selection in gaps.firstIndex(of: selection.span) }
+                HStack(spacing: 8) {
+                    Button { navigateReview(.init(span:gaps[max(0,(index ?? 1)-1)],target:nil)) } label: {
+                        Label(AppString.uxPreviousRange.localized,systemImage:"chevron.left").frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.bordered).disabled(index == 0)
+                    Button { navigateReview(.init(span:gaps[min(gaps.count-1,(index ?? -1)+1)],target:nil)) } label: {
+                        Label(AppString.uxNextRange.localized,systemImage:"chevron.right").frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.bordered).disabled(index == gaps.count-1)
+                }
+            }
             if !savedRepairRanges.isEmpty {
                 DisclosureGroup(AppString.mosaicFrameSavedRanges.localized){
                     ForEach(Array(savedRepairRanges.enumerated()),id:\.element){
@@ -1562,6 +1607,7 @@ struct MosaicWorkspace:View {
     }
 
     private func showReviewNeeded(){
+        workspaceStep = .review
         error=AppString.mosaicAnalysisNeedsReview.localized
         if !cachedGaps.isEmpty {
             reviewSelection=nil
@@ -1693,13 +1739,15 @@ struct MosaicWorkspace:View {
 
     private func confirmChanges(){
         error=nil
+        if workspaceStep == .review && state.dirty.isEmpty && !cachedGaps.isEmpty { showReviewNeeded(); return }
         // 기존 분석에서 실패한 부분만 다시 시도합니다. 수동→자동 모드 교체는 기존 확인을 유지합니다.
         if state.dirty.isEmpty,!cachedGaps.isEmpty,
            !autoMode || (state.set.automatic && state.set.tracks.allSatisfy{$0.automatic}) {
             retryGaps(cachedGaps);return
         }
         switch confirmation {
-        case .apply:applyChanges()
+        case .apply:
+            if workspaceStep == .review { applyChanges() } else { workspaceStep = .review }
         case .manual:analyze(automatic:false)
         case .automatic:
             if state.set.tracks.contains(where:{!$0.automatic}) || !(state.set.frameRepairs?.isEmpty ?? true) {confirmAuto=true}
@@ -1708,7 +1756,7 @@ struct MosaicWorkspace:View {
         }
     }
 
-    // 확인 버튼과 성공한 분석은 같은 저장/Undo/리비전 검증 경로를 사용합니다.
+    // 분석 및 재분석은 초안에만 반영하고, 검토 단계의 명시적 확정만 저장합니다.
     private func applyChanges(){
         guard !busy,canApply else{return}
         playing=false
@@ -1869,7 +1917,7 @@ struct MosaicWorkspace:View {
                 modify(invalidateReviews:false){$0=next};original=false
                 if selectedIndex==nil{selected=state.set.tracks.first?.id}
                 if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:next.set.hasTargets,dirty:false,gaps:cachedGaps){
-                    task=nil;progress=nil;applyChanges()
+                    task=nil;progress=nil;workspaceStep = .review
                 } else if cachedGaps.isEmpty {error=AppString.p1NoSubject.localized}
                 else{task=nil;progress=nil;showReviewNeeded()}
             }catch is CancellationError{}
@@ -1880,6 +1928,7 @@ struct MosaicWorkspace:View {
     private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;progress=nil;reviewScrollRequest=nil}
     private func analyze(automatic:Bool){
         guard !busy,automatic || canAnalyze else{return}
+        workspaceStep = .analysis
         playing=false;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil;progress=nil
         let token=UUID();generation=token
         let snapshot=state,requestedIDs=analysisTargets
@@ -1945,7 +1994,7 @@ struct MosaicWorkspace:View {
                 if selectedIndex==nil{selected=state.set.tracks.first?.id}
                 if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:next.set.hasTargets,dirty:!next.dirty.isEmpty,gaps:gaps){
                     task=nil;progress=nil
-                    applyChanges()
+                    workspaceStep = .review
                 }else if next.set.tracks.isEmpty && gaps.isEmpty{
                     error=AppString.p1NoSubject.localized
                 }else{

@@ -3302,3 +3302,20 @@
 
 "editor.mosaic.existing_coverage" = "기존 추적 가림 · 모자이크 기본 화면에서 편집";
 "ui.tracking_region_size" = "추적 영역 크기";
+"ui.ux_advanced_settings" = "고급 내보내기 설정";
+"ui.ux_search_captions" = "자막 내용 검색";
+"ui.ux_apply_selected_captions" = "선택한 자막 적용";
+"ui.ux_target_settings" = "대상 설정";
+"ui.ux_analysis" = "분석 단계";
+"ui.ux_previous_range" = "이전 검토 구간";
+"ui.ux_next_range" = "다음 검토 구간";
+"ui.ux_tracking_size_unchanged" = "추적 영역만 조절하며 레이어 크기는 유지합니다.";
+"ui.ux_review_results" = "분석 결과 검토";
+"ui.ux_changed_properties" = "변경된 속성만 보기";
+"ui.ux_no_changed_properties" = "변경된 속성이 없습니다.";
+"ui.ux_selected_key" = "선택한 키프레임";
+"ui.ux_reorder_media" = "길게 눌러 미디어 순서 변경";
+"ui.ux_precise_values" = "정밀 값 입력";
+"ui.ux_curve_output" = "곡선 출력값";
+"ui.ux_search_voices" = "음성 이름 검색";
+"ui.ux_preview_recovery" = "미리보기를 다시 시도하세요. 문제가 계속되면 원본 미디어가 있는지 확인하세요.";

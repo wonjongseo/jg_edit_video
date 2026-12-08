@@ -615,3 +615,6 @@ iPhone/iPad/Mac Catalyst에서 동일 가시 슬라이스/키/시간 색인·파
 
 ## QA-91 — v1.1.157 타임라인 미디어 연속성
 - iPhone/iPad/Mac Catalyst: 공유 SwiftUI 타임라인의 물리 픽셀 경계, 실제 이전 시간대 썸네일 캐시와 가시 셀 우선 prefetch, 파형 원본 시간 타일·다해상도 표시/Accelerate PCM 분석. Apple 실제 호스팅·PCM/캐시 XCTest 등록, 실기기 4K·장시간·다중 트랙 실측 필요. Android 기존 보류.
+
+## QA-92 종합 UI — Apple 우선 (v1.1.158)
+- iPhone/iPad/Mac Catalyst SwiftUI 공용 구현 변경. 소형 창/가로 검토 배치·주요 조작 접근성 및 7개 언어. 검수 상태: 정적 검사 중심, Apple SDK·실기기 별도. Android는 사용자 기존 보류 사항 유지, 동등 기능 구현으로 표시하지 않음.

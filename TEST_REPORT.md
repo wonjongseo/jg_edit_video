@@ -764,3 +764,9 @@
 - 최신 main 119eaab (QA-90 포함) 기반. 이전 실제 시간 셀 유지 및 투명 미준비 셀, 동일 물리 픽셀 경계, 가시 우선 양쪽 제한 prefetch. 개별 AVAssetImageGenerator 및 단일 디코더는 QA-33b 회귀 방지를 위해 유지(공유 generator로 재작성하지 않음). 파형 원본 시간 타일(최대 4개 가시 창), 이전 완료/부분 데이터의 해상도별 보존(최대 6개·768KiB), 실제 경계·무음/미분석 점선, 픽셀 밀도·감쇠 의미 유지. 표시 전용 Accelerate 전체 PCM 진폭 집계 및 비정렬 안전 폴백, 타일 캐시 v2. 자동 편집·멀티캠·출력 불변.
 - Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,209 키·7개 언어, QA-91 소스 계약/독립 수치 4,200건 및 diff check 통과. 실제 Swift/Accelerate 연산·타일 WAV 및 픽셀/메타데이터 독립성 XCTest를 iPhone/iPad 최적화 CI에 등록. Linux에 Apple SDK/Swift/실기기 없음: 실제 빌드·XCTest 및 4K/177분·8/20/50트랙에서 첫 썸네일/파형 빈 부분, p95/FPS/RSS/발열 실측 별도. 기존 알려진 CI 실패는 이 표시 전용 수정 범위 외이며 완전 통과를 주장하지 않음.
 - Google Sheets 04 #1/#4, 10 #6, 29 #2의 F/G/I 12셀 갱신, 3탭 A:I 재조회 비교 불일치 0, 다른 값·미검증/5개 상태 드롭다운 및 WRAP 보존. 실제 네이티브 화면 렌더 미검증. QA_TEST_CASES 동일 동작/수용 기준 반영, Android 기존 보류.
+
+## QA-92 종합 UI (2026-12-08 JST)
+- 로컬 환경: Linux, Swift/Xcode/Apple SDK 없음. 전체 43개 정적 검사와 Python 테스트 10개 통과, 신규 QA-92 소스/범위/확대 참조 870건 통과. 실제 Swift 컴파일 및 XCTest 실행, 영상·오디오 재생, 내보내기/시트 레이아웃, 터치/드래그/VoiceOver, 실제 GPU/RSS는 검증하지 못함.
+- 새로운 XCTest `testQA92ReviewPlaybackBoundsAndMotionViewport` 및 기존 모자이크/스티커 검사, Mac Catalyst 컴파일을 전용 CI 작업에 등록.
+- 7개 로케일 17개 신규 키, 생성 계약 3226개. 기능별 검수 Google Sheets `30 UI 개선 종합` A1:I14 값과 미검증 드롭다운/줄바꿈 조회 일치. Google 렌더 화면은 별도.
+- 기존 자동 적용 정적 계약은 명시적 검토 후 적용 계약으로 변경. 관련 이전 검사에서 실패한 기존 UI 형태 조건을 새로운 동작을 검증하도록 수정. 원본/PTS/Undo/실패 보호 조건 유지.

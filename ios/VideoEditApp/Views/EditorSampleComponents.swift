@@ -262,6 +262,7 @@ struct ColorCurveControl: View {
     @State private var activePoint: Int?
 
     var body: some View {
+        VStack(spacing:8) {
         GeometryReader { geo in
             let w = max(1, geo.size.width - 24), h = max(1, geo.size.height - 24)
             ZStack {
@@ -296,6 +297,16 @@ struct ColorCurveControl: View {
                 .padding(12)
         }.frame(height: 154)
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+            DisclosureGroup(AppString.uxPreciseValues.localized) {
+                ForEach(0..<5,id:\.self) { index in
+                    HStack {
+                        Text(verbatim: String(index*25)+"%").font(.caption.monospacedDigit())
+                        Spacer()
+                        EditorNumericValueButton(label:AppString.uxCurveOutput.rawValue,value:values[index],range:0...1,format:"%.1f%%",multiplier:100,resetValue:Double(index)/4,onChange:{ value in write(index,value); finish() })
+                    }
+                }
+            }.font(.subheadline)
+        }
     }
 }
 
@@ -330,7 +341,14 @@ struct ColorWheelControl: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 110)
             Text(FrameLocalization.text(title)).font(.system(size: 11, weight: .medium))
-
+            VStack(spacing: 4) {
+                EditorNumericValueButton(label:AppString.horizontalX.rawValue,value:value.x,range:-1...1,format:"%.2f",multiplier:1,resetValue:0,onChange:{ x in
+                    let length=max(1,hypot(x,value.y));write(ColorWheelValue(x:x/length,y:value.y/length));finish()
+                })
+                EditorNumericValueButton(label:AppString.verticalY.rawValue,value:value.y,range:-1...1,format:"%.2f",multiplier:1,resetValue:0,onChange:{ y in
+                    let length=max(1,hypot(value.x,y));write(ColorWheelValue(x:value.x/length,y:y/length));finish()
+                })
+            }.font(.caption)
         }.frame(maxWidth: .infinity)
     }
 }

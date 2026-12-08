@@ -1,6 +1,168 @@
 import SwiftUI
 import UIKit
 import AVKit
+import AVFoundation
+
+// 검토 구간 및 키프레임 확대는 원본 시간을 변경하지 않습니다.
+enum EditorReviewUXMath {
+    static func playbackRange(start: Double, end: Double?, duration: Double) -> ClosedRange<Double>? {
+        guard start.isFinite, duration.isFinite, duration > 0, end?.isFinite != false else { return nil }
+        let lower = min(max(0, start), max(0, duration - 0.001))
+        return lower...min(duration, max(lower + 0.001, end ?? duration))
+    }
+    static func motionWindow(full: ClosedRange<Double>, center: Double, zoom: Double) -> ClosedRange<Double> {
+        let scale = zoom.isFinite ? min(16, max(1, zoom)) : 1
+        let span = max(0, (full.upperBound - full.lowerBound) / scale)
+        let cursor = center.isFinite ? center : full.lowerBound
+        let lower = min(max(full.lowerBound, cursor - span / 2), max(full.lowerBound, full.upperBound - span))
+        return lower...max(lower, min(full.upperBound, lower + span))
+    }
+}
+
+// 검토용 합성은 기존 편집기 플레이어와 분리합니다. 구간 재생/탐색은 프로젝트·Undo에 영향이 없습니다.
+@MainActor
+final class EditorReviewPlayback: ObservableObject {
+    let player = AVPlayer()
+    @Published private(set) var time = 0.0
+    @Published private(set) var ready = false
+    @Published private(set) var playing = false
+    @Published private(set) var loading = false
+    @Published private(set) var seeking = false
+    @Published private(set) var failure: String?
+    private var observer: Any?
+    private var endObserver: NSObjectProtocol?
+    private var errorObserver: NSObjectProtocol?
+    private var generation = UUID()
+    private var seekGeneration = UUID()
+    private var segmentEnd: Double?
+    private var duration = 0.0
+
+    func load(project: EditProject, library: ProjectLibrary) async {
+        stop()
+        let token = UUID(); generation = token
+        loading = true; failure = nil; duration = project.duration
+        defer { if generation == token { loading = false } }
+        do {
+            let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480,
+                includeOverlays: true)
+            try Task.checkCancellation()
+            guard generation == token else { return }
+            let item = AVPlayerItem(asset: result.composition)
+            item.videoComposition = result.videoComposition
+            item.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
+            item.preferredForwardBufferDuration = 1
+            player.replaceCurrentItem(with: item)
+            observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.08, preferredTimescale: 600), queue: .main) { [weak self] value in
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == token, !self.seeking else { return }
+                    let seconds = value.seconds
+                    guard seconds.isFinite else { return }
+                    self.time = min(self.duration, max(0, seconds))
+                    if let end = self.segmentEnd, seconds >= end - 0.001 { self.pause() }
+                }
+            }
+            endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
+                object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == token, !self.seeking else { return }
+                    self.pause()
+                }
+            }
+            errorObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime,
+                object: item, queue: .main) { [weak self] notification in
+                let detail = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error) ?? item.error
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == token else { return }
+                    let message = compositionErrorDetails(detail ?? URLError(.cannotDecodeContentData))
+                    self.stop(); self.failure = message
+                }
+            }
+            // 실제 재생 가능 상태까지 대기하고 오류를 안내합니다.
+            for _ in 0..<150 {
+                try Task.checkCancellation()
+                guard generation == token else { return }
+                if item.status == .readyToPlay { ready = true; return }
+                if item.status == .failed { throw item.error ?? CompositionError.missingMedia(project.name) }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            throw URLError(.timedOut)
+        } catch is CancellationError { }
+        catch {
+            guard generation == token else { return }
+            stop(); failure = compositionErrorDetails(error); loading = false
+        }
+    }
+
+    func pause() { seekGeneration = UUID(); seeking = false; player.currentItem?.cancelPendingSeeks(); player.pause(); player.currentItem?.forwardPlaybackEndTime = .invalid; playing = false; segmentEnd = nil }
+    func seek(_ seconds: Double, playUntil end: Double? = nil, autoplay: Bool = false) {
+        guard ready, !loading, let range = EditorReviewUXMath.playbackRange(start: seconds, end: end, duration: duration) else { return }
+        pause()
+        let target = range.lowerBound
+        time = target
+        segmentEnd = end.map { _ in range.upperBound }
+        if let segmentEnd { player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: segmentEnd, preferredTimescale: 600) }
+        player.currentItem?.cancelPendingSeeks()
+        let token = generation
+        let seekToken = UUID(); seekGeneration = seekToken; seeking = true
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == token, self.seekGeneration == seekToken else { return }
+                self.seeking = false
+                if done && autoplay { self.player.play(); self.playing = true }
+            }
+        }
+    }
+    func toggle() {
+        guard ready, !loading, !seeking else { return }
+        if playing { pause() }
+        else if time >= duration - 0.05 { seek(0, autoplay: true) }
+        else { player.play(); playing = true }
+    }
+    func stop() {
+        generation = UUID(); pause()
+        if let observer { player.removeTimeObserver(observer); self.observer = nil }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
+        if let errorObserver { NotificationCenter.default.removeObserver(errorObserver); self.errorObserver = nil }
+        player.replaceCurrentItem(with: nil); ready = false; loading = false; time = 0
+    }
+}
+
+struct EditorReviewPreview: View {
+    let project: EditProject
+    let library: ProjectLibrary
+    @ObservedObject var playback: EditorReviewPlayback
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var retry = 0
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Color.black
+                if playback.ready { EditorPlayerView(player: playback.player).allowsHitTesting(false) }
+                if playback.loading { ProgressView(AppString.loadingVideoFrame.localized).tint(.white).foregroundStyle(.white) }
+                if let failure = playback.failure {
+                    VStack(spacing: 6) {
+                        Text(verbatim: failure).font(.caption).foregroundStyle(.white).lineLimit(3)
+                        Button(AppString.retry.localized) { retry += 1 }.buttonStyle(.borderedProminent)
+                    }.padding(8)
+                }
+            }.frame(height: verticalSizeClass == .compact ? 72 : 150).clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityLabel(AppString.previewBeforeApplying.localized)
+            HStack(spacing: 8) {
+                Button { playback.toggle() } label: {
+                    Image(systemName: playback.playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel(playback.playing ? AppString.pause_4f51c0.localized : AppString.play.localized)
+                Slider(value: Binding(get: { playback.time }, set: { playback.seek($0) }), in: 0...max(0.01, project.duration))
+                    .tint(AppTheme.accent).accessibilityLabel(AppString.time.localized)
+                Text(verbatim: playback.time.timeLabel).font(.caption.monospacedDigit())
+            }.disabled(!playback.ready || playback.loading)
+        }.padding(8).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .task(id: retry) { await playback.load(project: project, library: library) }
+            .onDisappear { playback.stop() }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { playback.pause() } }
+    }
+}
+
 
 // 수치 조절 패널 공통 컨트롤: 동일한 값 표시, 색상, 간격, 터치 영역을 사용합니다.
 struct EditorLayerValueSlider: View {
@@ -884,14 +1046,18 @@ struct SmartClipAnalysisPanel: View {
 }
 
 struct SmartClipReviewPanel: View {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.locale) private var frameDisplayLocale
     let plan: SmartClipEditPlan
+    let project: EditProject
+    let library: ProjectLibrary
+    @StateObject private var playback = EditorReviewPlayback()
     let onApply: (SmartClipEditPlan) -> Void
     let onCancel: () -> Void
     @State private var included: Set<Int>
 
-    init(plan: SmartClipEditPlan, onApply: @escaping (SmartClipEditPlan) -> Void, onCancel: @escaping () -> Void) {
-        self.plan = plan
+    init(plan: SmartClipEditPlan, project: EditProject, library: ProjectLibrary, onApply: @escaping (SmartClipEditPlan) -> Void, onCancel: @escaping () -> Void) {
+        self.plan = plan; self.project = project; self.library = library
         self.onApply = onApply
         self.onCancel = onCancel
         _included = State(initialValue: Set(plan.reviewCandidates.indices))
@@ -902,7 +1068,25 @@ struct SmartClipReviewPanel: View {
         let candidates = plan.reviewCandidates
         let reviewed = plan.reviewed(including: included)
         NavigationStack {
-            List {
+            VStack(spacing: 0) {
+                let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 0))
+                layout {
+                VStack(spacing: 6) {
+                EditorReviewPreview(project: project, library: library, playback: playback).padding(.horizontal, 12)
+                Canvas { context, size in
+                    let duration = max(0.001, project.duration)
+                    for index in candidates.indices where included.contains(index) {
+                        let range = candidates[index]
+                        let x = max(0, min(size.width, CGFloat(range.lowerBound / duration) * size.width))
+                        let width = max(2, min(size.width - x, CGFloat((range.upperBound - range.lowerBound) / duration) * size.width))
+                        context.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(plan.mode.removesTime ? .orange : AppTheme.accent))
+                    }
+                    let x = min(size.width, max(0, CGFloat(playback.time / duration) * size.width))
+                    context.fill(Path(CGRect(x: x, y: 0, width: 2, height: size.height)), with: .color(.white))
+                }.frame(height: 12).background(AppTheme.elevated).clipShape(RoundedRectangle(cornerRadius: 4))
+                    .padding(.horizontal, 16).accessibilityHidden(true)
+                }.frame(maxWidth: verticalSizeClass == .compact ? 320 : .infinity)
+                List {
                 Section(AppString.analysisResults.localized) {
                     if let reviewed {
                         if plan.mode.removesTime {
@@ -924,6 +1108,7 @@ struct SmartClipReviewPanel: View {
                     }.buttonStyle(.borderless)
                     ForEach(candidates.indices, id: \.self) { index in
                         let candidate = candidates[index]
+                        HStack(spacing: 8) {
                         Toggle(isOn: Binding(get: { included.contains(index) }, set: { enabled in
                             if enabled { included.insert(index) } else { included.remove(index) }
                         })) {
@@ -931,15 +1116,31 @@ struct SmartClipReviewPanel: View {
                                 Text(verbatim: candidate.lowerBound.timeLabel + (plan.mode.removesTime ? " – " + candidate.upperBound.timeLabel : ""))
                             }.monospacedDigit()
                         }
+                        Button {
+                            let end = plan.mode.removesTime ? candidate.upperBound : min(project.duration, candidate.lowerBound + 2)
+                            playback.seek(candidate.lowerBound, playUntil: end, autoplay: true)
+                        } label: {
+                            Image(systemName: "play.circle").frame(width: 44, height: 44)
+                                .foregroundStyle(AppTheme.accent)
+                        }.buttonStyle(.borderless).disabled(!playback.ready || playback.loading)
+                            .accessibilityLabel(AppString.previewBeforeApplying.localized)
+                        }.listRowBackground(playback.time >= candidate.lowerBound && playback.time < max(candidate.lowerBound + 0.05, candidate.upperBound) ? AppTheme.accent.opacity(0.13) : Color.clear)
                     }
                 }
             }
+                }
+                Divider()
+                Button {
+                    playback.pause(); if let reviewed { onApply(reviewed) }
+                } label: {
+                    Text(AppString.apply.localized).font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                }.buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(reviewed == nil).padding(12)
+            }.background(AppTheme.background)
             .navigationTitle(Text(plan.mode.titleKey.localized))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized, action: onCancel) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(AppString.apply.localized) { if let reviewed { onApply(reviewed) } }.disabled(reviewed == nil)
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { playback.pause(); onCancel() }
                 }
             }
         }
@@ -967,5 +1168,40 @@ struct EditorAnimationChoiceTile: View {
                 .background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct SubjectTrackingReview: Identifiable {
+    let id = UUID()
+    let target: TrackKind
+    let base: EditProject
+    let result: EditProject
+    let range: ClosedRange<Double>
+}
+
+struct SubjectTrackingReviewPanel: View {
+    let review: SubjectTrackingReview
+    let library: ProjectLibrary
+    let onApply: () -> Bool
+    let onCancel: () -> Void
+    @StateObject private var playback = EditorReviewPlayback()
+    @State private var saveFailed = false
+    var body: some View {
+        VStack(spacing: 12) {
+            EditorWorkspaceHeader(title: AppString.uxReviewResults.rawValue) {
+                EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { playback.pause(); onCancel() }
+            } trailing: { EmptyView() }
+            EditorReviewPreview(project: review.result, library: library, playback: playback)
+            Text(verbatim: review.range.lowerBound.timeLabel + " – " + review.range.upperBound.timeLabel).font(.caption.monospacedDigit())
+            Button { playback.seek(review.range.lowerBound, playUntil: review.range.upperBound, autoplay: true) } label: {
+                Label(AppString.previewBeforeApplying.localized, systemImage: "play.circle").frame(minHeight: 44)
+            }.buttonStyle(.bordered).disabled(!playback.ready || playback.loading)
+            if saveFailed { Text(AppString.saveFailedRetry.localized).font(.caption).foregroundStyle(.orange) }
+            Spacer(minLength: 0)
+            Button {
+                playback.pause(); saveFailed = !onApply()
+            } label: { Text(AppString.apply.localized).font(.headline).frame(maxWidth: .infinity, minHeight:48) }
+                .buttonStyle(.borderedProminent).tint(AppTheme.accent)
+        }.padding(12).background(AppTheme.background)
     }
 }

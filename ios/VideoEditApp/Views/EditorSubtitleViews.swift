@@ -60,6 +60,7 @@ struct SpeechGenerationView: View {
     @State private var language = ""
     @State private var voiceID = ""
     @State private var loaded = false
+    @State private var voiceQuery = ""
     @StateObject private var audition = SpeechVoiceAudition()
 
     private var languages: [String] {
@@ -91,12 +92,23 @@ struct SpeechGenerationView: View {
                             Text(verbatim: languageName(value)).tag(value)
                         }
                     }.disabled(languages.isEmpty)
+                    HStack {
+                        Image(systemName:"magnifyingglass").foregroundStyle(AppTheme.secondaryText)
+                        TextField(AppString.uxSearchVoices.localized,text:$voiceQuery)
+                        if !voiceQuery.isEmpty {
+                            Button { voiceQuery="" } label:{ Image(systemName:"xmark.circle.fill").frame(width:44,height:44) }
+                                .buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
+                        }
+                    }
                     Picker(AppString.voice.localized, selection: $voiceID) {
                         if matchingVoices.isEmpty { Text(AppString.select.localized).tag("") }
-                        ForEach(matchingVoices, id: \.identifier) { voice in
+                        ForEach(matchingVoices.filter { voiceQuery.isEmpty || $0.identifier == voiceID || $0.name.localizedCaseInsensitiveContains(voiceQuery) }, id: \.identifier) { voice in
                             Text(verbatim: voice.name).tag(voice.identifier)
                         }
                     }.disabled(matchingVoices.isEmpty)
+                    if !voiceQuery.isEmpty && !matchingVoices.contains(where:{$0.name.localizedCaseInsensitiveContains(voiceQuery)}) {
+                        Text(AppString.noResults.localized).font(.caption).foregroundStyle(.secondary)
+                    }
                     if !loaded { Text(AppString.checkingSupportedLanguages.localized).foregroundStyle(.secondary) }
                     else if voices.isEmpty { Text(AppString.noSupportedVoicesAreAvailable.localized).foregroundStyle(.secondary) }
                 }
@@ -131,6 +143,7 @@ struct SpeechGenerationView: View {
             }
         }
         .onChange(of: voiceID) { _, _ in audition.stop() }
+        .onChange(of: language) { _, _ in voiceQuery=""; audition.stop() }
         .onDisappear { audition.stop() }
         .task {
             voices = AVSpeechSynthesisVoice.speechVoices()
@@ -1155,9 +1168,18 @@ final class CaptionRetryFeedback: ObservableObject {
 }
 
 struct CaptionReviewPanel: View {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.locale) private var frameDisplayLocale
     @Environment(\.scenePhase) private var scenePhase
     let review: CaptionGenerationReview
+    let project: EditProject
+    let library: ProjectLibrary
+    @StateObject private var playback = EditorReviewPlayback()
+    @State private var query = ""
+    private var matchingIDs: Set<Int> {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Set(rows.filter { term.isEmpty || $0.text.localizedCaseInsensitiveContains(term) }.map(\.id))
+    }
     let onRetry: @MainActor ([Range<Double>], CaptionRetryFeedback) async throws -> CaptionRecognitionResult
     let onApply: ([CaptionReviewRow]) -> Void
     let onCancel: () -> Void
@@ -1169,10 +1191,10 @@ struct CaptionReviewPanel: View {
     @State private var confirmPartialApply = false
     private var retrying: Bool { retryTask != nil }
 
-    init(review: CaptionGenerationReview,
+    init(review: CaptionGenerationReview, project: EditProject, library: ProjectLibrary,
          onRetry: @escaping @MainActor ([Range<Double>], CaptionRetryFeedback) async throws -> CaptionRecognitionResult,
          onApply: @escaping ([CaptionReviewRow]) -> Void, onCancel: @escaping () -> Void) {
-        self.review = review
+        self.review = review; self.project = project; self.library = library
         self.onRetry = onRetry
         self.onApply = onApply
         self.onCancel = onCancel
@@ -1228,7 +1250,21 @@ struct CaptionReviewPanel: View {
         let _ = frameDisplayLocale
         let count = rows.filter { $0.included && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
         return NavigationStack {
-            List {
+            VStack(spacing: 0) {
+                let layout = verticalSizeClass == .compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 0))
+                layout {
+                EditorReviewPreview(project: project, library: library, playback: playback).padding(.horizontal, 12)
+                    .frame(maxWidth: verticalSizeClass == .compact ? 300 : .infinity)
+                VStack(spacing: 0) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
+                    TextField(AppString.uxSearchCaptions.localized, text: $query)
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
+                            .buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
+                    }
+                }.padding(.horizontal, 12).frame(minHeight: 44).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9)).padding(8)
+                List {
                 failureSection
                 if rows.isEmpty && failures.isEmpty {
                     Text(AppString.noSpeechRecognizedInTheVideoCheckThatOriginalSpeechIsAudible_59810c.localized)
@@ -1244,29 +1280,44 @@ struct CaptionReviewPanel: View {
                         Button(AppString.deselectAll.localized) { for index in rows.indices { rows[index].included = false } }
                     }.buttonStyle(.borderless).disabled(retrying)
                 }
+                let matches = matchingIDs
+                if matches.isEmpty && !query.isEmpty { Text(AppString.noResults.localized).foregroundStyle(.secondary) }
                 ForEach($rows) { $row in
+                    if matches.contains(row.id) {
                     VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
                         Toggle(isOn: $row.included) {
                             Text(verbatim: row.original.start.timeLabel + " – " + row.original.end.timeLabel)
                                 .font(.caption).monospacedDigit()
+                        }
+                        Button { playback.seek(row.original.start, playUntil: row.original.end, autoplay: true) } label: {
+                            Image(systemName: "play.circle").frame(width: 44, height: 44).foregroundStyle(AppTheme.accent)
+                        }.buttonStyle(.borderless).disabled(!playback.ready || playback.loading)
+                            .accessibilityLabel(AppString.previewBeforeApplying.localized)
                         }
                         TextField(AppString.captionText.localized, text: $row.text, axis: .vertical)
                             .lineLimit(1...5)
                             .disabled(!row.included)
                     }.padding(.vertical, 4).disabled(retrying)
+                        .listRowBackground(playback.time >= row.original.start && playback.time < row.original.end ? AppTheme.accent.opacity(0.13) : Color.clear)
+                    }
                 }
-            }
+            }.scrollDismissesKeyboard(.interactively)
+                }
+                }
+                Divider()
+                Button {
+                    playback.pause()
+                    if failures.isEmpty { onApply(rows) } else { confirmPartialApply = true }
+                } label: {
+                    Text(AppString.uxApplySelectedCaptions.localized).font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                }.buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(count == 0 || retrying).padding(12)
+            }.background(AppTheme.background)
             .navigationTitle(AppString.reviewAutomaticCaptions.localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppString.cancel.localized) { retryTask?.cancel(); onCancel() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(AppString.apply.localized) {
-                        if failures.isEmpty { onApply(rows) }
-                        else { confirmPartialApply = true }
-                    }.disabled(count == 0 || retrying)
+                    EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { playback.pause(); retryTask?.cancel(); onCancel() }
                 }
             }
             .confirmationDialog(AppString.captionApplyPartial.localized, isPresented: $confirmPartialApply, titleVisibility: .visible) {

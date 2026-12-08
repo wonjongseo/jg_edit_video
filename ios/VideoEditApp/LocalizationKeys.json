@@ -12834,5 +12834,73 @@
   "ui.tracking_region_size": {
     "key": "ui.tracking_region_size",
     "member": "trackingRegionSize"
+  },
+  "고급 내보내기 설정": {
+    "key": "ui.ux_advanced_settings",
+    "member": "uxAdvancedSettings"
+  },
+  "자막 내용 검색": {
+    "key": "ui.ux_search_captions",
+    "member": "uxSearchCaptions"
+  },
+  "선택한 자막 적용": {
+    "key": "ui.ux_apply_selected_captions",
+    "member": "uxApplySelectedCaptions"
+  },
+  "대상 설정": {
+    "key": "ui.ux_target_settings",
+    "member": "uxTargetSettings"
+  },
+  "분석 단계": {
+    "key": "ui.ux_analysis",
+    "member": "uxAnalysis"
+  },
+  "이전 검토 구간": {
+    "key": "ui.ux_previous_range",
+    "member": "uxPreviousRange"
+  },
+  "다음 검토 구간": {
+    "key": "ui.ux_next_range",
+    "member": "uxNextRange"
+  },
+  "추적 영역만 조절하며 레이어 크기는 유지합니다.": {
+    "key": "ui.ux_tracking_size_unchanged",
+    "member": "uxTrackingSizeUnchanged"
+  },
+  "분석 결과 검토": {
+    "key": "ui.ux_review_results",
+    "member": "uxReviewResults"
+  },
+  "변경된 속성만 보기": {
+    "key": "ui.ux_changed_properties",
+    "member": "uxChangedProperties"
+  },
+  "변경된 속성이 없습니다.": {
+    "key": "ui.ux_no_changed_properties",
+    "member": "uxNoChangedProperties"
+  },
+  "선택한 키프레임": {
+    "key": "ui.ux_selected_key",
+    "member": "uxSelectedKey"
+  },
+  "길게 눌러 미디어 순서 변경": {
+    "key": "ui.ux_reorder_media",
+    "member": "uxReorderMedia"
+  },
+  "정밀 값 입력": {
+    "key": "ui.ux_precise_values",
+    "member": "uxPreciseValues"
+  },
+  "곡선 출력값": {
+    "key": "ui.ux_curve_output",
+    "member": "uxCurveOutput"
+  },
+  "음성 이름 검색": {
+    "key": "ui.ux_search_voices",
+    "member": "uxSearchVoices"
+  },
+  "미리보기를 다시 시도하세요. 문제가 계속되면 원본 미디어가 있는지 확인하세요.": {
+    "key": "ui.ux_preview_recovery",
+    "member": "uxPreviewRecovery"
   }
 }

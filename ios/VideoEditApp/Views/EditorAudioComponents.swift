@@ -954,8 +954,8 @@ struct EditorControlTab: View {
                 if let icon { Image(systemName: icon) }
                 Text(FrameLocalization.text(title))
             }.font(.system(size: EditorPlatformUI.label(12), weight: selected ? .bold : .medium))
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: EditorPlatformUI.control(38, 44))
+                .lineLimit(2).minimumScaleFactor(0.9)
+                .frame(maxWidth: .infinity, minHeight: EditorPlatformUI.control(44, 48))
                 .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
                 .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated,
                             in: RoundedRectangle(cornerRadius: 9))

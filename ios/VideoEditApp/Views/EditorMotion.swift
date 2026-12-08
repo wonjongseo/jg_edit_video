@@ -582,6 +582,7 @@ extension EditorView {
         }
         audioTimelineTool = nil; audioSpeedDraft = nil; audioFadeDraft = nil
         motionSelectedTime = nil; motionCopiedValue = nil; motionAnchorVisible = false; motionEditingBezier = false; motionTab = .properties
+        motionChangedOnly = false; motionLaneZoom = 1
         compoundStaticChannel = nil
         motionChannel = nil; motionKeySelection.removeAll(); motionMultiSelect = false; motionAutoKeyEnabled = true; motionPathVisible = false; motionManageMessage = nil
         motionGraphExpanded = false; motionGraphSpeed = false
@@ -1784,6 +1785,14 @@ extension EditorView {
     @inline(never)
     private func motionPropertySelectionHeader() -> AnyView {
         AnyView(VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Toggle(AppString.uxChangedProperties.localized, isOn: $motionChangedOnly).font(.caption).tint(AppTheme.accent)
+                Button { motionLaneZoom = max(1,motionLaneZoom/2) } label: { Image(systemName:"minus.magnifyingglass").frame(width:44,height:44) }
+                    .disabled(motionLaneZoom <= 1).accessibilityLabel(AppString.zoomOut_69d1c5.localized)
+                Text(verbatim: motionLaneZoom.formatted(.number.precision(.fractionLength(0))) + "×").font(.caption.monospacedDigit())
+                Button { motionLaneZoom = min(16,motionLaneZoom*2) } label: { Image(systemName:"plus.magnifyingglass").frame(width:44,height:44) }
+                    .disabled(motionLaneZoom >= 16).accessibilityLabel(AppString.zoomIn_11c2e8.localized)
+            }.buttonStyle(.plain)
             HStack {
                 Text(AppString.keyframesByProperty.localized).font(.system(size: 13, weight: .bold))
                 Spacer()
@@ -1806,8 +1815,24 @@ extension EditorView {
     private func motionPropertyLanes() -> AnyView {
         AnyView(VStack(alignment: .leading, spacing: 8) {
             if let draft = motionDraft {
-                ForEach(motionAllowedChannels, id: \.self) { channel in
+                let window = EditorReviewUXMath.motionWindow(full: draft.storageRange, center: draft.storageTime(playhead), zoom: motionLaneZoom)
+                Text(verbatim: draft.globalTime(window.lowerBound).timeLabel + " – " + draft.globalTime(window.upperBound).timeLabel)
+                    .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
+                let channels = motionAllowedChannels.filter { !motionChangedOnly || !draft.tracks.times(for: $0, in: draft.storageRange).isEmpty }
+                if channels.isEmpty { Text(AppString.uxNoChangedProperties.localized).font(.caption).foregroundStyle(AppTheme.secondaryText) }
+                ForEach(channels, id: \.self) { channel in
                     motionPropertyLane(channel, draft: draft)
+                }
+                if motionKeySelection.count == 1, let key = motionKeySelection.first {
+                    let global = draft.globalTime(key.time)
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(AppString.uxSelectedKey.localized).font(.subheadline.weight(.semibold))
+                        HStack {
+                            Text(FrameLocalization.text(key.channel.title)).font(.caption)
+                            Spacer(); Text(verbatim:global.timeLabel).font(.caption.monospacedDigit())
+                            Text(verbatim:draft.value(at:global).scalar(key.channel).formatted(.number.precision(.fractionLength(3)))).font(.caption.monospacedDigit())
+                        }
+                    }.padding(10).frame(maxWidth:.infinity,alignment:.leading).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
                 }
             }
             Text(AppString.tapDiamondsToSelectAndDragHorizontallyToAdjustTimeWithMultip_5ac291.localized)
@@ -1817,7 +1842,9 @@ extension EditorView {
 
     @inline(never)
     func motionPropertyLane(_ channel: VisualMotionChannel, draft: VisualMotionDraft) -> AnyView {
-        let keys = draft.tracks.times(for: channel, in: draft.storageRange)
+        let full = draft.storageRange
+        let visible = EditorReviewUXMath.motionWindow(full: full, center: draft.storageTime(playhead), zoom: motionLaneZoom)
+        let keys = draft.tracks.times(for: channel, in: visible)
         return AnyView(HStack(spacing: 5) {
             motionChannelKeyButton(channel)
             Button {
@@ -1825,15 +1852,15 @@ extension EditorView {
             } label: {
                 Text(FrameLocalization.text(channel.title)).font(.system(size: 10, weight: .medium))
                     .foregroundStyle(motionChannel == channel ? AppTheme.accent : AppTheme.primaryText)
-                    .lineLimit(1).frame(width: 58, alignment: .leading)
+                    .lineLimit(2).frame(width: EditorPlatformUI.control(72,100), alignment: .leading)
             }.buttonStyle(.plain)
             GeometryReader { geo in
-                let span = max(0.000001, draft.storageRange.upperBound-draft.storageRange.lowerBound)
+                let span = max(0.000001, visible.upperBound-visible.lowerBound)
                 let width = max(1, geo.size.width-16)
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 5).fill(AppTheme.elevated)
                     Rectangle().fill(AppTheme.line).frame(height: 1)
-                    let fraction = min(1,max(0,(draft.storageTime(playhead)-draft.storageRange.lowerBound)/span))
+                    let fraction = min(1,max(0,(draft.storageTime(playhead)-visible.lowerBound)/span))
                     Rectangle().fill(AppTheme.accent.opacity(0.65)).frame(width: 1)
                         .position(x: 8+width*fraction,y: geo.size.height/2).allowsHitTesting(false)
                     ForEach(keys,id: \.self) { time in
@@ -1842,8 +1869,8 @@ extension EditorView {
                         Image(systemName: selected ? "diamond.fill" : "diamond")
                             .font(.system(size: 12,weight: .bold))
                             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                            .frame(width: 28,height: 40).contentShape(Rectangle())
-                            .position(x: 8+width*(time-draft.storageRange.lowerBound)/span,y: geo.size.height/2)
+                            .frame(width: 32,height: 44).contentShape(Rectangle())
+                            .position(x: 8+width*(time-visible.lowerBound)/span,y: geo.size.height/2)
                             .onTapGesture {
                                 motionChannel = channel
                                 if motionMultiSelect {
@@ -1858,6 +1885,8 @@ extension EditorView {
                                 moveSelectedMotionKeys(by: Double(event.translation.width/width)*span/draft.rate)
                             })
                             .accessibilityLabel(FrameLocalization.text(channel.title) + AppString.valueS_c077a6.format(draft.globalTime(time)))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityAction { motionChannel = channel; motionKeySelection = [key]; motionSelectKey(time) }
                     }
                 }.clipped()
             }.frame(height: 44)

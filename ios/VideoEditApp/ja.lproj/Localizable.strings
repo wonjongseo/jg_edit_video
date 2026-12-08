@@ -3302,3 +3302,20 @@
 
 "editor.mosaic.existing_coverage" = "既存の追跡マスク · モザイク画面で編集";
 "ui.tracking_region_size" = "追跡範囲のサイズ";
+"ui.ux_advanced_settings" = "詳細な書き出し設定";
+"ui.ux_search_captions" = "字幕の内容を検索";
+"ui.ux_apply_selected_captions" = "選択した字幕を適用";
+"ui.ux_target_settings" = "対象設定";
+"ui.ux_analysis" = "分析";
+"ui.ux_previous_range" = "前の確認区間";
+"ui.ux_next_range" = "次の確認区間";
+"ui.ux_tracking_size_unchanged" = "レイヤーのサイズを変えずに追跡範囲のみ調整します。";
+"ui.ux_review_results" = "分析結果を確認";
+"ui.ux_changed_properties" = "変更した項目のみ表示";
+"ui.ux_no_changed_properties" = "変更した項目はありません。";
+"ui.ux_selected_key" = "選択したキーフレーム";
+"ui.ux_reorder_media" = "長押しして素材の順序を変更";
+"ui.ux_precise_values" = "数値を正確に入力";
+"ui.ux_curve_output" = "カーブの出力値";
+"ui.ux_search_voices" = "音声名を検索";
+"ui.ux_preview_recovery" = "プレビューを再試行してください。問題が続く場合は元の素材があるか確認してください。";

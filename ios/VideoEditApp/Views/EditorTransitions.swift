@@ -251,10 +251,10 @@ extension EditorView {
                         .font(.system(size:12)).focused($transitionSearchFocused).submitLabel(.search)
                         .onSubmit { transitionSearchFocused = false }
                     if !browseMemory.transition.query.isEmpty {
-                        Button { browseMemory.transition.query = "" } label: { Image(systemName:"xmark.circle.fill") }
+                        Button { browseMemory.transition.query = "" } label: { Image(systemName:"xmark.circle.fill").frame(width:44,height:44) }
                             .buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
                     }
-                }.padding(.horizontal,8).frame(height:34)
+                }.padding(.horizontal,8).frame(minHeight:44)
                     .foregroundStyle(AppTheme.secondaryText).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:8))
                 Button(AppString.close.localized) { resetTransitionSearch() }
                     .font(.system(size:12,weight:.semibold)).foregroundStyle(AppTheme.accent).buttonStyle(.plain)
@@ -262,12 +262,7 @@ extension EditorView {
                 ScrollView(.horizontal,showsIndicators: false) {
                     HStack(spacing: 5) {
                         ForEach(TransitionCatalog.categories,id: \.self) { category in
-                            Button { browseMemory.transition.category = category } label: {
-                                Text(FrameLocalization.text(category)).font(.system(size:12,weight:.medium)).padding(.horizontal,10).frame(height:30)
-                                    .foregroundStyle(browseMemory.transition.category == category ? AppTheme.accentForeground : AppTheme.secondaryText)
-                                    .background(browseMemory.transition.category == category ? AppTheme.accent : AppTheme.elevated,in: Capsule())
-                                    .frame(minHeight:36)
-                            }.buttonStyle(.plain).id(category)
+                            EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.transition.category==category){browseMemory.transition.category=category}.id(category)
                         }
                     }.scrollTargetLayout()
                 }.modifier(EditorLocalBrowsePosition(memory: browseMemory,
@@ -277,13 +272,13 @@ extension EditorView {
                     browseMemory.transition.searchVisible = true; transitionSearchFocused = true
                 } label: {
                     Image(systemName:"magnifyingglass").font(.system(size:15,weight:.semibold))
-                        .frame(width:36,height:34).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:8))
+                        .frame(width:44,height:44).background(AppTheme.elevated,in: RoundedRectangle(cornerRadius:8))
                 }.buttonStyle(.plain).accessibilityLabel(AppString.searchTransitions.localized)
             }
             Button { transitionSampleAutoplay.toggle() } label: {
                 Image(systemName: transitionSampleAutoplay ? "play.rectangle.fill" : "pause.rectangle")
                     .font(.system(size:15)).foregroundStyle(transitionSampleAutoplay ? AppTheme.accent : AppTheme.secondaryText)
-                    .frame(width:32,height:34)
+                    .frame(width:44,height:44)
             }.buttonStyle(.plain).accessibilityLabel(AppString.autoPlaySelectedTransitionSample.localized)
         }.padding(.horizontal,8)
     }
@@ -310,8 +305,7 @@ extension EditorView {
                         }
                         ForEach(entries) { entry in transitionRow(entry,viewportHeight: geo.size.height).id(entry.id) }
                         if entries.isEmpty {
-                            Text(AppString.noTransitionsFoundTryAnotherCategoryOrSearchTerm.localized)
-                                .font(.system(size:12)).foregroundStyle(AppTheme.secondaryText).padding(20)
+                            EditorCatalogEmptyState(title:.noTransitionsFoundTryAnotherCategoryOrSearchTerm,clear:{resetTransitionSearch()},canClear:!browseMemory.transition.query.isEmpty)
                         }
                     }.scrollTargetLayout().padding(.horizontal,8).padding(.vertical,5)
                 }.modifier(EditorLocalBrowsePosition(memory: browseMemory, key: key, validIDs: ids, anchor: .top))

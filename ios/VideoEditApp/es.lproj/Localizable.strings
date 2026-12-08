@@ -3302,3 +3302,20 @@
 
 "editor.mosaic.existing_coverage" = "Máscara de seguimiento existente · editar en la vista de mosaico";
 "ui.tracking_region_size" = "Tamaño de la zona de seguimiento";
+"ui.ux_advanced_settings" = "Ajustes avanzados de exportación";
+"ui.ux_search_captions" = "Buscar texto de subtítulos";
+"ui.ux_apply_selected_captions" = "Aplicar subtítulos seleccionados";
+"ui.ux_target_settings" = "Ajustes del objetivo";
+"ui.ux_analysis" = "Análisis";
+"ui.ux_previous_range" = "Intervalo anterior";
+"ui.ux_next_range" = "Intervalo siguiente";
+"ui.ux_tracking_size_unchanged" = "Ajusta el área de seguimiento sin cambiar el tamaño de la capa.";
+"ui.ux_review_results" = "Revisar resultados del análisis";
+"ui.ux_changed_properties" = "Mostrar solo propiedades modificadas";
+"ui.ux_no_changed_properties" = "No hay propiedades modificadas.";
+"ui.ux_selected_key" = "Fotograma clave seleccionado";
+"ui.ux_reorder_media" = "Arrastra para reordenar los medios";
+"ui.ux_precise_values" = "Valores precisos";
+"ui.ux_curve_output" = "Salida de curva";
+"ui.ux_search_voices" = "Buscar voces";
+"ui.ux_preview_recovery" = "Vuelve a intentar la vista previa. Si el problema continúa, comprueba que los medios originales estén disponibles.";

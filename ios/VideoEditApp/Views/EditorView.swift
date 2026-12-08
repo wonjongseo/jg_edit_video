@@ -100,6 +100,8 @@ struct EditorView: View {
     @State var timelineScrubDirectionRejected = false
     @State var timelineFocused = false
     @State var showTimelineManager = false
+    @State var trackManagerFilter: TimelineLaneGroup?
+    @State var trackManagerCollapsed: Set<TimelineLaneGroup> = []
     @State var timelineRenameID: String?
     @State var timelineRenameDraft = ""
     @State var timelineViewportFrame: CGRect = .zero
@@ -133,6 +135,7 @@ struct EditorView: View {
     @State var subjectTrackingTask: Task<Void, Never>?
     @State var subjectTrackingProgress = 0.0
     @State var subjectTrackingError: String?
+    @State var subjectTrackingReview: SubjectTrackingReview?
     @State var processingPitch = false
     @State var generatingSpeech = false
     @State var speechGenerationItem: CanvasOverlay?
@@ -187,6 +190,8 @@ struct EditorView: View {
     @State var compoundStaticChannel: VisualMotionChannel?
     @State var motionChannel: VisualMotionChannel?
     @State var motionMultiSelect = false
+    @State var motionChangedOnly = false
+    @State var motionLaneZoom = 1.0
     @State var motionAutoKeyEnabled = true
     @State var motionKeySelection: Set<MotionKeyReference> = []
     @State var motionClipboard: MotionKeyClipboard?
@@ -355,6 +360,9 @@ struct EditorView: View {
     @State var colorSourceError = false
     @AppStorage("colorRecentIDs") var colorRecentIDs = ""
     @State var colorAdvancedTab = false
+    @State var colorChangedOnly = false
+    @State var colorActiveControl: String?
+    @State var trackManagerMainExpanded = true
     @State var colorScopeSheet = false
     @State var colorRenamingPreset: SavedColorPreset?
     @State var colorRenamePrompt = false
@@ -1075,8 +1083,11 @@ struct EditorView: View {
                 smartEditRequest = nil
             }
         }
+        .sheet(item: $subjectTrackingReview) { review in
+            SubjectTrackingReviewPanel(review: review, library: library, onApply: { confirmSubjectTracking(review) }, onCancel: { subjectTrackingReview = nil })
+        }
         .sheet(item: $smartEditPlan, onDismiss: { smartEditBase = nil }) { plan in
-            SmartClipReviewPanel(plan: plan) { reviewed in
+            SmartClipReviewPanel(plan: plan, project: project, library: library) { reviewed in
                 confirmSmartClipEdit(reviewed)
             } onCancel: {
                 smartEditPlan = nil; smartEditBase = nil
@@ -1298,7 +1309,7 @@ struct EditorView: View {
                 showSubtitleTranslation = true
             }
         }) { review in
-            CaptionReviewPanel(review: review, onRetry: { ranges, feedback in
+            CaptionReviewPanel(review: review, project: project, library: library, onRetry: { ranges, feedback in
                 try await retryCaptionReview(review, ranges: ranges, feedback: feedback)
             }) { selected in
                 applyCaptionReview(review, rows: selected)
@@ -1803,7 +1814,7 @@ extension EditorView {
             showSubtitleImporter || showSubtitleExporter || showSubtitleTranslation || showSubtitleGroups ||
             showTimelineManager || showEditingTemplates || smartEditRequest != nil || smartEditPlan != nil ||
             mosaicTargetClip != nil || reframeKeyListClip != nil || stabilizationSettingsClip != nil ||
-            multicamPreviewClip != nil || captionReview != nil || speechGenerationItem != nil { return .covered }
+            multicamPreviewClip != nil || captionReview != nil || subjectTrackingReview != nil || speechGenerationItem != nil { return .covered }
         if mosaicWorkspace != nil || multicamCreation != nil || cropEditingClip != nil ||
             advancedProcessing != nil || transitionDraft != nil { return .other }
         if canvasMode { return .canvas }
