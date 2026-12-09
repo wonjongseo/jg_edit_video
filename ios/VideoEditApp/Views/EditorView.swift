@@ -1383,7 +1383,22 @@ struct EditorView: View {
     @inline(never)
     private func editorSettingsPresentationContent(_ content: AnyView) -> AnyView {
         AnyView(content
-        .sheet(item: $frameArtworkRequest) { request in
+        .sheet(item: Binding<FrameArtworkRequest?>(
+            get: { frameArtworkRequest?.drawing == false ? frameArtworkRequest : nil },
+            set: { value in
+                if let value { frameArtworkRequest = value }
+                else if frameArtworkRequest?.drawing == false { frameArtworkRequest = nil }
+            }
+        )) { request in
+            frameArtworkWorkspace(request)
+        }
+        .fullScreenCover(item: Binding<FrameArtworkRequest?>(
+            get: { frameArtworkRequest?.drawing == true ? frameArtworkRequest : nil },
+            set: { value in
+                if let value { frameArtworkRequest = value }
+                else if frameArtworkRequest?.drawing == true { frameArtworkRequest = nil }
+            }
+        )) { request in
             frameArtworkWorkspace(request)
         }
         .sheet(isPresented: $showEditorPreferences) {
