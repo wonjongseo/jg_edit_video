@@ -23,7 +23,14 @@ assert "PHPhotoLibrary.requestAuthorization(for:.addOnly)" in ui and "CGImageDes
 assert "editorProject==request.revision" in ui and "commitEditorChange(next)" in ui
 assert "DrawingDocument.maximumStrokes" in ui and "DrawingDocument.maximumPoints" in ui
 assert "case pen, brush, highlighter, neon, line, arrow, ellipse, rectangle, eraser, eraseStroke, eyedropper" in model
-assert "var drawing: DrawingDocument? = nil" in read("Models/OverlayModels.swift")
+overlay = read("Models/OverlayModels.swift").split("struct CanvasOverlay:", 1)[1].split("struct OverlaySubjectTracking:", 1)[0]
+assert "var drawing: DrawingDocument? = nil" in overlay
+assert "var artworkBaseScale: Double { drawing == nil ? safeScale : 1 }" in overlay
+assert "func drawingProgress(at time: Double)" in overlay
+assert "var artworkBaseScale:" not in model
+assert "func drawingProgress(at time: Double)" not in model
+for path in ("Views/EditorMotion.swift", "Views/EditorPreview.swift", "Media/FrameRenderPipeline.swift"):
+    assert "item.artworkBaseScale" in read(path), path
 assert "DrawingArtworkRenderer.image" in builder and "DrawingArtworkRenderer.image" in preview
 assert "DrawingArtworkRenderer.image" in read("Media/FrameCompositionModels.swift")
 assert "item.artworkBaseScale" in read("Media/FrameRenderPipeline.swift")

@@ -676,8 +676,15 @@ final class EditorPerformanceTests: XCTestCase {
         document.revealDuration = 2
         var overlay = CanvasOverlay(x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 4, scale: 0.6)
         XCTAssertNil(try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(overlay)).drawing)
+        XCTAssertEqual(overlay.artworkBaseScale, 0.6, accuracy: 0.000001)
+        XCTAssertEqual(overlay.drawingProgress(at: 2), 1)
+        var text = CanvasOverlay(text: "Test", x: 0.5, y: 0.5, scale: 1.5)
+        XCTAssertEqual(text.artworkBaseScale, 1.5, accuracy: 0.000001)
+        text.scale = nil
+        XCTAssertEqual(text.artworkBaseScale, 1)
         overlay.drawing = document
         XCTAssertEqual(overlay.artworkBaseScale, 1)
+        XCTAssertEqual(overlay.size(in: size), size)
         XCTAssertEqual(overlay.drawingProgress(at: 2), 0.5)
         XCTAssertEqual(try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(overlay)), overlay)
     }

@@ -104,11 +104,3 @@ struct DrawingDocument: Codable, Hashable, Sendable {
         return nil
     }
 }
-
-extension CanvasOverlay {
-    var artworkBaseScale: Double { drawing == nil ? safeScale : 1 }
-    func drawingProgress(at time: Double) -> Double {
-        guard let duration = drawing?.revealDuration, duration.isFinite,duration>0 else { return 1 }
-        return min(1,max(0,(time-(animationReference?.start ?? visibleFrom ?? 0))/duration))
-    }
-}

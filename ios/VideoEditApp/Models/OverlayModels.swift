@@ -270,6 +270,16 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     }
 
     var safeScale: Double { min(overlayScaleRange.upperBound, max(overlayScaleRange.lowerBound, scale ?? 1)) }
+
+    // 텍스트/스티커의 원본 레이아웃에는 기본 배율이 이미 포함됩니다.
+    // 그리기는 항상 캔버스 크기로 래스터화하므로 배율 1을 기준으로 합성합니다.
+    var artworkBaseScale: Double { drawing == nil ? safeScale : 1 }
+
+    func drawingProgress(at time: Double) -> Double {
+        guard let duration = drawing?.revealDuration, duration.isFinite, duration > 0 else { return 1 }
+        return min(1, max(0, (time - (animationReference?.start ?? visibleFrom ?? 0)) / duration))
+    }
+
     var safeOpacity: Double { min(1, max(0, opacity ?? 1)) }
     var safeRotation: Double { rotation ?? 0 }
     var label: String {

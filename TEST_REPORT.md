@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-09 — 통합 후 CanvasOverlay 배율 참조 오류
+
+- 기준 main `cccfe35`. Xcode에서 EditorMotion.swift의 `CanvasOverlay.artworkBaseScale` 멤버 미인식 2건 보고. 원격 코드에는 DrawingModels.swift 확장과 프로젝트 Sources 등록이 존재하므로 로컬 실패 원인 확정은 불가. 두 계산 속성을 CanvasOverlay 본체로 이동하고 기존 수식과 Codable 저장 형식 유지. 미리보기/선택 테두리/내보내기 호출부 유지, 기존 XCTest 보강 및 정적 계약 추가. 소스 확인만 수행; Apple SDK/전체 회귀 재실행 필요.
+
 ## 2026-12-09 — QA-95 편집 UX 정리
 
 - 원격 main `e945ab5` 및 승인된 홈 B안 `51a3411` 기반. `fix/editor-ux-refinement`에 9건 구현 및 기존 계약 수정, 신규 `verify_editor_ux_refinement.py` 및 도구 순서 마이그레이션 XCTest/Apple CI 등록. 기존 지역화 키 재사용.
