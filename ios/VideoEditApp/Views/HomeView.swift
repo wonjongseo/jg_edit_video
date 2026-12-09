@@ -73,29 +73,18 @@ struct HomeView: View {
     @AppStorage(ProjectTemplateChoice.userTemplatesKey) private var userTemplatesData = Data()
     @State private var sortNewestFirst = true
     @State private var searchText = ""
+    @AppStorage("frame.home.listLayout") private var homeListLayout = false
+    @Environment(\.dynamicTypeSize) private var homeDynamicType
+    private var usesListLayout: Bool { homeListLayout || homeDynamicType.isAccessibilitySize }
 
     var body: some View {
         let _ = appLanguage // 설정 변경 즉시 홈 표시 갱신; 프로젝트/시트 상태는 유지
         NavigationStack {
             ZStack {
-                AppTheme.background.ignoresSafeArea()
+                HomeStudioPalette.background.ignoresSafeArea()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack(spacing: 7) {
-                                    Image(systemName: "viewfinder").font(.system(size: 18, weight: .heavy))
-                                    Text("FRAME").font(.system(size: 16, weight: .heavy, design: .rounded)).tracking(2)
-                                    Text("STUDIO").font(.system(size: 10, weight: .semibold)).tracking(1)
-                                }.foregroundStyle(AppTheme.accent)
-                                Text(AppString.turnYourMomentsIntoACreation.localized).font(.system(size: 32, weight: .bold, design: .rounded)).lineSpacing(2)
-                            }
-                            Spacer()
-                            Button { showSettings = true } label: {
-                                Image(systemName: "gearshape").font(.title3).foregroundStyle(AppTheme.primaryText)
-                                    .frame(width: 46, height: 46).background(AppTheme.surface, in: Circle())
-                            }.buttonStyle(.plain).accessibilityLabel(AppString.settings.localized).accessibilityIdentifier("home.settings")
-                        }
+                    VStack(alignment: .leading, spacing: 18) {
+                        homeStudioHeader
                         if library.indexLoadFailed {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(AppString.couldNotLoadProjects.localized).font(.headline)
@@ -122,8 +111,7 @@ struct HomeView: View {
                                 Button { syncRoute = HomeSyncRoute() } label: {
                                     Image(systemName: "icloud").frame(width: 44, height: 44)
                                 }.buttonStyle(.plain).accessibilityLabel(AppString.deviceSync.localized)
-                            }.padding(.horizontal, 10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                                .accessibilityIdentifier("home.syncStatusRow")
+                            }.accessibilityIdentifier("home.syncStatusRow")
                         }
                         syncConflictNotice
                         if backup.automatic && (autoBackup || sync.enabled) {
@@ -133,7 +121,7 @@ struct HomeView: View {
                                 Spacer()
                                 if backup.totalBytes > 0 { ProgressView(value: backup.progress).frame(maxWidth: 100) }
                                 else if backup.busy { ProgressView() }
-                            }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                            }.padding(.vertical, 6)
                         }
                         if syncOpenTask != nil {
                             HStack {
@@ -144,79 +132,49 @@ struct HomeView: View {
                             }.padding(10)
                         }
                         if importing { ProgressView(AppString.importingMedia.localized).tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
-                        Button { startNewProject() } label: {
-                            ZStack(alignment: .topLeading) {
-                                RoundedRectangle(cornerRadius: 26).fill(
-                                    LinearGradient(colors: [Color(red: 0.31, green: 0.19, blue: 0.66), Color(red: 0.51, green: 0.29, blue: 0.92), Color(red: 0.37, green: 0.22, blue: 0.77)],
-                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
-                                GeometryReader { proxy in
-                                    let edge = min(140, proxy.size.width * 0.34)
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                                            .frame(width: edge * 0.83, height: edge).rotationEffect(.degrees(-17)).offset(x: -15, y: 5)
-                                        RoundedRectangle(cornerRadius: 18).fill(.white.opacity(0.16))
-                                            .frame(width: edge * 0.85, height: edge).rotationEffect(.degrees(13)).offset(x: 14, y: -6)
-                                        Image(systemName: "film.stack").font(.system(size: 42, weight: .light)).foregroundStyle(.white.opacity(0.8))
-                                    }.position(x: proxy.size.width - edge * 0.69, y: proxy.size.height * 0.51)
-                                }.allowsHitTesting(false)
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Label(AppString.createSomething.localized, systemImage: "sparkle").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8)
-                                        .foregroundStyle(.white.opacity(0.8))
-                                    Text(AppString.newProject.localized).font(.system(size: 25, weight: .bold))
-                                    Text(AppString.importVideosAndPhotosToTellYourOwnStory.localized).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.85))
-                                    Label(AppString.startEditing.localized, systemImage: "plus").font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(Color(red: 0.22, green: 0.12, blue: 0.46))
-                                        .padding(.horizontal, 16).padding(.vertical, 11).background(.white, in: Capsule())
-                                }.foregroundStyle(.white).padding(20)
-                            }.frame(height: 196).clipShape(RoundedRectangle(cornerRadius: 26))
-                        }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil || library.indexLoadFailed).accessibilityIdentifier("home.importVideos")
-                        if tutorialHomeVisible {
-                            Button { showTutorialCenter = true } label: {
-                                HStack {
-                                    Label(AppString.tutorialTitle.localized, systemImage: "graduationcap")
-                                    Spacer(); Image(systemName: "chevron.right").font(.caption)
-                                }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-                            }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil)
-                                .accessibilityIdentifier("home.tutorials")
-                        }
-                        if let recent = recentCard {
-                            Button { openProject(recent.id) } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
-                                        .frame(width: 44, height: 44).background(AppTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
-                                        .foregroundStyle(AppTheme.accent)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(AppString.continueEditing.localized).font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-                                        Text(verbatim: recent.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                                    }
-                                    Spacer(); Text(verbatim: recent.duration.timeLabel).font(.system(size: 12, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
-                                    Image(systemName: "arrow.right").foregroundStyle(AppTheme.accent)
-                                }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 17))
-                            }.buttonStyle(.plain)
+                        homeStudioActions
+                        if searchText.isEmpty, !library.indexLoadFailed, let recent = recentCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(AppString.continueEditing.localized).font(.headline)
+                                Button { openProject(recent.id) } label: {
+                                    ProjectCard(card: recent, featured: true)
+                                        .padding(10)
+                                        .background(HomeStudioPalette.surface, in: RoundedRectangle(cornerRadius: 12))
+                                }.buttonStyle(.plain)
+                                    .disabled(importing || syncOpenTask != nil)
+                                    .accessibilityIdentifier("home.continueEditing")
+                            }
                         }
                         HStack {
-                            Text(AppString.recentProjects.localized).font(.system(size: 19, weight: .semibold))
+                            Text(AppString.projects.localized).font(.title2.weight(.semibold))
                             Spacer()
                             if !libraryEntries.isEmpty {
                                 Button { sortNewestFirst.toggle() } label: {
-                                    Label(FrameLocalization.text(sortNewestFirst ? AppString.newestFirst.rawValue : AppString.name.rawValue), systemImage: "arrow.up.arrow.down")
-                                        .font(.system(size: 12, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
-                                }
+                                    Image(systemName: "arrow.up.arrow.down").font(.body.weight(.medium))
+                                        .frame(width: 44, height: 44).foregroundStyle(AppTheme.secondaryText)
+                                }.buttonStyle(.plain).accessibilityLabel(AppString.sort.localized)
+                                    .accessibilityValue(sortNewestFirst ? AppString.newestFirst.localized : AppString.name.localized)
+                                Button { homeListLayout.toggle() } label: {
+                                    Image(systemName: usesListLayout ? "list.bullet" : "square.grid.2x2")
+                                        .font(.body.weight(.medium)).frame(width: 44, height: 44)
+                                        .foregroundStyle(AppTheme.secondaryText)
+                                }.buttonStyle(.plain).disabled(homeDynamicType.isAccessibilitySize)
+                                    .accessibilityLabel(AppString.layout.localized)
+                                    .accessibilityIdentifier("home.projectLayout")
                             }
                         }.accessibilityIdentifier("home.recentProjects")
                         if !libraryEntries.isEmpty {
-                            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField(AppString.searchProjects.localized, text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText); TextField(AppString.searchProjects.localized, text: $searchText).font(.system(size: 14)).autocorrectionDisabled() }.padding(12).background(HomeStudioPalette.surface, in: RoundedRectangle(cornerRadius: 10))
                         }
                         if library.indexLoadFailed {
                             EmptyView()
                         } else if libraryEntries.isEmpty {
                             VStack(spacing: 14) {
-                                Image(systemName: "film.stack").font(.system(size: 34, weight: .light)).foregroundStyle(AppTheme.accent)
-                                    .frame(width: 76, height: 76).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 24))
+                                Image(systemName: "film").font(.system(size: 32, weight: .regular)).foregroundStyle(AppTheme.secondaryText)
+                                    .frame(width: 54, height: 54)
                                 Text(AppString.noProjectsYet.localized).font(.system(size: 16, weight: .semibold))
-                                Text(AppString.importYourFirstVideoToTellYourStory.localized).font(.system(size: 13)).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
-                                Button(AppString.chooseVideo.localized) { startNewProject() }.disabled(library.indexLoadFailed).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppTheme.accent).padding(.top, 3)
-                            }.frame(maxWidth: .infinity).padding(.vertical, 44).padding(.horizontal, 20).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 24))
+                                Text(AppString.importMedia.localized).font(.subheadline).foregroundStyle(AppTheme.secondaryText).multilineTextAlignment(.center)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 32).padding(.horizontal, 20)
                         } else {
                             if visibleLibraryEntries.isEmpty {
                                 VStack(spacing: 8) {
@@ -226,6 +184,18 @@ struct HomeView: View {
                                 }.foregroundStyle(AppTheme.secondaryText).frame(maxWidth: .infinity).padding(.vertical, 24)
                             }
                             homeProjectsWithAdvertisement
+                        }
+                        if tutorialHomeVisible {
+                            Divider()
+                            Button { showTutorialCenter = true } label: {
+                                HStack {
+                                    Label(AppString.tutorialTitle.localized, systemImage: "questionmark.circle")
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption)
+                                }.font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                                    .frame(minHeight: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil)
+                                .accessibilityIdentifier("home.tutorials")
                         }
                     }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
                         .frame(maxWidth: 1100).frame(maxWidth: .infinity)
@@ -393,6 +363,50 @@ struct HomeView: View {
             }
     }
 
+    private var homeStudioHeader: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "viewfinder").font(.title2.weight(.semibold))
+                .foregroundStyle(AppTheme.accent).accessibilityHidden(true)
+            Text(verbatim: "FRAME").font(.title.weight(.bold))
+                .foregroundStyle(AppTheme.primaryText)
+            Spacer(minLength: 4)
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape").font(.title3)
+                    .foregroundStyle(AppTheme.primaryText).frame(width: 44, height: 44)
+            }.buttonStyle(.plain).accessibilityLabel(AppString.settings.localized)
+                .accessibilityIdentifier("home.settings")
+        }
+    }
+
+    private var homeStudioActions: some View {
+        let layout = homeDynamicType.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Button { startNewProject() } label: {
+                homeStudioAction(AppString.newProject, icon: "plus", primary: true)
+            }.buttonStyle(.plain).accessibilityIdentifier("home.importVideos")
+            Button {
+                pendingTemplate = nil
+                pendingIntro = false
+                openPickerAfterTemplate = false
+                showNewTemplate = true
+            } label: {
+                homeStudioAction(AppString.template, icon: "rectangle.split.2x2", primary: false)
+            }.buttonStyle(.plain).accessibilityIdentifier("home.templates")
+        }.disabled(importing || syncOpenTask != nil || library.indexLoadFailed)
+    }
+
+    private func homeStudioAction(_ title: AppString, icon: String, primary: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Image(systemName: icon).font(.title.weight(.medium)).accessibilityHidden(true)
+            Text(title.localized).font(.headline).fixedSize(horizontal: false, vertical: true)
+        }.foregroundStyle(primary ? AppTheme.accentForeground : AppTheme.primaryText)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            .padding(14)
+            .background(primary ? AppTheme.accent : HomeStudioPalette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+    }
+
     private var tutorialAutoStart: Bool { tutorialAutoIntro && !tutorialIntroSeen && idleHome && !syncManualBusy && !library.indexLoadFailed }
 
     private var idleHome: Bool {
@@ -437,7 +451,7 @@ struct HomeView: View {
     }
 
     private func homeProjectGrid(_ entries: [HomeLibraryEntry]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(145)), spacing: 14)], spacing: 14) {
+        LazyVGrid(columns: usesListLayout ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: EditorPlatformUI.sample(145)), spacing: 14)], spacing: 16) {
             ForEach(entries) { entry in
                 switch entry {
                 case .local(let project): localProjectTile(projectCardData(project))
@@ -486,7 +500,7 @@ struct HomeView: View {
         return ZStack(alignment: .topTrailing) {
             Button { openProject(card.id) } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    ProjectCard(card: card)
+                    ProjectCard(card: card, list: usesListLayout)
                     Label(status.titleKey.localized, systemImage: syncStatusIcon(status))
                         .font(.caption2).foregroundStyle((status == .conflict || status == .failed) ? .orange : status == .complete ? AppTheme.accent : AppTheme.secondaryText)
                         .lineLimit(1)
@@ -542,9 +556,9 @@ struct HomeView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(usesListLayout ? AppTheme.primaryText : .white)
                     .frame(width: 32, height: 32)
-                    .background(.black.opacity(0.65), in: Circle())
+                    .background(usesListLayout ? Color.clear : .black.opacity(0.65), in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -573,11 +587,14 @@ struct HomeView: View {
         let ready = sync.uploaded.contains(revision.id)
         return ZStack(alignment: .topTrailing) {
             Button { openProject(revision.projectID) } label: {
-                VStack(alignment: .leading, spacing: 6) {
+                let layout = usesListLayout ? AnyLayout(HStackLayout(alignment: .center, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                layout {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 14).fill(AppTheme.elevated)
+                        RoundedRectangle(cornerRadius: 8).fill(HomeStudioPalette.surface)
                         Image(systemName: "icloud.and.arrow.down").font(.largeTitle).foregroundStyle(AppTheme.accent)
-                    }.frame(height: 100)
+                    }.aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .frame(width: usesListLayout ? 104 : nil)
+                    VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
                     HStack {
                         Text(verbatim: revision.displayDevice)
@@ -586,7 +603,8 @@ struct HomeView: View {
                     }.font(.caption).foregroundStyle(AppTheme.secondaryText)
                     Label(FrameLocalization.text(ready ? (sync.preferences.mode == .manual ? AppString.getOnThisDevice.rawValue : AppString.openToEdit.rawValue) : AppString.waitingToSync.rawValue),
                           systemImage: ready ? "icloud" : "clock").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, usesListLayout ? 44 : 0)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(.plain).disabled(!ready || syncOpenTask != nil || syncManualBusy)
             Menu {
                 Button(AppString.keepOnThisDevice.localized, systemImage: "internaldrive") {
@@ -607,14 +625,18 @@ struct HomeView: View {
 
     private func conflictProjectTile(_ revision: ProjectSyncRevision) -> some View {
         Button { syncRoute = HomeSyncRoute(projectID: revision.projectID) } label: {
-            VStack(alignment: .leading, spacing: 8) {
+            let layout = usesListLayout ? AnyLayout(HStackLayout(alignment: .center, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            layout {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 14).fill(AppTheme.elevated)
+                    RoundedRectangle(cornerRadius: 8).fill(HomeStudioPalette.surface)
                     Image(systemName: "exclamationmark.icloud").font(.largeTitle).foregroundStyle(.orange)
-                }.frame(height: 100)
-                Text(verbatim: revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                Label(AppString.reviewEditVersions.localized, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
-            }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                }.aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .frame(width: usesListLayout ? 104 : nil)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                    Label(AppString.reviewEditVersions.localized, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(.plain)
     }
 
@@ -1279,9 +1301,21 @@ struct HomeProjectCardData: Identifiable, Equatable {
     }
 }
 
+// 홈 화면에만 중립적인 색상을 적용하며 편집기 공통 테마는 변경하지 않습니다.
+private enum HomeStudioPalette {
+    static let background = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : UIColor(white: 0.96, alpha: 1)
+    })
+    static let surface = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : .white
+    })
+}
+
 private struct ProjectCard: View {
     @Environment(\.locale) private var frameDisplayLocale
     let card: HomeProjectCardData
+    var featured = false
+    var list = false
     private var thumbnailRequest: ProjectThumbnailRequest? { card.thumbnailRequest }
     @State private var thumbnail: UIImage?
     @State private var loadedRequest: ProjectThumbnailRequest?
@@ -1289,10 +1323,11 @@ private struct ProjectCard: View {
 
     var body: some View {
         let _ = frameDisplayLocale
-        VStack(alignment: .leading, spacing: 0) {
+        let layout = list ? AnyLayout(HStackLayout(alignment: .center, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        layout {
             GeometryReader { geometry in
                 ZStack(alignment: .bottomTrailing) {
-                    AppTheme.elevated
+                    HomeStudioPalette.surface
                     if let thumbnail, loadedRequest == thumbnailRequest {
                         Image(uiImage: thumbnail).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
@@ -1300,18 +1335,25 @@ private struct ProjectCard: View {
                         Image(systemName: "film").font(.system(size: 28, weight: .light))
                             .foregroundStyle(AppTheme.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .center, endPoint: .bottom)
                     Text(verbatim: card.duration.timeLabel).font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.white).padding(6).background(.black.opacity(0.58), in: Capsule()).padding(7)
                 }.clipped()
-            }.aspectRatio(1.35, contentMode: .fit)
-            VStack(alignment: .leading, spacing: 5) {
+            }.aspectRatio(featured ? 2.0 : 16.0 / 9.0, contentMode: .fit)
+                .frame(width: list ? 104 : nil)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: card.name).font(.system(size: EditorPlatformUI.label(14), weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
                 Text(AppString.valueClipsValue_1f0dd7.format( String(describing: card.clipCount), String(describing: card.modifiedAt.formatted(.dateTime.year().month(.abbreviated).day().locale(FrameLocalization.currentLocale)))))
-                    .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(11)
-        }.background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(list ? 2 : 1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                if featured {
+                    Image(systemName: "arrow.up.right").font(.body.weight(.medium))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .frame(width: 44, height: 44)
+                }
+            }.padding(.trailing, list ? 44 : 0)
+        }.frame(maxWidth: .infinity, alignment: .leading)
             .task(id: thumbnailRequest) { await loadThumbnail(thumbnailRequest) }
     }
 
