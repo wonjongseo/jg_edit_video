@@ -470,7 +470,7 @@ extension EditorView {
             return .handled
         }
         #if targetEnvironment(macCatalyst)
-        .onKeyPress(phases: [.down, .repeat]) { (key: KeyPress) -> KeyPress.Result in
+        .onKeyPress(phases: .down) { (key: KeyPress) -> KeyPress.Result in
             handleMacTimelineKey(key)
         }
         #endif
@@ -3172,7 +3172,8 @@ enum MacEditorClipboard {
 extension EditorView {
     var macCanEditTimeline: Bool {
         canHandleTimelineKeyboard && scenePhase == .active && !showFullPreview &&
-        !showAddPicker && !showMacAddSource && !showMacAddImporter && !showTimelineManager &&
+        !showAddPicker && !showMacAddSource && !showMacAddImporter && !showTimelineManager && !showEditorPreferences &&
+        !showPhotoDuration && !showEditingTemplates && !timelineScrubActive && recorder == nil && !preparingRecording &&
         !textMode && !canvasMode && !stickerMode && !audioMode && motionDraft == nil &&
         effectDraft == nil && colorDraft == nil && transitionDraft == nil &&
         mosaicWorkspace == nil && multicamCreation == nil && cropEditingClip == nil &&
@@ -3199,7 +3200,8 @@ extension EditorView {
     private func macPerformItem(_ item: MacEditorClipboard, operation: String) -> Bool {
         switch item {
         case .main(let id):
-            guard let clip = project.clips.first(where: { $0.id == id }) else { return false }
+            guard let clip = project.clips.first(where: { $0.id == id }),
+                  clip.compoundGroupID == compoundInternalGroup || clip.compoundGroupID == nil && compoundInternalGroup == nil else { return false }
             switch operation {
             case "split":
                 guard selectedClipID == id, canUseSharedVideoTool(.split, clip: clip, layer: nil) else { return false }
@@ -3251,6 +3253,33 @@ extension EditorView {
         return true
     }
 
+    // AVPlayer가 역재생을 지원하지 않는 합성도 실제 프레임의 무음 후진 탐색을 제공한다.
+    // 디코더/seek를 동시에 제출하지 않으며 정지·편집·창 전환이 기존 pause 경로로 작업을 취소한다.
+    private func startMacReversePreview(_ item: AVPlayerItem) {
+        guard item.status == .readyToPlay, !previewLoading else { return }
+        wantsPlayback = true
+        macReverseTask = Task { @MainActor in
+            var last = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled, macCanEditTimeline, wantsPlayback, player.currentItem === item {
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+                guard !Task.isCancelled, macCanEditTimeline, wantsPlayback, player.currentItem === item else { break }
+                guard !isSeeking, previewStillTask == nil else { continue }
+                let now = ProcessInfo.processInfo.systemUptime
+                let step = max(motionFrameDuration, min(0.25, now - last))
+                last = now
+                let lower = detailPlaybackRange?.lowerBound ?? 0
+                updateSeekPosition(max(lower, playhead - step))
+                playbackPreviewClock.time = playhead
+                seekPreview(immediateStill: true)
+                if playhead <= lower + 0.0001 { break }
+            }
+            guard !Task.isCancelled else { return }
+            _ = pausePlayback()
+            followCursorMainSelection()
+            if !previewLoading, player.currentItem === item { seekPreview(immediateStill: true) }
+        }
+    }
+
     func handleMacTimelineKey(_ key: KeyPress) -> KeyPress.Result {
         guard macCanEditTimeline else { return .ignored }
         let command = key.modifiers.contains(.command)
@@ -3300,19 +3329,20 @@ extension EditorView {
         case "k":
             if wantsPlayback || player.timeControlStatus != .paused { togglePlayback() }
         case "l":
-            if player.rate < 0 { _ = pausePlayback() }
+            if player.rate < 0 || macReversePreviewActive { _ = pausePlayback() }
             if !wantsPlayback && player.timeControlStatus == .paused { togglePlayback() }
         case "j":
             let current = pausePlayback() ?? playhead
             playhead = min(editorDuration, max(0, current))
             guard playhead > 0 else { return .handled }
-            if let item = player.currentItem, item.canPlayReverse, !isSeeking {
+            guard let item = player.currentItem else { return .ignored }
+            if item.canPlayReverse, !isSeeking, item.status == .readyToPlay,
+               abs(player.currentTime().seconds - playhead) <= max(0.01, motionFrameDuration) {
                 cancelPreviewStill(clear: true)
                 wantsPlayback = true
                 player.rate = -1
             } else {
-                // 역재생 미지원 합성은 기존 프레임 탐색 경로로 후진한다.
-                seek(to: max(0, playhead - motionFrameDuration), followCursorSelection: true)
+                startMacReversePreview(item)
             }
         default: return .ignored
         }

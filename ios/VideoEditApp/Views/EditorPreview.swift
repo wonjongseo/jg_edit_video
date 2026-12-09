@@ -150,7 +150,7 @@ extension EditorView {
     // 동일한 AVVideoComposition으로 실제 합성된 프레임을 표시합니다.
     @ViewBuilder
     var previewStillLayer: some View {
-        if (!wantsPlayback || isSeeking), trimDragClipID == nil, pipTrimID == nil, let image = previewStillImage,
+        if (!wantsPlayback || isSeeking || macReversePreviewActive), trimDragClipID == nil, pipTrimID == nil, let image = previewStillImage,
            let time = previewStillTime,
            scrubStart != nil || abs(time - playhead) < 0.025 || previewLoading || isSeeking || previewStillTask != nil ||
                 previewStillError != nil || previewError != nil || motionFastTask != nil || canvasDraft != nil {

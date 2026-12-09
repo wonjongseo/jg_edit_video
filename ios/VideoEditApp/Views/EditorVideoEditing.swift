@@ -1968,8 +1968,24 @@ extension EditorView {
     @inline(never)
     func macToolSidebar() -> AnyView {
         let rows = globalToolRows()
-        return AnyView(MacEditorToolSidebar(rows: rows, enabled: macCanEditTimeline && !compoundSelecting,
-            add: { openMainMediaPickerAtPlayhead() }, action: { performGlobalTool($0) }))
+        var seen = Set<UUID>()
+        let media = project.clips.enumerated().compactMap { index, clip -> MacEditorMediaRow? in
+            if let group = compoundInternalGroup, clip.compoundGroupID != group { return nil }
+            if let group = clip.compoundGroupID, compoundInternalGroup == nil, !seen.insert(group).inserted { return nil }
+            let duration = clip.compoundGroupID.flatMap { group in
+                compoundInternalGroup == nil ? project.compoundEditScope(group)?.duration : nil
+            } ?? clip.duration
+            return MacEditorMediaRow(id: clip.id,
+                title: AppString.clipValueValue_352193.format(String(index + 1), duration.timeLabel),
+                icon: clip.isStillImage ? "photo" : "film",
+                selected: selectedTrack == nil && (selectedClipID == clip.id || selectedCompoundGroup != nil && selectedCompoundGroup == clip.compoundGroupID))
+        }
+        return AnyView(MacEditorToolSidebar(rows: rows, media: media, enabled: macCanEditTimeline && !compoundSelecting,
+            add: { openMainMediaPickerAtPlayhead() }, select: { id in
+                guard let clip = project.clips.first(where: { $0.id == id }) else { return }
+                selectMainTimelineClip(clip)
+                seek(to: clipStart(clip))
+            }, action: { performGlobalTool($0) }))
     }
 
     @inline(never)
@@ -1986,6 +2002,10 @@ extension EditorView {
             return AnyView(VStack(alignment: .leading, spacing: 10) {
                 Text(AppString.editVideo.localized).font(.headline)
                 if let description = selectedItemDescription { Text(description).foregroundStyle(AppTheme.secondaryText) }
+                if selectedClip != nil {
+                    Button(AppString.editVideo.localized) { chooseTool(.trim) }.buttonStyle(.bordered)
+                        .disabled(!macCanEditTimeline)
+                }
                 Spacer(minLength: 0)
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: height, alignment: .top).background(AppTheme.background)
@@ -3230,11 +3250,21 @@ struct P1EditorOptionsPanel<Actions: View>: View {
 }
 
 #if targetEnvironment(macCatalyst)
+private struct MacEditorMediaRow: Identifiable {
+    let id: UUID
+    let title: String
+    let icon: String
+    let selected: Bool
+}
+
 private struct MacEditorToolSidebar: View {
     let rows: [EditorGlobalToolRow]
+    let media: [MacEditorMediaRow]
     let enabled: Bool
     let add: () -> Void
+    let select: (UUID) -> Void
     let action: (EditorToolbarCommand) -> Void
+    @State private var mediaExpanded = true
 
     var body: some View {
         ScrollView(.vertical) {
@@ -3258,6 +3288,21 @@ private struct MacEditorToolSidebar: View {
                         .editorPointerHelp(row.item.title.rawValue)
                         .tutorialHighlight(row.highlighted)
                 }
+                Divider()
+                DisclosureGroup(isExpanded: $mediaExpanded) {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        ForEach(media) { item in
+                            Button { select(item.id) } label: {
+                                Label(item.title, systemImage: item.icon)
+                                    .font(.system(size: 12))
+                                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                                    .padding(.horizontal, 5)
+                                    .background(item.selected ? AppTheme.accent.opacity(0.15) : Color.clear,
+                                                in: RoundedRectangle(cornerRadius: 5))
+                            }.buttonStyle(.plain).disabled(!enabled)
+                        }
+                    }
+                } label: { Text(AppString.video.localized).font(.subheadline.weight(.semibold)) }
             }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
         }.background(AppTheme.background)
             .accessibilityIdentifier("editor.mac.sidebar")

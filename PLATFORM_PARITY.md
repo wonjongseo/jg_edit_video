@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## QA-96 — Mac 데스크톱 편집 (v1.1.163)
+
+- Mac Catalyst 전용 창 크기 기반 3분할/전폭 타임라인·영상 목록·입력 단축키/역방향 프레임 탐색. 기존 iPhone/iPad 편집 및 공유 프로젝트·합성 엔진 유지. 프레임 버튼 간격은 공통 정확도 개선. Android 보류; Apple SDK/실기기 검증 별도.
+
 ## QA-95 — 스토어 스크린샷 촬영 도구 (v1.1.161)
 
 - 개발자의 iPhone/iPad Simulator 전용 도구. 배포 앱 공통 기능 변경 없음; Mac Catalyst/Android 대상 외. 실제 Apple SDK 및 캡처 확인 별도.

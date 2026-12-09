@@ -12,8 +12,20 @@ import Vision
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
+    var macReversePreviewActive: Bool {
+        #if targetEnvironment(macCatalyst)
+        return macReverseTask != nil
+        #else
+        return false
+        #endif
+    }
+
     @discardableResult
     func pausePlayback(keepAdvancedVisualRequest: Bool = false) -> Double? {
+        let reversePreview = macReversePreviewActive
+        #if targetEnvironment(macCatalyst)
+        macReverseTask?.cancel(); macReverseTask = nil
+        #endif
         let hadIntent = wantsPlayback
         let wasPlaying = hadIntent || player.timeControlStatus != .paused
         let wasSeeking = isSeeking
@@ -29,7 +41,7 @@ extension EditorView {
         } else {
             playAfterPreviewSeek = false
         }
-        let stoppedAt = wasPlaying && !wasSeeking ? player.currentTime().seconds : nil
+        let stoppedAt = reversePreview ? playhead : (wasPlaying && !wasSeeking ? player.currentTime().seconds : nil)
         if !keepAdvancedVisualRequest { advancedVisualPlayAfterBuild = false }
         transitionPlaybackRange = nil
         fadeAuditionRange = nil
@@ -366,7 +378,7 @@ extension EditorView {
                         cancelPreviewStill(clear:true)
                         player.play()
                     } else { pausePlayback() }
-                } else if !wantsPlayback {
+                } else if !wantsPlayback || macReversePreviewActive {
                     // 이미 직접 렌더를 요청했습니다. 동일한 시점의 중복 디코딩은 피합니다.
                     schedulePreviewStill(item: item, logicalTime: target)
                 }
@@ -512,7 +524,7 @@ extension EditorView {
     }
 
     func schedulePreviewStill(item: AVPlayerItem, logicalTime: Double, immediate: Bool = false) {
-        guard scrubStart == nil, !wantsPlayback, motionFastTask == nil,
+        guard scrubStart == nil, (!wantsPlayback || macReversePreviewActive), motionFastTask == nil,
               let videoComposition = item.videoComposition else { return }
         if previewStillItem === item, let requested = previewStillRequestedTime,
            abs(requested - logicalTime) < 0.0001,
@@ -534,13 +546,13 @@ extension EditorView {
             defer { if previewStillGeneration == token { previewStillTask = nil } }
             if !immediate { try? await Task.sleep(for: .milliseconds(60)) }
             guard !Task.isCancelled, previewStillGeneration == token,
-                  player.currentItem === item, !wantsPlayback else { return }
+                  player.currentItem === item, (!wantsPlayback || macReversePreviewActive) else { return }
             do {
                 let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
                     videoComposition: videoComposition, time: target, canvasOverrides:canvasOverrides,pipOverrides:pipOverrides,
                     motionPreviewTime:motionPreviewTime)
                 guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item,
-                      !wantsPlayback, abs(playhead - logicalTime) < 0.025 else { return }
+                      (!wantsPlayback || macReversePreviewActive), abs(playhead - logicalTime) < 0.025 else { return }
                 let image = UIImage(cgImage: frame)
                 if let canvasStillRevision, canvasStillRevision != canvasRevision {
                     requestCanvasFastFrame()

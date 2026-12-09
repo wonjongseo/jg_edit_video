@@ -65,6 +65,7 @@ struct EditorView: View {
     @AppStorage("editor.mac.inspectorFraction") var macInspectorFraction = 0.27
     @AppStorage("editor.mac.timelineFraction") var macTimelineFraction = 0.38
     @State var macClipboard: MacEditorClipboard?
+    @State var macReverseTask: Task<Void, Never>?
     #endif
     @State var player = AVPlayer()
     @State var showPhotoDuration = false
@@ -762,6 +763,9 @@ struct EditorView: View {
     }
 
     private func handleEditorScenePhase(_ phase: ScenePhase) {
+        #if targetEnvironment(macCatalyst)
+        if phase != .active && (macReversePreviewActive || player.rate < 0) { pausePlayback() }
+        #endif
         if phase != .active && !isTutorialPractice { tutorialTip = nil }
         if phase == .background || (phase == .inactive && textDictation.phase == .listening) {
             textDictation.cancel()

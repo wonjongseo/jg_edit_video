@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-09 — QA-96 Mac 작업 공간
+
+- 기준 main `f31ef01`, `feat/mac-desktop-workspace-shortcuts`. 첫 커밋 `9cfcf31` 정적 CI는 기존 QA-95 메인 영상 음량 도구 필터 검증의 오래된 기대값 때문에 실패; 그 이후 PIP 음량 유지 조건을 포함하여 테스트를 갱신. 신규 데스크톱/단축키 정적 계약 추가. 최종 CI 결과 및 Apple SDK/실기기는 별도 확인.
+- 입력 포커스, 창 분할/크기 복구, 프로젝트 저장·Undo·잠금 보호, 역재생 지원/미지원, 모바일 회귀는 QA-96 실기기 미검증. 클립보드는 프로젝트 내 현재 원본 참조 방식; 전체 시스템 클립보드 및 상세 화면 Esc 미구현.
+
 ## 2026-12-09 — 통합 후 CanvasOverlay 배율 참조 오류
 
 - 기준 main `cccfe35`. Xcode에서 EditorMotion.swift의 `CanvasOverlay.artworkBaseScale` 멤버 미인식 2건 보고. 원격 코드에는 DrawingModels.swift 확장과 프로젝트 Sources 등록이 존재하므로 로컬 실패 원인 확정은 불가. 두 계산 속성을 CanvasOverlay 본체로 이동하고 기존 수식과 Codable 저장 형식 유지. 미리보기/선택 테두리/내보내기 호출부 유지, 기존 XCTest 보강 및 정적 계약 추가. 소스 확인만 수행; Apple SDK/전체 회귀 재실행 필요.
