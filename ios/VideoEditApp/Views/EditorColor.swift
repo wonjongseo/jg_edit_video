@@ -556,7 +556,7 @@ extension EditorView {
                 changeColorScope(all: colorDraft?.allClips != true)
             }.disabled(project.clips.count <= 1)
                 .layoutPriority(1)
-        }.padding(.horizontal, 8).frame(minHeight: 44).background(AppTheme.surface)
+        }.editorApplyScopeRow()
     }
 
     var colorScopePicker: some View {

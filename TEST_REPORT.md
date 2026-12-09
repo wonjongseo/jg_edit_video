@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-09 — QA-95 전체 적용 간격 및 Pan & Zoom 문구
+
+- QA-95 후속: 전체 적용 공통 행 9개에 상하 각각 8pt 간격, 44pt 최소 조작 높이와 헤더 아래 위치 유지. Pan & Zoom 재생 버튼 문구는 기존 7개 언어의 미리보기/일시정지 사용(음원 미리 듣기 전용 문구 미사용). 프레임 이동 및 기존 재생 컨트롤은 제거 승인 전 유지. 기준 main `f31ef01`. 6개 파일 9개 적용 범위 행의 소스 교체 및 현지화 키 확인. 정적 회귀 계약 추가; 전체 회귀 및 Apple SDK/실제 화면 미검증.
+
 ## 2026-12-09 — 통합 후 CanvasOverlay 배율 참조 오류
 
 - 기준 main `cccfe35`. Xcode에서 EditorMotion.swift의 `CanvasOverlay.artworkBaseScale` 멤버 미인식 2건 보고. 원격 코드에는 DrawingModels.swift 확장과 프로젝트 Sources 등록이 존재하므로 로컬 실패 원인 확정은 불가. 두 계산 속성을 CanvasOverlay 본체로 이동하고 기존 수식과 Codable 저장 형식 유지. 미리보기/선택 테두리/내보내기 호출부 유지, 기존 XCTest 보강 및 정적 계약 추가. 소스 확인만 수행; Apple SDK/전체 회귀 재실행 필요.

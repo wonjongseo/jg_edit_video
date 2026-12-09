@@ -647,7 +647,7 @@ extension EditorView {
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                     Spacer(minLength: 0)
                     AllClipsScopeButton(isOn: audioVolumeApplyAll) { audioVolumeApplyAll.toggle() }
-                }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+                }.editorApplyScopeRow()
                     .disabled(audioBusy || cue.locked == true)
             }
             if tool == .keyframe { audioKeyframeHistoryButtons(cue) }

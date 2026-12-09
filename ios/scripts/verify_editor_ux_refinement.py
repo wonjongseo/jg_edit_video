@@ -35,4 +35,11 @@ assert "canvasModeHeader\n            canvasScopeFooter" in read("EditorCanvas")
 assert "header\n                scopeFooter" in read("EditorVideoComponents")
 assert "header\n            footer\n            reset" in read("EditorVideoEditing")
 assert "Toggle(AppString.applyToAll.localized" not in read("EditorAudio")
+# QA-95 follow-up: every existing scope row has the same vertical gap.
+for name, count in (("EditorVideoEditing", 4), ("EditorAudio", 1), ("EditorCanvas", 1), ("EditorColor", 1), ("EditorEffects", 1), ("EditorVideoComponents", 1)):
+    assert read(name).count(".editorApplyScopeRow()") == count, name
+scope_row = between(read("Theme"), "func editorApplyScopeRow()", "struct AllClipsScopeButton")
+assert ".frame(minHeight: 44)" in scope_row and ".padding(.vertical, 8)" in scope_row
+pan = between(motion, "var panZoomPanel:", "func motionDetailLayout")
+assert "AppString.pause_4f51c0 : AppString.preview" in pan and "AppString.previewBeforeApplying" not in pan
 print("QA-95 source contracts: OK; runtime and visual confirmation separate.")

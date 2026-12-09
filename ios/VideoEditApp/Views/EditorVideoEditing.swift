@@ -976,7 +976,7 @@ extension EditorView {
                 current.allClips.toggle(); mainClipRotationDraft = current
                 refreshPreview()
             }.disabled(project.clips.count <= 1 || compoundInternalGroup != nil || audioBusy)
-        }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+        }.editorApplyScopeRow()
     }
 
     var mainClipMoreControls: some View { mainClipMoreControls(prepare: {}) }
@@ -1630,7 +1630,7 @@ extension EditorView {
                     guard var updated = advancedVisualDraft else { return }
                     updated.allLayerVolumes.toggle(); updateAdvancedVisualDraft(updated)
                 }
-            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+            }.editorApplyScopeRow()
         } else if draft.compoundScope == nil && compoundInternalGroup == nil && draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
             HStack(spacing: 8) {
                 Text(verbatim: draft.allClips ? AppString.allClips.localized : AppString.currentClip.localized)
@@ -1640,7 +1640,7 @@ extension EditorView {
                     guard var updated = advancedVisualDraft else { return }
                     updated.allClips.toggle(); updateAdvancedVisualDraft(updated)
                 }.disabled(project.clips.count <= 1)
-            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+            }.editorApplyScopeRow()
         }
     }
 
@@ -3158,7 +3158,7 @@ struct P1EditorOptionsPanel<Actions: View>: View {
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                     Spacer(minLength: 0)
                     AllClipsScopeButton(isOn: all) { all.toggle() }
-                }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+                }.editorApplyScopeRow()
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

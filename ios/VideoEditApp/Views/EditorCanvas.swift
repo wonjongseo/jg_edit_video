@@ -709,7 +709,7 @@ extension EditorView {
                 AllClipsScopeButton(isOn: canvasDraft?.allClips == true) {
                     setCanvasScope(all: canvasDraft?.allClips != true)
                 }.disabled(project.clips.count <= 1)
-            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+            }.editorApplyScopeRow()
         }
     }
 

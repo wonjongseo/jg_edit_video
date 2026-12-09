@@ -1288,7 +1288,7 @@ extension EditorView {
             }
             if let settings = panZoomSettings,let draft = motionDraft {
                 Button { previewPanZoomMotion() } label: {
-                    Label((wantsPlayback ? AppString.stopPreview : AppString.previewBeforeApplying).localized,
+                    Label((wantsPlayback ? AppString.pause_4f51c0 : AppString.preview).localized,
                           systemImage: wantsPlayback ? "pause.fill" : "play.fill")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)

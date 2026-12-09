@@ -145,7 +145,7 @@ struct MainClipCropEditor: View {
             if !compound {
                 AllClipsScopeButton(isOn: allClips) { allClips.toggle() }.disabled(!canApplyAll)
             }
-        }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+        }.editorApplyScopeRow()
     }
 
     @ViewBuilder private var stage: some View {

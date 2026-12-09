@@ -278,7 +278,7 @@ extension EditorView {
                     scheduleEffectPreview(immediate: true)
                 }.disabled(project.clips.count <= 1)
                 }
-            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+            }.editorApplyScopeRow()
             Divider()
             HStack(spacing: 6) {
                 fxTabButton(AppString.findEffects.rawValue, icon: "sparkles", active: !effectAppliedTab) {

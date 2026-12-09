@@ -338,6 +338,16 @@ struct EditorWorkspaceHeader<Leading: View, Trailing: View>: View {
     }
 }
 
+// 전체 적용 행은 헤더와 다음 조작 위젯에서 각각 8pt 떨어뜨립니다.
+extension View {
+    func editorApplyScopeRow() -> some View {
+        self.padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .background(AppTheme.surface)
+            .padding(.vertical, 8)
+    }
+}
+
 // 모든 편집 패널에서 적용 범위의 모양과 동작을 공유합니다.
 struct AllClipsScopeButton: View {
     @Environment(\.locale) private var frameDisplayLocale
