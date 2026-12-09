@@ -145,3 +145,23 @@ jobs:
         run: |
           UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("iPhone")))')"
           xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA95MainVideoVolumeAndSRTToolMigration -quiet test
+
+  frame-capture-drawing-sdk:
+    if: github.ref_name == 'feat/frame-capture-drawing' || github.ref_name == 'main'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify vector drawing and full composition capture
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys,os; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith(os.environ["DEVICE"])))')"
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA94DrawingVectorRoundTripAndRaster -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA94CaptureUsesActualCompositionAndResolution -only-testing:VideoEditAppTests/EditorPerformanceTests/testToolOrderPreservesIndependentGroupsAndRestoresDefaults -quiet test
+      - name: Compile Mac Catalyst
+        if: matrix.device == 'iPad'
+        run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO -quiet build

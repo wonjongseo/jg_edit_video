@@ -358,8 +358,22 @@ struct ExportSheet: View {
             if let codec = value.sourceCodec { settings.codec = codec }
             if let color = value.sourceColor { settings.color = color }
             if value.sourceFPS == nil { selectedFrameRate = 30 }
+            #if DEBUG && targetEnvironment(simulator)
+            if let session = StoreScreenshotSession.current, session.scene == .export {
+                selectedQuality = .p4K; selectedFrameRate = 60
+                if plan == nil { session.fail("The selected 4K/60 FPS export plan is unavailable.") } // l10n-ignore: 배포 제외 시뮬레이터 촬영 CLI 진단
+                else { session.ready(.export) }
+            }
+            #endif
         } catch is CancellationError {}
-        catch { analysisError = compositionErrorDetails(error) }
+        catch {
+            analysisError = compositionErrorDetails(error)
+            #if DEBUG && targetEnvironment(simulator)
+            if let session = StoreScreenshotSession.current, session.scene == .export {
+                session.fail(error.localizedDescription)
+            }
+            #endif
+        }
     }
 
     private var elapsedLabel: String {

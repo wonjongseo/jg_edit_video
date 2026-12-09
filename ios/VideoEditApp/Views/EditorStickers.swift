@@ -190,7 +190,7 @@ extension EditorView {
 
     func stickerModePanel() -> some View {
         VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: stickerTab == .collection ? AppString.editSticker.rawValue : stickerTab.displayKey, subtitle: AppString.sticker.rawValue) {
+            EditorWorkspaceHeader(title: stickerTab == .collection ? AppString.editSticker.rawValue : stickerTab.displayKey, subtitle: stickerDraft?.drawing == nil ? AppString.sticker.rawValue : AppString.freehandDrawing.rawValue) {
                 EditorHeaderActionButton(.cancel, label: AppString.cancelStickerEditing.rawValue) { finishStickerMode(save: false) }
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: AppString.finishStickerEditing.rawValue) { finishStickerMode(save: true) }
@@ -201,7 +201,7 @@ extension EditorView {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                     ForEach([(EditorPanelTab.collection, "square.grid.2x2"),
                              (.stickerAdjust, "slider.horizontal.3"), (.color, "paintpalette"),
-                             (.animation, "sparkles"), (.importText, "square.and.arrow.down")], id: \.0) { tab, icon in
+                             (.animation, "sparkles"), (.importText, "square.and.arrow.down")].filter { stickerDraft?.drawing == nil || [.stickerAdjust, .animation].contains($0.0) }, id: \.0) { tab, icon in
                         EditorControlTab(title: tab.displayKey, icon: icon, selected: stickerTab == tab) {
                             stickerSearchFocused = false
                             stickerTab = tab
@@ -218,7 +218,7 @@ extension EditorView {
                 if stickerTab == .stickerAdjust, stickerDraft != nil {
                     EditorResetRow {
                         updateOverlayDraft {
-                            $0.resetOverlayTransform(includePosition: false)
+                            $0.resetOverlayTransform(includePosition: $0.drawing != nil)
                             $0.stickerFlipX = nil; $0.stickerFlipY = nil; $0.stickerShadow = nil
                         }
                     }
@@ -481,8 +481,12 @@ extension EditorView {
 
     func stickerAdjustmentPanel(_ item: CanvasOverlay) -> some View {
         VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
-            overlayTransformControls(item, includePosition: false).padding(.horizontal, 12)
-            HStack(spacing: 6) {
+            if item.drawing != nil {
+                overlayTransformControls(item, includePosition: true).padding(.horizontal, 12)
+            } else {
+                overlayTransformControls(item, includePosition: false).padding(.horizontal, 12)
+            }
+            if item.drawing == nil { HStack(spacing: 6) {
                 textFormatToggle(AppString.flipHorizontally.rawValue, icon: "arrow.left.and.right", selected: item.stickerFlipX == true) {
                     updateOverlayDraft { $0.stickerFlipX = $0.stickerFlipX != true }
                 }
@@ -492,7 +496,7 @@ extension EditorView {
                 textFormatToggle(AppString.shadow.rawValue, icon: "square.on.square", selected: item.stickerShadow == true) {
                     updateOverlayDraft { $0.stickerShadow = $0.stickerShadow != true }
                 }
-            }.padding(.horizontal, 12)
+            }.padding(.horizontal, 12) }
 
             Text(AppString.dragPinchAndRotateWithTwoFingersOnTheCanvas.localized)
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)

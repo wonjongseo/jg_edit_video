@@ -213,12 +213,20 @@ struct FrameArtwork {
     let raster: FrameRaster?
     var animation: LazyGIFArtwork? = nil
     var opacityVariants: [FrameRaster] = []
+    var drawingRenderSize: CGSize? = nil
 
     func animatedFrame(at time: Double) throws -> CGImage? {
         try animation?.frame(at: time)
     }
 
     func image(at time: Double, pose: VisualMotionValue? = nil) throws -> CIImage {
+        if let size = drawingRenderSize, let drawing = overlay.drawing {
+            let progress = overlay.drawingProgress(at:time)
+            if progress < 1 {
+                guard let cg = DrawingArtworkRenderer.image(drawing,size:size,progress:progress) else { throw ExportError.rasterStorageFailed }
+                return CIImage(cgImage:cg)
+            }
+        }
         guard opacityVariants.count == 4 else {
             guard let raster else { throw ExportError.rasterStorageFailed }
             return CIImage(cgImage: try raster.image())

@@ -24,7 +24,7 @@ def between(source, first, last):
 
 groups = between(order, "enum EditorToolOrderGroup:", "var id:")
 assert re.findall(r"\bcase\s+([^\n]+)", groups)[0].split(", ") == [
-    "global", "mainVideo", "textCreation", "text", "sticker", "audio", "videoLayer", "pipVideo"]
+    "global", "mainVideo", "textCreation", "text", "sticker", "audio", "videoLayer", "pipVideo", "drawing"]
 catalog = between(order, "static let groups:", "static func items")
 assert ".global: EditorVideoMenuCatalog.globalTools.map" in catalog
 assert '.mainVideo: [photoDuration, extra(.editCompoundMembers' in catalog
@@ -38,6 +38,7 @@ expected = {
     "sticker": ["changeSticker", "transformSticker", "animateSticker", "trackSticker"],
     "audio": ["splitAudio", "speedAudio", "volumeAudio", "fadeAudio", "unlink", "relink", "voiceNoise"],
     "videoLayer": ["addPip", "layout", "manageLayers"],
+    "drawing": ["splitDrawing", "editDrawing", "transformSticker", "animateSticker", "trackSticker", "drawingOrder"],
 }
 for group, ids in expected.items():
     part = re.split(r"\n\s*\.\w+:|\n\s*\]", catalog.split(f".{group}:", 1)[1], 1)[0]

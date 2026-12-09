@@ -719,6 +719,14 @@ enum CompositionBuilder {
                 _ = try ProjectFont.register(library.projectFile(file, projectID: project.id))
             }
             let layout = OverlayArtwork.layout(for: item, in: renderSize)
+            if let drawing = item.drawing {
+                guard let image = DrawingArtworkRenderer.image(drawing,size:layout.size,cached:false) else {
+                    throw ExportError.rasterStorageFailed
+                }
+                let raster = try await rasterStore.write(image)
+                artwork.append(FrameArtwork(overlay:item,raster:raster,drawingRenderSize:layout.size))
+                continue
+            }
             if let name = item.gifFile, item.text == nil {
                 let url = library.stickerMediaURL(name, projectID: project.id)
                 let style = LazyGIFArtwork.Style(flipX: item.stickerFlipX == true,

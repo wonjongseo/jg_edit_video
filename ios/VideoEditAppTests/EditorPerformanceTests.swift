@@ -345,7 +345,7 @@ final class EditorPerformanceTests: XCTestCase {
 
     func testToolOrderPreservesIndependentGroupsAndRestoresDefaults() throws {
         let defaults = EditorToolOrder()
-        XCTAssertEqual(EditorToolOrderGroup.allCases.count, 8)
+        XCTAssertEqual(EditorToolOrderGroup.allCases.count, 9)
         for group in EditorToolOrderGroup.allCases {
             let expected = EditorToolOrderCatalog.items(group)
             XCTAssertFalse(expected.isEmpty)
@@ -636,6 +636,92 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(c.width, a.width)
     }
 
+
+
+    func testQA94DrawingVectorRoundTripAndRaster() throws {
+        let size = CGSize(width: 128, height: 128)
+        var document = DrawingDocument()
+        let line = DrawingStroke(tool: .pen, color: "FF0000", width: 0.1, opacity: 1,
+            points: [.init(x: 0.2, y: 0.5), .init(x: 0.8, y: 0.5)])
+        document.strokes = [line]
+        document.changed()
+        let originalRevision = document.revision
+        XCTAssertTrue(document.hasContent)
+        XCTAssertEqual(document.strokeIndex(at: .init(x: 0.5, y: 0.5), size: size), 0)
+        XCTAssertNil(document.strokeIndex(at: .init(x: 0.5, y: 0.1), size: size))
+        XCTAssertEqual(try JSONDecoder().decode(DrawingDocument.self, from: JSONEncoder().encode(document)), document)
+        func alpha(_ image: CGImage, x: Int, y: Int) throws -> UInt8 {
+            let pixel = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            try rgba.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 1, height: 1,
+                    bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            return rgba[3]
+        }
+        let full = try XCTUnwrap(DrawingArtworkRenderer.image(document, size: size))
+        XCTAssertGreaterThan(try alpha(full, x: 64, y: 64), 240)
+        XCTAssertEqual(try alpha(full, x: 64, y: 12), 0)
+        let empty = try XCTUnwrap(DrawingArtworkRenderer.image(document, size: size, progress: 0))
+        XCTAssertEqual(try alpha(empty, x: 64, y: 64), 0)
+        document.strokes.append(.init(tool: .eraser, color: "FFFFFF", width: 0.1, opacity: 1,
+            points: [.init(x: 0.5, y: 0.3), .init(x: 0.5, y: 0.7)]))
+        document.changed()
+        XCTAssertNotEqual(document.revision, originalRevision)
+        let erased = try XCTUnwrap(DrawingArtworkRenderer.image(document, size: size))
+        XCTAssertEqual(try alpha(erased, x: 64, y: 64), 0)
+        XCTAssertGreaterThan(try alpha(erased, x: 35, y: 64), 240)
+        document.revealDuration = 2
+        var overlay = CanvasOverlay(x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 4, scale: 0.6)
+        XCTAssertNil(try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(overlay)).drawing)
+        overlay.drawing = document
+        XCTAssertEqual(overlay.artworkBaseScale, 1)
+        XCTAssertEqual(overlay.drawingProgress(at: 2), 0.5)
+        XCTAssertEqual(try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(overlay)), overlay)
+    }
+
+    @MainActor
+    func testQA94CaptureUsesActualCompositionAndResolution() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        var project = EditProject(name: "Capture QA", clips: [], canvas: "16:9")
+        let url = library.projectFile("source.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 90)).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 160, height: 90))
+        }
+        let duration = try await StillImageMovieWriter.write(frame: try XCTUnwrap(image.cgImage), to: url, duration: 1)
+        project.clips = [EditClip(fileName: "source.mp4", sourceDuration: duration, end: duration)]
+        let before = try await FrameCaptureService.render(project: project, library: library, time: 0.5, quality: .p480, full: true)
+        var document = DrawingDocument()
+        document.strokes = [.init(tool: .line, color: "FF0000", width: 0.12, opacity: 1,
+            points: [.init(x: 0.2, y: 0.5), .init(x: 0.8, y: 0.5)])]
+        document.changed()
+        var drawing = CanvasOverlay(x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: duration)
+        drawing.drawing = document
+        project.overlays = [drawing]
+        let after = try await FrameCaptureService.render(project: project, library: library, time: 0.5, quality: .p480, full: true)
+        XCTAssertEqual(before.width, after.width)
+        XCTAssertEqual(before.height, after.height)
+        XCTAssertGreaterThanOrEqual(after.width, 800)
+        func center(_ image: CGImage) throws -> [UInt8] {
+            let pixel = try XCTUnwrap(image.cropping(to: CGRect(x: image.width/2, y: image.height/2, width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            try rgba.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 1, height: 1,
+                    bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            return rgba
+        }
+        let original = try center(before), composite = try center(after)
+        XCTAssertGreaterThan(original[2], original[0])
+        XCTAssertGreaterThan(composite[0], composite[2])
+    }
 
     func testPlaybackCadenceKeepsLatestSamplesWithoutCatchUp() {
         var cadence = EditorPlaybackCadence()

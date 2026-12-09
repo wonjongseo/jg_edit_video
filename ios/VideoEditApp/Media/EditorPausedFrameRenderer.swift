@@ -6,8 +6,9 @@ import UIKit
 enum PreviewFrameQuality: Equatable, Sendable {
     case precise
     case scrub
+    case capture
 
-    var sourceMaxDimension: CGFloat { self == .scrub ? 640 : 1280 }
+    var sourceMaxDimension: CGFloat { self == .capture ? .greatestFiniteMagnitude : self == .scrub ? 640 : 1280 }
 }
 
 // 원본 디코더에서 프레임을 가져와 실제 효과 합성 함수를 직접 실행합니다.
@@ -116,7 +117,7 @@ actor EditorPausedFrameRenderer {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = false
         // 작은 디코드 프레임도 원본과 같은 좌표계로 정규화됩니다.
-        generator.maximumSize = CGSize(width: quality.sourceMaxDimension, height: quality.sourceMaxDimension)
+        if quality != .capture { generator.maximumSize = CGSize(width: quality.sourceMaxDimension, height: quality.sourceMaxDimension) }
         if reusable {
             // 많은 PIP/전환 클립을 지나가도 디코더를 무한정 보유하지 않습니다.
             if scrubSourceGenerators.count >= 4, let first = scrubSourceGenerators.keys.first {

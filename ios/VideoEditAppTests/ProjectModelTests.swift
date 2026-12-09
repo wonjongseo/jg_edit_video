@@ -8612,7 +8612,7 @@ final class ProjectModelTests: XCTestCase {
 
     func testVideoMenusHaveFixedDisjointToolOwnership() {
         let orderedGlobal = EditorVideoMenuCatalog.globalTools.map { $0.1 }
-        XCTAssertEqual(orderedGlobal, [.trim, .audio, .text, .sticker, .videoLayer, .filters, .effects, .canvas])
+        XCTAssertEqual(orderedGlobal, [.trim, .audio, .text, .sticker, .videoLayer, .filters, .effects, .canvas, .capture, .drawing])
         let global = orderedGlobal.map(\.rawValue)
         let basic = SharedVideoTool.allCases.map(\.rawValue)
         let more = EditorVideoMenuCatalog.moreVisualTabs.map(\.rawValue)

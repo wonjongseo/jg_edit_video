@@ -3323,3 +3323,23 @@
 
 "ui.waveform_display" = "オーディオ波形を表示";
 "ui.fade_handles_hint" = "ハンドルを左右に動かしてフェードの長さを調整します。";
+
+"ui.frame_capture" = "キャプチャ";
+"ui.capture_time" = "キャプチャ位置";
+"ui.capture_format" = "画像形式";
+"ui.freehand_drawing" = "描画";
+"ui.draw_pen" = "ペン";
+"ui.draw_brush" = "ブラシ";
+"ui.draw_highlighter" = "蛍光ペン";
+"ui.draw_neon" = "ネオンペン";
+"ui.draw_line" = "直線";
+"ui.draw_arrow" = "矢印";
+"ui.draw_ellipse" = "楕円";
+"ui.draw_rectangle" = "四角形";
+"ui.draw_eraser" = "消しゴム";
+"ui.draw_erase_stroke" = "線を消去";
+"ui.draw_eyedropper" = "スポイト";
+"ui.draw_width" = "太さ";
+"ui.draw_reveal" = "描画アニメーション";
+"ui.draw_clear" = "すべて消去";
+"ui.draw_limit" = "描画の上限に達しました。線を消すか新しい描画レイヤーを追加してください。";

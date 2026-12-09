@@ -208,6 +208,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var hidden: Bool? = nil
     var locked: Bool? = nil
     var gifFile: String? = nil
+    var drawing: DrawingDocument? = nil
     // 스티커 전용 선택형 속성입니다. 기존 도형의 textColor는 채우기 색상으로 유지합니다.
     var stickerStrokeColor: String? = nil
     var stickerStrokeWidth: Double? = nil
@@ -273,6 +274,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var safeRotation: Double { rotation ?? 0 }
     var label: String {
         if let text { return text }
+        if drawing != nil { return AppString.freehandDrawing.rawValue }
         if let design = StickerPackLibrary.design(stickerPackID) { return design.motif.title }
         if let gif = StickerGIFLibrary.asset(gifFile) { return gif.title }
         if let sticker { return sticker }
@@ -289,7 +291,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var hasBuiltInStickerMotion: Bool { text == nil && gifFile == nil && StickerPackLibrary.design(stickerPackID)?.animated == true }
     var supportsStickerColor: Bool { text == nil && gifFile == nil && (shape != nil || StickerPackLibrary.design(stickerPackID) != nil) }
     var stickerCatalogID: String? {
-        guard text == nil else { return nil }
+        guard text == nil, drawing == nil else { return nil }
         if let gifFile { return StickerGIFLibrary.asset(gifFile) == nil ? nil : "gif:" + gifFile }
         if let stickerPackID { return "pack:" + stickerPackID }
         if let shape { return "shape:" + shape }
@@ -424,6 +426,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     }
 
     func size(in canvas: CGSize) -> CGSize {
+        if drawing != nil { return canvas }
         let edge = min(canvas.width, canvas.height)
         let w = text == nil ? edge * 0.27 : min(canvas.width * 0.86, edge * 0.84)
         let h = text == nil ? edge * 0.27 : edge * 0.16

@@ -3323,3 +3323,23 @@
 
 "ui.waveform_display" = "显示音频波形";
 "ui.fade_handles_hint" = "水平拖动手柄以调整淡入淡出的时长。";
+
+"ui.frame_capture" = "截取画面";
+"ui.capture_time" = "截取时间";
+"ui.capture_format" = "图像格式";
+"ui.freehand_drawing" = "绘制";
+"ui.draw_pen" = "画笔";
+"ui.draw_brush" = "笔刷";
+"ui.draw_highlighter" = "荧光笔";
+"ui.draw_neon" = "霓虹笔";
+"ui.draw_line" = "直线";
+"ui.draw_arrow" = "箭头";
+"ui.draw_ellipse" = "椭圆";
+"ui.draw_rectangle" = "矩形";
+"ui.draw_eraser" = "橡皮擦";
+"ui.draw_erase_stroke" = "擦除笔画";
+"ui.draw_eyedropper" = "吸管";
+"ui.draw_width" = "粗细";
+"ui.draw_reveal" = "绘制出现动画";
+"ui.draw_clear" = "清除绘图";
+"ui.draw_limit" = "已达到绘制上限。请擦除笔画或添加绘制图层。";

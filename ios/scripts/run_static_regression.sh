@@ -8,3 +8,4 @@ for check in verify_*.py; do
 done
 python3 test_package_full_music.py
 python3 test_localization_contract.py
+python3 test_store_screenshots.py

@@ -503,6 +503,7 @@ struct EditorView: View {
     @State var showFullPreview = false
     @State var exportError: String?
     @State var activeTool: EditorPrimaryTool = .trim
+    @State var frameArtworkRequest: FrameArtworkRequest?
     @State var mainClipTool: MainClipTool?
     @State var mainClipSpeedDraft: MainClipSpeedDraft?
     @State var compoundAdjustment: CompoundAdjustmentDraft?
@@ -833,6 +834,11 @@ struct EditorView: View {
                 }
             }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        if let session = StoreScreenshotSession.current {
+            Task { @MainActor in await prepareStoreScreenshot(session) }
+        }
+        #endif
         // 앱 호스트 테스트에서 실제 메인 클립 키 편집 진입 명령을 호출합니다.
         if initialKeyframeMain {
             initialKeyframeMain = false
@@ -1377,6 +1383,9 @@ struct EditorView: View {
     @inline(never)
     private func editorSettingsPresentationContent(_ content: AnyView) -> AnyView {
         AnyView(content
+        .sheet(item: $frameArtworkRequest) { request in
+            frameArtworkWorkspace(request)
+        }
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
                 FrameEditingPreferencesView(fromEditor: true).toolbar {

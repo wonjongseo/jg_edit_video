@@ -3323,3 +3323,23 @@
 
 "ui.waveform_display" = "Mostrar formas de onda de audio";
 "ui.fade_handles_hint" = "Arrastra los controles horizontalmente para ajustar la duración del fundido.";
+
+"ui.frame_capture" = "Captura";
+"ui.capture_time" = "Tiempo de captura";
+"ui.capture_format" = "Formato de imagen";
+"ui.freehand_drawing" = "Dibujar";
+"ui.draw_pen" = "Lápiz";
+"ui.draw_brush" = "Pincel";
+"ui.draw_highlighter" = "Resaltador";
+"ui.draw_neon" = "Rotulador neón";
+"ui.draw_line" = "Línea";
+"ui.draw_arrow" = "Flecha";
+"ui.draw_ellipse" = "Elipse";
+"ui.draw_rectangle" = "Rectángulo";
+"ui.draw_eraser" = "Borrador";
+"ui.draw_erase_stroke" = "Borrar trazo";
+"ui.draw_eyedropper" = "Cuentagotas";
+"ui.draw_width" = "Grosor";
+"ui.draw_reveal" = "Animación de trazado";
+"ui.draw_clear" = "Borrar dibujo";
+"ui.draw_limit" = "Límite alcanzado. Borra trazos o añade otra capa de dibujo.";

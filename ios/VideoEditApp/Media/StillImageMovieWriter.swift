@@ -8,7 +8,7 @@ enum StillImageMovieWriter {
     static let stillDuration: Double = 3
     private static let frameRate: Int32 = 30
 
-    static func write(imageData: Data, to url: URL, duration: Double = 3) async throws -> Double {
+    static func write(imageData: Data, to url: URL, duration: Double = 3, maximumDimension: Int = 1920) async throws -> Double {
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(
                 source,
@@ -16,22 +16,23 @@ enum StillImageMovieWriter {
                 [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 1920
+                    kCGImageSourceThumbnailMaxPixelSize: min(3840,max(2,maximumDimension))
                 ] as CFDictionary
               ) else {
             throw StillImageError.invalidImage
         }
 
-        return try await write(frame: image, to: url, duration: duration)
+        return try await write(frame: image, to: url, duration: duration, maximumDimension:maximumDimension)
     }
 
     // 이미 방향이 적용된 CGImage를 추가 반전 없이 영상 픽셀 버퍼에 렌더링합니다.
-    static func write(frame image: CGImage, to url: URL, duration: Double = 3) async throws -> Double {
+    static func write(frame image: CGImage, to url: URL, duration: Double = 3, maximumDimension:Int = 1920) async throws -> Double {
         let targetDuration = duration.isFinite ? min(30,max(0.1,duration)) : stillDuration
         let aspect = CGFloat(image.width) / CGFloat(image.height)
+        let maxEdge=CGFloat(min(3840,max(2,maximumDimension)))
         let size = aspect >= 1
-            ? CGSize(width: 1920, height: 1920 / aspect)
-            : CGSize(width: 1920 * aspect, height: 1920)
+            ? CGSize(width: maxEdge, height: maxEdge / aspect)
+            : CGSize(width: maxEdge * aspect, height: maxEdge)
         let width = max(2, Int(size.width.rounded()) & ~1)
         let height = max(2, Int(size.height.rounded()) & ~1)
 

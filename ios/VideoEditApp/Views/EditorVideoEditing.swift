@@ -191,7 +191,7 @@ enum SharedVideoTool: String, CaseIterable, Identifiable, Hashable {
 enum EditorVideoMenuCatalog {
     static let globalTools: [(String, EditorPrimaryTool)] = [("scissors", .trim), ("speaker.wave.2", .audio),
         ("textformat", .text), ("star", .sticker), ("rectangle.on.rectangle", .videoLayer),
-        ("camera.filters", .filters), ("sparkles", .effects), ("rectangle", .canvas)]
+        ("camera.filters", .filters), ("sparkles", .effects), ("rectangle", .canvas), ("camera", .capture), ("pencil.tip", .drawing)]
     static let moreVisualTabs: [AdvancedVisualTab] = [.chroma, .cutout]
 
     // 전체 도구의 표시도 현재 선택한 메인 영상에 한정합니다.
@@ -1940,7 +1940,7 @@ extension EditorView {
             if case .primary(let title) = item.command {
                 rows.append(EditorGlobalToolRow(item: item,
                     applied: EditorVideoMenuCatalog.isApplied(title, clip: clip, canvas: canvas),
-                    highlighted: tutorialHighlights(item.command), enabled: true))
+                    highlighted: tutorialHighlights(item.command), enabled: [.capture,.drawing].contains(title) ? frameArtworkAvailable : true))
             } else if item.command == .extra(.selectedVideoDelete), selectedTrack == nil, let clip {
                 rows.append(EditorGlobalToolRow(item: item, applied: false, highlighted: false,
                     enabled: canUseSharedVideoTool(.delete, clip: clip, layer: nil)))

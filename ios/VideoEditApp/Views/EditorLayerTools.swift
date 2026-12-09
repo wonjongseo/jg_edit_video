@@ -28,6 +28,7 @@ enum ContextualLayerOption: String {
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     func chooseTool(_ title: EditorPrimaryTool) {
+        if title == .capture || title == .drawing { beginFrameArtwork(drawing:title == .drawing); return }
         cancelCompoundSelection()
         if compoundInternalGroup != nil { leaveCompoundWorkspace() }
         if title == .guides { showCanvasBoundary.toggle(); return }
@@ -42,7 +43,7 @@ extension EditorView {
             case .sticker: offerTutorialTip(.stickers)
             case .effects, .filters: offerTutorialTip(.effects)
             case .canvas: offerTutorialTip(.canvas)
-            case .guides: break
+            case .guides, .capture, .drawing: break
             }
         }
         let previousRoute = captureToolReturnRoute()
@@ -540,7 +541,9 @@ extension EditorView {
         let length = item.interval(duration: project.duration)
         let detail = (isText ? (item.text ?? "") : AppString.sticker.localized) + " · " + (length.upperBound - length.lowerBound).timeLabel
         return Group {
-            if more {
+            if item.drawing != nil {
+                drawingContextualActions(item)
+            } else if more {
                 VStack(spacing: 2) {
                     contextualPanelHeader(AppString.valueEditingMore.format( FrameLocalization.text(isText ? AppString.text.rawValue : AppString.sticker.rawValue)), detail: detail, more: true) {
                         contextualMoreTrack = nil
@@ -555,7 +558,35 @@ extension EditorView {
                 }
             }
         }.background(AppTheme.background)
-            .accessibilityIdentifier(isText ? "editor.textContextPanel" : "editor.stickerContextPanel")
+            .accessibilityIdentifier(item.drawing != nil ? "editor.drawingContextPanel" : isText ? "editor.textContextPanel" : "editor.stickerContextPanel")
+    }
+
+    private func drawingContextualActions(_ item: CanvasOverlay) -> some View {
+        let editable = item.locked != true && item.hidden != true
+        let range = item.interval(duration:project.duration)
+        return EditorSingleRowActions(back:{returnToGeneralToolsKeepingSelection()},memory:browseMemory,
+            scope:EditorBrowseMemory.trackToolScope("drawing",id:item.id)) {
+            ForEach(toolOrder.items(.drawing)) { row in
+                switch row.command {
+                case .extra(.splitDrawing):
+                    mainClipAction(.split,icon:"scissors"){splitDrawingOverlay(item)}
+                        .disabled(!editable || playhead-range.lowerBound<0.05 || range.upperBound-playhead<0.05)
+                case .extra(.editDrawing):
+                    mainClipAction(.edit_3537f0,icon:"pencil.tip"){beginFrameArtwork(drawing:true,item:item)}.disabled(!editable)
+                case .extra(.transformSticker):
+                    mainClipAction(.transform,icon:"arrow.up.left.and.arrow.down.right"){beginStickerMode(item,tab:.stickerAdjust)}.disabled(!editable)
+                case .extra(.animateSticker):
+                    mainClipAction(.animation,icon:"sparkles",applied:item.hasAppliedOverlayAnimation){beginStickerMode(item,tab:.animation)}.disabled(!editable)
+                case .extra(.trackSticker): overlayTrackingButton(item)
+                case .extra(.drawingOrder): overlayOrderButton(item)
+                case .extra(.duplicate):
+                    mainClipAction(.duplicate,icon:"plus.square.on.square"){duplicateContextualOverlay(item)}.disabled(item.locked == true)
+                case .extra(.delete):
+                    mainClipAction(.delete,icon:"trash",destructive:true){deleteContextualOverlay(item)}.disabled(item.locked == true)
+                default: EmptyView()
+                }
+            }
+        }
     }
 
     @ViewBuilder
