@@ -829,7 +829,16 @@ extension EditorView {
                                     (project.videoLayers?.count ?? 0) + project.canvasOverlays.count + (project.cues?.count ?? 0) >= 12
                                 let publishPosition = interactionMetrics.observePlaybackTick(at: ProcessInfo.processInfo.systemUptime,
                                                                                               largeProject: largeProject)
-                                if let range = motionLoopRange ?? transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
+                                if player.rate < 0 {
+                                    if next <= (detailPlaybackRange?.lowerBound ?? 0) + 0.001 {
+                                        pausePlayback()
+                                        playhead = detailPlaybackRange?.lowerBound ?? 0
+                                        seekPreview(immediateStill: true)
+                                    } else if publishPosition {
+                                        if timelineViewportOffset != 0 { timelineViewportOffset = 0 }
+                                        if playhead != next { playhead = next }
+                                    }
+                                } else if let range = motionLoopRange ?? transitionPlaybackRange, time.seconds >= range.upperBound - 0.025 {
                                     playhead = range.lowerBound
                                     seekPreview(playAfter: true)
                                 } else if !continuousVideoAnimationPreview, let range = detailPlaybackRange, time.seconds >= range.upperBound - 0.012 {

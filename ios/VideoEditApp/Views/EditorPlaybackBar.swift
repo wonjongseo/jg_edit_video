@@ -91,7 +91,7 @@ extension EditorView {
         let circle = min(buttonHeight > 44 ? 42 : 38, buttonWidth, buttonHeight)
         return HStack(spacing: 0) {
             if precision {
-                Button { seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - 1.0 / 30.0), followCursorSelection: true) } label: {
+                Button { seek(to: max(detailPlaybackRange?.lowerBound ?? 0, playhead - motionFrameDuration), followCursorSelection: true) } label: {
                     Image(systemName: "backward.frame.fill")
                         .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(emphasized ? AppTheme.secondaryText : AppTheme.primaryText)
@@ -108,7 +108,7 @@ extension EditorView {
                 .accessibilityValue(emphasized ? AppString.currentValueTotalValue_4b426b.format((playhead - timelineScopeStart).timeLabel,timelineScopeDuration.timeLabel) : "")
                 .editorPointerHelp(wantsPlayback ? AppString.pause_4f51c0.rawValue : AppString.play.rawValue)
             if precision {
-                Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0 / 30.0), followCursorSelection: true) } label: {
+                Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + motionFrameDuration), followCursorSelection: true) } label: {
                     Image(systemName: "forward.frame.fill")
                         .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(emphasized ? AppTheme.secondaryText : AppTheme.primaryText)

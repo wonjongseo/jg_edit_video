@@ -469,6 +469,11 @@ extension EditorView {
             togglePlayback()
             return .handled
         }
+        #if targetEnvironment(macCatalyst)
+        .onKeyPress(phases: [.down, .repeat]) { (key: KeyPress) -> KeyPress.Result in
+            handleMacTimelineKey(key)
+        }
+        #endif
         .onKeyPress(keys: Set<KeyEquivalent>([.leftArrow, .rightArrow]), phases: [.down, .repeat]) { (key: KeyPress) -> KeyPress.Result in
             guard canHandleTimelineKeyboard else { return .ignored }
             let lower = detailPlaybackRange?.lowerBound ?? 0
@@ -3157,3 +3162,161 @@ extension EditorView {
     }
 
 }
+
+#if targetEnvironment(macCatalyst)
+// 복사 대상은 현재 프로젝트의 안정 ID만 보유한다. 원본이 삭제되면 붙여넣기를 거절한다.
+enum MacEditorClipboard {
+    case main(UUID), compound(UUID), overlay(UUID), pip(UUID), audio(UUID)
+}
+
+extension EditorView {
+    var macCanEditTimeline: Bool {
+        canHandleTimelineKeyboard && scenePhase == .active && !showFullPreview &&
+        !showAddPicker && !showMacAddSource && !showMacAddImporter && !showTimelineManager &&
+        !textMode && !canvasMode && !stickerMode && !audioMode && motionDraft == nil &&
+        effectDraft == nil && colorDraft == nil && transitionDraft == nil &&
+        mosaicWorkspace == nil && multicamCreation == nil && cropEditingClip == nil &&
+        frameArtworkRequest == nil && !usesDedicatedTrackWorkspace &&
+        trimDragClipID == nil && trackDrag == nil && clipDragID == nil && trackRowDrag == nil &&
+        timelineHeldClip == nil && timelinePanTrim == nil && scrubStart == nil
+    }
+
+    private var macSelectedItem: MacEditorClipboard? {
+        if selectedCompoundAudioGroup != nil { return nil }
+        if let track = selectedTrack {
+            switch track {
+            case .overlay(let id): return .overlay(id)
+            case .pip(let id): return .pip(id)
+            case .cue(let id): return .audio(id)
+            default: return nil
+            }
+        }
+        if let group = selectedCompoundGroup { return .compound(group) }
+        return selectedClip.map { .main($0.id) }
+    }
+
+    @discardableResult
+    private func macPerformItem(_ item: MacEditorClipboard, operation: String) -> Bool {
+        switch item {
+        case .main(let id):
+            guard let clip = project.clips.first(where: { $0.id == id }) else { return false }
+            switch operation {
+            case "split":
+                guard selectedClipID == id, canUseSharedVideoTool(.split, clip: clip, layer: nil) else { return false }
+                splitSelected()
+            case "duplicate": guard canUseSharedVideoTool(.duplicate, clip: clip, layer: nil) else { return false }; duplicateClip(clip)
+            case "delete": guard canUseSharedVideoTool(.delete, clip: clip, layer: nil), clip.originalAudioSettings?.locked != true else { return false }; removeClip(clip)
+            default: return false
+            }
+        case .compound(let id):
+            guard !project.compoundMembers(for: id).isEmpty else { return false }
+            switch operation {
+            case "split": guard canSplitCompound(id) else { return false }; splitCompound(id)
+            case "duplicate": duplicateCompound(id)
+            case "delete": deleteCompound(id)
+            default: return false
+            }
+        case .overlay(let id):
+            guard let item = project.canvasOverlays.first(where: { $0.id == id }), item.locked != true else { return false }
+            switch operation {
+            case "split":
+                guard item.hidden != true else { return false }
+                if item.drawing != nil { splitDrawingOverlay(item) }
+                else if item.text != nil { splitContextualText(item) }
+                else { return false }
+            case "duplicate": duplicateContextualOverlay(item)
+            case "delete": deleteContextualOverlay(item)
+            default: return false
+            }
+        case .pip(let id):
+            guard let layer = project.videoLayers?.first(where: { $0.id == id }) else { return false }
+            let tool: SharedVideoTool
+            switch operation {
+            case "split": tool = .split
+            case "duplicate": tool = .duplicate
+            case "delete": tool = .delete
+            default: return false
+            }
+            guard canUseSharedVideoTool(tool, clip: layer.clip, layer: layer) else { return false }
+            performSharedVideoTool(tool, clip: layer.clip, layer: layer)
+        case .audio(let id):
+            guard let cue = audioCue(id: id), cue.locked != true else { return false }
+            switch operation {
+            case "split": guard canSplitAudio(cue) else { return false }; splitAudioCue(cue)
+            case "duplicate": guard !project.isLinkedOriginalAudio(id) else { return false }; duplicateAudioCue(cue)
+            case "delete": deleteAudioCue(cue)
+            default: return false
+            }
+        }
+        return true
+    }
+
+    func handleMacTimelineKey(_ key: KeyPress) -> KeyPress.Result {
+        guard macCanEditTimeline else { return .ignored }
+        let command = key.modifiers.contains(.command)
+        guard !key.modifiers.contains(.control), !key.modifiers.contains(.option) else { return .ignored }
+        let character = key.characters.lowercased()
+        if key.key == .escape, !command {
+            if compoundSelecting { cancelCompoundSelection() }
+            else { clearTimelineSelection() }
+            return .handled
+        }
+        if command && !key.modifiers.contains(.shift) {
+            if character == "a" {
+                guard compoundInternalGroup == nil, selectedTrack == nil else { return .ignored }
+                pausePlayback()
+                compoundSelecting = true
+                compoundSelection = Set(project.clips.map(\.id))
+                return .handled
+            }
+            guard !compoundSelecting else { return .ignored }
+            switch character {
+            case "s":
+                _ = persist()
+                checkpointEditorCursor(force: true); checkpointTimelineZoom()
+                return .handled
+            case "i": openMainMediaPickerAtPlayhead(); return .handled
+            case "c":
+                guard let item = macSelectedItem else { return .ignored }
+                macClipboard = item
+                return .handled
+            case "v":
+                guard let item = macClipboard, macPerformItem(item, operation: "duplicate") else { return .ignored }
+                return .handled
+            case "b", "d":
+                guard let item = macSelectedItem, macPerformItem(item, operation: character == "b" ? "split" : "duplicate") else { return .ignored }
+                return .handled
+            default: return .ignored
+            }
+        }
+        guard !command, !compoundSelecting else { return .ignored }
+        if key.key == .delete {
+            guard let item = macSelectedItem, macPerformItem(item, operation: "delete") else { return .ignored }
+            return .handled
+        }
+        switch character {
+        case "+", "=": zoomTimeline(by: 1.5)
+        case "-": zoomTimeline(by: 1 / 1.5)
+        case "k":
+            if wantsPlayback || player.timeControlStatus != .paused { togglePlayback() }
+        case "l":
+            if player.rate < 0 { _ = pausePlayback() }
+            if !wantsPlayback && player.timeControlStatus == .paused { togglePlayback() }
+        case "j":
+            let current = pausePlayback() ?? playhead
+            playhead = min(editorDuration, max(0, current))
+            guard playhead > 0 else { return .handled }
+            if let item = player.currentItem, item.canPlayReverse, !isSeeking {
+                cancelPreviewStill(clear: true)
+                wantsPlayback = true
+                player.rate = -1
+            } else {
+                // 역재생 미지원 합성은 기존 프레임 탐색 경로로 후진한다.
+                seek(to: max(0, playhead - motionFrameDuration), followCursorSelection: true)
+            }
+        default: return .ignored
+        }
+        return .handled
+    }
+}
+#endif

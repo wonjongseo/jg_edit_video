@@ -60,6 +60,12 @@ struct EditorView: View {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    @AppStorage("editor.mac.sidebarFraction") var macSidebarFraction = 0.17
+    @AppStorage("editor.mac.inspectorFraction") var macInspectorFraction = 0.27
+    @AppStorage("editor.mac.timelineFraction") var macTimelineFraction = 0.38
+    @State var macClipboard: MacEditorClipboard?
+    #endif
     @State var player = AVPlayer()
     @State var showPhotoDuration = false
     @State var photoDurationClipID: UUID?

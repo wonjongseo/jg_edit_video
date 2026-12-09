@@ -96,6 +96,11 @@ extension EditorView {
 
     @inline(never)
     private func workspaceGeometryContent(size: CGSize, landscape: Bool) -> AnyView {
+        #if targetEnvironment(macCatalyst)
+        if size.width >= 1040 && size.height >= 500 && !textMode && !isTutorialPractice {
+            return macDesktopWorkspace(size: size)
+        }
+        #endif
         let typing = textMode && textUsesSoftwareKeyboardLayout
         let height = max(0, size.height)
         let transport = min(landscape ? EditorAdaptiveLayout.compactTransportHeight : EditorAdaptiveLayout.transportHeight, height)
@@ -171,6 +176,20 @@ extension EditorView {
             timeline
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
     }
+
+    #if targetEnvironment(macCatalyst)
+    @inline(never)
+    private func macDesktopWorkspace(size: CGSize) -> AnyView {
+        AnyView(MacEditorWorkspace(size: size, sidebarFraction: $macSidebarFraction,
+            inspectorFraction: $macInspectorFraction, timelineFraction: $macTimelineFraction,
+            transportHeight: EditorAdaptiveLayout.transportHeight,
+            sidebar: macToolSidebar(),
+            preview: { width, height in workspacePreviewContent(width: width, height: height) },
+            inspector: { height in macToolInspector(height: height) },
+            transport: workspaceTransportContent(compact: false, height: EditorAdaptiveLayout.transportHeight),
+            timeline: { height in workspaceTimelineContent(compact: false, height: height) }))
+    }
+    #endif
 
     @inline(never)
     private func standardWorkspace(size: CGSize, landscape: Bool, typing: Bool, singleRow: Bool,
@@ -1339,3 +1358,88 @@ struct TimelineTrackHeaderLayout: Equatable {
         headerWidth >= expandedWidth ? headerWidth - 132 : max(0, headerWidth - 28)
     }
 }
+
+#if targetEnvironment(macCatalyst)
+// 데스크톱의 세 분할 비율은 기기 로컬 저장값이며 프로젝트/Undo와 독립적이다.
+struct MacEditorWorkspace: View {
+    let size: CGSize
+    @Binding var sidebarFraction: Double
+    @Binding var inspectorFraction: Double
+    @Binding var timelineFraction: Double
+    let transportHeight: CGFloat
+    let sidebar: AnyView
+    let preview: (CGFloat, CGFloat) -> AnyView
+    let inspector: (CGFloat) -> AnyView
+    let transport: AnyView
+    let timeline: (CGFloat) -> AnyView
+    @GestureState private var sidebarDelta: CGFloat = 0
+    @GestureState private var inspectorDelta: CGFloat = 0
+    @GestureState private var timelineDelta: CGFloat = 0
+    private let handle: CGFloat = 12
+
+    private func bounded(_ value: Double, fallback: Double, min lower: Double, max upper: Double) -> Double {
+        Swift.min(upper, Swift.max(lower, value.isFinite ? value : fallback))
+    }
+    var body: some View {
+        let width = max(1, size.width - 2 * handle)
+        let budget = max(1, size.height - transportHeight - handle)
+        let leftBase = width * CGFloat(bounded(sidebarFraction, fallback: 0.17, min: 0.12, max: 0.30))
+        let rightBase = width * CGFloat(bounded(inspectorFraction, fallback: 0.27, min: 0.20, max: 0.42))
+        let left = min(width * 0.30, max(150, leftBase + sidebarDelta))
+        let right = min(width - left - 300, max(240, rightBase - inspectorDelta))
+        let middle = max(0, width - left - right)
+        let timeBase = budget * CGFloat(bounded(timelineFraction, fallback: 0.38, min: 0.25, max: 0.65))
+        let timeHeight = min(budget - 180, max(150, timeBase - timelineDelta))
+        let upper = max(0, budget - timeHeight)
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sidebar.frame(width: left, height: upper).clipped()
+                EditorWorkspaceResizeHandle(label: AppString.resizePreviewAndEditingAreaWidth.rawValue, vertical: true)
+                    .frame(width: handle)
+                    .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                        .updating($sidebarDelta) { value, delta, transaction in
+                            transaction.disablesAnimations = true; delta = value.translation.width
+                        }.onEnded { value in
+                            sidebarFraction = Double(min(width * 0.30, max(150, leftBase + value.translation.width)) / width)
+                        })
+                    .onTapGesture(count: 2) { sidebarFraction = 0.17 }
+                    .accessibilityAdjustableAction { direction in
+                        sidebarFraction = bounded(sidebarFraction + (direction == .increment ? 0.025 : -0.025), fallback: 0.17, min: 0.12, max: 0.30)
+                    }
+                    .accessibilityIdentifier("editor.mac.resizeSidebar")
+                preview(middle, upper)
+                EditorWorkspaceResizeHandle(label: AppString.resizePreviewAndEditingAreaWidth.rawValue, vertical: true)
+                    .frame(width: handle)
+                    .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                        .updating($inspectorDelta) { value, delta, transaction in
+                            transaction.disablesAnimations = true; delta = value.translation.width
+                        }.onEnded { value in
+                            inspectorFraction = Double(min(width - left - 300, max(240, rightBase - value.translation.width)) / width)
+                        })
+                    .onTapGesture(count: 2) { inspectorFraction = 0.27 }
+                    .accessibilityAdjustableAction { direction in
+                        inspectorFraction = bounded(inspectorFraction + (direction == .increment ? 0.025 : -0.025), fallback: 0.27, min: 0.20, max: 0.42)
+                    }
+                    .accessibilityIdentifier("editor.mac.resizeInspector")
+                inspector(upper).frame(width: right, height: upper).clipped()
+            }.frame(height: upper)
+            transport
+            EditorWorkspaceResizeHandle(label: AppString.resizePreviewAndTimelineHeight.rawValue)
+                .frame(height: handle)
+                .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                    .updating($timelineDelta) { value, delta, transaction in
+                        transaction.disablesAnimations = true; delta = value.translation.height
+                    }.onEnded { value in
+                        timelineFraction = Double(min(budget - 180, max(150, timeBase - value.translation.height)) / budget)
+                    })
+                .onTapGesture(count: 2) { timelineFraction = 0.38 }
+                .accessibilityAdjustableAction { direction in
+                    timelineFraction = bounded(timelineFraction + (direction == .increment ? 0.05 : -0.05), fallback: 0.38, min: 0.25, max: 0.65)
+                }
+                .accessibilityIdentifier("editor.mac.resizeTimeline")
+            timeline(timeHeight)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .accessibilityIdentifier("editor.mac.workspace")
+    }
+}
+#endif
