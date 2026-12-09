@@ -100,6 +100,7 @@ struct HomeView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
                         }
+                        homeStudioActions
                         if sync.enabled {
                             HStack(spacing: 8) {
                                 Label(FrameLocalization.text(sync.preferences.mode == .automatic ? AppString.automaticSyncOn.rawValue : AppString.manualSyncOn.rawValue),
@@ -132,12 +133,12 @@ struct HomeView: View {
                             }.padding(10)
                         }
                         if importing { ProgressView(AppString.importingMedia.localized).tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
-                        homeStudioActions
                         if searchText.isEmpty, !library.indexLoadFailed, let recent = recentCard {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(AppString.continueEditing.localized).font(.headline)
                                 Button { openProject(recent.id) } label: {
                                     ProjectCard(card: recent, featured: true)
+                                        .frame(maxWidth: 560)
                                         .padding(10)
                                         .background(HomeStudioPalette.surface, in: RoundedRectangle(cornerRadius: 12))
                                 }.buttonStyle(.plain)
@@ -160,6 +161,7 @@ struct HomeView: View {
                                         .foregroundStyle(AppTheme.secondaryText)
                                 }.buttonStyle(.plain).disabled(homeDynamicType.isAccessibilitySize)
                                     .accessibilityLabel(AppString.layout.localized)
+                                    .accessibilityAddTraits(usesListLayout ? .isSelected : [])
                                     .accessibilityIdentifier("home.projectLayout")
                             }
                         }.accessibilityIdentifier("home.recentProjects")
@@ -595,14 +597,11 @@ struct HomeView: View {
                     }.aspectRatio(16.0 / 9.0, contentMode: .fit)
                         .frame(width: usesListLayout ? 104 : nil)
                     VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                    HStack {
-                        Text(verbatim: revision.displayDevice)
-                        Spacer(minLength: 0)
-                        Text(FrameLocalization.byteCount(Int64(clamping: revision.bytes), style: .file))
-                    }.font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    Label(FrameLocalization.text(ready ? (sync.preferences.mode == .manual ? AppString.getOnThisDevice.rawValue : AppString.openToEdit.rawValue) : AppString.waitingToSync.rawValue),
-                          systemImage: ready ? "icloud" : "clock").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                        Text(verbatim: revision.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(usesListLayout ? 2 : 1)
+                        Text(verbatim: revision.displayDevice).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Text(FrameLocalization.byteCount(Int64(clamping: revision.bytes), style: .file)).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Label(FrameLocalization.text(ready ? (sync.preferences.mode == .manual ? AppString.getOnThisDevice.rawValue : AppString.openToEdit.rawValue) : AppString.waitingToSync.rawValue),
+                              systemImage: ready ? "icloud" : "clock").font(.caption2).foregroundStyle(AppTheme.secondaryText)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, usesListLayout ? 44 : 0)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(.plain).disabled(!ready || syncOpenTask != nil || syncManualBusy)
@@ -1342,11 +1341,11 @@ private struct ProjectCard: View {
                 .frame(width: list ? 104 : nil)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: card.name).font(.system(size: EditorPlatformUI.label(14), weight: .semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                Text(AppString.valueClipsValue_1f0dd7.format( String(describing: card.clipCount), String(describing: card.modifiedAt.formatted(.dateTime.year().month(.abbreviated).day().locale(FrameLocalization.currentLocale)))))
-                    .font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(list ? 2 : 1)
-            }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: card.name).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).lineLimit(list ? 2 : 1)
+                    Text(AppString.valueClipsValue_1f0dd7.format( String(describing: card.clipCount), String(describing: card.modifiedAt.formatted(.dateTime.year().month(.abbreviated).day().locale(FrameLocalization.currentLocale)))))
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(list ? 2 : 1)
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 if featured {
                     Image(systemName: "arrow.up.right").font(.body.weight(.medium))
                         .foregroundStyle(AppTheme.primaryText)
