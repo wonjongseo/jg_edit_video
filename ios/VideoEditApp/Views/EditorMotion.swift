@@ -1262,6 +1262,23 @@ extension EditorView {
                             }))
     }
 
+    var panZoomPreviewRange: ClosedRange<Double>? {
+        guard let settings = panZoomSettings, !settings.removed, let draft = motionDraft else { return nil }
+        let start = draft.globalTime(settings.storageTime(end: false, draft: draft))
+        let end = draft.globalTime(settings.storageTime(end: true, draft: draft))
+        guard start.isFinite, end.isFinite, end > start else { return nil }
+        return start...end
+    }
+
+    func previewPanZoomMotion() {
+        if wantsPlayback { toggleMotionPlayback(); return }
+        guard let range = panZoomPreviewRange, !previewLoading, previewError == nil, !motionPlayAfterBuild else { return }
+        playhead = range.lowerBound
+        timelineViewportOffset = 0
+        motionSelectedTime = nil
+        toggleMotionPlayback()
+    }
+
     var panZoomPanel: some View {
         VStack(spacing:0) {
             EditorWorkspaceHeader(title:AppString.panZoom_b19a3b.rawValue,subtitle:AppString.startAndEndFraming.rawValue) {
@@ -1270,6 +1287,16 @@ extension EditorView {
                 EditorHeaderActionButton(.confirm,label:AppString.confirmChanges.rawValue) { finishMotionEditor(save:true) }
             }
             if let settings = panZoomSettings,let draft = motionDraft {
+                Button { previewPanZoomMotion() } label: {
+                    Label((wantsPlayback ? AppString.stopPreview : AppString.previewBeforeApplying).localized,
+                          systemImage: wantsPlayback ? "pause.fill" : "play.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(AppTheme.accent)
+                }.buttonStyle(.plain)
+                    .disabled(panZoomPreviewRange == nil || previewLoading || previewError != nil || motionPlayAfterBuild)
+                    .accessibilityIdentifier("editor.panZoom.preview")
+                Divider()
                 ScrollView {
                     VStack(alignment:.leading,spacing:12) {
                         Text(AppString.setThePositionAndScaleAtStartAAndEndBToGenerateTheMotionBetw_cdcc57.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)

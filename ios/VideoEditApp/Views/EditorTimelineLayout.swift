@@ -22,7 +22,15 @@ extension EditorView {
     }
 
     func laneHeight(_ lane: StudioLane) -> CGFloat {
-        if isAudioLane(lane.id) { return (audioLaneHeights[lane.id] ?? timelineDensity).points }
+        if isAudioLane(lane.id) {
+            let configured = (audioLaneHeights[lane.id] ?? timelineDensity).points
+            // 파형 OFF의 미선택 행은 압축하되 키프레임 및 터치 영역을 유지합니다.
+            if !waveformDisplayEnabled {
+                let selected = selectedTrack == lane.id || selectedAudioCue.map { lane.id == .cue($0.laneID) } == true
+                return selected ? max(44, configured) : 44
+            }
+            return configured
+        }
         guard timelineHeaderActualWidth >= TimelineTrackHeaderLayout.expandedWidth else { return trackLaneHeight }
         switch timelineDensity {
         case .compact: return 44
@@ -56,14 +64,14 @@ extension EditorView {
 
     func workspacePortraitBase(height: CGFloat) -> EditorWorkspaceHeights {
         EditorWorkspaceHeights.streamlined(available: height, landscape: false, quick: usesSingleRowTools,
-            previewFraction: timelineFocused ? 0 : workspacePreviewFraction,
-            workFraction: timelineFocused ? 0 : workspaceWorkFraction,
+            previewFraction: workspacePreviewFraction,
+            workFraction: workspaceWorkFraction,
             mainLaneHeight: mainTimelineLaneHeight, hasTransitions: false)
     }
 
     func workspaceLandscapeBase(height: CGFloat) -> EditorWorkspaceHeights {
         EditorWorkspaceHeights.streamlined(available: height, landscape: true, quick: usesSingleRowTools,
-            previewFraction: 0, workFraction: timelineFocused ? 0 : workspaceLandscapeWorkFraction,
+            previewFraction: 0, workFraction: workspaceLandscapeWorkFraction,
             mainLaneHeight: mainTimelineLaneHeight, hasTransitions: false)
     }
 
@@ -194,7 +202,7 @@ extension EditorView {
 
     func workspaceLandscapeWidths(width: CGFloat) -> EditorWorkspaceWidths {
         EditorWorkspaceWidths.make(available: width,
-            previewFraction: timelineFocused ? 0.28 : workspaceLandscapePreviewWidthFraction)
+            previewFraction: workspaceLandscapePreviewWidthFraction)
     }
 
     func saveWorkspaceWidth(_ widths: EditorWorkspaceWidths) {
@@ -202,7 +210,6 @@ extension EditorView {
         var transaction = Transaction(animation: nil); transaction.disablesAnimations = true
         withTransaction(transaction) {
             workspaceLandscapePreviewWidthFraction = Double(widths.preview / widths.total)
-            timelineFocused = false
         }
     }
 
@@ -217,7 +224,7 @@ extension EditorView {
                     guard abs(value.translation.width) >= abs(value.translation.height) else { return }
                     saveWorkspaceWidth(workspaceLandscapeWidths(width: width).moving(by: value.translation.width))
                 })
-            .onTapGesture(count: 2) { workspaceLandscapePreviewWidthFraction = 0.44; timelineFocused = false }
+            .onTapGesture(count: 2) { workspaceLandscapePreviewWidthFraction = 0.44 }
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: saveWorkspaceWidth(workspaceLandscapeWidths(width: width).moving(by: 24))
@@ -262,7 +269,7 @@ extension EditorView {
                     resizeWorkspaceLower(height: height, delta: value.translation.height, landscape: landscape)
                 })
             .onTapGesture(count: 2) {
-                if landscape { workspaceLandscapeWorkFraction = 0.25; timelineFocused = false }
+                if landscape { workspaceLandscapeWorkFraction = 0.25 }
                 else { resetWorkspaceHeights() }
             }
             .accessibilityAdjustableAction { direction in
@@ -287,11 +294,9 @@ extension EditorView {
         withTransaction(transaction) {
             if landscape {
                 if !usesSingleRowTools { workspaceLandscapeWorkFraction = Double(layout.work / layout.total) }
-                timelineFocused = false
             } else {
                 workspacePreviewFraction = Double(layout.preview / layout.total)
                 if !usesSingleRowTools { workspaceWorkFraction = Double(layout.work / layout.total) }
-                timelineFocused = false
             }
         }
     }
@@ -300,7 +305,6 @@ extension EditorView {
         workspacePreviewFraction = 0.40
         workspaceWorkFraction = 0.28
         // 가로/세로의 저장 비율은 서로 독립적입니다.
-        timelineFocused = false
     }
 
 }
@@ -340,7 +344,6 @@ extension EditorView {
         return studioLanes.filter { !timelineCollapsedGroups.contains(timelineGroup($0)) }
     }
 
-    func toggleTimelineFocus() { timelineFocused.toggle() }
 
     func setTimelineDensity(_ value: TimelineAudioLaneHeight) {
         timelineDensity = value

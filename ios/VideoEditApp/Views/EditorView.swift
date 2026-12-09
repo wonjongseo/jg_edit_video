@@ -99,7 +99,6 @@ struct EditorView: View {
     @State var timelineCollapsedGroups: Set<TimelineLaneGroup> = []
     @State var timelineKnownLaneIDs: Set<TrackKind>?
     @State var timelineScrubDirectionRejected = false
-    @State var timelineFocused = false
     @State var showTimelineManager = false
     @State var trackManagerFilter: TimelineLaneGroup?
     @State var trackManagerCollapsed: Set<TimelineLaneGroup> = []
@@ -672,7 +671,13 @@ struct EditorView: View {
                     if !draft.isSpeed { refreshPreview() }
                 }
             }
-            .onChange(of: selectedClipID) { _, id in
+            .onChange(of: selectedClipID) { previous, id in
+                if previous != id, let id {
+                    browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: id))
+                    if let group = project.clips.first(where: { $0.id == id })?.compoundGroupID {
+                        browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: group))
+                    }
+                }
                 if cursorAutoSelectedClipID != id { cursorAutoSelectedClipID = nil }
                 if let draft = mainClipRotationDraft, draft.original.id != id { discardMainClipRotationDraft() }
                 if let draft = compoundAdjustment, !draft.original.contains(where: { $0.id == id }) {

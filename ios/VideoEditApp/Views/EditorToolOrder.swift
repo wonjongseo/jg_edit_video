@@ -70,10 +70,12 @@ enum EditorToolOrderCatalog {
         .global: EditorVideoMenuCatalog.globalTools.map { icon, tool in
             EditorToolbarItem(command: .primary(tool), title: tool == .trim ? .edit : tool.titleKey, icon: icon)
         } + [extra(.selectedVideoDelete, .deleteMainClip, "trash")],
-        .mainVideo: [photoDuration, extra(.editCompoundMembers, .p1EditMembers, "square.stack")] + video.filter { $0.command != .video(.delete) } + [extra(.multiSelect, .p1MultiSelect, "checkmark.circle"), extra(.compoundDelete, .delete, "trash")],
+        .mainVideo: [photoDuration, extra(.editCompoundMembers, .p1EditMembers, "square.stack")] + video.filter { $0.command != .video(.delete) && $0.command != .video(.volume) } + [extra(.multiSelect, .p1MultiSelect, "checkmark.circle"), extra(.compoundDelete, .delete, "trash")],
         .pipVideo: [photoDuration] + video,
         .textCreation: [addText, extra(.autoCaptions, .autoCaptions, "captions.bubble"),
-                        extra(.translateCaptions, .autoTranslation, "character.bubble"), more],
+                        extra(.translateCaptions, .autoTranslation, "character.bubble"),
+                        extra(.importSrt, .importSrt, "square.and.arrow.down"),
+                        extra(.exportSrt, .exportSrt, "square.and.arrow.up")],
         .text: Array(textTools.prefix(1)) + [extra(.splitText, .split, "scissors")] + Array(textTools.dropFirst()) + [duplicate, delete, more],
         .sticker: [extra(.changeSticker, .change, "face.smiling"),
                    extra(.transformSticker, .transform, "arrow.up.left.and.arrow.down.right"),

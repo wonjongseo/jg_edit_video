@@ -352,9 +352,6 @@ extension EditorView {
                             Label(FrameLocalization.text(value.title), systemImage: timelineDensity == value ? "checkmark" : "arrow.up.and.down")
                         }
                     }
-                    Button { toggleTimelineFocus() } label: {
-                        Label(timelineFocused ? AppString.defaultView.localized : AppString.timelineFocusMode.localized, systemImage: "arrow.up.left.and.arrow.down.right")
-                    }
                     if compact {
                         Button { zoomTimeline(by: 1, fit: true) } label: {
                             Label(AppString.fitTimeline.localized, systemImage: "arrow.left.and.right")
@@ -771,9 +768,6 @@ extension EditorView {
     func timelineSettingsMenu(showZoom: Bool, buttonWidth: CGFloat = 44, buttonHeight: CGFloat = 44) -> AnyView {
         AnyView(Menu {
             Section(AppString.timelineDisplaySettings.localized) {
-                Toggle(isOn: $timelineFocused) {
-                    Label(AppString.timelineFocusMode.localized, systemImage: "arrow.up.left.and.arrow.down.right")
-                }
                 Toggle(isOn: $waveformDisplayEnabled) {
                     Label(AppString.waveformDisplay.localized, systemImage: "waveform")
                 }.accessibilityIdentifier("editor.timeline.waveformDisplay")
@@ -1147,8 +1141,8 @@ extension EditorView {
         let height = laneHeight(row)
         return VStack(spacing: 0) {
             trackOrderButton(row, index: index, count: count, width: width,
-                             height: isAudioLane(row.id) && width < TimelineTrackHeaderLayout.expandedWidth ? height - 25 : height)
-            if isAudioLane(row.id) && width < TimelineTrackHeaderLayout.expandedWidth {
+                             height: waveformDisplayEnabled && isAudioLane(row.id) && width < TimelineTrackHeaderLayout.expandedWidth ? height - 25 : height)
+            if waveformDisplayEnabled && isAudioLane(row.id) && width < TimelineTrackHeaderLayout.expandedWidth {
                 let value = audioLaneHeights[row.id] ?? timelineDensity
                 Button {
                     setAudioLaneHeight(value.next, lane: row)
@@ -1592,6 +1586,12 @@ extension EditorView {
             mainClipTool = (clipTapOpensTools || compoundInternalGroup != nil) ? .actions : nil
             mainClipSpeedDraft = nil; discardCompoundAdjustment()
         }
+        if selectedClipID != clip.id || selectedTrack != nil {
+            browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: clip.id))
+            if let group = clip.compoundGroupID {
+                browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: group))
+            }
+        }
         if wantsPlayback { pausePlayback() }
         contextualMoreTrack = nil
         cursorAutoSelectedClipID = nil
@@ -1745,7 +1745,7 @@ extension EditorView {
     func compoundAudioTimelineTile(_ row: StudioTrack, children: [StudioTrack], slice: TimelineAudioSlice,
                                    width: CGFloat, pps: CGFloat, laneHeight: CGFloat) -> some View {
         let height = max(1, laneHeight - 4)
-        let header = min(23, max(18, height * 0.4))
+        let header = waveformDisplayEnabled ? min(23, max(18, height * 0.4)) : height
         let selected = selectedTrack == row.id
         let paired = selectedCompoundGroup.map { row.id == .cue($0) } == true
         return VStack(spacing: 0) {
@@ -1773,7 +1773,7 @@ extension EditorView {
                     }
                 }
                 }
-            }.frame(width: slice.width, height: max(1, height - header), alignment: .leading)
+            }.frame(width: slice.width, height: max(0, height - header), alignment: .leading)
                 .allowsHitTesting(false)
         }.frame(width: slice.width, height: height)
             .background(row.color.opacity(selected ? 0.20 : 0.12))
@@ -1801,7 +1801,7 @@ extension EditorView {
         let paired = linked && selectedTrack == nil && selectedClipID.map { row.id == .cue($0) } == true
         let canAdjust = !linked && !locked && audioTimelineTool != .keyframe && !(audioTimelineTool == .speed && selected)
         let height = laneHeight - 4
-        let headerHeight = min(23, max(18, height * 0.4))
+        let headerHeight = waveformDisplayEnabled ? min(23, max(18, height * 0.4)) : min(23, max(18, height * 0.55))
         var displayCue = media.cue
         if activeTool == .audio, audioTimelineTool == .fade, selected,
            let draft = audioFadeDraft, displayCue?.id == draft.id {

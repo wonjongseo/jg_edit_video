@@ -79,12 +79,10 @@ extension EditorView {
               trackRowDrag == nil, trimDragClipID == nil, clipDragID == nil,
               let next = editorProject.mainClipIndex.cursorSelectionID(at: playhead, preserving: selectedClipID),
               next != selectedClipID else { return }
-        // 이미 펼쳐진 기본 도구 행만 연속 탐색 위치를 이어받습니다.
-        // 수동 선택은 기존 대상별 스크롤 정책을 그대로 유지합니다.
-        if rememberToolScroll, mainClipTool == .actions, let previous = selectedClipID {
-            let before = EditorBrowseMemory.trackToolScope("main", id: previous)
-            let after = EditorBrowseMemory.trackToolScope("main", id: next)
-            browseMemory.rememberToolOffset(browseMemory.toolOffset(for: before), for: after)
+        // 새 영상에 이전 영상의 도구 행 위치를 이어받지 않습니다.
+        browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: next))
+        if let group = project.clips.first(where: { $0.id == next })?.compoundGroupID {
+            browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: group))
         }
         if !isTutorialPractice { tutorialTip = nil }
         cursorAutoSelectedClipID = next
@@ -388,6 +386,7 @@ extension EditorView {
     // 나머지 상세 도구의 선택 구간 및 페이드 미리 듣기 제한은 유지합니다.
     var detailPlaybackRange: ClosedRange<Double>? {
         if let range = fadeAuditionRange { return range }
+        if let range = panZoomPreviewRange { return range }
         if let draft = compoundAdjustment, let first = draft.original.first {
             let start = clipStart(first)
             return start...(start + draft.original.reduce(0.0) { $0+$1.duration })

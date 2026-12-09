@@ -478,15 +478,12 @@ extension EditorView {
                     .disabled(true).accessibilityHint(FrameLocalization.text(SubtitleTranslationSupport.unavailableReason))
                 #endif
             }
-        case .extra(.more):
-            Menu {
-                Button(AppString.importSrt.localized, systemImage: "square.and.arrow.down") { showSubtitleImporter = true }
-                    .disabled(project.duration <= 0)
-                Button(AppString.exportSrt.localized, systemImage: "square.and.arrow.up") { saveTextSRT() }
-                    .disabled(!project.canvasOverlays.contains { $0.text != nil })
-            } label: {
-                EditorActionTile(title: AppString.more_6e50be.rawValue, icon: "ellipsis")
-            }.buttonStyle(.plain).accessibilityLabel(AppString.more_6e50be.localized)
+        case .extra(.importSrt):
+            mainClipAction(.importSrt, icon: "square.and.arrow.down") { showSubtitleImporter = true }
+                .disabled(project.duration <= 0)
+        case .extra(.exportSrt):
+            mainClipAction(.exportSrt, icon: "square.and.arrow.up") { saveTextSRT() }
+                .disabled(!project.canvasOverlays.contains { $0.text != nil })
         default: EmptyView()
         }
     }

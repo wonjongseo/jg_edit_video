@@ -274,7 +274,8 @@ extension EditorView {
 
     func stickerCollectionHeader(count: Int) -> some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
                 TextField(AppString.searchStickersAndGifs.localized, text: $browseMemory.sticker.query).font(.system(size: 13))
                     .autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
@@ -283,6 +284,11 @@ extension EditorView {
                     Button { browseMemory.sticker.query = "" } label: { Image(systemName: "xmark.circle.fill").frame(width:44,height:44) }
                         .accessibilityLabel(AppString.clearSearch_3201d0.localized)
                 }
+                }.padding(.leading, 10).padding(.trailing, 4).frame(minHeight: 44)
+                    .background {
+                        RoundedRectangle(cornerRadius: 8).fill(AppTheme.elevated)
+                            .padding(.vertical, 3)
+                    }
                 Menu {
                     Picker(AppString.category.localized, selection: $browseMemory.sticker.category) {
                         ForEach(StickerCatalog.categories, id: \.self) { category in
@@ -294,7 +300,7 @@ extension EditorView {
                         .font(.system(size: 19)).foregroundStyle(AppTheme.accent)
                         .frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel(AppString.chooseStickerCategory.localized)
-            }.padding(9).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+            }.frame(minHeight: 44)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {

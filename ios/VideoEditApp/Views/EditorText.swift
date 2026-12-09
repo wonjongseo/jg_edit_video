@@ -227,8 +227,8 @@ extension EditorView {
                     .focused($textFocused)
             }
         }
-        .padding(12)
-        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
         .accessibilityIdentifier("editor.textDictation.input")
         .tutorialHighlight(!textDictation.isBusy && (tutorialStep == .text || tutorialTip == .text), priority: 10)
     }
@@ -253,8 +253,16 @@ extension EditorView {
             }
             .disabled(textDictation.isBusy)
             .accessibilityIdentifier("editor.textDictation.language")
+            if textUsesSoftwareKeyboardLayout {
+                Button { textFocused = false } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .font(.system(size: 16, weight: .medium))
+                        .frame(width: 44, height: 44)
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+                    .accessibilityLabel(AppString.hideKeyboard.localized)
+            }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .sheet(isPresented: $showTextDictationLanguagePicker) {
             TextDictationLanguagePicker(selection: $textDictationLanguage) {
                 textDictation.clearError()
@@ -300,7 +308,7 @@ extension EditorView {
                 HStack(alignment: .top, spacing: 8) {
                     textDictationInputField
                     textDictationButton
-                }.padding(.horizontal, 12).padding(.top, 12)
+                }.padding(.horizontal, 10).padding(.top, 6)
                 textDictationLanguageControls
                 if let message = textDictation.lastError {
                     Text(FrameLocalization.text(message))
@@ -308,11 +316,6 @@ extension EditorView {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 12)
                         .accessibilityIdentifier("editor.textDictation.error")
-                }
-                if textUsesSoftwareKeyboardLayout {
-                    Button(AppString.hideKeyboard.localized) { textFocused = false }
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(AppTheme.accent).frame(minHeight: 44)
                 }
                 }.tutorialTargetViewport().scrollIndicators(.visible)
             } else if let item = project.canvasOverlays.first(where: { $0.id == editingOverlay }) {
@@ -1110,12 +1113,20 @@ extension EditorView {
     func textEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
         let typing = textUsesSoftwareKeyboardLayout
-        // 입력 탭의 포커스 상태는 EditorView가 그대로 소유합니다.
+        // 입력 탭은 내용 높이만 차지하고 서식 패널의 사용자 비율은 유지합니다.
+        let columns = max(12, Int(size.width / 12))
+        let inputLines = min(3, max(1, titleDraft.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { count, line in
+            count + max(1, Int(ceil(Double(line.count) / Double(columns))))
+        }))
+        let inputHeight = CGFloat(typing ? 142 : 194) + CGFloat(inputLines - 1) * 24 + (textDictation.lastError == nil ? 0 : 44)
+        let fraction = textTab == .input && !landscape
+            ? Double(min(0.85, max(0.26, inputHeight / max(1, size.height))))
+            : (typing ? 0.65 : sharedDetailFraction(landscape: landscape))
         return EditorResizableSplit(size: size,
-            storedFraction: typing ? (landscape ? 0.65 : 0.73) : sharedDetailFraction(landscape: landscape),
+            storedFraction: fraction,
             defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.textEditorPanelSize.rawValue,
             save: { fraction in
-                if !typing { saveSharedDetailFraction(fraction, landscape: landscape) }
+                if !typing && (textTab != .input || landscape) { saveSharedDetailFraction(fraction, landscape: landscape) }
             }, preview: AnyView(VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(GeometryReader { proxy in
