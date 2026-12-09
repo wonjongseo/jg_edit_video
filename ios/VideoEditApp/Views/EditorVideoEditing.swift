@@ -552,13 +552,13 @@ extension EditorView {
         let tab = advancedVisualTab
         return AnyView(VStack(spacing: 0) {
             header
+            footer
             reset
             ScrollView {
                 controls
                     .padding(.horizontal, EditorInlinePanelMetrics.horizontal)
                     .padding(.top, EditorInlinePanelMetrics.contentTop)
                     .padding(.bottom, EditorInlinePanelMetrics.controlSpacing)
-                footer
             }.tutorialTargetViewport().scrollIndicators(.visible).id(tab)
         })
     }
@@ -592,6 +592,7 @@ extension EditorView {
         let controls = inlineMainDraftControls(tool)
         return AnyView(VStack(spacing: 0) {
             header
+            if tool == .rotation, let draft = mainClipRotationDraft { mainRotationScope(draft) }
             reset
             ScrollView {
                 controls
@@ -723,6 +724,7 @@ extension EditorView {
         let controls = mainClipDetailControls(clip, tool: tool)
         return AnyView(VStack(spacing: 2) {
             header
+            if tool == .rotation, let draft = mainClipRotationDraft { mainRotationScope(draft) }
             reset
             controls.frame(minHeight: EditorActionLayout.standardGridHeight, alignment: .top)
         }
@@ -960,13 +962,21 @@ extension EditorView {
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                AllClipsScopeButton(isOn: draft.allClips) {
-                    guard var current = mainClipRotationDraft else { return }
-                    current.allClips.toggle(); mainClipRotationDraft = current
-                    refreshPreview()
-                }.disabled(project.clips.count <= 1 || compoundInternalGroup != nil)
             }
         }.disabled(audioBusy)
+    }
+
+    func mainRotationScope(_ draft: ClipRotationDraft) -> some View {
+        HStack(spacing: 8) {
+            Text(draft.allClips ? AppString.allClips.localized : AppString.currentClip.localized)
+                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Spacer(minLength: 0)
+            AllClipsScopeButton(isOn: draft.allClips) {
+                guard var current = mainClipRotationDraft else { return }
+                current.allClips.toggle(); mainClipRotationDraft = current
+                refreshPreview()
+            }.disabled(project.clips.count <= 1 || compoundInternalGroup != nil || audioBusy)
+        }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
     }
 
     var mainClipMoreControls: some View { mainClipMoreControls(prepare: {}) }
@@ -1611,7 +1621,17 @@ extension EditorView {
 
     @ViewBuilder
     func advancedVisualScopeFooter(_ draft: AdvancedVisualDraft) -> some View {
-        if draft.compoundScope == nil && compoundInternalGroup == nil && draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
+        if advancedVisualTab == .volume, draft.originalLayer != nil {
+            HStack(spacing: 8) {
+                Text(draft.allLayerVolumes ? AppString.applyToAllVideoLayers.localized : AppString.currentClip.localized)
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength: 0)
+                AllClipsScopeButton(isOn: draft.allLayerVolumes, title: AppString.applyToAllVideoLayers.rawValue) {
+                    guard var updated = advancedVisualDraft else { return }
+                    updated.allLayerVolumes.toggle(); updateAdvancedVisualDraft(updated)
+                }
+            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+        } else if draft.compoundScope == nil && compoundInternalGroup == nil && draft.originalLayer == nil && [.mask, .chroma, .cutout, .animation].contains(advancedVisualTab) {
             HStack(spacing: 8) {
                 Text(verbatim: draft.allClips ? AppString.allClips.localized : AppString.currentClip.localized)
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
@@ -3132,6 +3152,14 @@ struct P1EditorOptionsPanel<Actions: View>: View {
                     onConfirm(blur, opticalFlow, fps, ratio, all, sync)
                 }.tutorialHighlight(option == .stabilization && tutorialStep == .stabilization)
             }
+            if option == .reframe {
+                HStack {
+                    Text(all ? AppString.allClips.localized : AppString.currentClip.localized)
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Spacer(minLength: 0)
+                    AllClipsScopeButton(isOn: all) { all.toggle() }
+                }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     switch option {
@@ -3150,7 +3178,6 @@ struct P1EditorOptionsPanel<Actions: View>: View {
                         Picker(AppString.p1AutoReframe.localized, selection: $ratio) {
                             ForEach(["9:16", "16:9", "1:1", "4:5"], id: \.self) { value in Text(verbatim: value).tag(value) }
                         }.pickerStyle(.segmented).tutorialHighlight(tutorialStep == .reframe)
-                        AllClipsScopeButton(isOn: all) { all.toggle() }
                     case .stabilization:
                         Text(AppString.p1StabilizationHint.localized).font(.footnote).foregroundStyle(AppTheme.secondaryText)
                     case .camera:

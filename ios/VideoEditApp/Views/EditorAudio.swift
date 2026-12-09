@@ -641,6 +641,15 @@ extension EditorView {
                 EditorHeaderActionButton(.confirm, label: AppString.finishAudioEditing.rawValue) { confirmAudioDetail(cue, tool: tool) }
                     .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
             }
+            if tool == .volume {
+                HStack(spacing: 8) {
+                    Text(verbatim: audioVolumeApplyAll ? (project.isLinkedOriginalAudio(cue.id) ? AppString.allLinkedMainVideoOriginalAudioExceptLockedClips.localized : AppString.allClipsOnTheSameAudioTrackExceptLockedClips.localized) : AppString.applyToCurrentClipOnly.localized)
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Spacer(minLength: 0)
+                    AllClipsScopeButton(isOn: audioVolumeApplyAll) { audioVolumeApplyAll.toggle() }
+                }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+                    .disabled(audioBusy || cue.locked == true)
+            }
             if tool == .keyframe { audioKeyframeHistoryButtons(cue) }
             audioDetailSummary(cue)
             audioDetailResetRow(cue, tool: tool).disabled(audioBusy || cue.locked == true)
@@ -920,9 +929,6 @@ extension EditorView {
                     Text(AppString.automaticallyLowersThisMusicsVolumeWhileNarrationPlays.localized)
                         .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
                 }
-                Toggle(AppString.applyToAll.localized, isOn: $audioVolumeApplyAll).tint(AppTheme.accent)
-                Text(verbatim: audioVolumeApplyAll ? (project.isLinkedOriginalAudio(cue.id) ? AppString.allLinkedMainVideoOriginalAudioExceptLockedClips.localized : AppString.allClipsOnTheSameAudioTrackExceptLockedClips.localized) : AppString.applyToCurrentClipOnly.localized)
-                    .font(.system(size: 12)).foregroundStyle(AppTheme.secondaryText)
             }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
         case .fade:
             if let range = audioRange(cue) {

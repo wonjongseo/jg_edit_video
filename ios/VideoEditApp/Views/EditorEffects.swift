@@ -267,6 +267,19 @@ extension EditorView {
         VStack(spacing: 0) {
             effectModeHeader
             Divider()
+            HStack(spacing: 8) {
+                Text(verbatim: effectDraft?.compoundGroup != nil ? AppString.p1Compound.localized : (effectDraft?.allClips == true ? AppString.allClips.localized : AppString.currentClip.localized))
+                    .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength: 0)
+                if effectDraft?.compoundGroup == nil && compoundInternalGroup == nil {
+                AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
+                    guard var draft = effectDraft else { return }
+                    draft.allClips.toggle(); effectDraft = draft
+                    scheduleEffectPreview(immediate: true)
+                }.disabled(project.clips.count <= 1)
+                }
+            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+            Divider()
             HStack(spacing: 6) {
                 fxTabButton(AppString.findEffects.rawValue, icon: "sparkles", active: !effectAppliedTab) {
                     if effectAppliedTab { returnToEffectBrowser() }
@@ -314,19 +327,7 @@ extension EditorView {
                 }
                 effectBrowseFooter
             }
-            Divider()
-            HStack(spacing: 8) {
-                Text(verbatim: effectDraft?.compoundGroup != nil ? AppString.p1Compound.localized : (effectDraft?.allClips == true ? AppString.allClips.localized : AppString.currentClip.localized))
-                    .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
-                Spacer(minLength: 0)
-                if effectDraft?.compoundGroup == nil && compoundInternalGroup == nil {
-                AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
-                    guard var draft = effectDraft else { return }
-                    draft.allClips.toggle(); effectDraft = draft
-                    scheduleEffectPreview(immediate: true)
-                }.disabled(project.clips.count <= 1)
-                }
-            }.padding(.horizontal, 10).frame(minHeight: 44).background(AppTheme.surface)
+
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.background)

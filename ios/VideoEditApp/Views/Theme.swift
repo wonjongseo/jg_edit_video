@@ -353,10 +353,9 @@ struct AllClipsScopeButton: View {
     var body: some View {
         let _ = frameDisplayLocale
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: "square.stack")
-                Text(FrameLocalization.text(title)).lineLimit(1)
-                Image(systemName: isOn ? "checkmark.square.fill" : "square")
+            HStack(spacing: 6) {
+                Text(FrameLocalization.text(title)).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
             }
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(isOn ? AppTheme.accent : AppTheme.secondaryText)

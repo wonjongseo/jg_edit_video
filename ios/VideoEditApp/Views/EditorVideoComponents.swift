@@ -102,6 +102,7 @@ struct MainClipCropEditor: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 header
+                scopeFooter
                 EditorResetRow { draft.reset(); if compound { groupReset = true } }.disabled(frame == nil)
                 Divider()
                 GeometryReader { content in
@@ -115,7 +116,6 @@ struct MainClipCropEditor: View {
                         }, preview: stage,
                         panel: VStack(spacing: 0) {
                             ScrollView { controls }
-                            scopeFooter
                         })
                 }
             }

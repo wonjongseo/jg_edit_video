@@ -341,6 +341,10 @@ extension EditorView {
     var colorPanel: some View {
         VStack(spacing: 0) {
             colorModeHeader
+            colorScopeFooter
+            if colorTab == .filters, colorDraft?.grade.tintFilter != nil {
+                colorStrengthControl.padding(.horizontal, 10)
+            }
             HStack(spacing: 5) {
                 ForEach([(EditorPanelTab.filters, "camera.filters"), (.colorAdjust, "slider.horizontal.3"), (.myFilters, "heart.text.square")], id: \.0) { title, icon in
                     fxTabButton(title.displayKey, icon: icon, active: colorTab == title) {
@@ -361,8 +365,6 @@ extension EditorView {
                     .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.personal"))
                     .frame(maxHeight: .infinity)
             }
-            Divider()
-            colorScopeFooter
         }
         .onChange(of: playhead) { _, _ in
             guard !wantsPlayback else { return }
@@ -541,14 +543,9 @@ extension EditorView {
 
     var colorScopeFooter: some View {
         HStack(spacing: 5) {
-            if colorTab == .filters, colorDraft?.grade.tintFilter != nil {
-                colorStrengthControl
-                Divider().frame(height: 24)
-            } else {
-                Text(verbatim: colorScopeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
+            Text(verbatim: colorScopeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                .lineLimit(2)
+            Spacer(minLength: 0)
             Button { colorScopeSheet = true } label: {
                 Image(systemName: "list.bullet.rectangle")
                     .font(.system(size: 15, weight: .semibold))

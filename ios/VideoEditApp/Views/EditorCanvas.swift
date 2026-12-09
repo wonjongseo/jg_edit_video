@@ -307,6 +307,7 @@ extension EditorView {
     var canvasPanel: some View {
         VStack(spacing: 0) {
             canvasModeHeader
+            canvasScopeFooter
             HStack(spacing: 5) {
                 fxTabButton(AppString.aspectRatio_4f2b88.rawValue, icon: "rectangle", active: canvasTab == .ratio) { canvasTab = .ratio }
                     .tutorialHighlight((tutorialTip == .canvas || tutorialStep == .reframe) && canvasTab != .ratio)
@@ -322,10 +323,6 @@ extension EditorView {
                 }.padding(.horizontal, 10).padding(.vertical, 7)
             }.tutorialTargetViewport().editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "canvas.panel", category: canvasTab == .background ? "background:" + canvasBackgroundTab.rawValue : canvasTab.rawValue))
                 .scrollDismissesKeyboard(.interactively).frame(maxHeight: .infinity)
-            if canvasTab != .ratio {
-                Divider()
-                canvasScopeFooter
-            }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(AppTheme.background)
             .sheet(isPresented: $canvasScopeSheet) { canvasScopePicker }
     }

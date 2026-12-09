@@ -308,9 +308,6 @@ struct AdvancedVisualControls: View {
                 layerPresets([0, 0.25, 0.5, 1], value: draft.adjustmentVolume, format: "%.0f%%", multiplier: 100) {
                     draft.clip.volume = Float($0)
                 }
-                if draft.layer != nil {
-                    AllClipsScopeButton(isOn: draft.allLayerVolumes, title: AppString.applyToAllVideoLayers.rawValue) { draft.allLayerVolumes.toggle() }
-                }
 
             case .speed:
                 EditorRateControls(rate: draft.clip.speed, range: 0.25...2, presets: [0.25, 0.5, 1, 1.5, 2],
