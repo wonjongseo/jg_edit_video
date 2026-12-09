@@ -381,6 +381,20 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(EditorToolOrder(data: reset).items(.sticker), defaults.items(.sticker))
     }
 
+    func testQA95MainVideoVolumeAndSRTToolMigration() throws {
+        let defaults = EditorToolOrder()
+        XCTAssertFalse(defaults.items(.mainVideo).contains { $0.command == .video(.volume) })
+        XCTAssertTrue(defaults.items(.pipVideo).contains { $0.command == .video(.volume) })
+        XCTAssertTrue(defaults.items(.audio).contains { $0.command == .extra(.volumeAudio) })
+        let legacy = try JSONEncoder().encode(["textCreation": ["more", "translateCaptions", "addText", "autoCaptions"],
+                                               "mainVideo": ["video.volume", "video.split"]])
+        let migrated = EditorToolOrder(data: legacy)
+        XCTAssertEqual(migrated.items(.textCreation).map(\.id),
+                       ["translateCaptions", "addText", "autoCaptions", "importSrt", "exportSrt"])
+        XCTAssertFalse(migrated.items(.mainVideo).contains { $0.command == .video(.volume) })
+        XCTAssertEqual(migrated.items(.mainVideo).first?.id, "video.split")
+    }
+
     func testToolOrderRemovesUnknownAndDuplicateIDsAndAppendsAddedTools() {
         let catalog = EditorToolOrderCatalog.items(.global)
         let last = catalog[catalog.count - 1]

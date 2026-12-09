@@ -65,6 +65,7 @@ struct EditorView: View {
     @State var photoDurationClipID: UUID?
     @State var photoDurationDraft = ""
     @State var textSoftwareKeyboardVisible = false
+    @State var textInputPortraitFraction: Double?
 
     var textUsesSoftwareKeyboardLayout: Bool {
         EditorPlatformUI.usesSoftwareKeyboardLayout(focused: textFocused, keyboardVisible: textSoftwareKeyboardVisible)
@@ -638,7 +639,7 @@ struct EditorView: View {
     private func editorTextLifecycleContent(_ content: AnyView) -> AnyView {
         AnyView(content
             .onChange(of: textTab) { _, tab in if tab != .input { textDictation.cancel() } }
-            .onChange(of: textMode) { _, active in if !active { textDictation.cancel() } }
+            .onChange(of: textMode) { _, active in if !active { textDictation.cancel(); textInputPortraitFraction = nil } }
             .onChange(of: editingOverlay) { _, _ in if textDictation.isBusy { textDictation.cancel() } }
             .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
                 handleEditorAudioInterruption(notification)

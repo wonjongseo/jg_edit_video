@@ -18,8 +18,9 @@ for token in ["cursorClipAutoSelection", "!wantsPlayback", "selectedTrack == nil
               "mainClipTool == nil || mainClipTool == .actions", "!compoundSelecting", "compoundInternalGroup == nil",
               "motionDraft == nil", "previewObjectDraft == nil", "transitionDraft == nil", "cropEditingClip == nil",
               "!textMode", "!stickerMode", "!canvasMode", "!audioMode", "timelinePanTrim == nil", "clipDragID == nil",
-              "next != selectedClipID", "browseMemory.rememberToolOffset", "selectedClipID = next"]:
+              "next != selectedClipID", "browseMemory.forgetToolOffset", "selectedClipID = next"]:
     assert token in selection, token
+assert "browseMemory.rememberToolOffset" not in selection
 for forbidden in ("refreshPreview(", "persist(", "pushUndo(", "selectMainTimelineClip(", "seekPreview(", "mainClipTool =", "inspectorOpen ="):
     # equality expressions are not assignments
     assert forbidden not in selection.replace("mainClipTool ==", ""), forbidden

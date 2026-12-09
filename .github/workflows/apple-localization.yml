@@ -134,3 +134,14 @@ jobs:
           xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA92ReviewPlaybackBoundsAndMotionViewport -only-testing:VideoEditAppTests/EditorPerformanceTests/testMosaicReviewAndCorrectionToolsRuntime -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA79StickerTrackingOrderMigration -quiet test
       - name: Compile Mac Catalyst
         run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO -quiet build
+
+  editor-ux-refinement-sdk:
+    if: github.ref_name == 'fix/editor-ux-refinement'
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test tool migration on iOS Simulator
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("iPhone")))')"
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA95MainVideoVolumeAndSRTToolMigration -quiet test

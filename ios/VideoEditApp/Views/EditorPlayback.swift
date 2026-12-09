@@ -386,7 +386,7 @@ extension EditorView {
     // 나머지 상세 도구의 선택 구간 및 페이드 미리 듣기 제한은 유지합니다.
     var detailPlaybackRange: ClosedRange<Double>? {
         if let range = fadeAuditionRange { return range }
-        if let range = panZoomPreviewRange { return range }
+        if wantsPlayback || motionPlayAfterBuild, let range = panZoomPreviewRange { return range }
         if let draft = compoundAdjustment, let first = draft.original.first {
             let start = clipStart(first)
             return start...(start + draft.original.reduce(0.0) { $0+$1.duration })

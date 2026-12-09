@@ -1040,7 +1040,7 @@ extension EditorView {
         }
         guard motionDraft != nil,!previewLoading,previewError == nil,!motionPlayAfterBuild else { return }
         do { try configurePlaybackAudio() } catch { importError = error.localizedDescription; return }
-        if let range = motionLoopRange ?? detailPlaybackRange {
+        if let range = panZoomPreviewRange ?? motionLoopRange ?? detailPlaybackRange {
             if !range.contains(playhead) || playhead >= range.upperBound - 0.025 { playhead = range.lowerBound }
         } else if playhead >= editorDuration-0.02 { playhead = 0 }
         timelineViewportOffset = 0; motionSelectedTime = nil

@@ -1119,14 +1119,16 @@ extension EditorView {
             count + max(1, Int(ceil(Double(line.count) / Double(columns))))
         }))
         let inputHeight = CGFloat(typing ? 142 : 194) + CGFloat(inputLines - 1) * 24 + (textDictation.lastError == nil ? 0 : 44)
+        let contentFraction = Double(min(0.85, max(0.26, inputHeight / max(1, size.height))))
         let fraction = textTab == .input && !landscape
-            ? Double(min(0.85, max(0.26, inputHeight / max(1, size.height))))
+            ? (typing ? contentFraction : (textInputPortraitFraction ?? contentFraction))
             : (typing ? 0.65 : sharedDetailFraction(landscape: landscape))
         return EditorResizableSplit(size: size,
             storedFraction: fraction,
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.textEditorPanelSize.rawValue,
+            defaultFraction: textTab == .input && !landscape ? contentFraction : sharedDetailDefault(landscape: landscape), label: AppString.textEditorPanelSize.rawValue,
             save: { fraction in
-                if !typing && (textTab != .input || landscape) { saveSharedDetailFraction(fraction, landscape: landscape) }
+                if !typing && textTab == .input && !landscape { textInputPortraitFraction = Double(fraction) }
+                else if !typing { saveSharedDetailFraction(fraction, landscape: landscape) }
             }, preview: AnyView(VStack(spacing: 0) {
                 AnyView(preview).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(GeometryReader { proxy in

@@ -13,14 +13,13 @@ menu = timeline.split("func timelineSettingsMenu(", 1)[1].split("// 실제 반�
 header = timeline.split("func timelineHeaderOptions(", 1)[1].split("func timelineZoomMenu(", 1)[0]
 zoom = timeline.split("func timelineZoomActions(", 1)[1].split("func timelineHeaderOptions(", 1)[0]
 
-# 일반 폭에서 기본 표시 조작은 네 가지이며, 좁은 폭/드래그에서는 줌만 추가한다.
-assert menu.count("Toggle(") == 2
+# QA-95: 집중 모드를 제거하고 파형·높이·그룹 표시만 유지한다.
+assert menu.count("Toggle(") == 1
 assert "Toggle(isOn: $waveformDisplayEnabled)" in menu
 assert menu.count("Menu {") == 3
 assert menu.count("Button {") == 2
 assert menu.count("Section(") == 1
-assert "Toggle(isOn: $timelineFocused)" in menu
-assert "Label(AppString.timelineFocusMode.localized" in menu
+assert "timelineFocused" not in timeline and "timelineFocusMode" not in timeline
 assert "Label(AppString.timelineTrackHeight.localized" in menu
 assert "Label(AppString.timelineGroupDisplay.localized" in menu
 assert "setTimelineDensity(value)" in menu and "toggleTimelineGroup(group)" in menu
@@ -45,10 +44,10 @@ assert "}.disabled(!keyframeSnap)" in home
 assert "FrameEditingPreferencesView(fromEditor: true)" in editor
 for key in ("TimelineKeyframeSnap.preferenceKey", "TimelineKeyframeSnapStrength.preferenceKey"):
     assert "@AppStorage(" + key + ")" in home and "@AppStorage(" + key + ")" in editor
-assert "@State var timelineFocused = false" in editor
+assert "timelineFocused" not in editor and "timelineFocused" not in layout
 assert "timelineContent(compact: compact, streamlined: true)" in layout or "timelineContent(compact: compact, streamlined:true)" in layout or "timelineContent(compact:compact,streamlined:true)" in layout
 for lang in ("ko", "en", "ja", "de", "es", "fr", "zh-Hans"):
     strings = (app / (lang + ".lproj") / "Localizable.strings").read_text()
     assert strings.count('"ui.timeline_focus_mode" = "') == 1, lang
 assert 'static let timelineFocusMode = AppString("ui.timeline_focus_mode")' in (app / "AppString.swift").read_text()
-print("QA-74 메뉴 중복 제거·표시 조작·줌 대안·설정 경로·7개 언어 정적 회귀: OK.")
+print("QA-74/95 메뉴 중복 및 집중 모드 제거·표시 조작·줌 대안·설정 경로·7개 언어 정적 회귀: OK.")

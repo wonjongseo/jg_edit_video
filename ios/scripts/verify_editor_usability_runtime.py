@@ -8,7 +8,7 @@ project = read("Models/Project.swift")
 assert "if time < cursor - 0.000001 { return index }" in project
 assert "if abs(time - cursor) <= 0.000001 { return index + 1 }" in project
 order = read("Views/EditorToolOrder.swift").split("static let groups:", 1)[1].split("static func items", 1)[0]
-for old in ("extra(.alignAudio", "extra(.bringToFront", "extra(.manageTranslationGroups", "extra(.autoCaptionsAndTranslation", "extra(.importSrt", "extra(.exportSrt"):
+for old in ("extra(.alignAudio", "extra(.bringToFront", "extra(.manageTranslationGroups", "extra(.autoCaptionsAndTranslation"):
     assert old not in order, old
 assert ".autoTranslation" in order
 tools = read("Views/EditorLayerTools.swift")
