@@ -1008,12 +1008,6 @@ struct CaptionLanguagePicker: View {
                 return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
             }
         loaded = true
-        #if DEBUG && targetEnvironment(simulator)
-        if let session = StoreScreenshotSession.current, session.scene == .captions {
-            if locales.isEmpty { session.fail("No speech recognition languages available on this simulator.") } // l10n-ignore: 배포 제외 시뮬레이터 촬영 CLI 진단
-            else { session.ready(.captions) }
-        }
-        #endif
     }
 }
 
@@ -1336,20 +1330,5 @@ struct CaptionReviewPanel: View {
         }
         .onDisappear { retryTask?.cancel() }
         .onChange(of: scenePhase) { _, phase in if phase == .background { retryTask?.cancel() } }
-        .onChange(of: playback.ready, initial: true) { _, ready in
-            #if DEBUG && targetEnvironment(simulator)
-            if let session = StoreScreenshotSession.current, session.scene == .captions,
-               session.speechLanguage != nil, ready, !rows.isEmpty, failures.isEmpty {
-                session.ready(.captions)
-            }
-            #endif
-        }
-        .onChange(of: playback.failure) { _, error in
-            #if DEBUG && targetEnvironment(simulator)
-            if let session = StoreScreenshotSession.current, session.scene == .captions, let error {
-                session.fail(error)
-            }
-            #endif
-        }
     }
 }

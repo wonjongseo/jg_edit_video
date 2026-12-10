@@ -565,15 +565,6 @@ struct AdvancedTimePanel: View {
                 }.padding(16)
             }.tutorialTargetViewport().background(AppTheme.background)
                 .navigationTitle(Text(request.action.titleKey.localized)).navigationBarTitleDisplayMode(.inline)
-                .onAppear {
-                    #if DEBUG && targetEnvironment(simulator)
-                    if let session = StoreScreenshotSession.current, session.scene == .speed, request.action == .curve {
-                        // 실제 UI 프리셋과 같은 값, 속도 처리 완료가 아닌 편집 초안 화면.
-                        curve.rates = SpeedCurve.presets[1].1
-                        session.ready(.speed)
-                    }
-                    #endif
-                }
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction) { EditorHeaderActionButton(.cancel, label: AppString.cancelTimeEditing.rawValue) { dismiss() } }
                     ToolbarItem(placement:.confirmationAction) {

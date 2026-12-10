@@ -11,25 +11,13 @@ struct VideoEditAppApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if DEBUG && targetEnvironment(simulator)
-            if let session = StoreScreenshotSession.current {
-                StoreScreenshotRoot(session: session)
-            } else {
-                normalHome
-            }
-            #else
-            normalHome
-            #endif
+            HomeView()
+                .environmentObject(library)
+                .environmentObject(backup)
+                .environmentObject(sync)
+                .environment(\.locale, FrameLocalization.locale(for: appLanguage))
+                .preferredColorScheme(colorScheme)
         }
-    }
-
-    private var normalHome: some View {
-        HomeView()
-            .environmentObject(library)
-            .environmentObject(backup)
-            .environmentObject(sync)
-            .environment(\.locale, FrameLocalization.locale(for: appLanguage))
-            .preferredColorScheme(colorScheme)
     }
 
     private var colorScheme: ColorScheme? {

@@ -609,13 +609,6 @@ struct MosaicWorkspace:View {
         .accessibilityIdentifier("editor.mosaic.workspace")
         .onChange(of:frameRequest,initial:true){_,key in requestPreview(key)}
         .task(id:playing){await reviewPlayback()}
-        .task {
-            #if DEBUG && targetEnvironment(simulator)
-            if let session = StoreScreenshotSession.current, session.scene == .mosaic {
-                await captureStoreMosaic(session)
-            }
-            #endif
-        }
         .onDisappear{cancelAnalysis();cancelPreview();cancelCorrectionLoading();playing=false}
         .onChange(of:scenePhase){_,phase in
             if phase != .active {playing=false;scrubbing=false;correctionSeekTime=nil;cancelAnalysis();cancelPreview();cancelCorrectionLoading()}
@@ -1931,32 +1924,6 @@ struct MosaicWorkspace:View {
             catch{if generation==token{self.error=error.localizedDescription}}
         }
     }
-
-    #if DEBUG && targetEnvironment(simulator)
-    @MainActor private func captureStoreMosaic(_ session: StoreScreenshotSession) async {
-        // 실제 자동 얼굴 분석을 실행합니다. 대상 없는 분석이나 미확인 프레임을 성공으로 표시하지 않습니다.
-        for _ in 0..<240 {
-            if Task.isCancelled { return }
-            if frameValid { break }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-        }
-        guard frameValid else { session.fail("Mosaic source frame unavailable."); return } // l10n-ignore: 배포 제외 시뮬레이터 촬영 CLI 진단
-        autoMode = true
-        analyze(automatic: true)
-        for _ in 0..<1200 {
-            if Task.isCancelled { return }
-            if !busy {
-                if state.set.tracks.isEmpty { session.fail(error ?? "No detected faces; provide a short face video."); return } // l10n-ignore: 배포 제외 시뮬레이터 촬영 CLI 진단
-                if frameValid, answer?.original == false,
-                   answer?.coverage.regions.isEmpty == false {
-                    session.ready(.mosaic); return
-                }
-            }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-        }
-        session.fail("Mosaic analysis or a visible masked face was not ready. Try footage with a clearly visible face at the beginning.") // l10n-ignore: 배포 제외 시뮬레이터 촬영 CLI 진단
-    }
-    #endif
 
     private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;progress=nil;reviewScrollRequest=nil}
     private func analyze(automatic:Bool){
