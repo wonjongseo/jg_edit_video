@@ -639,25 +639,24 @@ extension EditorView {
     }
 
     func overlayOrderButton(_ item: CanvasOverlay) -> some View {
-        Menu {
-            Button(AppString.bringToFront.localized, systemImage: "square.3.layers.3d.top.filled") {
-                moveOverlayOrder(item, front: true)
-            }
-            Button(AppString.sendToBack.localized, systemImage: "square.3.layers.3d.bottom.filled") {
-                moveOverlayOrder(item, front: false)
-            }
-        } label: {
-            EditorActionTile(title: AppString.compositingOrder.rawValue, icon: "square.3.layers.3d")
-        }.buttonStyle(.plain).disabled(item.locked == true)
+        mainClipAction(.compositingOrder, icon: "square.3.layers.3d") {
+            beginLayerOrder(item.id, video: false)
+        }.disabled(item.locked == true)
     }
 
-    private func moveOverlayOrder(_ item: CanvasOverlay, front: Bool) {
-        guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
-        let rest = project.canvasOverlays.filter { $0.id != item.id }
-        var next = project
-        next.overlays = front ? rest + [current] : [current] + rest
-        guard next.canvasOverlays != project.canvasOverlays else { return }
-        _ = commitEditorChange(next)
+    func beginLayerOrder(_ id: UUID, video: Bool) {
+        guard layerOrderRequest == nil, frameArtworkAvailable else { return }
+        pausePlayback()
+        layerOrderRequest = LayerOrderRequest(revision: editorProject, time: playhead, selectedID: id, video: video)
+    }
+
+    func commitLayerOrder(_ ids: [UUID], request: LayerOrderRequest) -> Bool {
+        guard editorProject == request.revision,
+              let next = request.reorderedProject(ids) else { return false }
+        if next == project { return true }
+        guard commitEditorChange(next) else { return false }
+        refreshPreview()
+        return true
     }
 
     func contextualOptionButton(_ option: ContextualLayerOption, icon: String, title: String? = nil, applied: Bool = false) -> some View {
@@ -894,8 +893,8 @@ extension EditorView {
                     .disabled(layer.locked == true || layer.hidden == true || trackingOverlay || playhead < layer.start || playhead >= layer.start + layer.clip.duration)
             }.id("layer")
             EditorActionSection(title: AppString.compositingOrder.rawValue) {
-                mainClipAction(.bringToFront, icon: "square.3.layers.3d.top.filled") {
-                    pushUndo(); project.videoLayers = (project.videoLayers ?? []).filter { $0.id != layer.id } + [layer]; persist(); refreshPreview()
+                mainClipAction(.compositingOrder, icon: "square.3.layers.3d") {
+                    beginLayerOrder(layer.id, video: true)
                 }.disabled(layer.locked == true)
             }.id("stack")
         }.scrollTargetLayout().padding(.bottom, 2)
