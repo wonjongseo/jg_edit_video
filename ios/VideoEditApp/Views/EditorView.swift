@@ -1180,6 +1180,18 @@ struct EditorView: View {
     @inline(never)
     private func editorMediaContent(_ content: AnyView) -> AnyView {
         AnyView(content
+        // Keep the rename presenter outside the responsive workspace and ad/keyboard layout.
+        .background {
+            Color.clear.frame(width: 1, height: 1)
+                .alert(AppString.renameProject.localized, isPresented: $showProjectNameEditor) {
+                    TextField(AppString.projectName.localized, text: $projectNameDraft)
+                    Button(AppString.cancel.localized, role: .cancel) {}
+                    Button(AppString.save.localized) { saveProjectName() }
+                        .disabled(projectNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } message: {
+                    Text(AppString.thisNameAppearsInYourProjectList.localized)
+                }
+        }
         .background {
             Color.clear.frame(width: 1, height: 1)
                 .alert(AppString.photoDuration.localized, isPresented: $showPhotoDuration) {
@@ -1648,14 +1660,6 @@ struct EditorView: View {
             .accessibilityValue(project.name)
             .accessibilityIdentifier("editor.renameProject")
             .editorPointerHelp(AppString.renameProject.rawValue)
-            .alert(AppString.renameProject.localized, isPresented: $showProjectNameEditor) {
-                TextField(AppString.projectName.localized, text: $projectNameDraft)
-                Button(AppString.cancel.localized, role: .cancel) {}
-                Button(AppString.save.localized) { saveProjectName() }
-                    .disabled(projectNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } message: {
-                Text(AppString.thisNameAppearsInYourProjectList.localized)
-            }
     }
 
     func saveProjectName() {
