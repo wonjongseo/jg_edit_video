@@ -511,9 +511,17 @@ extension EditorView {
         if clear { previewStillImage = nil; previewStillTime = nil }
     }
 
-    func schedulePreviewStill(item: AVPlayerItem, logicalTime: Double, immediate: Bool = false) {
+    func wantsPhotoDetailPreview(item: AVPlayerItem, logicalTime: Double) -> Bool {
+        allowsPhotoDetailPreview && item.videoComposition?.customVideoCompositorClass != nil &&
+        editorProject.mainClipIndex.clip(at: logicalTime)?.isStillImage == true &&
+        previewObjectDraft == nil && trimDragClipID == nil && pipTrimID == nil
+    }
+
+    func schedulePreviewStill(item: AVPlayerItem, logicalTime: Double, immediate: Bool = false, detailOnly: Bool = false) {
         guard scrubStart == nil, !wantsPlayback, motionFastTask == nil,
               let videoComposition = item.videoComposition else { return }
+        let upgradePhoto = wantsPhotoDetailPreview(item: item, logicalTime: logicalTime)
+        guard !detailOnly || upgradePhoto else { return }
         if previewStillItem === item, let requested = previewStillRequestedTime,
            abs(requested - logicalTime) < 0.0001,
            previewStillTask != nil || (previewStillSuccessfulGeneration == previewStillGeneration && previewStillTime == logicalTime && previewStillImage != nil) {
@@ -532,9 +540,10 @@ extension EditorView {
         previewStillRequestedTime = logicalTime
         previewStillTask = Task { @MainActor in
             defer { if previewStillGeneration == token { previewStillTask = nil } }
-            if !immediate { try? await Task.sleep(for: .milliseconds(60)) }
+            if !immediate && !detailOnly { try? await Task.sleep(for: .milliseconds(60)) }
             guard !Task.isCancelled, previewStillGeneration == token,
                   player.currentItem === item, !wantsPlayback else { return }
+            if !detailOnly {
             do {
                 let frame = try await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
                     videoComposition: videoComposition, time: target, canvasOverrides:canvasOverrides,pipOverrides:pipOverrides,
@@ -555,7 +564,30 @@ extension EditorView {
                 guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item else { return }
                 // 기존 정상 프레임은 지우지 않습니다. 실패를 검정 화면으로 숨기지 않고 재시도를 제공합니다.
                 previewStillError = AppString.stillPreviewFailedValue.format( error.localizedDescription)
+                return
             }
+            }
+            // Do not delay the first frame or change the AVPlayer's 720p composition.
+            // A new gesture/seek cancels this task through cancelPreviewStill.
+            guard upgradePhoto else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, previewStillGeneration == token, player.currentItem === item,
+                  !wantsPlayback, scrubStart == nil, motionFastTask == nil,
+                  abs(playhead - logicalTime) < 0.025,
+                  wantsPhotoDetailPreview(item: item, logicalTime: logicalTime) else { return }
+            // Best effort: keep the last valid interactive frame if detail decoding fails.
+            guard let detail = try? await EditorPausedFrameRenderer.shared.frame(asset: item.asset,
+                videoComposition: videoComposition, time: target, canvasOverrides: canvasOverrides,
+                pipOverrides: pipOverrides, motionPreviewTime: motionPreviewTime, quality: .photoDetail),
+                !Task.isCancelled, previewStillGeneration == token, player.currentItem === item,
+                !wantsPlayback, scrubStart == nil, motionFastTask == nil,
+                abs(playhead - logicalTime) < 0.025,
+                wantsPhotoDetailPreview(item: item, logicalTime: logicalTime),
+                canvasStillRevision == nil || canvasStillRevision == canvasRevision else { return }
+            previewStillImage = UIImage(cgImage: detail)
+            previewStillTime = logicalTime
+            previewStillSuccessfulGeneration = token
+            previewStillError = nil
         }
     }
 
@@ -754,7 +786,7 @@ extension EditorView {
                             previewStillImage = UIImage(cgImage: frame); previewStillTime = logical
                             // 일반 편집의 동일 합성/시각은 교체 직후 정지 요청에서도 준비된 결과를 사용합니다.
                             // 직접 조절 초안은 추가 override가 필요할 수 있어 기존 경로를 유지합니다.
-                            if !directEditing {
+                            if !directEditing && !wantsPhotoDetailPreview(item: item, logicalTime: logical) {
                                 previewStillItem = item
                                 previewStillRequestedTime = logical
                                 previewStillSuccessfulGeneration = previewStillGeneration
