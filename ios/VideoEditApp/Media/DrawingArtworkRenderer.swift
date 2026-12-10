@@ -85,7 +85,15 @@ enum DrawingArtworkRenderer {
     // 캔버스 비례의 다층 획: 실시간 입력 및 출력에 같은 표현을 사용합니다.
     private static func drawEnhanced(_ stroke: DrawingStroke, points: [CGPoint], width: CGFloat,
                                      color: CGColor, opacity: Double, in context: CGContext) {
-        guard opacity > 0, width > 0 else { return }
+        guard opacity > 0, width > 0, let first = points.first else { return }
+        // 임시 투명 레이어는 획의 실제 범위로 제한해 4K에서도 전체 캔버스 중복 할당을 줄입니다.
+        var minX=first.x, maxX=first.x, minY=first.y, maxY=first.y
+        for p in points {
+            minX=min(minX,p.x); maxX=max(maxX,p.x)
+            minY=min(minY,p.y); maxY=max(maxY,p.y)
+        }
+        let margin=width*2+2
+        context.clip(to:CGRect(x:minX-margin,y:minY-margin,width:maxX-minX+2*margin,height:maxY-minY+2*margin))
         context.setAlpha(CGFloat(opacity))
         context.beginTransparencyLayer(auxiliaryInfo:nil)
         defer { context.endTransparencyLayer() }
@@ -96,7 +104,9 @@ enum DrawingArtworkRenderer {
         func pass(_ multiplier: CGFloat, alpha: CGFloat, ink: CGColor, variable: Bool = false) {
             context.saveGState()
             context.setAlpha(alpha)
-            context.beginTransparencyLayer(auxiliaryInfo:nil)
+            // 단일 경로는 한 번만 합성되므로 별도 임시 레이어가 필요 없습니다.
+            let needsLayer = variable && points.count > 1
+            if needsLayer { context.beginTransparencyLayer(auxiliaryInfo:nil) }
             context.setStrokeColor(ink); context.setFillColor(ink)
             context.setLineCap(.round); context.setLineJoin(.round)
             if points.count == 1 {
@@ -114,7 +124,7 @@ enum DrawingArtworkRenderer {
                 context.setLineWidth(width*multiplier)
                 context.beginPath(); context.addLines(between:points); context.strokePath()
             }
-            context.endTransparencyLayer()
+            if needsLayer { context.endTransparencyLayer() }
             context.restoreGState()
         }
         if stroke.tool == .brush {
