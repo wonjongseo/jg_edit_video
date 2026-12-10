@@ -638,6 +638,45 @@ final class EditorPerformanceTests: XCTestCase {
 
 
 
+    @MainActor
+    func testAdaptivePhotoDetailPreservesInteractiveComposition() async throws {
+        XCTAssertEqual(PreviewFrameQuality.scrub.sourceMaxDimension, 640)
+        XCTAssertEqual(PreviewFrameQuality.precise.sourceMaxDimension, 1280)
+        XCTAssertEqual(PreviewFrameQuality.photoDetail.sourceMaxDimension, 3840)
+        XCTAssertEqual(PreviewFrameQuality.photoDetail.outputMaxDimension, 1920)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        var project = EditProject(name: "Photo detail QA", clips: [], canvas: "16:9")
+        let url = library.projectFile("photo.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 720, height: 1280), format: format).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 720, height: 1280))
+            UIColor.white.setFill(); context.fill(CGRect(x: 300, y: 500, width: 120, height: 280))
+        }
+        let duration = try await StillImageMovieWriter.write(frame: try XCTUnwrap(photo.cgImage), to: url, duration: 1)
+        var clip = EditClip(fileName: "photo.mp4", sourceDuration: duration, end: duration)
+        clip.stillImage = true
+        clip.canvasFill = true
+        project.clips = [clip]
+        let composition = try await CompositionBuilder.make(project: project, library: library, quality: .p720, forceCustomVideoComposition: true)
+        let renderer = EditorPausedFrameRenderer()
+        let before = composition.videoComposition.renderSize
+        let normal = try await renderer.frame(asset: composition.composition, videoComposition: composition.videoComposition, time: 0.25)
+        let detail = try await renderer.frame(asset: composition.composition, videoComposition: composition.videoComposition, time: 0.25, quality: .photoDetail)
+        let normalAgain = try await renderer.frame(asset: composition.composition, videoComposition: composition.videoComposition, time: 0.25)
+        XCTAssertEqual(composition.videoComposition.renderSize, before)
+        XCTAssertEqual(normal.width, 1280)
+        XCTAssertEqual(normal.height, 720)
+        XCTAssertEqual(detail.width, 1920)
+        XCTAssertEqual(detail.height, 1080)
+        XCTAssertEqual(normalAgain.width, normal.width)
+        XCTAssertEqual(normalAgain.height, normal.height)
+        await renderer.releaseCaches()
+    }
+
     func testDrawingEnhancedBrushAndNeonRaster() throws {
         let size=CGSize(width:256,height:256)
         func render(_ tool: DrawingTool, opacity: Double = 1,
