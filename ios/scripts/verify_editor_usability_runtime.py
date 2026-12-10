@@ -14,7 +14,12 @@ assert ".autoTranslation" in order
 tools = read("Views/EditorLayerTools.swift")
 assert "if !linkedGroups.isEmpty" in tools
 assert "trackingSelectionGuide.localized" in tools and "action(trackingBoxSize)" in tools
-assert "moveOverlayOrder(item, front: false)" in tools
+assert "EditorActionGrid { overlayOrderButton(item) }" in tools
+assert "beginLayerOrder(item.id)" in tools
+assert "layerOrderRequest = LayerOrderRequest(revision: editorProject, time: playhead, selectedID: id)" in tools
+assert "guard editorProject == request.revision," in tools and "request.reorderedProject(ids)" in tools
+assert "guard commitEditorChange(next) else { return false }" in tools
+assert "moveOverlayOrder(item, front: false)" not in tools
 assert "contextualOptionButton(.timing" not in tools.split("func overlayMoreGrid", 1)[1].split("func splitContextualPIP", 1)[0]
 picker = read("Views/EditorSubtitleViews.swift")
 assert "@Binding var translateAfter: Bool" in picker and "isOn: $translateAfter" in picker
