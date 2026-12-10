@@ -38,11 +38,22 @@ expected = {
     "sticker": ["changeSticker", "transformSticker", "animateSticker", "trackSticker"],
     "audio": ["splitAudio", "speedAudio", "volumeAudio", "fadeAudio", "unlink", "relink", "voiceNoise"],
     "videoLayer": ["addPip", "layout", "manageLayers"],
-    "drawing": ["splitDrawing", "editDrawing", "transformSticker", "animateSticker", "trackSticker", "drawingOrder"],
+    "drawing": ["splitDrawing", "editDrawing", "transformSticker", "animateSticker", "drawingKeyframes"],
 }
 for group, ids in expected.items():
-    part = re.split(r"\n\s*\.\w+:|\n\s*\]", catalog.split(f".{group}:", 1)[1], 1)[0]
+    part = re.split(r"\n\s*\.\w+:|\n\s*\]", catalog.split(f".{group}:", 1)[1], maxsplit=1)[0]
     assert re.findall(r"extra\(\.(\w+),", part) == ids, group
+    if group == "drawing":
+        # Drawing uses a direct keyframe entry and a single More action.
+        assert re.fullmatch(
+            r"\s*\[\s*extra\([^)]*\)\s*(?:,\s*extra\([^)]*\)\s*){4},\s*more\s*\]\s*", part
+        ), "drawing must contain exactly five direct tools followed by More"
+        drawing_routes = between(layers, "private func drawingContextualActions", "private func orderedOverlayAction")
+        assert "ForEach(toolOrder.items(.drawing))" in drawing_routes
+        assert "case .extra(.drawingKeyframes):" in drawing_routes
+        assert "beginMotionEditor(target: .overlay(item.id))" in drawing_routes
+        assert "case .extra(.more):" in drawing_routes
+        assert "contextualMoreTrack = .overlay(item.id)" in drawing_routes
 
 assert '"primary." + tool.rawValue' in order and '"video." + tool.rawValue' in order and '"text." + tool.rawValue' in order
 assert "JSONDecoder().decode([String: [String]].self" in order and "JSONEncoder().encode(updated)" in order
