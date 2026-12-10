@@ -655,7 +655,8 @@ enum OverlayArtwork {
         let fields: [String?] = [
             item.text, item.style, item.sticker, item.shape, item.gifFile, item.stickerPackID,
             item.stickerStrokeColor, item.stickerStrokeWidth.map { String($0) },
-            String(item.stickerShadow ?? false), String(item.stickerFlipX ?? false), String(item.stickerFlipY ?? false),
+            String(item.stickerShadow ?? false), item.stickerShadowSettings.map { String(reflecting: $0) },
+            String(item.stickerFlipX ?? false), String(item.stickerFlipY ?? false),
             frameIndex.map { String($0) },
             item.textColor, item.fontName, item.fontFile, item.textAlignment,
             item.textBackground, item.textBackgroundOpacity.map { String($0) }, item.animatedFillOpacity.map { String($0) }, String(item.isItalic ?? false),
@@ -757,7 +758,7 @@ enum OverlayArtwork {
         }
         if item.text == nil, let importedFrame,
            let image = LazyGIFArtwork.render(importedFrame, size: size,
-               style: .init(flipX: item.stickerFlipX == true, flipY: item.stickerFlipY == true, shadow: item.stickerShadow == true)) {
+               style: .init(flipX: item.stickerFlipX == true, flipY: item.stickerFlipY == true, shadow: item.stickerShadow == true, settings: item.stickerShadowSettings)) {
             return UIImage(cgImage: image)
         }
         let format = UIGraphicsImageRendererFormat()
@@ -807,14 +808,17 @@ enum OverlayArtwork {
 
     // 미리보기와 출력에서 도형 및 가져온 이미지에 같은 색상/뒤집기/그림자를 사용합니다.
     @MainActor
-    private static func drawSticker(_ item: CanvasOverlay, in rect: CGRect, context: CGContext, importedFrame: CGImage?) {
-        let size = rect.size
-        let edge = min(size.width, size.height)
-        context.saveGState()
+    private static func drawSticker(_ item: CanvasOverlay, in bounds: CGRect, context: CGContext, importedFrame: CGImage?) {
+        let edge = min(bounds.width, bounds.height)
         let shadow = item.stickerShadow == true
+        let settings = item.stickerShadowSettings ?? StickerShadowSettings()
+        let extra = shadow ? edge * CGFloat(settings.extraInset) : 0
+        let rect = bounds.insetBy(dx: extra, dy: extra)
+        let artworkEdge = min(rect.width, rect.height)
+        context.saveGState()
         if shadow {
-            context.setShadow(offset: CGSize(width: edge * 0.035, height: edge * 0.045),
-                              blur: edge * 0.055, color: UIColor.black.withAlphaComponent(0.65).cgColor)
+            context.setShadow(offset: settings.offset(edge: edge, yUp: false),
+                              blur: edge * CGFloat(settings.safeBlur), color: settings.cgColor)
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
         if let importedFrame {
@@ -832,14 +836,14 @@ enum OverlayArtwork {
             stickerFillColor(for: item).setFill()
             path.fill()
             if item.safeStickerStrokeWidth > 0 {
-                path.lineWidth = edge * item.safeStickerStrokeWidth
+                path.lineWidth = artworkEdge * item.safeStickerStrokeWidth
                 path.lineJoinStyle = .round
                 path.lineCapStyle = .round
                 stickerBorderColor(for: item).setStroke()
                 path.stroke()
             }
         } else if let sticker = item.sticker {
-            let font = UIFont.systemFont(ofSize: edge * (shadow ? 0.64 : 0.72))
+            let font = UIFont.systemFont(ofSize: artworkEdge * (shadow ? 0.64 : 0.72))
             let attributes: [NSAttributedString.Key: Any] = [.font: font]
             let measured = (sticker as NSString).size(withAttributes: attributes)
             (sticker as NSString).draw(at: CGPoint(x: rect.midX - measured.width / 2, y: rect.midY - measured.height / 2), withAttributes: attributes)

@@ -125,6 +125,7 @@ final class LazyGIFArtwork: @unchecked Sendable {
         let flipX: Bool
         let flipY: Bool
         let shadow: Bool
+        var settings: StickerShadowSettings? = nil
     }
     private let id = UUID().uuidString
     private let source: CGImageSource
@@ -190,15 +191,17 @@ final class LazyGIFArtwork: @unchecked Sendable {
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         let rect = CGRect(origin: .zero, size: size)
         let edge = min(size.width, size.height)
+        let settings = style.settings ?? StickerShadowSettings()
         if style.shadow {
-            context.setShadow(offset: CGSize(width: edge * 0.035, height: -edge * 0.045),
-                blur: edge * 0.055, color: CGColor(gray: 0, alpha: 0.65))
+            context.setShadow(offset: settings.offset(edge: edge, yUp: true),
+                blur: edge * CGFloat(settings.safeBlur), color: settings.cgColor)
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
         context.translateBy(x: rect.midX, y: rect.midY)
         context.scaleBy(x: style.flipX ? -1 : 1, y: style.flipY ? -1 : 1)
         context.translateBy(x: -rect.midX, y: -rect.midY)
-        let area = style.shadow ? rect.insetBy(dx: edge * 0.1, dy: edge * 0.1) : rect
+        let inset = edge * CGFloat(0.1 + settings.extraInset)
+        let area = style.shadow ? rect.insetBy(dx: inset, dy: inset) : rect
         let factor = min(area.width / CGFloat(image.width), area.height / CGFloat(image.height))
         let width = CGFloat(image.width) * factor, height = CGFloat(image.height) * factor
         context.interpolationQuality = .high

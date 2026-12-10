@@ -730,7 +730,7 @@ enum CompositionBuilder {
             if let name = item.gifFile, item.text == nil {
                 let url = library.stickerMediaURL(name, projectID: project.id)
                 let style = LazyGIFArtwork.Style(flipX: item.stickerFlipX == true,
-                    flipY: item.stickerFlipY == true, shadow: item.stickerShadow == true)
+                    flipY: item.stickerFlipY == true, shadow: item.stickerShadow == true, settings: item.stickerShadowSettings)
                 let size = layout.size
                 let job = Task.detached(priority: .userInitiated) {
                     try LazyGIFArtwork(url: url, size: size, style: style)

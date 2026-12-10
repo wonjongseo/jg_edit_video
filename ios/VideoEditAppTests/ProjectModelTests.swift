@@ -4971,6 +4971,35 @@ final class ProjectModelTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerShadowSettingsRoundTripAndRasterCache() throws {
+        var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, shape: "arrow")
+        item.stickerShadow = true
+        let size = CGSize(width: 160, height: 160)
+        let legacy = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+        XCTAssertNil(try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item)).stickerShadowSettings)
+        var settings = StickerShadowSettings()
+        settings.colorHex = "FF0000"; settings.opacity = 0.9
+        settings.distance = 0.09; settings.direction = -45; settings.blur = 0.03
+        item.stickerShadowSettings = settings
+        let changed = try XCTUnwrap(OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+        XCTAssertNotEqual(legacy, changed)
+        XCTAssertEqual(changed, OverlayArtwork.image(for: item, size: size).pngData())
+        XCTAssertEqual(item, try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item)))
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
+        let raw = try XCTUnwrap(UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(x: 40, y: 40, width: 80, height: 80))
+        }.cgImage)
+        let imported = try XCTUnwrap(LazyGIFArtwork.render(raw, size: size,
+            style: .init(flipX: false, flipY: false, shadow: true, settings: settings)))
+        XCTAssertEqual(UIImage(cgImage: imported).pngData(),
+            OverlayArtwork.image(for: item, size: size, importedFrame: raw).pngData())
+        item.stickerShadow = false
+        let disabled = OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData()
+        item.stickerShadowSettings = nil
+        XCTAssertEqual(disabled, OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData())
+    }
+
+    @MainActor
     func testStickerHorizontalMirrorSwapsAsymmetricPixels() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1; format.opaque = true
