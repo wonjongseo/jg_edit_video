@@ -83,6 +83,7 @@ struct EditorView: View {
     @GestureState var timelineZoomGestureActive = false
     @State private var thumbnailResourceLimited = TimelineThumbnailPolicy.deviceLimited
     @State private var thumbnailMemoryConstrained = false
+    var allowsPhotoDetailPreview: Bool { !thumbnailMemoryConstrained && !thumbnailResourceLimited && scenePhase == .active && !showExport }
     @State private var thumbnailMemoryWarning: UUID?
     @State var trackRowDrag: TrackRowDrag?
     @State var trackRowGestureID: TrackKind?
