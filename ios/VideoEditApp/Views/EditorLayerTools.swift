@@ -639,25 +639,24 @@ extension EditorView {
     }
 
     func overlayOrderButton(_ item: CanvasOverlay) -> some View {
-        Menu {
-            Button(AppString.bringToFront.localized, systemImage: "square.3.layers.3d.top.filled") {
-                moveOverlayOrder(item, front: true)
-            }
-            Button(AppString.sendToBack.localized, systemImage: "square.3.layers.3d.bottom.filled") {
-                moveOverlayOrder(item, front: false)
-            }
-        } label: {
-            EditorActionTile(title: AppString.compositingOrder.rawValue, icon: "square.3.layers.3d")
-        }.buttonStyle(.plain).disabled(item.locked == true)
+        mainClipAction(.compositingOrder, icon: "square.3.layers.3d") {
+            beginLayerOrder(item.id)
+        }.disabled(item.locked == true)
     }
 
-    private func moveOverlayOrder(_ item: CanvasOverlay, front: Bool) {
-        guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
-        let rest = project.canvasOverlays.filter { $0.id != item.id }
-        var next = project
-        next.overlays = front ? rest + [current] : [current] + rest
-        guard next.canvasOverlays != project.canvasOverlays else { return }
-        _ = commitEditorChange(next)
+    func beginLayerOrder(_ id: UUID) {
+        guard layerOrderRequest == nil, frameArtworkAvailable else { return }
+        pausePlayback()
+        layerOrderRequest = LayerOrderRequest(revision: editorProject, time: playhead, selectedID: id)
+    }
+
+    func commitLayerOrder(_ ids: [UUID], request: LayerOrderRequest) -> Bool {
+        guard editorProject == request.revision,
+              let next = request.reorderedProject(ids) else { return false }
+        if next == project { return true }
+        guard commitEditorChange(next) else { return false }
+        refreshPreview()
+        return true
     }
 
     func contextualOptionButton(_ option: ContextualLayerOption, icon: String, title: String? = nil, applied: Bool = false) -> some View {
@@ -940,5 +939,182 @@ extension EditorView {
                 if animationDraftPreview { overlayAnimationScrubbing = true }
                 finishTimelineScrub(at: target)
             })
+    }
+}
+
+
+// The overlay array is rendered back-to-front. The workspace displays its reverse.
+// Changes stay local until confirmation; locked entries retain their relative order.
+struct LayerOrderRequest: Identifiable {
+    let id = UUID()
+    let revision: EditorProjectState
+    let time: Double
+    let selectedID: UUID
+
+    var frontToBack: [CanvasOverlay] { Array(revision.project.canvasOverlays.reversed()) }
+
+    func reorderedProject(_ ids: [UUID]) -> EditProject? {
+        let original = frontToBack
+        guard ids.count == original.count, Set(ids).count == ids.count,
+              Set(ids) == Set(original.map(\.id)) else { return nil }
+        let byID = Dictionary(uniqueKeysWithValues: original.map { ($0.id, $0) })
+        let ordered = ids.compactMap { byID[$0] }
+        guard original.filter({ $0.locked == true }).map(\.id) ==
+              ordered.filter({ $0.locked == true }).map(\.id) else { return nil }
+        var next = revision.project
+        next.overlays = Array(ordered.reversed())
+        return next
+    }
+}
+
+struct LayerOrderWorkspace: View {
+    let request: LayerOrderRequest
+    let library: ProjectLibrary
+    let commit: ([UUID]) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [CanvasOverlay]
+    @State private var selected: UUID
+    @State private var previewImage: CGImage?
+    @State private var previewError: String?
+    @State private var saveError = false
+    @State private var rendering = true
+    @State private var retry = UUID()
+
+    init(request: LayerOrderRequest, library: ProjectLibrary, commit: @escaping ([UUID]) -> Bool) {
+        self.request = request; self.library = library; self.commit = commit
+        _rows = State(initialValue: request.frontToBack)
+        _selected = State(initialValue: request.selectedID)
+    }
+
+    private var ids: [UUID] { rows.map(\.id) }
+    private var selectedIndex: Int? { rows.firstIndex { $0.id == selected } }
+
+    var body: some View {
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                EditorWorkspaceHeader(title: AppString.compositingOrder.rawValue) {
+                    EditorHeaderActionButton(.cancel, label: AppString.cancel.rawValue) { dismiss() }
+                } trailing: {
+                    EditorHeaderActionButton(.confirm, label: AppString.check.rawValue) {
+                        if commit(ids) { dismiss() } else { saveError = true }
+                    }
+                }
+                if geometry.size.width > geometry.size.height {
+                    HStack(spacing: 12) {
+                        previewPanel.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        controls.frame(width: min(420, geometry.size.width * 0.48))
+                    }.padding(12)
+                } else {
+                    previewPanel.frame(height: min(300, max(100, geometry.size.height * 0.35))).padding(12)
+                    controls
+                }
+                if saveError {
+                    Text(AppString.saveFailedRetry.localized).font(.footnote)
+                        .foregroundStyle(.orange).padding(8)
+                }
+            }
+        }
+        .foregroundStyle(AppTheme.primaryText).background(AppTheme.background)
+        .interactiveDismissDisabled(true)
+        .task(id: ids.map(\.uuidString).joined(separator: "|") + retry.uuidString) { await renderPreview() }
+    }
+
+    private var previewPanel: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(Color.black)
+            if let previewImage {
+                Image(decorative: previewImage, scale: 1).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            if rendering { ProgressView().tint(.white).padding(12).background(.regularMaterial, in: Capsule()) }
+            if let previewError {
+                VStack(spacing: 8) {
+                    Text(verbatim: previewError).font(.caption).multilineTextAlignment(.center)
+                    Button(AppString.retry.localized) { retry = UUID() }.buttonStyle(.bordered)
+                }.padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .accessibilityLabel(AppString.preview.localized)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Label(AppString.bringToFront.localized, systemImage: "arrow.up")
+                Spacer()
+                Text(verbatim: request.time.timeLabel).monospacedDigit()
+            }.font(.caption).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 16)
+            List {
+                ForEach(rows) { item in
+                    Button {
+                        selected = item.id
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: item.drawing != nil ? "pencil.tip" : item.text != nil ? "textformat" : "face.smiling")
+                                .font(.system(size: 18, weight: .medium))
+                                .frame(width: 40, height: 40)
+                                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: item.text?.isEmpty == false ? (item.text ?? "") : (item.drawing != nil ? AppString.freehandDrawing.localized : AppString.sticker.localized))
+                                    .font(.subheadline.weight(.medium)).lineLimit(1)
+                                let range = item.interval(duration: request.revision.project.duration)
+                                Text(verbatim: range.lowerBound.timeLabel + " – " + range.upperBound.timeLabel)
+                                    .font(.caption).foregroundStyle(AppTheme.secondaryText).monospacedDigit()
+                            }
+                            Spacer()
+                            if item.hidden == true { Image(systemName: "eye.slash").foregroundStyle(AppTheme.secondaryText) }
+                            if item.locked == true { Image(systemName: "lock.fill").foregroundStyle(AppTheme.secondaryText) }
+                            if selected == item.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    .accessibilityAddTraits(selected == item.id ? .isSelected : [])
+                    .listRowBackground(selected == item.id ? AppTheme.accent.opacity(0.14) : AppTheme.surface)
+                    .moveDisabled(item.locked == true)
+                }.onMove { source, destination in
+                    guard source.allSatisfy({ rows[$0].locked != true }) else { return }
+                    rows.move(fromOffsets: source, toOffset: destination)
+                    saveError = false
+                }
+            }.listStyle(.plain).scrollContentBackground(.hidden)
+                .environment(\.editMode, .constant(.active))
+            HStack {
+                Label(AppString.sendToBack.localized, systemImage: "arrow.down")
+                Spacer()
+            }.font(.caption).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 16)
+            HStack(spacing: 6) {
+                orderAction(.bringToFront, icon: "chevron.up.2", destination: 0)
+                orderAction(.moveForward, icon: "chevron.up", destination: max(0, (selectedIndex ?? 0) - 1))
+                orderAction(.moveBackward, icon: "chevron.down", destination: min(rows.count - 1, (selectedIndex ?? 0) + 1))
+                orderAction(.sendToBack, icon: "chevron.down.2", destination: rows.count - 1)
+            }.padding(.horizontal, 12).padding(.bottom, 8)
+        }
+    }
+
+    private func orderAction(_ title: AppString, icon: String, destination: Int) -> some View {
+        Button {
+            guard let index = selectedIndex, rows[index].locked != true,
+                  rows.indices.contains(destination), index != destination else { return }
+            let item = rows.remove(at: index)
+            rows.insert(item, at: destination)
+            saveError = false
+        } label: {
+            EditorActionTile(title: title.rawValue, icon: icon).frame(maxWidth: .infinity)
+        }.buttonStyle(.plain)
+            .disabled(selectedIndex.map { rows[$0].locked == true || $0 == destination } ?? true)
+    }
+
+    @MainActor private func renderPreview() async {
+        guard let scene = request.reorderedProject(ids) else { return }
+        rendering = true; previewError = nil
+        do {
+            // Coalesce rapid reordering before rebuilding a composite frame.
+            try await Task.sleep(for: .milliseconds(120))
+            let image = try await FrameCaptureService.render(project: scene, library: library, time: request.time, quality: .p720, full: false)
+            try Task.checkCancellation()
+            previewImage = image; rendering = false
+        } catch is CancellationError {} catch {
+            guard !Task.isCancelled else { return }
+            previewError = error.localizedDescription; rendering = false
+        }
     }
 }
