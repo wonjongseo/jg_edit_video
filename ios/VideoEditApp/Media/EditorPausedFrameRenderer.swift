@@ -6,9 +6,20 @@ import UIKit
 enum PreviewFrameQuality: Equatable, Sendable {
     case precise
     case scrub
+    case photoDetail
     case capture
 
-    var sourceMaxDimension: CGFloat { self == .capture ? .greatestFiniteMagnitude : self == .scrub ? 640 : 1280 }
+    var sourceMaxDimension: CGFloat {
+        switch self {
+        case .capture: return .greatestFiniteMagnitude
+        case .scrub: return 640
+        case .precise: return 1280
+        case .photoDetail: return 3840
+        }
+    }
+
+    // Retain the composition's coordinate space; only the final raster is larger.
+    var outputMaxDimension: CGFloat { self == .photoDetail ? 1920 : sourceMaxDimension }
 }
 
 // 원본 디코더에서 프레임을 가져와 실제 효과 합성 함수를 직접 실행합니다.
@@ -160,6 +171,7 @@ actor EditorPausedFrameRenderer {
         let target = CMTime(seconds: max(0, time), preferredTimescale: 600)
         if quality == .scrub { prepareScrubSession(scrubSession) }
         if videoComposition.customVideoCompositorClass == nil {
+            guard quality != .photoDetail else { throw CancellationError() }
             let generator = compositionGenerator(asset: asset, composition: videoComposition,
                                                  quality: quality, session: scrubSession)
             let image: CGImage
@@ -188,6 +200,10 @@ actor EditorPausedFrameRenderer {
               CMTimeRangeContainsTime(scene.timeRange, time: target) else {
             throw CompositionError.missingCompositionFrame(time)
         }
+        // Only upgrade a stationary photo, not video or transition decoding.
+        if quality == .photoDetail {
+            guard scene.mainPlane?.clip.isStillImage == true, scene.transition == nil else { throw CancellationError() }
+        }
         var sources: [CMPersistentTrackID: CGImage] = [:]
         let cache = quality == .scrub ? scrubSourceCache : sourceCache
         for plane in scene.planes {
@@ -197,13 +213,15 @@ actor EditorPausedFrameRenderer {
             let duration = plane.sourceRange.duration.seconds
             let sourceSeconds = plane.sourceRange.start.seconds + (plane.clip.isStillImage || plane.effectLocalTime != nil ? 0 : min(max(0, duration - 1.0 / 600), elapsed * speed))
             let sourceTime = CMTime(seconds: sourceSeconds, preferredTimescale: 600)
-            let key = "\(plane.sourceURL.path)|\(sourceTime.value)" as NSString
+            let decodeQuality: PreviewFrameQuality = quality == .photoDetail && !plane.clip.isStillImage ? .precise : quality
+            let detailPrefix = decodeQuality == .photoDetail ? "photoDetail|" : ""
+            let key = "\(detailPrefix)\(plane.sourceURL.path)|\(sourceTime.value)" as NSString
             let frame: CGImage
             if let cached = cache.object(forKey: key) {
                 frame = cached
             } else {
-                let generator = sourceGenerator(url: plane.sourceURL, quality: quality, session: scrubSession)
-                do { frame = try await decode(generator, at: sourceTime, quality: quality) }
+                let generator = sourceGenerator(url: plane.sourceURL, quality: decodeQuality, session: scrubSession)
+                do { frame = try await decode(generator, at: sourceTime, quality: decodeQuality) }
                 catch {
                     if quality == .precise { preciseSourceGenerators.removeValue(forKey: plane.sourceURL) }
                     else { scrubSourceGenerators.removeValue(forKey: plane.sourceURL) }
@@ -230,10 +248,12 @@ actor EditorPausedFrameRenderer {
         // 전체 합성 좌표계/효과 타이밍은 유지한 채 표시용 출력만 줄입니다.
         var output = image
         var outputBounds = bounds
-        if max(bounds.width, bounds.height) > quality.sourceMaxDimension {
-            let factor = quality.sourceMaxDimension / max(bounds.width, bounds.height)
-            let width = max(1, min(quality.sourceMaxDimension, (bounds.width * factor).rounded()))
-            let height = max(1, min(quality.sourceMaxDimension, (bounds.height * factor).rounded()))
+        let edge = max(bounds.width, bounds.height)
+        let limit = quality.outputMaxDimension
+        if edge > 0, edge > limit || (quality == .photoDetail && edge < limit) {
+            let factor = limit / edge
+            let width = max(1, min(limit, (bounds.width * factor).rounded()))
+            let height = max(1, min(limit, (bounds.height * factor).rounded()))
             outputBounds = CGRect(x: 0, y: 0, width: width, height: height)
             output = image.transformed(by: CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
                 .transformed(by: CGAffineTransform(scaleX: width / bounds.width, y: height / bounds.height))
