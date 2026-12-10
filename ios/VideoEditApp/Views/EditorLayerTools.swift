@@ -541,7 +541,19 @@ extension EditorView {
         let length = item.interval(duration: project.duration)
         let detail = (isText ? (item.text ?? "") : AppString.sticker.localized) + " · " + (length.upperBound - length.lowerBound).timeLabel
         return Group {
-            if item.drawing != nil {
+            if item.drawing != nil && more {
+                VStack(spacing: 2) {
+                    contextualPanelHeader(AppString.valueEditingMore.format(AppString.freehandDrawing.localized), detail: length.upperBound.timeLabel, more: true) {
+                        contextualMoreTrack = nil
+                    }
+                    EditorActionGrid {
+                        overlayOrderButton(item)
+                        overlayTrackingButton(item)
+                        mainClipAction(.duplicate, icon: "plus.square.on.square") { duplicateContextualOverlay(item) }.disabled(item.locked == true)
+                        mainClipAction(.delete, icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
+                    }
+                }.padding(.horizontal, 10).padding(.vertical, 2)
+            } else if item.drawing != nil {
                 drawingContextualActions(item)
             } else if more {
                 VStack(spacing: 2) {
@@ -578,7 +590,10 @@ extension EditorView {
                 case .extra(.animateSticker):
                     mainClipAction(.animation,icon:"sparkles",applied:item.hasAppliedOverlayAnimation){beginStickerMode(item,tab:.animation)}.disabled(!editable)
                 case .extra(.trackSticker): overlayTrackingButton(item)
-                case .extra(.drawingOrder): overlayOrderButton(item)
+                case .extra(.drawingKeyframes):
+                    mainClipAction(.keyframes, icon: "diamond") { beginMotionEditor(target: .overlay(item.id)) }.disabled(!editable)
+                case .extra(.more):
+                    mainClipAction(.more_6e50be, icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
                 case .extra(.duplicate):
                     mainClipAction(.duplicate,icon:"plus.square.on.square"){duplicateContextualOverlay(item)}.disabled(item.locked == true)
                 case .extra(.delete):

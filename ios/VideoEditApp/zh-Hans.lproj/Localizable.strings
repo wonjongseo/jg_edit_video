@@ -579,7 +579,7 @@
 "ui.comparison_mode" = "选择对比模式";
 "ui.completion_alert" = "完成提醒";
 "ui.composited_in_order_from_top_to_bottom" = "从上至下依次合成。";
-"ui.compositing_order" = "合成顺序";
+"ui.compositing_order" = "图层顺序";
 "ui.composition_error_occurred_during_video_playback" = "视频播放期间发生合成错误。";
 "ui.compression_mode" = "压缩模式";
 "ui.confetti" = "彩纸屑";

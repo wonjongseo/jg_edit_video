@@ -190,13 +190,14 @@ extension EditorView {
 
     func stickerModePanel() -> some View {
         VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: stickerTab == .collection ? AppString.editSticker.rawValue : stickerTab.displayKey, subtitle: stickerDraft?.drawing == nil ? AppString.sticker.rawValue : AppString.freehandDrawing.rawValue) {
+            EditorWorkspaceHeader(title: stickerTab == .collection ? AppString.editSticker.rawValue : (stickerDraft?.drawing != nil && stickerTab == .stickerAdjust ? AppString.transform.rawValue : stickerTab.displayKey), subtitle: stickerDraft?.drawing == nil ? AppString.sticker.rawValue : AppString.freehandDrawing.rawValue) {
                 EditorHeaderActionButton(.cancel, label: AppString.cancelStickerEditing.rawValue) { finishStickerMode(save: false) }
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: AppString.finishStickerEditing.rawValue) { finishStickerMode(save: true) }
                     .disabled(stickerDraft == nil)
             }
             Divider()
+            if stickerDraft?.drawing == nil {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                     ForEach([(EditorPanelTab.collection, "square.grid.2x2"),
@@ -212,6 +213,7 @@ extension EditorView {
                 }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
             }.tutorialTargetViewport().editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.tabs"), anchor: .leading)
             Divider()
+            }
             if stickerTab == .collection {
                 stickerCollection
             } else {
@@ -543,13 +545,41 @@ extension EditorView {
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
             }
+            if let drawing = item.drawing {
+                Toggle(AppString.drawReveal.localized, isOn: Binding(get: { drawing.revealDuration != nil }, set: { enabled in
+                    updateOverlayDraft { overlay in
+                        guard var document = overlay.drawing else { return }
+                        let range = overlay.animationInterval(duration: project.duration)
+                        document.revealDuration = enabled ? min(1, max(0.01, range.upperBound-range.lowerBound)) : nil
+                        document.changed(); overlay.drawing = document
+                    }
+                    restartOverlayAnimationPreview()
+                })).padding(.horizontal, 12)
+                if let duration = drawing.revealDuration {
+                    let range = item.animationInterval(duration: project.duration)
+                    let maximum = max(0.01, min(3, range.upperBound-range.lowerBound))
+                    HStack {
+                        Text(AppString.duration.localized)
+                        Slider(value: Binding(get: { min(maximum, max(0.01, duration)) }, set: { value in
+                            updateOverlayDraft { overlay in
+                                guard var document = overlay.drawing else { return }
+                                document.revealDuration = value; document.changed(); overlay.drawing = document
+                            }
+                            restartOverlayAnimationPreview()
+                        }), in: 0.01...max(0.02, maximum)).disabled(maximum <= 0.02)
+                        Text(verbatim: duration.formatted(.number.precision(.fractionLength(2)))).monospacedDigit()
+                    }.padding(.horizontal, 12)
+                }
+            }
             replayOverlayAnimationButton.id("animation.replay")
+            if item.drawing == nil {
             Button(AppString.keyframeEditor.localized, systemImage: "diamond") {
                 openOverlayMotionEditor(item, sticker: sticker)
             }.font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
                 .accessibilityIdentifier("editor.overlay.animation.keyframes")
                 .disabled(item.locked == true || item.hidden == true ||
                     (!sticker && titleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            }
         }
     }
 

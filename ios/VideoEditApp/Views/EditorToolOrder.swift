@@ -24,7 +24,7 @@ enum EditorToolbarExtra: String, Hashable {
     case selectedVideoDelete, photoDuration, multiSelect, editCompoundMembers, compoundDelete, addText, splitText, duplicate, delete, more
     case autoCaptions, translateCaptions, manageTranslationGroups, importSrt, exportSrt, autoCaptionsAndTranslation
     case changeSticker, transformSticker, animateSticker, trackSticker, bringToFront
-    case splitDrawing, editDrawing, drawingOrder
+    case splitDrawing, editDrawing, drawingOrder, drawingKeyframes
     case splitAudio, speedAudio, volumeAudio, fadeAudio, unlink, relink, voiceNoise, alignAudio
     case addPip, layout, manageLayers
 }
@@ -92,8 +92,7 @@ enum EditorToolOrderCatalog {
                       extra(.layout, .layout, "square.grid.2x2"), extra(.manageLayers, .manageLayers, "square.3.layers.3d")],
         .drawing: [extra(.splitDrawing, .split, "scissors"), extra(.editDrawing, .edit_3537f0, "pencil.tip"),
                    extra(.transformSticker, .transform, "arrow.up.left.and.arrow.down.right"),
-                   extra(.animateSticker, .animation, "sparkles"), extra(.trackSticker, .subjectTracking, "viewfinder"),
-                   extra(.drawingOrder, .compositingOrder, "square.3.layers.3d"), duplicate, delete]
+                   extra(.animateSticker, .animation, "sparkles"), extra(.drawingKeyframes, .keyframes, "diamond"), more]
     ]
 
     static func items(_ group: EditorToolOrderGroup) -> [EditorToolbarItem] { groups[group] ?? [] }

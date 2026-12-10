@@ -579,7 +579,7 @@
 "ui.comparison_mode" = "비교 방식 선택";
 "ui.completion_alert" = "완료 알림";
 "ui.composited_in_order_from_top_to_bottom" = "위에서부터 순서대로 합성됩니다.";
-"ui.compositing_order" = "합성 순서";
+"ui.compositing_order" = "레이어 순서";
 "ui.composition_error_occurred_during_video_playback" = "영상 재생 중 합성 오류가 발생했습니다.";
 "ui.compression_mode" = "압축 방식";
 "ui.confetti" = "색종이";

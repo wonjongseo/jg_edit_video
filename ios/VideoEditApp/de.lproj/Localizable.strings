@@ -579,7 +579,7 @@
 "ui.comparison_mode" = "Vergleichsmodus";
 "ui.completion_alert" = "Abschlussmeldung";
 "ui.composited_in_order_from_top_to_bottom" = "Die Ebenen werden von oben nach unten zusammengesetzt.";
-"ui.compositing_order" = "Kompositionsreihenfolge";
+"ui.compositing_order" = "Ebenenreihenfolge";
 "ui.composition_error_occurred_during_video_playback" = "Kompositionsfehler bei Videowiedergabe.";
 "ui.compression_mode" = "Komprimierungsmodus";
 "ui.confetti" = "Konfetti";

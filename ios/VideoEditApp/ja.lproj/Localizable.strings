@@ -579,7 +579,7 @@
 "ui.comparison_mode" = "比較方法を選択";
 "ui.completion_alert" = "完了通知";
 "ui.composited_in_order_from_top_to_bottom" = "上から順に合成されます。";
-"ui.compositing_order" = "合成順序";
+"ui.compositing_order" = "レイヤー順序";
 "ui.composition_error_occurred_during_video_playback" = "動画再生中に合成エラーが発生しました。";
 "ui.compression_mode" = "圧縮モード";
 "ui.confetti" = "紙吹雪";
