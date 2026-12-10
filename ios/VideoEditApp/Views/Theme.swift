@@ -34,16 +34,234 @@ enum EditorPlatformUI {
     }
 }
 
+// The displayed shortcut and the actual binding share a single descriptor.
+enum EditorShortcutHint {
+    case playPause, previousFrame, nextFrame, undo, redo, export
+    var key: KeyEquivalent {
+        switch self {
+        case .playPause: return .space
+        case .previousFrame: return .leftArrow
+        case .nextFrame: return .rightArrow
+        case .undo, .redo: return "z"
+        case .export: return "e"
+        }
+    }
+    var modifiers: EventModifiers {
+        switch self {
+        case .undo, .export: return .command
+        case .redo: return [.command, .shift]
+        default: return []
+        }
+    }
+    var display: String {
+        switch self {
+        case .playPause: return AppString.macTooltipSpace.localized
+        case .previousFrame: return "←"
+        case .nextFrame: return "→"
+        case .undo: return "⌘Z"
+        case .redo: return "⇧⌘Z"
+        case .export: return "⌘E"
+        }
+    }
+    var descriptionKey: AppString {
+        switch self {
+        case .playPause: return .macTooltipPlay
+        case .previousFrame: return .macTooltipPreviousFrame
+        case .nextFrame: return .macTooltipNextFrame
+        case .undo: return .macTooltipUndo
+        case .redo: return .macTooltipRedo
+        case .export: return .macTooltipExport
+        }
+    }
+    var requiresTimelineFocus: Bool {
+        switch self {
+        case .playPause, .previousFrame, .nextFrame: return true
+        default: return false
+        }
+    }
+}
+
+enum MacPointerTooltipPreferences {
+    static let enabledKey = "editor.mac.tooltips.enabled"
+    static let delayKey = "editor.mac.tooltips.delay"
+    static let defaultEnabled = true
+    static let defaultDelay = 1.5
+    static let delays: [Double] = [1.0, 1.5, 2.0, 2.5, 3.0]
+    static func normalizedDelay(_ value: Double) -> Double {
+        delays.contains(value) ? value : defaultDelay
+    }
+    static func toolDescription(_ title: String) -> AppString? {
+        switch title {
+        case AppString.split.rawValue: return .macTooltipSplit
+        case AppString.duplicate.rawValue, AppString.duplicateClip.rawValue, AppString.duplicateMainClip.rawValue: return .macTooltipDuplicate
+        case AppString.delete.rawValue, AppString.deleteClip.rawValue, AppString.deleteMainClip.rawValue: return .macTooltipDelete
+        default: return nil
+        }
+    }
+}
+
 extension View {
-    // 모바일 접근성 레이블은 유지하고 데스크톱에만 마우스 툴팁을 제공합니다.
-    @ViewBuilder func editorPointerHelp(_ title: String) -> some View {
+    // Keep mobile accessibility and interaction unchanged.
+    @ViewBuilder func editorPointerHelp(_ title: String, shortcut: EditorShortcutHint? = nil,
+                                        description: AppString? = nil) -> some View {
         #if targetEnvironment(macCatalyst)
-        self.help(FrameLocalization.text(title))
+        modifier(MacPointerTooltipModifier(title: title, shortcut: shortcut,
+            description: description ?? MacPointerTooltipPreferences.toolDescription(title)))
         #else
         self
         #endif
     }
 }
+
+#if targetEnvironment(macCatalyst)
+private struct MacPointerTooltipModifier: ViewModifier {
+    let title: String
+    let shortcut: EditorShortcutHint?
+    let description: AppString?
+    @AppStorage(MacPointerTooltipPreferences.enabledKey) private var enabled = MacPointerTooltipPreferences.defaultEnabled
+    @AppStorage(MacPointerTooltipPreferences.delayKey) private var delay = MacPointerTooltipPreferences.defaultDelay
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var hovering = false
+    @State private var visible = false
+
+    private struct Request: Equatable {
+        let active: Bool
+        let delay: Double
+        let text: String
+    }
+
+    func body(content: Content) -> some View {
+        let _ = locale
+        let heading = FrameLocalization.text(title)
+        let shortcutLabel = shortcut.map { "   " + $0.display } ?? ""
+        let detail = (description ?? shortcut?.descriptionKey)?.localized
+        let focus = shortcut?.requiresTimelineFocus == true ? AppString.macTooltipTimelineFocus.localized : nil
+        let text = ([heading + shortcutLabel] + [detail, focus].compactMap { $0 }).joined(separator: "\n")
+        let request = Request(active: hovering && enabled && scenePhase == .active,
+                              delay: MacPointerTooltipPreferences.normalizedDelay(delay), text: text)
+        return content
+            .background {
+                MacPointerTooltipAnchor(text: request.active && visible ? text : nil)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .onHover { inside in
+                hovering = inside
+                if !inside { visible = false }
+            }
+            .simultaneousGesture(TapGesture().onEnded { _ in
+                hovering = false
+                visible = false
+            })
+            .task(id: request) {
+                visible = false
+                guard request.active else { return }
+                do { try await Task.sleep(nanoseconds: UInt64(request.delay * 1_000_000_000)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                visible = true
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { hovering = false; visible = false }
+            }
+            .onDisappear { hovering = false; visible = false }
+    }
+}
+
+// A non-interactive bubble in the existing window avoids clipping by scroll views.
+// It does not become a key window, intercept pointer events, or create a popover.
+private struct MacPointerTooltipAnchor: UIViewRepresentable {
+    let text: String?
+    func makeUIView(context: Context) -> MacPointerTooltipAnchorView {
+        let view = MacPointerTooltipAnchorView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        return view
+    }
+    func updateUIView(_ uiView: MacPointerTooltipAnchorView, context: Context) {
+        uiView.setTooltip(text)
+    }
+    static func dismantleUIView(_ uiView: MacPointerTooltipAnchorView, coordinator: ()) {
+        uiView.setTooltip(nil)
+    }
+}
+
+private final class MacPointerTooltipBubble: UIView {
+    let label = UILabel()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = 8
+        layer.borderWidth = 1 / max(1, traitCollection.displayScale)
+        layer.borderColor = UIColor.separator.cgColor
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.18
+        layer.shadowRadius = 5
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        label.font = .preferredFont(forTextStyle: .caption1)
+        label.textColor = .label
+        label.numberOfLines = 0
+        label.isAccessibilityElement = false
+        addSubview(label)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        label.frame = bounds.insetBy(dx: 10, dy: 7)
+    }
+}
+
+private final class MacPointerTooltipAnchorView: UIView {
+    private var tooltipText: String?
+    private var bubble: MacPointerTooltipBubble?
+    func setTooltip(_ text: String?) {
+        tooltipText = text
+        updateBubble()
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        bubble?.removeFromSuperview()
+        bubble = nil
+        updateBubble()
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateBubble()
+    }
+    private func updateBubble() {
+        guard let text = tooltipText, let window, !bounds.isEmpty, window.isKeyWindow else {
+            bubble?.removeFromSuperview()
+            bubble = nil
+            return
+        }
+        let available = window.bounds.insetBy(dx: 8, dy: 8)
+        let anchor = convert(bounds, to: window)
+        guard available.intersects(anchor), available.width > 40, available.height > 40 else {
+            bubble?.removeFromSuperview()
+            bubble = nil
+            return
+        }
+        let view = bubble ?? MacPointerTooltipBubble(frame: .zero)
+        if view.superview == nil {
+            window.subviews.compactMap { $0 as? MacPointerTooltipBubble }.forEach { $0.removeFromSuperview() }
+            window.addSubview(view)
+        }
+        bubble = view
+        view.label.text = text
+        let labelSize = view.label.sizeThatFits(CGSize(width: min(300, available.width - 20), height: .greatestFiniteMagnitude))
+        let width = min(available.width, ceil(labelSize.width) + 20)
+        let height = min(available.height, ceil(labelSize.height) + 14)
+        let x = max(available.minX, min(anchor.midX - width / 2, available.maxX - width))
+        let below = anchor.maxY + 6
+        let above = anchor.minY - height - 6
+        let y = below + height <= available.maxY ? below : max(available.minY, min(above, available.maxY - height))
+        view.frame = CGRect(x: x, y: y, width: width, height: height)
+        window.bringSubviewToFront(view)
+    }
+}
+#endif
 
 // 파일 이름을 함께 보존하여 프로젝트를 다시 열거나 내보낼 때도 가져온 글꼴을 복원합니다.
 struct TextFontChoice: Identifiable, Equatable {

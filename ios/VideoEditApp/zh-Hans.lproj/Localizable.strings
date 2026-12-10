@@ -3343,3 +3343,16 @@
 "ui.draw_reveal" = "绘制出现动画";
 "ui.draw_clear" = "清除绘图";
 "ui.draw_limit" = "已达到绘制上限。请擦除笔画或添加绘制图层。";
+"editor.mac.tooltip.tooltips" = "鼠标工具提示";
+"editor.mac.tooltip.delay" = "工具提示延迟";
+"editor.mac.tooltip.timeline_focus" = "时间线获得键盘焦点时可用。";
+"editor.mac.tooltip.play" = "播放或暂停预览。";
+"editor.mac.tooltip.previous_frame" = "移至上一帧。";
+"editor.mac.tooltip.next_frame" = "移至下一帧。";
+"editor.mac.tooltip.undo" = "撤销上一次编辑操作。";
+"editor.mac.tooltip.redo" = "重做上一次撤销的编辑。";
+"editor.mac.tooltip.export" = "打开导出设置。";
+"editor.mac.tooltip.split" = "在播放头位置拆分所选项。";
+"editor.mac.tooltip.duplicate" = "复制所选项。";
+"editor.mac.tooltip.delete" = "删除所选项。";
+"editor.mac.tooltip.space" = "空格";
