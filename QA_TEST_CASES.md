@@ -1,5 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
+## QA-43d — 광고 없는 Development Lite (Apple)
+
+- Xcode에서 `VideoEditApp-DevelopmentLite-NoAds` 선택, 환경 변수 없이 설치 및 실행. 프로젝트가 있는 홈에서 네이티브 광고 없음, 일반 편집의 세로/가로·재생 중 배너 및 예약 영역 없음, 내보내기 성공 후 사진 저장/공유·닫기 시 전면 광고 없음. Xcode 정지 후 기기 홈에서 직접 재실행해 동일함을 확인. 기존 Lite 프로젝트 접근 및 일반 Development Lite 재설치 후 테스트 광고 복귀, Release Full 광고 설정 불변 확인. SDK/실기기 결과는 별도 기록.
+
 ### Sticker shadow and effect workspace regression
 - Sticker: legacy toggle, edit color/opacity/distance/direction/blur, compare static shape, emoji, vector and imported PNG/GIF previews and export, reset, cancel, save/reopen, Undo/Redo, flip, memory and large shadows. Verify old project decoding and preview-cache invalidation.
 - Effects: add two effects to one ordinary clip, adjust each independently, replace selected candidate, preview from clip start/pause/replay, pending slider update, save/cancel, original cursor restoration, all-clips scope, compound single-effect restriction, compact/landscape Mac/iPad and 7 locales.

@@ -21,17 +21,27 @@ configs = {}
 for settings, name in re.findall(r"isa = XCBuildConfiguration;\s*buildSettings = \{(.*?)\n\s*\};\s*name = ([^;]+);", project, re.S):
     if "FRAME_AD_MODE =" in settings:
         configs[name.strip('"')] = settings
-assert set(configs) == {"Debug", "Debug Lite", "Development Lite", "Release", "Release Lite"}
+assert set(configs) == {"Debug", "Debug Lite", "Development Lite", "Development Lite NoAds", "Release", "Release Lite"}
 for name, block in configs.items():
     live = name == "Release"
     bundle = "com.wonjongseo.frame" if live else "com.jongseowon.frameeditor" + (".lite" if "Lite" in name else "")
-    assert f'FRAME_AD_MODE = {"live" if live else "test"};' in block, name
+    expected_mode = "disabled" if name == "Development Lite NoAds" else ("live" if live else "test")
+    assert f"FRAME_AD_MODE = {expected_mode};" in block, name
     assert f'FRAME_ADMOB_APP_ID = "{live_app if live else test_app}";' in block, name
     assert f"PRODUCT_BUNDLE_IDENTIFIER = {bundle};" in block, name
     assert '"FRAME_AD_MODE[sdk=macosx*]" = disabled;' in block
     assert f'"FRAME_ADMOB_APP_ID[sdk=macosx*]" = "{test_app}";' in block
 scheme = ET.parse(root / "VideoEditApp.xcodeproj/xcshareddata/xcschemes/VideoEditApp-DevelopmentLite.xcscheme")
 assert scheme.find("LaunchAction").attrib["buildConfiguration"] == "Development Lite"
+noads = ET.parse(root / "VideoEditApp.xcodeproj/xcshareddata/xcschemes/VideoEditApp-DevelopmentLite-NoAds.xcscheme")
+for action in ("LaunchAction", "TestAction", "ProfileAction", "AnalyzeAction", "ArchiveAction"):
+    assert noads.find(action).attrib["buildConfiguration"] == "Development Lite NoAds"
+assert all(entry.attrib["buildForArchiving"] == "NO" for entry in noads.findall(".//BuildActionEntry"))
+assert noads.find(".//EnvironmentVariables") is None
+# The only app setting difference is the persisted ad mode, not signing, resources or identity.
+assert configs["Development Lite NoAds"] == configs["Development Lite"].replace("FRAME_AD_MODE = test;", "FRAME_AD_MODE = disabled;")
+assert 'if mode == "test", appID == testAppID' in ads
+assert 'return resolve(mode: Bundle.main.object(forInfoDictionaryKey: "FrameAdMode")' in ads
 with (app / "Info.plist").open("rb") as f:
     info = plistlib.load(f)
 assert info["GADApplicationIdentifier"] == "$(FRAME_ADMOB_APP_ID)"

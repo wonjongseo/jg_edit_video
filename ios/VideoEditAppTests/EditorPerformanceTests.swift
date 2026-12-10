@@ -411,6 +411,7 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertNil(FrameAdConfiguration.resolve(mode: "live", bundleID: "com.jongseowon.frameeditor.lite", appID: FrameAdConfiguration.liveAppID))
         XCTAssertEqual(FrameAdConfiguration.resolve(mode: "live", bundleID: "com.wonjongseo.frame", appID: FrameAdConfiguration.liveAppID), .live)
         XCTAssertNil(FrameAdConfiguration.resolve(mode: "disabled", bundleID: "com.wonjongseo.frame", appID: FrameAdConfiguration.liveAppID))
+        XCTAssertNil(FrameAdConfiguration.resolve(mode: "disabled", bundleID: "com.jongseowon.frameeditor.lite", appID: FrameAdConfiguration.testAppID))
         for type in [FrameAdConfiguration.Placement.banner, .adaptiveBanner, .native, .interstitial] {
             XCTAssertTrue(FrameAdConfiguration.unit(type, mode: .test).hasPrefix("ca-app-pub-3940256099942544/"))
             XCTAssertTrue(FrameAdConfiguration.unit(type, mode: .live).hasPrefix("ca-app-pub-9712392194582442/"))

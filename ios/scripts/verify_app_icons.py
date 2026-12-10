@@ -43,9 +43,9 @@ resources = pbx.split("F00000000000000000000002 /* Resources */ = {", 1)[1].spli
 assert f"{build[1]} /* Assets.xcassets in Resources */," in resources
 app_configs = [block for block in re.findall(r'isa = XCBuildConfiguration;\s*buildSettings = \{(.*?)\n\s*\};', pbx, flags=re.S)
                if "INFOPLIST_FILE = VideoEditApp/Info.plist;" in block]
-assert len(app_configs) == 5
+assert len(app_configs) == 6
 assert all("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;" in block and "SUPPORTS_MACCATALYST = YES;" in block for block in app_configs)
-assert pbx.count("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;") == 5
+assert pbx.count("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;") == 6
 
 ns = "{http://schemas.android.com/apk/res/android}"
 application = ET.parse(ANDROID.parent / "AndroidManifest.xml").getroot().find("application")
@@ -54,4 +54,4 @@ adaptive = ET.parse(ANDROID / "mipmap-anydpi-v26/ic_launcher.xml").getroot()
 assert adaptive.tag == "adaptive-icon"
 assert adaptive.find("background").get(ns + "drawable") == "@color/frame_icon_background"
 assert adaptive.find("foreground").get(ns + "drawable") == "@drawable/ic_launcher_foreground"
-print(f"QA-48 app icon: {count} RGB sizes, black full bleed, 5 Apple configs, Mac slots, Android adaptive/manifest passed.")
+print(f"QA-48 app icon: {count} RGB sizes, black full bleed, 6 Apple configs, Mac slots, Android adaptive/manifest passed.")

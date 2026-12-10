@@ -1,5 +1,9 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+## 2026-12-10 — 광고 없는 개발 구성 (QA-43d)
+
+- `VideoEditApp-DevelopmentLite-NoAds`의 Run/Test/Profile/Analyze는 `Development Lite NoAds` 사용. 기존 Development Lite와 동일한 리소스·성능·번들 ID·서명·iCloud 권한을 유지하며 앱 Info.plist의 `FrameAdMode=disabled`로 SDK 초기화와 홈/편집/내보내기 광고 경로를 비활성화한다. 환경 변수와 무관하며 설치 후 직접 실행에도 유지된다. 기존 Lite 앱을 대체 설치하며 별도 앱으로 공존하지 않는다. 개발용으로만 사용하고 아카이브 빌드 대상에서 제외한다. 기존 일반/Release 스키마의 광고 동작은 변경하지 않는다.
+
 ### Sticker shadow and effects workspace (Apple)
 - Sticker adjustment: optional shadow settings for color, opacity, distance, direction and blur; shared static and imported PNG/GIF artwork paths and cache key. Existing projects without settings retain the legacy defaults. Adjustment reset clears the settings; toggle retains them. Large shadow values reserve additional inset to reduce clipping. Existing draft confirm/cancel/Undo policy retained.
 - Effects: persistent header Preview/Pause and Add Effect actions; preview starts at the beginning of the selected clip, uses current draft and existing playback range. Ordinary clips stack effects; compound appearance remains single-effect. Browsing replaces the current candidate unless Add Effect is selected.

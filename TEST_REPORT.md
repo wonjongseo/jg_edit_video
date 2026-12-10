@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-10 — QA-43d 광고 없는 개발 스키마
+
+- 기존 `FrameAdConfiguration.resolve`의 disabled 경로 재사용. 새 구성의 app/project/test 연결, 동일 Lite 설정, 환경 변수 불필요, 아카이브 제외, 기존 광고 모드 유지에 대한 정적 검사와 disabled+Lite 샘플 ID XCTest 추가. SDK 회귀에 새 스키마와 빌드 결과 Info.plist 검사를 추가. 커넥터 환경에서 실제 Xcode 빌드/실기기 실행 미수행; Actions 결과 및 수동 QA는 별도 확인 필요.
+
 ### Apple — sticker shadow / effect workspace validation
 - Source changes and model regression test added; no Xcode build, XCTest, device playback, visual/export comparison or performance measurement performed in the connector environment. Existing static CI status must be checked for the resulting branch. No Android change.
 

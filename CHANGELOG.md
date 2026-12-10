@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-10 — 광고 없는 개발 스키마
+
+- `VideoEditApp-DevelopmentLite-NoAds` 공유 스키마 추가. 빌드의 `FrameAdMode=disabled`로 홈·편집·내보내기 광고를 끈다. 기존 Lite 리소스, 성능 설정, 번들 ID 및 출시 광고 설정 유지. 배포용 아카이브 대상에서 제외.
+
 ### Apple — sticker shadow / effect workspace
 - Added five sticker shadow controls and consistent shared artwork settings, including PNG/GIF, optional JSON compatibility and reset.
 - Unified effect preview and exposed the Add Effect action in the header; ordinary clips retain existing stacking. No change to the single compound appearance model.

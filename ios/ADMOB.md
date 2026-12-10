@@ -14,6 +14,7 @@ iOS Google Mobile Ads SDK Swift Package 13.13.0 및 호환 UMP 3.1.0을 공유 `
 | iOS 실행 구성 | Bundle ID | 광고 |
 |---|---|---|
 | Development Lite / Debug Lite / Release Lite | `com.jongseowon.frameeditor.lite` | Google 테스트 |
+| Development Lite NoAds | `com.jongseowon.frameeditor.lite` | 없음 (빌드 설정) |
 | Debug | `com.jongseowon.frameeditor` | Google 테스트 |
 | Release (Full) | `com.wonjongseo.frame` | FRAME 실광고, 동의 및 ID 일치 시 |
 | Mac Catalyst | 기존 Catalyst ID 유지 | 없음 |
@@ -60,3 +61,9 @@ xcodebuild -resolvePackageDependencies -project ios/VideoEditApp.xcodeproj -sche
 ## QA-43c — 네이티브 영상 옵션 SDK 호환
 
 - Google Mobile Ads 13.13.0 Swift API에 맞게 `VideoOptions.shouldStartMuted = true` 사용. 광고 재생 음소거 기본값과 기존 정책 유지. Xcode 실제 빌드 재확인 필요.
+
+## QA-43d — 광고 없는 개발 전용 스키마
+
+Xcode의 `VideoEditApp-DevelopmentLite-NoAds`를 선택하여 Run한다. `FRAME_DISABLE_ADS` 환경 변수를 별도로 설정할 필요 없이 `FrameAdMode=disabled`가 빌드된 앱에 유지된다. 홈 네이티브, 편집 배너/예약 영역, 내보내기 전면 광고 및 앱의 광고 SDK 시작 경로가 비활성화된다. Xcode를 종료한 뒤 기기에서 직접 실행해도 동일하다. 기존 Lite 앱과 번들 ID가 같으므로 덮어 설치되며 프로젝트 데이터 접근을 유지하도록 설계했다. 테스트 광고를 다시 확인하려면 기존 `VideoEditApp-DevelopmentLite`로 다시 빌드·설치한다. 이 스키마는 개발/스크린샷 전용이며 아카이브 빌드 대상에서 제외한다. 출시에는 기존 Release 스키마를 사용한다.
+
+빌드 결과 확인: `/usr/libexec/PlistBuddy -c 'Print :FrameAdMode' <VideoEditApp.app/Info.plist>` → `disabled`. 실기기 직접 실행, 모든 광고 배치, 일반 스키마 복귀를 검증한다.

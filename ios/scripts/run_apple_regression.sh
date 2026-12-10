@@ -11,7 +11,7 @@ fi
 project=VideoEditApp.xcodeproj
 destination="platform=iOS Simulator,id=$FRAME_SIMULATOR_UDID"
 # All shared Full/Lite configurations, plus Catalyst.
-for scheme in VideoEditApp VideoEditApp-DebugLite VideoEditApp-DevelopmentLite VideoEditApp-Release VideoEditApp-ReleaseLite; do
+for scheme in VideoEditApp VideoEditApp-DebugLite VideoEditApp-DevelopmentLite VideoEditApp-DevelopmentLite-NoAds VideoEditApp-Release VideoEditApp-ReleaseLite; do
   xcodebuild -project "$project" -scheme "$scheme" -destination "$destination" CODE_SIGNING_ALLOWED=NO build
   xcodebuild -project "$project" -scheme "$scheme" -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO build
 done

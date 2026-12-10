@@ -12,9 +12,9 @@ pbx = (ios / "VideoEditApp.xcodeproj/project.pbxproj").read_text()
 # 프로젝트/앱/테스트에 같은 이름의 구성이 있으므로 플래그가 실제 존재하는
 # 모든 블록을 독립적으로 확인한다. 앱 설정은 프로젝트 플래그를 덮어쓰지 않는다.
 blocks = re.findall(r'([A-F0-9]+) /\* ([^*]+) \*/ = \{\s*isa = XCBuildConfiguration;\s*buildSettings = \{(.*?)\n\s*\};\s*name = [^;]+;\s*\};', pbx, re.S)
-expected = {"Debug", "Debug Lite", "Development Lite"}
+expected = {"Debug", "Debug Lite", "Development Lite", "Development Lite NoAds"}
 assert {name for _, name, body in blocks if flag in body} == expected
-assert sum(flag in body for _, _, body in blocks) == 3
+assert sum(flag in body for _, _, body in blocks) == 4
 assert all("$(inherited)" in body for _, _, body in blocks if flag in body)
 for name in expected:
     assert any(name == config and flag in body for _, config, body in blocks)
@@ -26,13 +26,18 @@ schemes = {
     "VideoEditApp": "Debug",
     "VideoEditApp-DebugLite": "Debug Lite",
     "VideoEditApp-DevelopmentLite": "Development Lite",
+    "VideoEditApp-DevelopmentLite-NoAds": "Development Lite NoAds",
     "VideoEditApp-Release": "Release",
     "VideoEditApp-ReleaseLite": "Release Lite",
 }
 for name, config in schemes.items():
     scheme = ET.parse(scheme_dir / f"{name}.xcscheme").getroot()
     assert scheme.find("LaunchAction").get("buildConfiguration") == config
-    assert scheme.find("ArchiveAction").get("buildConfiguration") in {"Release", "Release Lite"}
+    if name == "VideoEditApp-DevelopmentLite-NoAds":
+        assert scheme.find("ArchiveAction").get("buildConfiguration") == config
+        assert all(entry.get("buildForArchiving") == "NO" for entry in scheme.findall(".//BuildActionEntry"))
+    else:
+        assert scheme.find("ArchiveAction").get("buildConfiguration") in {"Release", "Release Lite"}
 
 def with_debug(source, enabled):
     # 이 기능의 단일 조건부 블록만 평가한다. 기존 플랫폼 조건은 유지한다.
@@ -98,4 +103,4 @@ def resource_formats(path):
 baseline = resource_formats(res / "values/export_diagnostics.xml")
 for path in resources:
     assert resource_formats(path) == baseline, path
-print("QA-52 development-only diagnostics: five Apple schemes, archive isolation, result and warning retention, Android build variants, seven localization formats passed.")
+print("QA-52 development-only diagnostics: six Apple schemes, archive isolation, result and warning retention, Android build variants, seven localization formats passed.")

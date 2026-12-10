@@ -165,3 +165,17 @@ jobs:
       - name: Compile Mac Catalyst
         if: matrix.device == 'iPad'
         run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO -quiet build
+
+  noads-sdk:
+    if: github.ref_name == 'feat/development-lite-noads' || github.ref_name == 'main'
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test the no-ads development scheme
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("iPhone")))')"
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite-NoAds -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/frame-noads" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:VideoEditAppTests/EditorPerformanceTests/testFrameAdConfigurationNeverUsesLiveIDsInDevelopment -quiet test
+          INFO="$RUNNER_TEMP/frame-noads/Build/Products/Development Lite NoAds-iphonesimulator/VideoEditApp.app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :FrameAdMode' "$INFO")" = disabled
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO")" = com.jongseowon.frameeditor.lite

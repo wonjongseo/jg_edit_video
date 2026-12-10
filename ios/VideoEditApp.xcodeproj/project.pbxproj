@@ -1087,6 +1087,75 @@
 			};
 			name = "Development Lite";
 		};
+		E00000000000000000000015 /* Development Lite NoAds */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_COMPILATION_MODE = incremental;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) JG_LITE_RESOURCES FRAME_DEBUG_DIAGNOSTICS";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = "Development Lite NoAds";
+		};
+
+		E00000000000000000000016 /* Development Lite NoAds */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, BuiltInSounds, );
+				FRAME_BGM_MODE = lite;
+				SWIFT_OBJC_BRIDGING_HEADER = VideoEditApp/Frame-Bridging-Header.h;
+				JG_APP_DISPLAY_NAME = "FRAME Lite";
+				ENABLE_TESTABILITY = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6B7JBM5DS9;
+				GENERATE_INFOPLIST_FILE = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = VideoEditApp/Info.plist;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.lite;
+				CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = VideoEditApp/MacCatalyst.entitlements;
+				"ENABLE_RESOURCE_ACCESS_AUDIO_INPUT[sdk=macosx*]" = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_VERSION = 5.0;
+				SUPPORTS_MACCATALYST = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				FRAME_AD_MODE = disabled;
+				FRAME_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				"FRAME_AD_MODE[sdk=macosx*]" = disabled;
+				"FRAME_ADMOB_APP_ID[sdk=macosx*]" = "ca-app-pub-3940256099942544~1458002511";
+			};
+			name = "Development Lite NoAds";
+		};
+
+		E00000000000000000000017 /* Development Lite NoAds */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jongseowon.frameeditor.lite.tests;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.wonjongseo.frame.lite.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				SUPPORTS_MACCATALYST = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/VideoEditApp";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/VideoEditApp.app/Contents/MacOS/VideoEditApp";
+			};
+			name = "Development Lite NoAds";
+		};
+
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1098,6 +1167,7 @@
 				E00000000000000000000004 /* Release */,
 				E0000000000000000000000D /* Release Lite */,
 				E00000000000000000000012 /* Development Lite */,
+				E00000000000000000000015 /* Development Lite NoAds */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -1110,6 +1180,7 @@
 				E00000000000000000000006 /* Release */,
 				E0000000000000000000000F /* Release Lite */,
 				E00000000000000000000013 /* Development Lite */,
+				E00000000000000000000016 /* Development Lite NoAds */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -1122,6 +1193,7 @@
 				E0000000000000000000000B /* Release */,
 				E00000000000000000000011 /* Release Lite */,
 				E00000000000000000000014 /* Development Lite */,
+				E00000000000000000000017 /* Development Lite NoAds */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

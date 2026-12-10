@@ -98,10 +98,10 @@ def main():
             "$(SRCROOT)/FullMusicSelection.txt" in pbx and
             "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltInMusic" in pbx and
             "package_full_music.py" in pbx and
-            pbx.count("FRAME_BGM_MODE = full;") == 2 and pbx.count("FRAME_BGM_MODE = lite;") == 3,
+            pbx.count("FRAME_BGM_MODE = full;") == 2 and pbx.count("FRAME_BGM_MODE = lite;") == 4,
             "선택 BGM 리소스 빌드 단계/모드 등록 오류")
-    require(pbx.count('EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, BuiltInSounds, );') == 3,
-            "Lite 3개 빌드의 Full 음악·효과음 제외 누락")
+    require(pbx.count('EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", StickerPack.json, BuiltInGIFs, BuiltInMusic, BuiltInSounds, );') == 4,
+            "Lite 4개 빌드의 Full 음악·효과음 제외 누락")
     require(pbx.count('EXCLUDED_SOURCE_FILE_NAMES = ("$(inherited)", ResourcesLite, );') == 2,
             "Full 2개 빌드의 Lite 제외 누락")
 
