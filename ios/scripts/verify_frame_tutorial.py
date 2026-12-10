@@ -55,7 +55,8 @@ assert "func tutorialHighlight(_ active: Bool, priority: Int = 0) -> some View" 
 assert "var tutorialStep: TutorialStep?" in editor
 assert "func advanceTutorialAfterScrub(_ time: Double)" in editor and "func offerTutorialTip(_ topic: TutorialTopic)" in editor
 assert timeline.count("-> KeyPress.Result in") == 2
-assert "Set<KeyEquivalent>([.space])" in timeline and "Set<KeyEquivalent>([.leftArrow, .rightArrow])" in timeline
+assert "Set<KeyEquivalent>([EditorShortcutHint.playPause.key])" in timeline
+assert "Set<KeyEquivalent>([EditorShortcutHint.previousFrame.key, EditorShortcutHint.nextFrame.key])" in timeline
 assert "case .basic: return [.scrub, .split, .text]" in swift
 assert "case .speed: return [.speed, .curve]" in swift
 assert "case .motion: return [.firstKey, .secondKey, .keyMotion]" in swift
