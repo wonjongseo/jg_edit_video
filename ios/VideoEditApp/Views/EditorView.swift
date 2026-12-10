@@ -1615,22 +1615,7 @@ struct EditorView: View {
     }
 
     func editorSnackbarView(_ notice: EditorSnackbarNotice) -> some View {
-        HStack(spacing: 9) {
-            Image(systemName: notice.icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(AppTheme.accent)
-            Text(verbatim: notice.message)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(AppTheme.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
-        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(AppTheme.secondaryText.opacity(0.18), lineWidth: 1) }
-        .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("editor.snackbar")
+        EditorSnackbarBanner(notice: notice)
     }
 
     func showEditorSnackbar(_ message: String, icon: String) {
@@ -1978,5 +1963,28 @@ extension EditorView {
                     }
                 }
         }
+    }
+}
+
+
+struct EditorSnackbarBanner: View {
+    let notice: EditorSnackbarNotice
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: notice.icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(AppTheme.accent)
+            Text(verbatim: notice.message)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(AppTheme.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
+        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(AppTheme.secondaryText.opacity(0.18), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("editor.snackbar")
     }
 }
