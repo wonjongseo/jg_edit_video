@@ -823,10 +823,15 @@ extension EditorView {
             try? await Task.sleep(for:.milliseconds(24))
             guard !Task.isCancelled,motionFastGeneration == token else { return }
             let revision = motionFastRevision
+            var displayed = false
             defer {
                 if motionFastGeneration == token {
                     motionFastTask = nil
                     if motionFastRevision != revision { requestMotionFastFrame() }
+                    else if displayed, !Task.isCancelled, player.currentItem === item,
+                            advancedVisualUsesFastPreview || motionDraft != nil {
+                        schedulePreviewStill(item: item, logicalTime: playhead, detailOnly: true)
+                    }
                 }
             }
             let logical = playhead, time = motionDecodeTime(playhead,item:item)
@@ -839,6 +844,7 @@ extension EditorView {
                       abs(playhead-logical)<0.000001 else { return }
                 let image = UIImage(cgImage:frame)
                 previewStillImage = image; previewStillTime = logical; previewStillError = nil
+                displayed = true
             } catch {
                 guard !Task.isCancelled,motionFastGeneration == token,motionFastRevision == revision else { return }
                 if previewObjectDraft == nil { previewStillError = error.localizedDescription }
