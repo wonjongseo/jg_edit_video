@@ -28,7 +28,7 @@ struct FrameCaptureWorkspace: View {
     @State private var busy = false
     @State private var rendering = true
     @State private var retry = UUID()
-    @State private var saved = false
+    @State private var snackbar: EditorSnackbarNotice?
     @State private var shareURL: URL?
     @State private var actionTask: Task<Void,Never>?
     @State private var temporaryFiles: [URL] = []
@@ -61,7 +61,6 @@ struct FrameCaptureWorkspace: View {
                         Text(verbatim:error).font(.footnote).foregroundStyle(.orange)
                         if image == nil { Button(AppString.retry.localized) { retry = UUID() } }
                     }
-                    if saved { Label(AppString.savedToPhotos.localized,systemImage:"checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
                     if busy { ProgressView() }
                 }.padding(.horizontal,12)
             }
@@ -72,7 +71,7 @@ struct FrameCaptureWorkspace: View {
                     try await PHPhotoLibrary.shared().performChanges {
                         PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL:url)
                     }
-                    saved = true
+                    showCaptureSnackbar(AppString.savedToPhotos.localized, icon: "checkmark.circle.fill")
                 }
                 action(.addVideoLayer,"plus.rectangle.on.rectangle") { url in
                     if await insert(url) { dismiss() } else { throw ExportError.exportFailed }
@@ -80,8 +79,22 @@ struct FrameCaptureWorkspace: View {
                 action(.share_ab8864,"square.and.arrow.up") { url in shareURL = url }
             }.padding(.horizontal,12).padding(.bottom,8)
         }.background(AppTheme.background).interactiveDismissDisabled(busy)
+            .overlay(alignment: .top) {
+                if let snackbar {
+                    EditorSnackbarBanner(notice: snackbar)
+                        .padding(.horizontal, 16).padding(.top, 62)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+            }
+            .task(id: snackbar?.id) {
+                guard let id = snackbar?.id else { return }
+                do { try await Task.sleep(for: .milliseconds(2000)) } catch { return }
+                guard !Task.isCancelled, snackbar?.id == id else { return }
+                withAnimation(.easeOut(duration: 0.18)) { snackbar = nil }
+            }
             .task(id: "\(quality.rawValue)|\(retry.uuidString)") {
-                image = nil; error = nil; saved = false; rendering = true
+                image = nil; error = nil; snackbar = nil; rendering = true
                 do {
                     let rendered = try await FrameCaptureService.render(project:request.project,library:library,time:request.time,quality:quality,full:true)
                     try Task.checkCancellation()
@@ -92,6 +105,11 @@ struct FrameCaptureWorkspace: View {
                 if let shareURL { CaptureShareView(url:shareURL) }
             }
             .onDisappear { actionTask?.cancel(); for file in temporaryFiles { try? FileManager.default.removeItem(at:file) } }
+    }
+
+    private func showCaptureSnackbar(_ message: String, icon: String) {
+        withAnimation(.easeOut(duration: 0.18)) { snackbar = EditorSnackbarNotice(message: message, icon: icon) }
+        UIAccessibility.post(notification: .announcement, argument: message)
     }
 
     private func action(_ title:AppString,_ icon:String, perform:@escaping @MainActor (URL) async throws -> Void) -> some View {
@@ -112,7 +130,10 @@ struct FrameCaptureWorkspace: View {
                     try await withTaskCancellationHandler(operation:{ try await work.value },onCancel:{ work.cancel() })
                     try Task.checkCancellation()
                     try await perform(url)
-                } catch is CancellationError {} catch { self.error=error.localizedDescription }
+                } catch is CancellationError {} catch {
+                    self.error=error.localizedDescription
+                    if title == .saveToPhotos { showCaptureSnackbar(AppString.saveFailedRetry.localized, icon: "exclamationmark.triangle") }
+                }
             }
         } label: { EditorActionTile(title:title.rawValue,icon:icon) }
             .buttonStyle(.plain).frame(maxWidth:.infinity).disabled(image == nil || busy || rendering)
@@ -337,16 +358,6 @@ struct DrawingWorkspace: View {
                     } }
                     HStack { Text(AppString.drawWidth.localized); Slider(value:$width,in:1...60,step:1); Text(verbatim:String(Int(width))).monospacedDigit() }
                     HStack { Text(AppString.opacity.localized); Slider(value:$opacity,in:0.05...1,step:0.05); Text(verbatim:"\(Int(opacity*100))%").monospacedDigit() }
-                    Toggle(AppString.drawReveal.localized,isOn:Binding(get:{document.revealDuration != nil},set:{
-                        var next=document; next.revealDuration=$0 ? 1:nil; replace(next)
-                    }))
-                    if document.revealDuration != nil {
-                        HStack { Text(AppString.duration.localized); Slider(value:Binding(get:{document.revealDuration ?? 1},set:{
-                            document.revealDuration=$0; document.changed()
-                        }),in:0.25...3,step:0.25)
-                            Text(verbatim:(document.revealDuration ?? 1).formatted(.number.precision(.fractionLength(2)))).monospacedDigit()
-                        }
-                    }
                     if let error {
                         Text(verbatim:error).foregroundStyle(.orange).font(.caption)
                         if frame == nil { Button(AppString.retry.localized){retry=UUID()} }
