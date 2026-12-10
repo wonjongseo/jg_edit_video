@@ -116,6 +116,7 @@ extension EditorView {
     // 슬라이더는 초안만 변경하고, 빠른 연속 입력을 한 번의 미리보기 재구성으로 묶습니다.
     func scheduleEffectPreview(immediate: Bool = false) {
         effectRefreshTask?.cancel()
+        effectRefreshTask = nil
         guard effectDraft != nil else { return }
         pausePlayback()
         if immediate {
@@ -125,6 +126,7 @@ extension EditorView {
         effectRefreshTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, effectDraft != nil else { return }
+            effectRefreshTask = nil
             refreshPreview()
         }
     }
@@ -176,6 +178,9 @@ extension EditorView {
     }
 
     func beginAdditionalEffect() {
+        guard let draft = effectDraft, draft.compoundGroup == nil || draft.effects.isEmpty else { return }
+        pausePlayback()
+        effectSearchFocused = false
         effectBrowseID = nil
         effectSelectedID = nil
         effectAppliedTab = false
@@ -263,9 +268,47 @@ extension EditorView {
         }
     }
 
+    // Play the actual draft from the beginning of the selected clip, without saving it.
+    func previewVideoEffects() {
+        if wantsPlayback { togglePlayback(); return }
+        guard let draft = effectDraft, !draft.effects.isEmpty, effectRefreshTask == nil,
+              !previewLoading, previewError == nil, player.currentItem != nil else { return }
+        effectSearchFocused = false
+        playhead = clipStart(draft.original)
+        timelineViewportOffset = 0
+        togglePlayback()
+    }
+
+    var effectWorkspaceActions: some View {
+        HStack(spacing: 8) {
+            Button { previewVideoEffects() } label: {
+                Label((wantsPlayback ? AppString.pause_4f51c0 : AppString.preview).localized,
+                      systemImage: wantsPlayback ? "pause.fill" : "play.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(AppTheme.accent)
+            }.buttonStyle(.plain)
+                .disabled(!wantsPlayback && (effectDraft?.effects.isEmpty != false || effectRefreshTask != nil
+                    || previewLoading || previewError != nil || player.currentItem == nil))
+                .accessibilityIdentifier("editor.effects.preview")
+            if let draft = effectDraft, draft.compoundGroup == nil || draft.effects.isEmpty {
+                Divider().frame(height: 24)
+                Button { beginAdditionalEffect() } label: {
+                    Label(AppString.addEffect.localized, systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(AppTheme.accent)
+                }.buttonStyle(.plain)
+                    .accessibilityIdentifier("editor.effects.add")
+            }
+        }.padding(.horizontal, 12)
+    }
+
     var effectPanel: some View {
         VStack(spacing: 0) {
             effectModeHeader
+            Divider()
+            effectWorkspaceActions
             Divider()
             HStack(spacing: 8) {
                 Text(verbatim: effectDraft?.compoundGroup != nil ? AppString.p1Compound.localized : (effectDraft?.allClips == true ? AppString.allClips.localized : AppString.currentClip.localized))
@@ -462,12 +505,7 @@ extension EditorView {
                     Spacer(minLength: 0)
                     Button(AppString.adjust_bdb0be.localized, systemImage: "slider.horizontal.3") { showAppliedEffects() }
                         .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
-                    if effectDraft?.compoundGroup == nil {
-                    Button { beginAdditionalEffect() } label: {
-                        Image(systemName: "plus").font(.system(size: 14, weight: .bold)).frame(width: 44, height: 44).contentShape(Rectangle())
-                            .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
-                    }.buttonStyle(.plain).accessibilityLabel(AppString.addAnotherEffect.localized)
-                    }
+
                 }
                 Text(AppString.tappingAnotherEffectChangesOnlyTheSelectedEffect.localized)
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
@@ -487,11 +525,7 @@ extension EditorView {
                     Text(AppString.compositedInOrderFromTopToBottom.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
-                if draft.compoundGroup == nil || draft.effects.isEmpty {
-                Button { beginAdditionalEffect() } label: {
-                    Label(AppString.addEffect.localized, systemImage: "plus").font(.system(size: 12, weight: .semibold))
-                }.buttonStyle(.bordered).tint(AppTheme.accent)
-                }
+
             }
             if draft.effects.isEmpty {
                 VStack(spacing: 9) {
