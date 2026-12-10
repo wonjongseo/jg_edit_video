@@ -46,8 +46,8 @@ print("QA-27a static wiring checks passed; XCTest, frame accuracy and Apple UI r
 # QA-02a: 동일 프로젝트 ID에서도 이름/표시 데이터가 갱신되며 썸네일 작업 ID는 유지됩니다.
 library = read("Models/ProjectLibrary.swift")
 assert "struct HomeProjectCardData: Identifiable, Equatable" in home
-assert "let entries = visibleLibraryEntries" in home and "ForEach(entries)" in home and "case .local(let project): localProjectTile(projectCardData(project))" in home and "if let recent = recentCard" in home
-assert "ProjectCard(card: card)" in home and "Text(verbatim: card.name)" in home
+assert "let entries = visibleLibraryEntries" in home and "ForEach(entries)" in home and "case .local(let project): localProjectTile(projectCardData(project))" in home and "if searchText.isEmpty, !library.indexLoadFailed, let recent = recentCard" in home
+assert "ProjectCard(card: card, list: usesListLayout)" in home and "Text(verbatim: card.name)" in home
 assert "presenting: renameProjectID" in home and "isPresented: $showProjectNameEditor" in home
 assert "library.rename(projectID: projectID, to: projectName)" in home
 assert "editingNameProject" not in home
@@ -60,11 +60,15 @@ for test in ("testHomeProjectCardUpdatesNameWithoutChangingIdentityOrThumbnail",
     assert f"func {test}" in tests
 print("QA-02a static home-card content, rename target, persistence and regression-test registration passed.")
 
-# QA-38: 사용자가 철회한 프로젝트 중심 홈 대신 기존 화면을 유지한다.
-assert 'Text("STUDIO")' in home and 'Label(AppString.createSomething.localized' in home
+# QA-38 / QA-94: 승인된 FRAME 홈 B안 및 기존 import/sync 안전 계약.
+assert 'Text(verbatim: "FRAME")' in home and 'homeStudioAction(AppString.newProject, icon: "plus", primary: true)' in home
 assert 'Button { startNewProject() }' in home and '.accessibilityIdentifier("home.importVideos")' in home
-assert 'if let recent = recentCard' in home and 'Text(AppString.continueEditing.localized)' in home
-assert 'aspectRatio(1.35, contentMode: .fit)' in home
-assert 'HomeProjectGridLayout' not in home and 'home.projectGrid' not in home
+assert 'if searchText.isEmpty, !library.indexLoadFailed, let recent = recentCard' in home and 'Text(AppString.continueEditing.localized)' in home
+assert 'aspectRatio(featured ? 2.0 : 16.0 / 9.0, contentMode: .fit)' in home
+assert 'ProjectCard(card: recent, featured: true)' in home and '.frame(maxWidth: 560)' in home
+assert 'homeListLayout || homeDynamicType.isAccessibilitySize' in home
+assert 'LazyVGrid(columns: usesListLayout ? [GridItem(.flexible())]' in home
+assert 'homeStudioAction(AppString.template' in home and 'home.projectLayout' in home
+assert 'TextField(AppString.searchProjects.localized, text: $searchText)' in home
 assert 'importing || syncOpenTask != nil || library.indexLoadFailed' in home
-print("QA-38 static original home, recent shortcut and import/sync guard check passed.")
+print("QA-38/94 static approved FRAME home, recent shortcut, grid/list and import/sync guard check passed.")
