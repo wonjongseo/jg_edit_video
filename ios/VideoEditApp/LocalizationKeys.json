@@ -11031,7 +11031,7 @@
     "key": "ui.blend_bb07fb",
     "member": "blend_bb07fb"
   },
-  "합성 순서": {
+  "레이어 순서": {
     "key": "ui.compositing_order",
     "member": "compositingOrder"
   },
