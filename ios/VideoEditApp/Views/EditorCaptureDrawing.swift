@@ -141,7 +141,7 @@ private struct DrawingInputSurface: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Surface { Surface(frame:.zero) }
     func updateUIView(_ view: Surface, context: Context) {
-        if view.document.revision != document.revision { view.document = document; view.base = nil }
+        if view.document != document { view.document = document; view.base = nil }
         view.tool=tool; view.color=color; view.width=width; view.opacityValue=opacity
         view.onStroke=onStroke; view.onErase=onErase; view.onSample=onSample; view.onLimit=onLimit
         view.setNeedsDisplay()
@@ -162,7 +162,7 @@ private struct DrawingInputSurface: UIViewRepresentable {
         var onLimit: (() -> Void)?
         override init(frame:CGRect) {
             super.init(frame:frame); isOpaque=false; backgroundColor = .clear
-            isMultipleTouchEnabled=false; contentMode = .redraw
+            isMultipleTouchEnabled=false; isUserInteractionEnabled=true; contentMode = .redraw
             accessibilityTraits = .allowsDirectInteraction
             accessibilityLabel=AppString.freehandDrawing.localized
             isAccessibilityElement=true
@@ -204,8 +204,12 @@ private struct DrawingInputSurface: UIViewRepresentable {
         }
         override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent?) {
             touchesMoved(touches,with:event)
-            if let stroke=live { onStroke?(stroke) }
-            live=nil; setNeedsDisplay()
+            if let stroke=live {
+                // Keep the completed stroke visible until SwiftUI delivers the updated document.
+                document.strokes.append(stroke); document.changed(); base=nil
+                live=nil; onStroke?(stroke)
+            }
+            setNeedsDisplay()
         }
         override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent?) { live=nil; setNeedsDisplay() }
         override func draw(_ rect:CGRect) {
@@ -214,8 +218,14 @@ private struct DrawingInputSurface: UIViewRepresentable {
             if base == nil || baseSize != size {
                 base=DrawingArtworkRenderer.image(document,size:size); baseSize=size
             }
-            if let base { UIImage(cgImage:base).draw(in:bounds) }
-            if let live { DrawingArtworkRenderer.draw(live,in:context,rect:bounds) }
+            if let live, live.tool == .eraser {
+                // Clear only drawing pixels, never the underlying video frame.
+                var preview=document; preview.strokes.append(live); preview.changed()
+                if let image=DrawingArtworkRenderer.image(preview,size:size,cached:false) { UIImage(cgImage:image).draw(in:bounds) }
+            } else {
+                if let base { UIImage(cgImage:base).draw(in:bounds) }
+                if let live { DrawingArtworkRenderer.draw(live,in:context,rect:bounds) }
+            }
         }
     }
 }
@@ -263,9 +273,12 @@ struct DrawingWorkspace: View {
                             Color.black
                             if let frame {
                                 Image(decorative:frame,scale:1).resizable().frame(width:size.width,height:size.height)
+                                    .allowsHitTesting(false)
                                 DrawingInputSurface(document:document,tool:tool,color:color,width:width/1080,opacity:opacity,
                                     onStroke:append,onErase:erase,onSample:sample,onLimit:{error=AppString.drawLimit.localized})
                                     .frame(width:size.width,height:size.height)
+                                    .contentShape(Rectangle())
+                                    .allowsHitTesting(true)
                                     .scaleEffect(x:(pose?.scale ?? 1)*(pose?.axisScale.width ?? 1),
                                                  y:(pose?.scale ?? 1)*(pose?.axisScale.height ?? 1),
                                                  anchor:UnitPoint(x:pose?.anchor.x ?? 0.5,y:pose?.anchor.y ?? 0.5))
@@ -294,11 +307,14 @@ struct DrawingWorkspace: View {
                 VStack(spacing:12) {
                     Divider()
                     ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:4) {
+                        HStack(spacing:10) {
                             ForEach(DrawingTool.allCases,id:\.self) { t in
                                 Button { tool=t } label: {
                                     EditorActionTile(title:t.title.rawValue,icon:t.icon)
-                                        .padding(4)
+                                        .padding(.horizontal,12)
+                                        .padding(.vertical,8)
+                                        .frame(minWidth:64,minHeight:52)
+                                        .contentShape(Rectangle())
                                         .background(tool == t ? AppTheme.accent.opacity(0.20):Color.clear,in:RoundedRectangle(cornerRadius:8))
                                 }.buttonStyle(.plain).accessibilityAddTraits(tool == t ? .isSelected : [])
                             }
@@ -338,7 +354,7 @@ struct DrawingWorkspace: View {
                 }.padding(12)
             }
         }.background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
-            .interactiveDismissDisabled(dirty)
+            .interactiveDismissDisabled(true)
             .confirmationDialog(AppString.drawClear.localized,isPresented:$confirmClear,titleVisibility:.visible) {
                 Button(AppString.drawClear.localized,role:.destructive) { var next=document; next.strokes=[]; replace(next) }
             }
