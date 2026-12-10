@@ -504,6 +504,7 @@ struct EditorView: View {
     @State var exportError: String?
     @State var activeTool: EditorPrimaryTool = .trim
     @State var frameArtworkRequest: FrameArtworkRequest?
+    @State var layerOrderRequest: LayerOrderRequest?
     @State var mainClipTool: MainClipTool?
     @State var mainClipSpeedDraft: MainClipSpeedDraft?
     @State var compoundAdjustment: CompoundAdjustmentDraft?
@@ -1400,6 +1401,11 @@ struct EditorView: View {
             }
         )) { request in
             frameArtworkWorkspace(request)
+        }
+        .fullScreenCover(item: $layerOrderRequest) { request in
+            LayerOrderWorkspace(request: request, library: library) { ids in
+                commitLayerOrder(ids, request: request)
+            }
         }
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
