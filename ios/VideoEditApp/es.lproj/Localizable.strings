@@ -3343,3 +3343,16 @@
 "ui.draw_reveal" = "Animación de trazado";
 "ui.draw_clear" = "Borrar dibujo";
 "ui.draw_limit" = "Límite alcanzado. Borra trazos o añade otra capa de dibujo.";
+"editor.mac.tooltip.tooltips" = "Información al pasar el ratón";
+"editor.mac.tooltip.delay" = "Retardo de las ayudas";
+"editor.mac.tooltip.timeline_focus" = "Disponible cuando la línea de tiempo tiene el foco.";
+"editor.mac.tooltip.play" = "Reproduce o pausa la vista previa.";
+"editor.mac.tooltip.previous_frame" = "Va al fotograma anterior.";
+"editor.mac.tooltip.next_frame" = "Va al fotograma siguiente.";
+"editor.mac.tooltip.undo" = "Deshace la última edición.";
+"editor.mac.tooltip.redo" = "Rehace la última edición deshecha.";
+"editor.mac.tooltip.export" = "Abre los ajustes de exportación.";
+"editor.mac.tooltip.split" = "Divide el elemento seleccionado en el cabezal.";
+"editor.mac.tooltip.duplicate" = "Duplica el elemento seleccionado.";
+"editor.mac.tooltip.delete" = "Elimina el elemento seleccionado.";
+"editor.mac.tooltip.space" = "Espacio";

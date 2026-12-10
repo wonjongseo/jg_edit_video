@@ -144,6 +144,7 @@ struct HomeView: View {
                                 }.buttonStyle(.plain)
                                     .disabled(importing || syncOpenTask != nil)
                                     .accessibilityIdentifier("home.continueEditing")
+                .editorPointerHelp(AppString.continueEditing.rawValue)
                             }
                         }
                         HStack {
@@ -163,6 +164,7 @@ struct HomeView: View {
                                     .accessibilityLabel(AppString.layout.localized)
                                     .accessibilityAddTraits(usesListLayout ? .isSelected : [])
                                     .accessibilityIdentifier("home.projectLayout")
+                .editorPointerHelp(AppString.layout.rawValue)
                             }
                         }.accessibilityIdentifier("home.recentProjects")
                         if !libraryEntries.isEmpty {
@@ -377,6 +379,7 @@ struct HomeView: View {
                     .foregroundStyle(AppTheme.primaryText).frame(width: 44, height: 44)
             }.buttonStyle(.plain).accessibilityLabel(AppString.settings.localized)
                 .accessibilityIdentifier("home.settings")
+                .editorPointerHelp(AppString.settings.rawValue)
         }
     }
 
@@ -387,6 +390,7 @@ struct HomeView: View {
             Button { startNewProject() } label: {
                 homeStudioAction(AppString.newProject, icon: "plus", primary: true)
             }.buttonStyle(.plain).accessibilityIdentifier("home.importVideos")
+                .editorPointerHelp(AppString.newProject.rawValue)
             Button {
                 pendingTemplate = nil
                 pendingIntro = false
@@ -395,6 +399,7 @@ struct HomeView: View {
             } label: {
                 homeStudioAction(AppString.template, icon: "rectangle.split.2x2", primary: false)
             }.buttonStyle(.plain).accessibilityIdentifier("home.templates")
+                .editorPointerHelp(AppString.template.rawValue)
         }.disabled(importing || syncOpenTask != nil || library.indexLoadFailed)
     }
 
@@ -883,6 +888,10 @@ struct FrameEditingPreferencesView: View {
     @AppStorage(TimelineKeyframeSnapStrength.preferenceKey) private var keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
     @AppStorage("editor.preview.aspectLocked") private var aspectLocked = true
     @AppStorage("editor.tools.rememberScroll") private var rememberToolScroll = true
+    #if targetEnvironment(macCatalyst)
+    @AppStorage(MacPointerTooltipPreferences.enabledKey) private var pointerTooltips = MacPointerTooltipPreferences.defaultEnabled
+    @AppStorage(MacPointerTooltipPreferences.delayKey) private var pointerTooltipDelay = MacPointerTooltipPreferences.defaultDelay
+    #endif
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -910,6 +919,16 @@ struct FrameEditingPreferencesView: View {
                     FrameSettingsLabel(.toolOrder, icon: "list.bullet")
                 }
             }
+            #if targetEnvironment(macCatalyst)
+            Section(AppString.macPointerTooltips.localized) {
+                Toggle(AppString.macPointerTooltips.localized, isOn: $pointerTooltips)
+                Picker(AppString.macTooltipDelay.localized, selection: $pointerTooltipDelay) {
+                    ForEach(MacPointerTooltipPreferences.delays, id: \.self) { seconds in
+                        Text(AppString.valueS_b61c48.format(seconds.formatted(.number.precision(.fractionLength(0...1))))).tag(seconds)
+                    }
+                }.disabled(!pointerTooltips)
+            }
+            #endif
             Section {
                 FramePreferenceResetRow {
                     cursorClipAutoSelection = CursorClipSelectionPreference.defaultEnabled
@@ -917,6 +936,10 @@ struct FrameEditingPreferencesView: View {
                     keyframeSnap = TimelineKeyframeSnap.defaultEnabled
                     keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
                     aspectLocked = true; rememberToolScroll = true
+                    #if targetEnvironment(macCatalyst)
+                    pointerTooltips = MacPointerTooltipPreferences.defaultEnabled
+                    pointerTooltipDelay = MacPointerTooltipPreferences.defaultDelay
+                    #endif
                 }
             }
             if fromEditor {

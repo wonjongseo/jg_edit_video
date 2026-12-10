@@ -96,7 +96,7 @@ extension EditorView {
                         .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(emphasized ? AppTheme.secondaryText : AppTheme.primaryText)
                         .frame(width: buttonWidth, height: buttonHeight).contentShape(Rectangle())
-                }.accessibilityLabel(AppString.previousFrame.localized).editorPointerHelp(AppString.previousFrame.rawValue)
+                }.accessibilityLabel(AppString.previousFrame.localized).editorPointerHelp(AppString.previousFrame.rawValue, shortcut: .previousFrame)
             }
             Button { togglePlayback() } label: {
                 Image(systemName: wantsPlayback ? "pause.fill" : "play.fill")
@@ -106,14 +106,14 @@ extension EditorView {
                     .frame(width: buttonWidth, height: buttonHeight).contentShape(Rectangle())
             }.accessibilityLabel(wantsPlayback ? AppString.pause_4f51c0.localized : AppString.play.localized).accessibilityIdentifier("editor.playPause")
                 .accessibilityValue(emphasized ? AppString.currentValueTotalValue_4b426b.format((playhead - timelineScopeStart).timeLabel,timelineScopeDuration.timeLabel) : "")
-                .editorPointerHelp(wantsPlayback ? AppString.pause_4f51c0.rawValue : AppString.play.rawValue)
+                .editorPointerHelp(wantsPlayback ? AppString.pause_4f51c0.rawValue : AppString.play.rawValue, shortcut: .playPause)
             if precision {
                 Button { seek(to: min(detailPlaybackRange?.upperBound ?? editorDuration, playhead + 1.0 / 30.0), followCursorSelection: true) } label: {
                     Image(systemName: "forward.frame.fill")
                         .font(.system(size: iconSize, weight: .semibold))
                         .foregroundStyle(emphasized ? AppTheme.secondaryText : AppTheme.primaryText)
                         .frame(width: buttonWidth, height: buttonHeight).contentShape(Rectangle())
-                }.accessibilityLabel(AppString.nextFrame.localized).editorPointerHelp(AppString.nextFrame.rawValue)
+                }.accessibilityLabel(AppString.nextFrame.localized).editorPointerHelp(AppString.nextFrame.rawValue, shortcut: .nextFrame)
             }
         }.disabled(extraDisabled || previewLoading || previewError != nil || player.currentItem == nil || previewObjectDraft != nil)
     }
@@ -128,13 +128,15 @@ extension EditorView {
             }.disabled(blocked || (history.isEmpty && motionDraft?.hasChanges != true))
                 .opacity(blocked || history.isEmpty ? 0.35 : 1)
                 .accessibilityLabel(AppString.undo_ce7064.localized).accessibilityIdentifier("editor.undo")
-                .keyboardShortcut("z",modifiers:.command)
+                .keyboardShortcut(EditorShortcutHint.undo.key, modifiers: EditorShortcutHint.undo.modifiers)
+                .editorPointerHelp(AppString.undo_ce7064.rawValue, shortcut: .undo)
             Button { redo() } label: {
                 Image(systemName: "arrow.uturn.forward").frame(width: buttonWidth, height: 44).contentShape(Rectangle())
             }.disabled(blocked || redoHistory.isEmpty || motionDraft?.hasChanges == true)
                 .opacity(blocked || redoHistory.isEmpty ? 0.35 : 1)
                 .accessibilityLabel(AppString.redo_078c44.localized).accessibilityIdentifier("editor.redo")
-                .keyboardShortcut("z",modifiers:[.command,.shift])
+                .keyboardShortcut(EditorShortcutHint.redo.key, modifiers: EditorShortcutHint.redo.modifiers)
+                .editorPointerHelp(AppString.redo_078c44.rawValue, shortcut: .redo)
         }
     }
 

@@ -464,16 +464,16 @@ extension EditorView {
         // Keyboard transport is scoped to the focused timeline, not global shortcuts that
         // would steal Space or arrows from title, caption, numeric and other text inputs.
         .focusable(!textMode && !textFocused)
-        .onKeyPress(keys: Set<KeyEquivalent>([.space]), phases: KeyPress.Phases.down) { (_: KeyPress) -> KeyPress.Result in
+        .onKeyPress(keys: Set<KeyEquivalent>([EditorShortcutHint.playPause.key]), phases: KeyPress.Phases.down) { (_: KeyPress) -> KeyPress.Result in
             guard canHandleTimelineKeyboard else { return .ignored }
             togglePlayback()
             return .handled
         }
-        .onKeyPress(keys: Set<KeyEquivalent>([.leftArrow, .rightArrow]), phases: [.down, .repeat]) { (key: KeyPress) -> KeyPress.Result in
+        .onKeyPress(keys: Set<KeyEquivalent>([EditorShortcutHint.previousFrame.key, EditorShortcutHint.nextFrame.key]), phases: [.down, .repeat]) { (key: KeyPress) -> KeyPress.Result in
             guard canHandleTimelineKeyboard else { return .ignored }
             let lower = detailPlaybackRange?.lowerBound ?? 0
             let upper = max(lower, detailPlaybackRange?.upperBound ?? editorDuration)
-            let target = TimelineKeyboardPolicy.steppedTime(playhead, direction: key.key == .leftArrow ? -1 : 1,
+            let target = TimelineKeyboardPolicy.steppedTime(playhead, direction: key.key == EditorShortcutHint.previousFrame.key ? -1 : 1,
                 frameDuration: motionFrameDuration, bounds: lower...upper)
             seek(to: target, followCursorSelection: true)
             advanceTutorialAfterScrub(target)

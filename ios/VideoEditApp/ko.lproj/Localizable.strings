@@ -3343,3 +3343,16 @@
 "ui.draw_reveal" = "그리기 등장 애니메이션";
 "ui.draw_clear" = "전체 지우기";
 "ui.draw_limit" = "획 또는 좌표 한도에 도달했습니다. 기존 획을 지우거나 새 그리기 레이어를 추가하세요.";
+"editor.mac.tooltip.tooltips" = "마우스 툴팁";
+"editor.mac.tooltip.delay" = "툴팁 표시 대기 시간";
+"editor.mac.tooltip.timeline_focus" = "타임라인에 포커스가 있을 때 사용할 수 있습니다.";
+"editor.mac.tooltip.play" = "재생 또는 일시정지합니다.";
+"editor.mac.tooltip.previous_frame" = "이전 프레임으로 이동합니다.";
+"editor.mac.tooltip.next_frame" = "다음 프레임으로 이동합니다.";
+"editor.mac.tooltip.undo" = "마지막 편집 작업을 실행 취소합니다.";
+"editor.mac.tooltip.redo" = "실행 취소한 편집 작업을 다시 적용합니다.";
+"editor.mac.tooltip.export" = "내보내기 설정을 엽니다.";
+"editor.mac.tooltip.split" = "현재 재생 위치에서 선택 항목을 분할합니다.";
+"editor.mac.tooltip.duplicate" = "선택 항목을 복제합니다.";
+"editor.mac.tooltip.delete" = "선택 항목을 삭제합니다.";
+"editor.mac.tooltip.space" = "스페이스";

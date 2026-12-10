@@ -3343,3 +3343,16 @@
 "ui.draw_reveal" = "描画アニメーション";
 "ui.draw_clear" = "すべて消去";
 "ui.draw_limit" = "描画の上限に達しました。線を消すか新しい描画レイヤーを追加してください。";
+"editor.mac.tooltip.tooltips" = "マウスのツールチップ";
+"editor.mac.tooltip.delay" = "ツールチップの表示待ち時間";
+"editor.mac.tooltip.timeline_focus" = "タイムラインにキーボードフォーカスがあるときに使えます。";
+"editor.mac.tooltip.play" = "プレビューを再生または一時停止します。";
+"editor.mac.tooltip.previous_frame" = "前のフレームに移動します。";
+"editor.mac.tooltip.next_frame" = "次のフレームに移動します。";
+"editor.mac.tooltip.undo" = "直前の編集操作を取り消します。";
+"editor.mac.tooltip.redo" = "取り消した編集操作をやり直します。";
+"editor.mac.tooltip.export" = "書き出し設定を開きます。";
+"editor.mac.tooltip.split" = "再生ヘッドの位置で選択項目を分割します。";
+"editor.mac.tooltip.duplicate" = "選択項目を複製します。";
+"editor.mac.tooltip.delete" = "選択項目を削除します。";
+"editor.mac.tooltip.space" = "スペース";

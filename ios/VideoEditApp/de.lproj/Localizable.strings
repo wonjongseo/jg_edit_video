@@ -3343,3 +3343,16 @@
 "ui.draw_reveal" = "Zeichenanimation";
 "ui.draw_clear" = "Zeichnung löschen";
 "ui.draw_limit" = "Zeichenlimit erreicht. Striche löschen oder eine weitere Ebene hinzufügen.";
+"editor.mac.tooltip.tooltips" = "Maus-Tooltips";
+"editor.mac.tooltip.delay" = "Tooltip-Verzögerung";
+"editor.mac.tooltip.timeline_focus" = "Verfügbar, wenn die Timeline den Tastaturfokus hat.";
+"editor.mac.tooltip.play" = "Vorschau abspielen oder pausieren.";
+"editor.mac.tooltip.previous_frame" = "Zum vorherigen Frame wechseln.";
+"editor.mac.tooltip.next_frame" = "Zum nächsten Frame wechseln.";
+"editor.mac.tooltip.undo" = "Letzte Bearbeitung rückgängig machen.";
+"editor.mac.tooltip.redo" = "Letzte rückgängig gemachte Bearbeitung wiederholen.";
+"editor.mac.tooltip.export" = "Exporteinstellungen öffnen.";
+"editor.mac.tooltip.split" = "Auswahl an der Abspielposition teilen.";
+"editor.mac.tooltip.duplicate" = "Ausgewähltes Element duplizieren.";
+"editor.mac.tooltip.delete" = "Ausgewähltes Element löschen.";
+"editor.mac.tooltip.space" = "Leertaste";

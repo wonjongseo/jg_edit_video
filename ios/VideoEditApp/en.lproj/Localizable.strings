@@ -3343,3 +3343,16 @@
 "ui.draw_reveal" = "Draw-on animation";
 "ui.draw_clear" = "Clear drawing";
 "ui.draw_limit" = "Drawing limit reached. Erase strokes or add another drawing layer.";
+"editor.mac.tooltip.tooltips" = "Mouse tooltips";
+"editor.mac.tooltip.delay" = "Tooltip delay";
+"editor.mac.tooltip.timeline_focus" = "Available when the timeline has keyboard focus.";
+"editor.mac.tooltip.play" = "Play or pause the preview.";
+"editor.mac.tooltip.previous_frame" = "Move to the previous frame.";
+"editor.mac.tooltip.next_frame" = "Move to the next frame.";
+"editor.mac.tooltip.undo" = "Undo the last editing action.";
+"editor.mac.tooltip.redo" = "Redo the last undone editing action.";
+"editor.mac.tooltip.export" = "Open the export settings.";
+"editor.mac.tooltip.split" = "Split the selected item at the playhead.";
+"editor.mac.tooltip.duplicate" = "Duplicate the selected item.";
+"editor.mac.tooltip.delete" = "Delete the selected item.";
+"editor.mac.tooltip.space" = "Space";

@@ -147,7 +147,7 @@ jobs:
           xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/EditorPerformanceTests/testQA95MainVideoVolumeAndSRTToolMigration -quiet test
 
   frame-capture-drawing-sdk:
-    if: github.ref_name == 'feat/frame-capture-drawing' || github.ref_name == 'main'
+    if: github.ref_name == 'feat/frame-capture-drawing' || github.ref_name == 'main' || github.ref_name == 'feat/mac-delayed-shortcut-tooltips'
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:

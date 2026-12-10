@@ -12986,5 +12986,57 @@
   "ui.draw_limit": {
     "key": "ui.draw_limit",
     "member": "drawLimit"
+  },
+  "마우스 툴팁": {
+    "key": "editor.mac.tooltip.tooltips",
+    "member": "macPointerTooltips"
+  },
+  "툴팁 표시 대기 시간": {
+    "key": "editor.mac.tooltip.delay",
+    "member": "macTooltipDelay"
+  },
+  "타임라인에 포커스가 있을 때 사용할 수 있습니다.": {
+    "key": "editor.mac.tooltip.timeline_focus",
+    "member": "macTooltipTimelineFocus"
+  },
+  "재생 또는 일시정지합니다.": {
+    "key": "editor.mac.tooltip.play",
+    "member": "macTooltipPlay"
+  },
+  "이전 프레임으로 이동합니다.": {
+    "key": "editor.mac.tooltip.previous_frame",
+    "member": "macTooltipPreviousFrame"
+  },
+  "다음 프레임으로 이동합니다.": {
+    "key": "editor.mac.tooltip.next_frame",
+    "member": "macTooltipNextFrame"
+  },
+  "마지막 편집 작업을 실행 취소합니다.": {
+    "key": "editor.mac.tooltip.undo",
+    "member": "macTooltipUndo"
+  },
+  "실행 취소한 편집 작업을 다시 적용합니다.": {
+    "key": "editor.mac.tooltip.redo",
+    "member": "macTooltipRedo"
+  },
+  "내보내기 설정을 엽니다.": {
+    "key": "editor.mac.tooltip.export",
+    "member": "macTooltipExport"
+  },
+  "현재 재생 위치에서 선택 항목을 분할합니다.": {
+    "key": "editor.mac.tooltip.split",
+    "member": "macTooltipSplit"
+  },
+  "선택 항목을 복제합니다.": {
+    "key": "editor.mac.tooltip.duplicate",
+    "member": "macTooltipDuplicate"
+  },
+  "선택 항목을 삭제합니다.": {
+    "key": "editor.mac.tooltip.delete",
+    "member": "macTooltipDelete"
+  },
+  "스페이스": {
+    "key": "editor.mac.tooltip.space",
+    "member": "macTooltipSpace"
   }
 }

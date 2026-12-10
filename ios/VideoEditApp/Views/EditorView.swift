@@ -1647,6 +1647,7 @@ struct EditorView: View {
             .accessibilityLabel(AppString.renameProject.localized)
             .accessibilityValue(project.name)
             .accessibilityIdentifier("editor.renameProject")
+            .editorPointerHelp(AppString.renameProject.rawValue)
             .alert(AppString.renameProject.localized, isPresented: $showProjectNameEditor) {
                 TextField(AppString.projectName.localized, text: $projectNameDraft)
                 Button(AppString.cancel.localized, role: .cancel) {}
@@ -1679,6 +1680,7 @@ struct EditorView: View {
             } label: {
                 Image(systemName: "chevron.left").font(.system(size: EditorPlatformUI.label(17), weight: .semibold)).frame(width: 44, height: 44)
             }.disabled(importing).accessibilityLabel(compoundInternalGroup == nil ? AppString.backToProjects.localized : AppString.back_2df068.localized)
+                .editorPointerHelp(compoundInternalGroup == nil ? AppString.backToProjects.rawValue : AppString.back_2df068.rawValue)
             VStack(alignment: .leading, spacing: 3) {
                 projectNameButton
                 Button(motionDraft?.hasChanges == true ? AppString.editingKeyframes.localized : (library.indexSaveFailed || library.historySaveFailed ? AppString.saveFailedRetry.localized : AppString.autosaved.localized)) {
@@ -1734,6 +1736,7 @@ struct EditorView: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(AppString.moreProjectOptions.localized)
                 .accessibilityIdentifier("editor.projectMenu")
+                .editorPointerHelp(AppString.moreProjectOptions.rawValue)
             Button { finishMotionEditor(save:true, rebuild:false); guard motionDraft == nil else { return }; tutorialTip = nil; showExport = true; suspendPreviewForExport(); offerTutorialTip(.export) } label: {
                 Group {
                     if horizontalSizeClass == .compact && !EditorPlatformUI.isDesktop {
@@ -1744,7 +1747,8 @@ struct EditorView: View {
                     }
                 }.frame(minHeight: 44).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
             }.disabled(previewObjectDraft != nil).accessibilityLabel(AppString.export.localized).accessibilityIdentifier("editor.export")
-                .keyboardShortcut("e", modifiers: .command)
+                .keyboardShortcut(EditorShortcutHint.export.key, modifiers: EditorShortcutHint.export.modifiers)
+                .editorPointerHelp(AppString.export.rawValue, shortcut: .export)
         }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).padding(.horizontal, 8).padding(.vertical, 5)
             .background(AppTheme.surface)
     }
