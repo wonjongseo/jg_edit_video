@@ -357,9 +357,13 @@ extension EditorView {
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
             }.accessibilityLabel(entry.isGIF ? AppString.valueGifSticker.format( FrameLocalization.catalogText(entry.title)) : entry.animated ? AppString.valueAnimatedSticker.format( FrameLocalization.catalogText(entry.title)) : FrameLocalization.catalogText(entry.title)).accessibilityAddTraits(selected ? .isSelected : [])
             Button { toggleStickerFavorite(entry.id) } label: {
-                Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 12, weight: .medium))
+                Image(systemName: favorite ? "star.fill" : "star")
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .padding(.top, 5)
+                    .padding(.trailing, 5)
+                    .frame(width: 44, height: 44, alignment: .topTrailing)
+                    .contentShape(Rectangle())
             }.accessibilityLabel(FrameLocalization.format(favorite ? AppString.removeValueFromFavorites.rawValue : AppString.addValueToFavorites.rawValue, FrameLocalization.catalogText(entry.title)))
         }
     }
