@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+### Apple — sticker shadow / effect workspace validation
+- Source changes and model regression test added; no Xcode build, XCTest, device playback, visual/export comparison or performance measurement performed in the connector environment. Existing static CI status must be checked for the resulting branch. No Android change.
+
+
 ## 2026-12-10 — 사진 정지 미리보기 화질 개선
 
 - 기준 main `af641c8`. 원본 캐리어 직접 디코딩의 정밀 1280px 상한을 사진 유휴 경로에서 3840px로 높이고 최종 CI 래스터를 1920px로 제한. 별도 고화질 캐시 키, 250ms debounce 및 현재 항목/시각/세대/메모리 검사. 기존 720p 플레이어·스크럽·일반 정밀 렌더 유지. 커스텀 메인 사진 구간만 적용; 원본 사진 데이터 재가져오기 및 품질 메뉴는 별도. 정적 회귀와 렌더 해상도 XCTest 추가. 전체 CI·SDK·실제 화질 및 지연 실측 미확인.

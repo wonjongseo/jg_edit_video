@@ -1,5 +1,10 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+### Sticker shadow and effects workspace (Apple)
+- Sticker adjustment: optional shadow settings for color, opacity, distance, direction and blur; shared static and imported PNG/GIF artwork paths and cache key. Existing projects without settings retain the legacy defaults. Adjustment reset clears the settings; toggle retains them. Large shadow values reserve additional inset to reduce clipping. Existing draft confirm/cancel/Undo policy retained.
+- Effects: persistent header Preview/Pause and Add Effect actions; preview starts at the beginning of the selected clip, uses current draft and existing playback range. Ordinary clips stack effects; compound appearance remains single-effect. Browsing replaces the current candidate unless Add Effect is selected.
+
+
 ## 2026-12-10 — 사진 미리보기 품질 (실험적 자동 개선)
 
 - 메인 사진의 커스텀 합성 구간에서 기존 반응형 미리보기를 먼저 표시하고 유휴 250ms 후 최대 1920px 장변 정지 프레임으로 교체한다. 사진 소스 디코딩 상한 3840px, 기존 미디어 캐리어 품질 한계 유지. 영상 재생 720p, 스크럽 640px, 일반 정밀 소스 1280px 유지. 전환 구간·메모리 제한·재생·취소·화면 이동에서는 업그레이드 생략; 실패 시 마지막 정상 프레임 유지. 별도 품질 선택 및 원본 직접 렌더링은 미구현. 출력/프로젝트 형식 불변.

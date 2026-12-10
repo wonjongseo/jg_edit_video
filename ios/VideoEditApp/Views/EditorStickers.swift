@@ -221,7 +221,7 @@ extension EditorView {
                     EditorResetRow {
                         updateOverlayDraft {
                             $0.resetOverlayTransform(includePosition: $0.drawing != nil)
-                            $0.stickerFlipX = nil; $0.stickerFlipY = nil; $0.stickerShadow = nil
+                            $0.stickerFlipX = nil; $0.stickerFlipY = nil; $0.stickerShadow = nil; $0.stickerShadowSettings = nil
                         }
                     }
                 }
@@ -503,10 +503,63 @@ extension EditorView {
                     updateOverlayDraft { $0.stickerShadow = $0.stickerShadow != true }
                 }
             }.padding(.horizontal, 12) }
+            if item.drawing == nil, item.stickerShadow == true {
+                stickerShadowControls(item).padding(.horizontal, 12)
+            }
 
             Text(AppString.dragPinchAndRotateWithTwoFingersOnTheCanvas.localized)
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).padding(.horizontal, 12)
         }
+    }
+
+    func updateStickerShadow(_ change: (inout StickerShadowSettings) -> Void) {
+        updateOverlayDraft { item in
+            var settings = item.stickerShadowSettings ?? StickerShadowSettings()
+            change(&settings)
+            item.stickerShadowSettings = settings
+        }
+    }
+
+    func stickerShadowControls(_ item: CanvasOverlay) -> some View {
+        let settings = item.stickerShadowSettings ?? StickerShadowSettings()
+        let defaults = StickerShadowSettings()
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            HStack {
+                Text(AppString.shadow.localized).font(.subheadline.weight(.semibold))
+                Spacer()
+                Button(AppString.reset.localized) { updateOverlayDraft { $0.stickerShadowSettings = nil } }
+                    .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.accent)
+            }
+            ColorPicker(AppString.shadowColor.localized, selection: Binding(
+                get: { Color(OverlayArtwork.color(hex: settings.colorHex) ?? .black) },
+                set: { color in
+                    if let hex = OverlayArtwork.hexString(for: UIColor(color)) {
+                        updateStickerShadow { $0.colorHex = hex }
+                    }
+                }), supportsOpacity: false)
+            SharedTextColorSwatches(selectedHex: settings.colorHex, label: AppString.shadowColor.rawValue,
+                allowsTransparent: false, transparent: false, onColor: { hex in
+                    updateStickerShadow { $0.colorHex = hex }
+                }, onTransparent: {})
+                .frame(height: 83)
+            EditorLayerValueSlider(title: AppString.shadowOpacity.rawValue, value: settings.safeOpacity,
+                range: 0...1, step: 0.01, format: "%.0f%%", multiplier: 100, resetValue: defaults.opacity) {
+                value in updateStickerShadow { $0.opacity = value }
+            }
+            EditorLayerValueSlider(title: AppString.distance.rawValue, value: settings.safeDistance,
+                range: 0...0.12, step: 0.001, format: "%.1f%%", multiplier: 100, resetValue: defaults.distance) {
+                value in updateStickerShadow { $0.distance = value }
+            }
+            EditorLayerValueSlider(title: AppString.direction.rawValue, value: settings.safeDirection,
+                range: -180...180, step: 1, format: "%.0f°", resetValue: defaults.direction) {
+                value in updateStickerShadow { $0.direction = value }
+            }
+            EditorLayerValueSlider(title: AppString.blur_e1b407.rawValue, value: settings.safeBlur,
+                range: 0...0.10, step: 0.001, format: "%.1f%%", multiplier: 100, resetValue: defaults.blur) {
+                value in updateStickerShadow { $0.blur = value }
+            }
+        }.padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityIdentifier("editor.sticker.shadow.settings")
     }
 
     // 부모 초안을 중간 커밋하지 않습니다. 확인 한 번으로 전체 적용, 취소 시 부모 복귀.

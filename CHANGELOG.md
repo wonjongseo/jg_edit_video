@@ -1,5 +1,10 @@
 # 변경 기록
 
+### Apple — sticker shadow / effect workspace
+- Added five sticker shadow controls and consistent shared artwork settings, including PNG/GIF, optional JSON compatibility and reset.
+- Unified effect preview and exposed the Add Effect action in the header; ordinary clips retain existing stacking. No change to the single compound appearance model.
+
+
 ## 2026-12-10 — 사진 정지 미리보기 화질 개선
 
 - 일반 720p 재생·스크럽·실시간 조절 경로 유지. 메인 사진의 커스텀 합성 정지 화면은 마지막 조절 후 250ms 유휴 시 최대 3840px 소스 디코딩 및 1920px 출력으로 교체. 메모리 제한/새 요청/재생 중에는 고해상도 갱신 제외. 저장 형식과 내보내기 불변.

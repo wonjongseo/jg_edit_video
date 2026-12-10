@@ -1,5 +1,10 @@
 # FRAME 기능별 인수 테스트 목록
 
+### Sticker shadow and effect workspace regression
+- Sticker: legacy toggle, edit color/opacity/distance/direction/blur, compare static shape, emoji, vector and imported PNG/GIF previews and export, reset, cancel, save/reopen, Undo/Redo, flip, memory and large shadows. Verify old project decoding and preview-cache invalidation.
+- Effects: add two effects to one ordinary clip, adjust each independently, replace selected candidate, preview from clip start/pause/replay, pending slider update, save/cancel, original cursor restoration, all-clips scope, compound single-effect restriction, compact/landscape Mac/iPad and 7 locales.
+
+
 - 2026-12-10 사진 정지 미리보기: 03 편집 UI·재생 #4/#9 및 02 미디어 가져오기 #7 후속. 세로 사진을 16:9에서 확대·축소, 연속 슬라이더·스크럽·재생 후 정지, 다른 클립 이동/취소, 메모리 제한, iPhone/iPad/Mac. 조작 중 기존 프레임 유지 및 유휴 후 최대 1920px 갱신, 지연/메모리 실측, 이전 프레임 덮어쓰기·구도 변화·출력 변경 없음. SDK/실기기 미검증.
 
 - 2026-12-10 Mac 포인터 툴팁: 33 Mac 전용 편집 탭 추가 검수 필요. 기본 1.5초 및 선택 1~3초, 이탈/클릭/창 비활성·화면 종료 시 숨김, 실제 키/타임라인 포커스 일치, 설정 OFF/초기화, 7개 언어, 모바일 비표시. 실기기 미검증.

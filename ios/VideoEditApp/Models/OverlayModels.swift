@@ -1,9 +1,38 @@
 import Foundation
 import CoreMedia
+import CoreGraphics
 import AVFoundation
 
 // 여백은 기준 글꼴/캔버스 비율로 저장하며 글자 크기 슬라이더와 독립적입니다.
 // nil 디자인은 기존 JSON 필드로부터 기본 서식을 사용합니다.
+struct StickerShadowSettings: Codable, Hashable, Sendable {
+    var colorHex = "000000"
+    var opacity = 0.65
+    var distance = hypot(0.035, 0.045)
+    var direction = atan2(0.045, 0.035) * 180 / Double.pi
+    var blur = 0.055
+
+    var safeOpacity: Double { TextDesign.bound(opacity, 0...1, fallback: 0.65) }
+    var safeDistance: Double { TextDesign.bound(distance, 0...0.12, fallback: Self().distance) }
+    var safeDirection: Double { TextDesign.bound(direction, -180...180, fallback: Self().direction) }
+    var safeBlur: Double { TextDesign.bound(blur, 0...0.10, fallback: 0.055) }
+    var extraInset: Double {
+        max(0, safeDistance + safeBlur * 1.5 - (Self().distance + Self().blur * 1.5))
+    }
+    func offset(edge: CGFloat, yUp: Bool) -> CGSize {
+        let radians = safeDirection * Double.pi / 180
+        return CGSize(width: edge * CGFloat(safeDistance * cos(radians)),
+                      height: edge * CGFloat(safeDistance * sin(radians)) * (yUp ? -1 : 1))
+    }
+    var cgColor: CGColor {
+        let hex = colorHex.hasPrefix("#") ? String(colorHex.dropFirst()) : colorHex
+        let value = hex.count == 6 ? (UInt32(hex, radix: 16) ?? 0) : 0
+        return CGColor(red: CGFloat((value >> 16) & 255) / 255,
+                       green: CGFloat((value >> 8) & 255) / 255,
+                       blue: CGFloat(value & 255) / 255, alpha: CGFloat(safeOpacity))
+    }
+}
+
 struct TextDesign: Codable, Hashable {
     var paddingTop: Double = 0.22
     var paddingBottom: Double = 0.22
@@ -213,6 +242,7 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     var stickerStrokeColor: String? = nil
     var stickerStrokeWidth: Double? = nil
     var stickerShadow: Bool? = nil
+    var stickerShadowSettings: StickerShadowSettings? = nil
     var stickerFlipX: Bool? = nil
     var stickerFlipY: Bool? = nil
     var textColor: String? = nil
