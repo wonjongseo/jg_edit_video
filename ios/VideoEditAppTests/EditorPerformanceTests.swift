@@ -638,6 +638,44 @@ final class EditorPerformanceTests: XCTestCase {
 
 
 
+    func testDrawingEnhancedBrushAndNeonRaster() throws {
+        let size=CGSize(width:256,height:256)
+        func render(_ tool: DrawingTool, opacity: Double = 1,
+                    points: [DrawingPoint] = [.init(x:0.2,y:0.5),.init(x:0.4,y:0.5),.init(x:0.6,y:0.5),.init(x:0.8,y:0.5)],
+                    progress: Double = 1) throws -> CGImage {
+            var doc=DrawingDocument()
+            doc.strokes=[.init(tool:tool,color:"FF0000",width:0.08,opacity:opacity,points:points,renderStyleVersion:2)]
+            doc.changed()
+            return try XCTUnwrap(DrawingArtworkRenderer.image(doc,size:size,progress:progress,cached:false))
+        }
+        func pixel(_ image: CGImage, _ x: Int, _ y: Int) throws -> [UInt8] {
+            let tile=try XCTUnwrap(image.cropping(to:CGRect(x:x,y:y,width:1,height:1)))
+            var rgba=[UInt8](repeating:0,count:4)
+            try rgba.withUnsafeMutableBytes { bytes in
+                let ctx=try XCTUnwrap(CGContext(data:bytes.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                ctx.draw(tile,in:CGRect(x:0,y:0,width:1,height:1))
+            }
+            return rgba
+        }
+        let pen=try render(.pen),brush=try render(.brush),neon=try render(.neon)
+        XCTAssertEqual(try pixel(pen,128,142)[3],0)
+        XCTAssertGreaterThan(try pixel(brush,128,142)[3],0)
+        XCTAssertEqual(try pixel(pen,128,156)[3],0)
+        XCTAssertGreaterThan(try pixel(neon,128,156)[3],0)
+        XCTAssertGreaterThan(try pixel(neon,128,128)[1],150)
+        XCTAssertLessThan(try pixel(brush,128,128)[1],10)
+        XCTAssertLessThanOrEqual(try pixel(render(.neon,opacity:0.5),128,128)[3],129)
+        XCTAssertGreaterThan(try pixel(render(.neon,points:[.init(x:0.5,y:0.5)]),128,128)[1],150)
+        XCTAssertEqual(try pixel(render(.neon,progress:0.5),220,128)[3],0)
+        let legacy=DrawingStroke(tool:.brush,color:"FF0000",width:0.08,opacity:1,points:[.init(x:0.2,y:0.5),.init(x:0.8,y:0.5)])
+        let decoded=try JSONDecoder().decode(DrawingStroke.self,from:JSONEncoder().encode(legacy))
+        XCTAssertNil(decoded.renderStyleVersion)
+        XCTAssertFalse(decoded.usesEnhancedStyle)
+        var updated=legacy; updated.renderStyleVersion=2
+        XCTAssertTrue(try JSONDecoder().decode(DrawingStroke.self,from:JSONEncoder().encode(updated)).usesEnhancedStyle)
+    }
+
     func testQA94DrawingVectorRoundTripAndRaster() throws {
         let size = CGSize(width: 128, height: 128)
         var document = DrawingDocument()

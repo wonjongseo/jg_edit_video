@@ -44,3 +44,11 @@ tests = (root / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
 assert "func testQA94DrawingVectorRoundTripAndRaster" in tests
 assert "func testQA94CaptureUsesActualCompositionAndResolution" in tests
 print("QA-94 capture/drawing composition, bounded vectors, independent tools and Apple tests: OK")
+
+assert "SharedTextColorControls(" in ui and "SharedTextColorSwatches(" in ui
+assert "private let palette=" not in ui and "HStack(spacing:4)" in ui
+assert "renderStyleVersion:DrawingStroke.currentRenderStyleVersion" in ui
+assert "var renderStyleVersion: Int? = nil" in model
+assert "stroke.usesEnhancedStyle" in draw and "private static func drawEnhanced(" in draw
+assert "for i in 0..<12" in draw and "pass(0.38,alpha:1,ink:core)" in draw
+assert "func testDrawingEnhancedBrushAndNeonRaster" in tests

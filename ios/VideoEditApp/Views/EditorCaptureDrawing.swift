@@ -171,7 +171,7 @@ private struct DrawingInputSurface: UIViewRepresentable {
     final class Surface: UIView {
         var document = DrawingDocument()
         var tool = DrawingTool.pen
-        var color = "FFE04D"
+        var color = "FFCD38"
         var width = 0.008
         var opacityValue = 1.0
         var live: DrawingStroke?
@@ -204,7 +204,7 @@ private struct DrawingInputSurface: UIViewRepresentable {
             if tool == .eraseStroke { onErase?(p,bounds.size); return }
             guard document.strokes.count < DrawingDocument.maximumStrokes,
                   document.pointCount < DrawingDocument.maximumPoints else { onLimit?(); return }
-            live=DrawingStroke(tool:tool,color:color,width:width,opacity:opacityValue,points:[p])
+            live=DrawingStroke(tool:tool,color:color,width:width,opacity:opacityValue,points:[p],renderStyleVersion:DrawingStroke.currentRenderStyleVersion)
             setNeedsDisplay()
         }
         override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent?) {
@@ -260,7 +260,7 @@ struct DrawingWorkspace: View {
     @State private var undo: [DrawingDocument] = []
     @State private var redo: [DrawingDocument] = []
     @State private var tool = DrawingTool.pen
-    @State private var color = "FFE04D"
+    @State private var color = "FFCD38"
     @State private var width = 8.0
     @State private var opacity = 1.0
     @State private var frame: CGImage?
@@ -268,7 +268,9 @@ struct DrawingWorkspace: View {
     @State private var retry = UUID()
     @State private var loading = true
     @State private var confirmClear = false
-    private let palette=["FFFFFF","000000","FF5559","FFAD45","FFE04D","57CC85","5AABFF","B8A5FA"]
+    @State private var showHexColor = false
+    @State private var hexColorDraft = ""
+    private let defaultColor = "FFCD38"
 
     init(request: FrameArtworkRequest,library:ProjectLibrary,commit:@escaping (DrawingDocument)->Bool) {
         self.request=request; self.library=library; self.commit=commit
@@ -328,34 +330,26 @@ struct DrawingWorkspace: View {
                 VStack(spacing:12) {
                     Divider()
                     ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:10) {
+                        HStack(spacing:4) {
                             ForEach(DrawingTool.allCases,id:\.self) { t in
                                 Button { tool=t } label: {
-                                    EditorActionTile(title:t.title.rawValue,icon:t.icon)
-                                        .padding(.horizontal,12)
-                                        .padding(.vertical,8)
-                                        .frame(minWidth:64,minHeight:52)
+                                    EditorActionTile(title:t.title.rawValue,icon:t.icon,emphasized:tool == t,multilineTitle:true)
+                                        .frame(width:EditorPlatformUI.control(54,64))
+                                        .frame(minHeight:44)
                                         .contentShape(Rectangle())
-                                        .background(tool == t ? AppTheme.accent.opacity(0.20):Color.clear,in:RoundedRectangle(cornerRadius:8))
                                 }.buttonStyle(.plain).accessibilityAddTraits(tool == t ? .isSelected : [])
                             }
                         }
                     }
-                    ScrollView(.horizontal,showsIndicators:false) { HStack(spacing:5) {
-                        ForEach(palette,id:\.self) { hex in
-                            Button { color=hex } label: {
-                                Circle().fill(Color(uiColor:OverlayArtwork.color(hex:hex) ?? .white))
-                                    .frame(width:23,height:23)
-                                    .overlay(Circle().strokeBorder(color == hex ? AppTheme.accent:AppTheme.line,lineWidth:color == hex ? 3:1))
-                                    .frame(minWidth:32,minHeight:44)
-                            }.buttonStyle(.plain).accessibilityLabel(Text(verbatim:hex))
-                                .accessibilityAddTraits(color == hex ? .isSelected : [])
-                        }
-                        ColorPicker(AppString.color.localized,selection:Binding(get:{
-                            Color(uiColor:OverlayArtwork.color(hex:color) ?? .white)
-                        },set:{ if let hex=OverlayArtwork.hexString(for:UIColor($0)){color=hex} }),supportsOpacity:false)
-                            .labelsHidden().frame(minWidth:44,minHeight:44)
-                    } }
+                    SharedTextColorControls(current:OverlayArtwork.color(hex:color) ?? .white,
+                        transparent:false,selectedHex:color,resetLabel:AppString.defaultText.rawValue,
+                        isReset:color == defaultColor,onColor:{ color=$0 },
+                        onHex:{ hexColorDraft=color; showHexColor=true },
+                        onReset:{ color=defaultColor })
+                    SharedTextColorSwatches(selectedHex:color,label:AppString.color.rawValue,
+                        allowsTransparent:false,transparent:false,onColor:{ color=$0 })
+                        .frame(height:83)
+                        .accessibilityIdentifier("editor.drawing.colors")
                     HStack { Text(AppString.drawWidth.localized); Slider(value:$width,in:1...60,step:1); Text(verbatim:String(Int(width))).monospacedDigit() }
                     HStack { Text(AppString.opacity.localized); Slider(value:$opacity,in:0.05...1,step:0.05); Text(verbatim:"\(Int(opacity*100))%").monospacedDigit() }
                     if let error {
@@ -366,6 +360,15 @@ struct DrawingWorkspace: View {
             }
         }.background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
             .interactiveDismissDisabled(true)
+            .alert(AppString.valueHexColor.format(AppString.color.localized),isPresented:$showHexColor) {
+                TextField("RRGGBB",text:$hexColorDraft).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                Button(AppString.cancel.localized,role:.cancel) {}
+                Button(AppString.apply.localized) {
+                    if let hex=OverlayArtwork.normalizedHex(hexColorDraft) { color=hex }
+                }.disabled(OverlayArtwork.normalizedHex(hexColorDraft) == nil)
+            } message: {
+                Text(AppString.enterA6DigitHexColorCodeEGFf6347.localized)
+            }
             .confirmationDialog(AppString.drawClear.localized,isPresented:$confirmClear,titleVisibility:.visible) {
                 Button(AppString.drawClear.localized,role:.destructive) { var next=document; next.strokes=[]; replace(next) }
             }

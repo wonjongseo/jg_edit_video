@@ -53,6 +53,18 @@ struct DrawingStroke: Codable, Hashable, Sendable {
     var width: Double // 짧은 캔버스 변 대비 비율
     var opacity: Double
     var points: [DrawingPoint]
+    // 기존 저장 획의 모양을 유지하고 신규 획만 개선된 렌더러를 사용합니다.
+    static let currentRenderStyleVersion = 2
+    var renderStyleVersion: Int? = nil
+    var usesEnhancedStyle: Bool { (renderStyleVersion ?? 1) >= Self.currentRenderStyleVersion }
+    var hitWidthMultiplier: Double {
+        guard usesEnhancedStyle else { return 1 }
+        switch tool {
+        case .brush: return 1.9
+        case .neon: return 4
+        default: return 1
+        }
+    }
 }
 
 struct DrawingBounds: Codable, Hashable, Sendable {
@@ -93,7 +105,7 @@ struct DrawingDocument: Codable, Hashable, Sendable {
         for i in strokes.indices.reversed() where strokes[i].tool != .eraser {
             let stroke = strokes[i]
             let points = DrawingArtworkRenderer.pathPoints(stroke, rect: rect)
-            let radius = max(12, min(size.width,size.height)*stroke.width*0.5+6)
+            let radius = max(12, min(size.width,size.height)*min(0.12,max(0.0005,stroke.width))*stroke.hitWidthMultiplier*0.5+6)
             if points.contains(where: { hypot($0.x-p.x,$0.y-p.y) <= radius }) { return i }
             for (a,b) in zip(points,points.dropFirst()) {
                 let dx = b.x-a.x, dy = b.y-a.y

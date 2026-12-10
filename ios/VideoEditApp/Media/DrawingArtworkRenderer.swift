@@ -49,6 +49,10 @@ enum DrawingArtworkRenderer {
         context.saveGState()
         defer { context.restoreGState() }
         context.setLineCap(.round); context.setLineJoin(.round)
+        if stroke.usesEnhancedStyle, (stroke.tool == .brush || stroke.tool == .neon) {
+            drawEnhanced(stroke,points:pts,width:width,color:color,opacity:alpha,in:context)
+            return
+        }
         if stroke.tool == .eraser {
             context.setBlendMode(.clear)
         } else {
@@ -76,6 +80,62 @@ enum DrawingArtworkRenderer {
             context.setLineWidth(width); context.beginPath(); context.addLines(between:pts); context.strokePath()
         }
         if stroke.tool != .eraser { context.endTransparencyLayer() }
+    }
+
+    // 캔버스 비례의 다층 획: 실시간 입력 및 출력에 같은 표현을 사용합니다.
+    private static func drawEnhanced(_ stroke: DrawingStroke, points: [CGPoint], width: CGFloat,
+                                     color: CGColor, opacity: Double, in context: CGContext) {
+        guard opacity > 0, width > 0 else { return }
+        context.setAlpha(CGFloat(opacity))
+        context.beginTransparencyLayer(auxiliaryInfo:nil)
+        defer { context.endTransparencyLayer() }
+        func pressure(_ i: Int) -> CGFloat {
+            let value = stroke.points[min(i,stroke.points.count-1)].pressure
+            return CGFloat(value.isFinite ? min(1,max(0.2,value)) : 1)
+        }
+        func pass(_ multiplier: CGFloat, alpha: CGFloat, ink: CGColor, variable: Bool = false) {
+            context.saveGState()
+            context.setAlpha(alpha)
+            context.beginTransparencyLayer(auxiliaryInfo:nil)
+            context.setStrokeColor(ink); context.setFillColor(ink)
+            context.setLineCap(.round); context.setLineJoin(.round)
+            if points.count == 1 {
+                let w=width*multiplier*(variable ? 0.45+0.55*pressure(0) : 1)
+                let p=points[0]
+                context.fillEllipse(in:CGRect(x:p.x-w/2,y:p.y-w/2,width:w,height:w))
+            } else if variable {
+                for i in 1..<points.count {
+                    let p=(pressure(i-1)+pressure(i))/2
+                    let taper=min(1,0.72+CGFloat(i)*0.09)
+                    context.setLineWidth(width*multiplier*(0.45+0.55*p)*taper)
+                    context.beginPath(); context.move(to:points[i-1]); context.addLine(to:points[i]); context.strokePath()
+                }
+            } else {
+                context.setLineWidth(width*multiplier)
+                context.beginPath(); context.addLines(between:points); context.strokePath()
+            }
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
+        if stroke.tool == .brush {
+            // 펜보다 넓은 붓자국, 부드러운 외곽과 압력 기반 굵기.
+            pass(1.9,alpha:0.09,ink:color,variable:true)
+            pass(1.6,alpha:0.22,ink:color,variable:true)
+            pass(1.3,alpha:0.60,ink:color,variable:true)
+            pass(1.0,alpha:0.94,ink:color,variable:true)
+        } else {
+            // 단계별 광륜과 밝은 코어. 폭은 출력 해상도에 비례합니다.
+            let rgb=color.components ?? [1,1,1,1]
+            let red=rgb[0], green=rgb.count>2 ? rgb[1] : red, blue=rgb.count>2 ? rgb[2] : red
+            let glow=CGColor(red:0.12+0.88*red,green:0.12+0.88*green,blue:0.12+0.88*blue,alpha:1)
+            let core=CGColor(red:0.78+0.22*red,green:0.78+0.22*green,blue:0.78+0.22*blue,alpha:1)
+            for i in 0..<12 {
+                let t=CGFloat(i)/11
+                pass(4.0-3.0*t,alpha:0.025+0.22*t*t,ink:glow)
+            }
+            pass(0.90,alpha:0.98,ink:glow)
+            pass(0.38,alpha:1,ink:core)
+        }
     }
 
     static func image(_ document: DrawingDocument, size: CGSize, progress: Double = 1, cached: Bool = true) -> CGImage? {
