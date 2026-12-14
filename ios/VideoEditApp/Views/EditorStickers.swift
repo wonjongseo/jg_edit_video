@@ -210,8 +210,10 @@ extension EditorView {
                         }.frame(minWidth: EditorPlatformUI.control(74, 94)).id(tab.rawValue)
                             .tutorialHighlight(tutorialTip == .stickers && tab == .collection)
                     }
-                }.scrollTargetLayout().padding(.horizontal, 10).padding(.vertical, 4)
-            }.tutorialTargetViewport().editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.tabs"), anchor: .leading)
+                }.padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(EditorAudioCatalogScrollBridge(memory: browseMemory,
+                        key: EditorBrowseKey(page: "sticker.tabs"), axis: .horizontal))
+            }.tutorialTargetViewport().frame(maxWidth: .infinity).clipped()
             Divider()
             }
             if stickerTab == .collection {
@@ -262,16 +264,35 @@ extension EditorView {
         let entries = StickerCatalog.filtered(category: browseMemory.sticker.category, search: browseMemory.sticker.query,
                                               recent: stickerIDs(stickerRecent), favorites: stickerIDs(stickerFavorites))
         let key = EditorBrowseKey(page: "sticker.list", category: browseMemory.sticker.category, search: browseMemory.sticker.query)
-        return ScrollView(.vertical, showsIndicators: true) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(84), maximum: EditorPlatformUI.sample(112)), spacing: 7)], spacing: 7) {
-                Section {
-                    ForEach(entries) { entry in stickerCollectionTile(entry).id(entry.id) }
-                } header: {
-                    stickerCollectionHeader(count: entries.count).id("sticker.header")
-                }
-            }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 8)
-        }.editorBrowsePosition($browseMemory, key: key, validIDs: ["sticker.header"] + entries.map(\.id),
-                               preserveViewIdentity: true).scrollDismissesKeyboard(.interactively)
+        return GeometryReader { geometry in
+            // 헤더의 가로 카테고리와 긴 번역이 세로 목록의 실제 폭을 늘리지 않도록 제한합니다.
+            let width = max(1, geometry.size.width - 24)
+            let spacing: CGFloat = 7
+            let minimum = EditorPlatformUI.sample(84)
+            let maximum = EditorPlatformUI.sample(112)
+            let count = max(1, Int((width + spacing) / (minimum + spacing)))
+            let tileWidth = min(maximum, (width - CGFloat(count - 1) * spacing) / CGFloat(count))
+            let columns = Array(repeating: GridItem(.fixed(tileWidth), spacing: spacing), count: count)
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(spacing: spacing) {
+                    stickerCollectionHeader(count: entries.count)
+                        .frame(width: width)
+                        .clipped()
+                        .id("sticker.header")
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: spacing) {
+                        ForEach(entries) { entry in
+                            stickerCollectionTile(entry, tileWidth: tileWidth).id(entry.id)
+                        }
+                    }.frame(width: width, alignment: .leading)
+                }.frame(width: width)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(EditorAudioCatalogScrollBridge(memory: browseMemory, key: key))
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+            .scrollDismissesKeyboard(.interactively)
+            .accessibilityIdentifier("editor.sticker.catalog")
+        }
     }
 
     func stickerCollectionHeader(count: Int) -> some View {
@@ -303,18 +324,14 @@ extension EditorView {
                         .frame(minWidth: 44, minHeight: 44)
                 }.accessibilityLabel(AppString.chooseStickerCategory.localized)
             }.frame(minHeight: 44)
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(StickerCatalog.categories, id: \.self) { category in
-                            EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.sticker.category==category){browseMemory.sticker.category=category}.id(category)
-                        }
-                    }.scrollTargetLayout()
-                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "sticker.categories"), anchor: .leading)
-                .onChange(of: browseMemory.sticker.category) { _, category in
-                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(category, anchor: .center) }
-                }
-            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(StickerCatalog.categories, id: \.self) { category in
+                        EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.sticker.category==category){browseMemory.sticker.category=category}.id(category)
+                    }
+                }.background(EditorAudioCatalogScrollBridge(memory: browseMemory,
+                    key: EditorBrowseKey(page: "sticker.categories"), axis: .horizontal))
+            }.frame(maxWidth: .infinity).clipped()
             if count == 0 {
                 EditorCatalogEmptyState(title:browseMemory.sticker.category == AppString.favorites.rawValue && browseMemory.sticker.query.isEmpty ? .tapTheStarToAddFavorites : .noStickersToDisplay,
                     clear:{browseMemory.sticker.query=""},canClear:!browseMemory.sticker.query.isEmpty)
@@ -322,13 +339,14 @@ extension EditorView {
                 HStack {
                     Text(AppString.valueItems_9d715b.format( Int64(count))).font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
                     Spacer()
-                    Text(verbatim: browseMemory.sticker.category == AppString.gif.rawValue ? AppString.selectToPreviewMovement.localized : AppString.youCanAlsoSearchByStyle.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
+                    Text(verbatim: browseMemory.sticker.category == AppString.gif.rawValue ? AppString.selectToPreviewMovement.localized : AppString.youCanAlsoSearchByStyle.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).truncationMode(.tail)
                 }
             }
         }
     }
 
-    func stickerCollectionTile(_ entry: StickerCatalogEntry) -> some View {
+    func stickerCollectionTile(_ entry: StickerCatalogEntry, tileWidth: CGFloat) -> some View {
+        let posterSize = min(EditorPlatformUI.sample(64), max(1, tileWidth - 8))
         let selected = stickerDraft?.stickerCatalogID == entry.id
         let favorite = stickerIDs(stickerFavorites).contains(entry.id)
         return ZStack(alignment: .topTrailing) {
@@ -337,7 +355,7 @@ extension EditorView {
                 selectStickerAsset { item in entry.apply(to: &item) }
             } label: {
                 VStack(spacing: 2) {
-                    stickerThumbnail(entry).frame(width: EditorPlatformUI.sample(64), height: EditorPlatformUI.sample(64))
+                    stickerThumbnail(entry).frame(width: posterSize, height: posterSize).clipped()
                         .overlay(alignment: .bottomLeading) {
                             if entry.isGIF {
                                 Text("GIF").font(.system(size: 8, weight: .heavy))
@@ -350,8 +368,8 @@ extension EditorView {
                             }
                         }
                     Text(FrameLocalization.catalogText(entry.title)).font(.system(size: EditorPlatformUI.label(10), weight: selected ? .semibold : .regular))
-                        .lineLimit(1)
-                }.frame(maxWidth: .infinity, minHeight: EditorPlatformUI.sample(88))
+                        .lineLimit(1).truncationMode(.tail).padding(.horizontal, 4)
+                }.frame(width: tileWidth, height: EditorPlatformUI.sample(88))
                     .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                     .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
@@ -365,7 +383,7 @@ extension EditorView {
                     .frame(width: 44, height: 44, alignment: .topTrailing)
                     .contentShape(Rectangle())
             }.accessibilityLabel(FrameLocalization.format(favorite ? AppString.removeValueFromFavorites.rawValue : AppString.addValueToFavorites.rawValue, FrameLocalization.catalogText(entry.title)))
-        }
+        }.frame(width: tileWidth).clipped()
     }
 
     @ViewBuilder
