@@ -468,7 +468,13 @@ assert "overviewPinned: timelineOverviewPinned" in timeline and "overviewPinned:
 assert "timelineScrubInitialCenter = center" in playback and "timelineOverviewPinned = false" in playback
 assert "timelineViewportOffset = center - playhead" in playback
 assert "if let fittedOffset { timelineViewportOffset = fittedOffset }" in playback
-assert timeline.count("updateTimelineContentScrub(target, translation:") == 4
+# 기존 네 터치 변경/종료 경로와 Catalyst 휠 경로를 각각 확인합니다.
+scrub_call = "updateTimelineContentScrub(target, translation:"
+mac_wheel = between(timeline, "private func macChangeWheel(", "private func macFinishWheel(")
+assert mac_wheel.count(scrub_call) == 1
+assert "updateTimelineContentScrub(target, translation: delta, pps: scale)" in mac_wheel
+assert "macWheelScrubActive, let start = scrubStart" in mac_wheel
+assert timeline.replace(mac_wheel, "", 1).count(scrub_call) == 4
 assert "timelineOverviewPinned = true" in between(timeline, "func zoomTimeline(", "func laneLabel(")
 assert "(!timelineOverviewPinned || !TimelineZoomLayout.fits(" in timeline
 fitted_cases = 0
