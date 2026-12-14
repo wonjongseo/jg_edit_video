@@ -54,7 +54,12 @@ assert ".allowsHitTesting(false).accessibilityHidden(true)" in swift
 assert "func tutorialHighlight(_ active: Bool, priority: Int = 0) -> some View" in theme
 assert "var tutorialStep: TutorialStep?" in editor
 assert "func advanceTutorialAfterScrub(_ time: Double)" in editor and "func offerTutorialTip(_ topic: TutorialTopic)" in editor
-assert timeline.count("-> KeyPress.Result in") == 2
+keyboard = timeline.split("private func timelineKeyboardContent(", 1)[1].split("private func timelineSettingsContent(", 1)[0]
+mac_keyboard = keyboard.split("#if targetEnvironment(macCatalyst)", 1)[1].split("#else", 1)[0]
+assert mac_keyboard.count("-> KeyPress.Result in") == 1
+assert "handleMacTimelineKey(key)" in mac_keyboard
+assert keyboard.replace(mac_keyboard, "").count("-> KeyPress.Result in") == 2
+assert timeline.count("-> KeyPress.Result in") == 3
 assert "Set<KeyEquivalent>([EditorShortcutHint.playPause.key])" in timeline
 assert "Set<KeyEquivalent>([EditorShortcutHint.previousFrame.key, EditorShortcutHint.nextFrame.key])" in timeline
 assert "case .basic: return [.scrub, .split, .text]" in swift

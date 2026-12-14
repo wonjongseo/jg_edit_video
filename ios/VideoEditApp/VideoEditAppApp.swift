@@ -183,6 +183,7 @@ enum FrameLocalization {
 #if targetEnvironment(macCatalyst)
 // Scene-focused commands avoid global notifications and cross-window project mutation.
 struct FrameMacEditorMenuContext {
+    let enabled: Bool
     let save: () -> Void
     let importMedia: () -> Void
     let export: () -> Void
@@ -212,24 +213,24 @@ struct FrameMacEditorCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button(AppString.save.localized) { context?.save() }.disabled(context == nil)
-            Button(AppString.importMedia.localized) { context?.importMedia() }.disabled(context == nil)
-            Button(AppString.export.localized) { context?.export() }.disabled(context == nil)
+            Button(AppString.save.localized) { context?.save() }.disabled(context?.enabled != true)
+            Button(AppString.importMedia.localized) { context?.importMedia() }.disabled(context?.enabled != true)
+            Button(AppString.export.localized) { context?.export() }.disabled(context?.enabled != true)
         }
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button(AppString.split.localized) { context?.split?() }.disabled(context?.split == nil)
-            Button(AppString.duplicate.localized) { context?.duplicate?() }.disabled(context?.duplicate == nil)
-            Button(AppString.delete.localized) { context?.delete?() }.disabled(context?.delete == nil)
+            Button(AppString.split.localized) { context?.split?() }.disabled(context?.enabled != true || context?.split == nil)
+            Button(AppString.duplicate.localized) { context?.duplicate?() }.disabled(context?.enabled != true || context?.duplicate == nil)
+            Button(AppString.delete.localized) { context?.delete?() }.disabled(context?.enabled != true || context?.delete == nil)
         }
         CommandGroup(after: .toolbar) {
-            Button(AppString.zoomIn_11c2e8.localized) { context?.zoomIn() }.disabled(context == nil)
-            Button(AppString.zoomOut_69d1c5.localized) { context?.zoomOut() }.disabled(context == nil)
-            Button(AppString.fitTimeline.localized) { context?.fit() }.disabled(context == nil)
+            Button(AppString.zoomIn_11c2e8.localized) { context?.zoomIn() }.disabled(context?.enabled != true)
+            Button(AppString.zoomOut_69d1c5.localized) { context?.zoomOut() }.disabled(context?.enabled != true)
+            Button(AppString.fitTimeline.localized) { context?.fit() }.disabled(context?.enabled != true)
         }
         CommandGroup(after: .help) {
-            Button(AppString.macTooltipTimelineFocus.localized) { context?.guide() }.disabled(context == nil)
-            Button(AppString.editingSettings.localized) { context?.settings() }.disabled(context == nil)
+            Button(AppString.macTooltipTimelineFocus.localized) { context?.guide() }.disabled(context?.enabled != true)
+            Button(AppString.editingSettings.localized) { context?.settings() }.disabled(context?.enabled != true)
         }
     }
 }

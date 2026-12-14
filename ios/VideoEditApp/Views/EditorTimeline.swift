@@ -3330,14 +3330,15 @@ extension EditorView {
         }
     }
 
-    var macMenuContext: FrameMacEditorMenuContext? {
-        guard macCanEditTimeline, !compoundSelecting else { return nil }
-        let item = macSelectedItem
+    var macMenuContext: FrameMacEditorMenuContext {
+        let enabled = macCanEditTimeline && !compoundSelecting
+        let item = enabled ? macSelectedItem : nil
         return FrameMacEditorMenuContext(
-            save: { if macCanEditTimeline, persist() { checkpointEditorCursor(force: true); checkpointTimelineZoom() } },
-            importMedia: { if macCanEditTimeline { openMainMediaPickerAtPlayhead() } },
+            enabled: enabled,
+            save: { if macCanEditTimeline, !compoundSelecting, persist() { checkpointEditorCursor(force: true); checkpointTimelineZoom() } },
+            importMedia: { if macCanEditTimeline && !compoundSelecting { openMainMediaPickerAtPlayhead() } },
             export: {
-                guard macCanEditTimeline else { return }
+                guard macCanEditTimeline, !compoundSelecting else { return }
                 finishMotionEditor(save: true, rebuild: false)
                 guard motionDraft == nil else { return }
                 tutorialTip = nil; showExport = true; suspendPreviewForExport(); offerTutorialTip(.export)
@@ -3345,11 +3346,11 @@ extension EditorView {
             split: item.map { target in { _ = macPerformItem(target, operation: .split) } },
             duplicate: item.map { target in { _ = macPerformItem(target, operation: .duplicate) } },
             delete: item.map { target in { _ = macPerformItem(target, operation: .delete) } },
-            zoomIn: { if macCanEditTimeline { zoomTimeline(by: 1.5) } },
-            zoomOut: { if macCanEditTimeline { zoomTimeline(by: 1 / 1.5) } },
-            fit: { if macCanEditTimeline { zoomTimeline(by: 1, fit: true) } },
-            guide: { if macCanEditTimeline { pausePlayback(); showMacShortcutGuide = true } },
-            settings: { if macCanEditTimeline { pausePlayback(); showEditorPreferences = true } })
+            zoomIn: { if macCanEditTimeline && !compoundSelecting { zoomTimeline(by: 1.5) } },
+            zoomOut: { if macCanEditTimeline && !compoundSelecting { zoomTimeline(by: 1 / 1.5) } },
+            fit: { if macCanEditTimeline && !compoundSelecting { zoomTimeline(by: 1, fit: true) } },
+            guide: { if macCanEditTimeline && !compoundSelecting { pausePlayback(); showMacShortcutGuide = true } },
+            settings: { if macCanEditTimeline && !compoundSelecting { pausePlayback(); showEditorPreferences = true } })
     }
 
     func handleMacTimelineKey(_ key: KeyPress) -> KeyPress.Result {

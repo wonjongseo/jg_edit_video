@@ -26,7 +26,6 @@ entitlements = plistlib.loads((ROOT / "ios/VideoEditApp/MacCatalyst.entitlements
 assert entitlements["com.apple.security.app-sandbox"] is True
 assert entitlements["com.apple.security.files.user-selected.read-write"] is True
 assert entitlements["com.apple.security.device.audio-input"] is True
-print("Mac release readiness source contracts passed; SDK and device tests are separate")
 
 assert "allowedScrollTypesMask = .all" in layout and "recognizer.allowedTouchTypes = []" in layout
 assert "macBeginWheel" in timeline and "macFinishWheel" in timeline
@@ -34,3 +33,5 @@ assert "groupDurations[group, default: 0] += clip.duration" in video
 assert ".focusedSceneValue" in view
 app = (ROOT / "ios/VideoEditApp/VideoEditAppApp.swift").read_text()
 assert "FrameMacEditorCommands" in app and "MacEditorShortcutGuide" in app
+assert "let enabled: Bool" in app and "context?.enabled != true" in app
+print("Mac release readiness source contracts passed; SDK and device tests are separate")

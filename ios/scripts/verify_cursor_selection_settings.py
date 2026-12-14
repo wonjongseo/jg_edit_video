@@ -30,7 +30,11 @@ assert "updateSeekPosition(target)\n        followCursorMainSelection()" in play
 assert "seek(to: target, immediateStill: true, followCursorSelection: true)" in playback
 assert "followCursorMainSelection()\n            checkpointEditorCursor" in playback
 periodic = playback.split("player.addPeriodicTimeObserver(", 1)[1]
-assert periodic.count("followCursorMainSelection()") == 1
+mac_reverse = periodic.split("#if targetEnvironment(macCatalyst)", 1)[1].split("#endif", 1)[0]
+assert mac_reverse.count("followCursorMainSelection()") == 1
+assert "macReversePlayback && wantsPlayback" in mac_reverse
+assert "pausePlayback()" in mac_reverse and "checkpointEditorCursor(force: true)" in mac_reverse
+assert periodic.replace(mac_reverse, "").count("followCursorMainSelection()") == 1
 assert "if playhead != next { playhead = next }\n                                    followCursorMainSelection()" in periodic
 target = playback.split("func prepareMainClipToolTarget()", 1)[1].split("func seek(to", 1)[0]
 assert target.index("togglePlayback()") < target.index("let clip = selectedClip")
