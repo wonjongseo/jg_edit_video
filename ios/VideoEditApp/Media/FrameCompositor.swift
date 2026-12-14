@@ -31,6 +31,11 @@ typealias FramePixelBufferAttribute = Any
         return premultiply(vec4(rgb,s.a));
     }
     """)
+    // 정지 프레임과 실시간 합성에서 같은 선형 HDR shoulder를 재사용합니다.
+    static func toneMappedHDRImage(_ image: CIImage) -> CIImage? {
+        hdrToSDR?.apply(extent: image.extent, arguments: [image])
+    }
+
     private lazy var context: CIContext = {
         if usesHDR, let space = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020) {
             return CIContext(options: [.cacheIntermediates: false, .workingColorSpace: space, .workingFormat: CIFormat.RGBAh.rawValue])
@@ -110,7 +115,7 @@ typealias FramePixelBufferAttribute = Any
                               let transfer=CVBufferCopyAttachment(buffer,kCVImageBufferTransferFunctionKey,nil) as? String,
                               transfer == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String ||
                               transfer == kCVImageBufferTransferFunction_ITU_R_2100_HLG as String else { return image }
-                        return Self.hdrToSDR?.apply(extent:image.extent,arguments:[image])
+                        return Self.toneMappedHDRImage(image)
                     }
                     guard token == currentGeneration else { request.finishCancelledRequest(); return }
                     if usesHDR {
@@ -121,6 +126,16 @@ typealias FramePixelBufferAttribute = Any
                         CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, .shouldPropagate)
                         CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, usesPQ ? kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ : kCVImageBufferTransferFunction_ITU_R_2100_HLG, .shouldPropagate)
                         CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, .shouldPropagate)
+                        context.render(output, to: buffer, bounds: bounds, colorSpace: colorSpace)
+                    } else if scene.previewSDR {
+                        guard let colorSpace = CGColorSpace(name: CGColorSpace.itur_709) else {
+                            throw ExportError.unsupportedVideoSettings
+                        }
+                        // Reused pixel buffers must not retain HDR tags from earlier frames.
+                        CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+                        CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+                        CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+                        CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, colorSpace, .shouldPropagate)
                         context.render(output, to: buffer, bounds: bounds, colorSpace: colorSpace)
                     } else {
                         context.render(output, to: buffer, bounds: bounds, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))

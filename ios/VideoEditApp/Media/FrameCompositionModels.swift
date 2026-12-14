@@ -88,6 +88,7 @@ struct FramePlane {
     var hslData: Data? = nil
     var sourcePlaybackRate: Double? = nil
     var effectLocalTime: Double? = nil
+    var sourceIsHDR: Bool = false
 
     // 원본 방향·배치·색공간은 동일하게 처리하며 동적 필터/모션 평가만 생략합니다.
     var canUsePlainMainRendering: Bool {
@@ -326,6 +327,7 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     var passthroughTrackID: CMPersistentTrackID { kCMPersistentTrackID_Invalid }
     let transition: FrameTransition?
     let exportTelemetry: ExportRenderTelemetry?
+    let previewSDR: Bool
     let mainPlane: FramePlane?
     let plainMain: FramePlane?
     let pipPlanes: [FramePlane]
@@ -338,7 +340,7 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     var requiredSourceTrackIDs: [NSValue]? { sourceTrackIDs }
     init(range: CMTimeRange, planes: [FramePlane], artwork: FrameIntervalIndex<FrameArtwork>, duration: Double,
          transition: FrameTransition? = nil, exportTelemetry: ExportRenderTelemetry? = nil,
-         compounds: [UUID: CompoundRenderSpan] = [:]) {
+         compounds: [UUID: CompoundRenderSpan] = [:], previewSDR: Bool = false) {
         timeRange = range
         self.planes = planes
         sourceTrackIDs = planes.map { NSNumber(value: $0.track) }
@@ -346,6 +348,7 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol {
         self.duration = duration
         self.transition = transition
         self.exportTelemetry = exportTelemetry
+        self.previewSDR = previewSDR
         let main = planes.first { $0.pip == nil }
         mainPlane = main
         mainCompound = main.flatMap { $0.clip.compoundGroupID }.flatMap { compounds[$0] }

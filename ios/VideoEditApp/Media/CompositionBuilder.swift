@@ -384,7 +384,8 @@ enum CompositionBuilder {
             let plane = FramePlane(track: videoTrack.trackID, transform: transform, clip: clip,
                                    start: cursor.seconds, sourceURL: renderURL, sourceRange: sourceRange, sourceSize: naturalSize,
                                    chromaData: chromaData, maskImage: maskImage, cropPlacement: cropPlacement,
-                                   backgroundImage: backgroundImage, lut: lut, rgbCurveData: rgbCurveData, hslData: hslData)
+                                   backgroundImage: backgroundImage, lut: lut, rgbCurveData: rgbCurveData, hslData: hslData,
+                                   sourceIsHDR: source.hdr)
             planes[videoTrack.trackID, default: []].append(plane)
             transitionMedia.append(TransitionTrackMedia(source: sourceVideo, plane: plane,
                                                         range: CMTimeRange(start: cursor, duration: outputDuration)))
@@ -501,7 +502,8 @@ enum CompositionBuilder {
             let plane = FramePlane(track: track.trackID, transform: placement, clip: layer.clip,
                                    start: start.seconds, sourceURL: renderURL, sourceRange: sourceRange,
                                    sourceSize: naturalSize, pip: layer, chromaData: chromaData, maskImage: maskImage,
-                                   cropPlacement: crop == nil ? nil : CGRect(x: x, y: y, width: fitted.width, height: fitted.height))
+                                   cropPlacement: crop == nil ? nil : CGRect(x: x, y: y, width: fitted.width, height: fitted.height),
+                                   sourceIsHDR: video.hdr)
             planes[track.trackID, default: []].append(plane)
             pipLayers.append((CMTimeRange(start: start, duration: duration), instruction, index))
         }
@@ -532,7 +534,14 @@ enum CompositionBuilder {
         let videoComposition = AVMutableVideoComposition()
         videoComposition.renderSize = renderSize
         videoComposition.frameDuration = outputPlan?.frameDuration ?? CMTime(value: 1, timescale: Int32(frameRate))
-        // HDR/SDR는 프리뷰에 영향을 주지 않는 명시적 출력 옵션입니다.
+        // 편집 미리보기는 원본 방향/HDR 여부와 무관하게 고정 SDR 규격을 사용합니다.
+        // 명시적 내보내기 색상 및 기존 출력 경로는 그대로 유지합니다.
+        let previewSDR = exportColor == nil && !includeOverlays
+        if previewSDR {
+            videoComposition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+            videoComposition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+            videoComposition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        }
         if let exportColor {
             let hdr = exportColor.isHDR
             videoComposition.colorPrimaries = hdr ? AVVideoColorPrimaries_ITU_R_2020 : AVVideoColorPrimaries_ITU_R_709_2
@@ -592,7 +601,7 @@ enum CompositionBuilder {
                     }
                     let transition = transitionIndex.at(start).first
                     expanded.append(FrameInstruction(range: CMTimeRange(start: from, end: to), planes: active,
-                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition, exportTelemetry: exportTelemetry, compounds: compoundSpans))
+                                            artwork: artworkIndex, duration: cursor.seconds, transition: transition, exportTelemetry: exportTelemetry, compounds: compoundSpans, previewSDR: previewSDR))
                 }
             }
             videoComposition.instructions = expanded

@@ -6452,6 +6452,60 @@ final class ProjectModelTests: XCTestCase {
     }
 
     @MainActor
+    func testMixedOrientationPreviewColorParity() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        var project = EditProject(name: "Preview parity", clips: [], canvas: "16:9")
+        for (index, size) in [CGSize(width: 128, height: 72), CGSize(width: 72, height: 128)].enumerated() {
+            let file = library.projectFile("gray-\(index).mp4", projectID: project.id)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let image = UIGraphicsImageRenderer(size: size).image { ctx in
+                UIColor(white: 0.55, alpha: 1).setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+            }
+            _ = try await StillImageMovieWriter.write(imageData: try XCTUnwrap(image.pngData()), to: file)
+            project.clips.append(EditClip(fileName: file.lastPathComponent, sourceDuration: 3, end: 3))
+        }
+        func gray(_ frame: CGImage) throws -> Int {
+            let patch = try XCTUnwrap(frame.cropping(to: CGRect(x: frame.width/2, y: frame.height/2, width: 1, height: 1)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            let ok = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                      let ctx = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                        bytesPerRow: 4, space: space,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                ctx.draw(patch, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            XCTAssertTrue(ok)
+            return Int(rgba[0])
+        }
+        for custom in [false, true] {
+            let result = try await CompositionBuilder.make(project: project, library: library, quality: .p480, forceCustomVideoComposition: custom)
+            XCTAssertEqual(result.videoComposition.colorPrimaries, AVVideoColorPrimaries_ITU_R_709_2)
+            XCTAssertEqual(result.videoComposition.colorTransferFunction, AVVideoTransferFunction_ITU_R_709_2)
+            XCTAssertEqual(result.videoComposition.colorYCbCrMatrix, AVVideoYCbCrMatrix_ITU_R_709_2)
+            let generator = AVAssetImageGenerator(asset: result.composition)
+            generator.videoComposition = result.videoComposition
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            for time in [1.0, 4.0] {
+                let paused = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition,
+                    videoComposition: result.videoComposition, time: time)
+                let scrub = try await EditorPausedFrameRenderer.shared.frame(asset: result.composition,
+                    videoComposition: result.videoComposition, time: time, quality: .scrub)
+                let composed = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).0
+                let reference = try gray(composed)
+                XCTAssertGreaterThan(reference, 70)
+                XCTAssertLessThan(reference, 200)
+                XCTAssertLessThanOrEqual(abs(try gray(paused) - reference), 8)
+                XCTAssertLessThanOrEqual(abs(try gray(scrub) - reference), 8)
+            }
+        }
+    }
+
+    @MainActor
     func testClipCropPausedAndVideoCompositionRenderSameVisibleRegion() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
