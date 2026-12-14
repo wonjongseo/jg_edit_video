@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## 2026-12-14 — 오디오 카탈로그 조작 및 높이 변경 (Apple, QA-12/QA-09)
+
+- QA-12/QA-09: iPhone/iPad/Mac Catalyst 공통 음악·효과음·즐겨찾기 목록 행 재생/추가 및 독립 세로 위치 복원, 기존 7개 언어·편집/출력 불변. Android 보류 유지. Apple SDK 및 실기기 높이·스크롤·휠/접근성 검증 필요.
+
 ## QA-85 — 녹음 효과음 500종 확장 (v1.1.151)
 
 - Apple iPhone/iPad/Mac Catalyst 공통 Full 500/Lite 50·13개 카테고리·7개 언어. 기존 200/30 ID·파일·표시·순서 보존. BGM 및 Android 변경 없음.
