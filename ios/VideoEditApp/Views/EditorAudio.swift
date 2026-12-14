@@ -160,8 +160,6 @@ extension EditorView {
                 .padding(12)
             } else if isAudioCatalogPage {
                 audioCollection
-                // 곡을 바꾸거나 로딩해도 목록의 높이는 달라지지 않습니다.
-                audioAuditionDock
             } else {
                 ScrollView(.vertical) {
                     audioAddContent.padding(12)
@@ -172,9 +170,8 @@ extension EditorView {
             .task(id: audioPreviewPlaying) {
                 guard audioPreviewPlaying else { return }
                 while !Task.isCancelled, audioPreviewPlaying, !auditionScrubbing, let audition = audioPreview {
-                    if audition.isPlaying {
-                        audioPreviewTime = audition.currentTime
-                    } else {
+                    // 카탈로그에는 진행 시간 표시가 없으므로 재생 중 매 프레임 목록을 갱신하지 않습니다.
+                    if !audition.isPlaying {
                         audioPreviewTime = audioPreviewDuration
                         audioPreviewPlaying = false
                         break
@@ -318,10 +315,12 @@ extension EditorView {
                         clear:{audioSearch=""},canClear:!audioSearch.isEmpty)
                 }
                 ForEach(entries) { entry in audioCatalogTile(entry).id(entry.id) }
-            }.scrollTargetLayout().padding(12)
-        }.editorBrowsePosition($browseMemory, key: key,
-                              validIDs: ["audio.header"] + entries.map(\.id), preserveViewIdentity: true)
-            .frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively)
+            }.padding(12)
+                // 항목 ID 정렬 대신 실제 세로 좌표를 기억합니다. 검색 입력 뷰의 identity는 유지합니다.
+                .background(EditorAudioCatalogScrollBridge(memory: browseMemory, key: key))
+        }
+        .frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively)
+        .accessibilityIdentifier("editor.audio.catalog")
     }
 
     func audioCatalogTile(_ entry: AudioCatalogEntry) -> some View {
@@ -365,72 +364,6 @@ extension EditorView {
         }.frame(height: 44).padding(8)
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? AppTheme.accent : Color.clear, lineWidth: 1))
-    }
-
-    // 재생 전, 로딩, 재생, 일시정지, 정지 모두 정확히 같은 높이를 사용합니다.
-    var audioAuditionDock: some View {
-        audioAuditionDockHeader
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .frame(height: 58)
-        .background(AppTheme.surface)
-        .overlay(alignment: .top) {
-            Rectangle().fill(AppTheme.line).frame(height: 1)
-        }
-        .accessibilityIdentifier("editor.audio.previewDock")
-    }
-
-    var audioAuditionDockHeader: some View {
-        let loading = audioAssetLoading != nil
-        let pending = audioAssetLoading.flatMap { id in AudioCatalog.all.first { $0.id == id } }
-        let title = (pending ?? auditionEntry)?.displayTitle(language: editorLocale.identifier)
-            ?? AppString.previewAudio.localized
-        let status: String
-        if loading { status = AppString.preparingAudioSource.rawValue }
-        else if auditionEntry == nil { status = AppString.tapPlayInTheList.rawValue }
-        else if audioPreviewPlaying { status = AppString.previewingAudio.rawValue }
-        else if audioPreviewDuration > 0 && audioPreviewTime >= audioPreviewDuration - 0.01 { status = AppString.playbackComplete.rawValue }
-        else { status = AppString.pause_4f51c0.rawValue }
-        return HStack(spacing: 8) {
-            Button {
-                if let entry = auditionEntry { playAudioAudition(entry) }
-            } label: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10).fill(AppTheme.accent.opacity(0.14))
-                    if loading {
-                        ProgressView().tint(AppTheme.accent)
-                    } else {
-                        Image(systemName: audioPreviewPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(AppTheme.accent)
-                    }
-                }.frame(width: 40, height: 40)
-                    .frame(width: 44, height: 44)
-            }.buttonStyle(.plain)
-                .disabled(auditionEntry == nil || audioBusy)
-                .accessibilityLabel(audioPreviewPlaying ? AppString.pauseAudioPreview.localized : AppString.playAudioPreview.localized)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(FrameLocalization.text(status)).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                if let entry = auditionEntry {
-                    audioSearchFocused = false
-                    insertAudioAsset(entry)
-                }
-            } label: {
-                Text(AppString.add.localized).font(.system(size: 12, weight: .bold))
-                    .frame(width: 48, height: 34)
-                    .foregroundStyle(AppTheme.accentForeground)
-                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 9))
-                    .frame(width: 52, height: 44)
-            }.buttonStyle(.plain).disabled(auditionEntry == nil || audioBusy || project.duration <= 0)
-                .accessibilityLabel(AppString.addThePreviewedAudioToTheTimeline.localized)
-            Button(action: stopAudioAudition) {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 19))
-                    .foregroundStyle(AppTheme.secondaryText).frame(width: 44, height: 44)
-            }.buttonStyle(.plain).disabled(auditionEntry == nil || audioBusy)
-                .accessibilityLabel(AppString.stopAudioPreview.localized)
-        }.frame(height: 44)
     }
 
     func stopAudioAudition() {
