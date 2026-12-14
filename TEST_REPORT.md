@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-14 — HDR 미리보기 SDK 호환성
+
+- 존재하지 않는 `CGColorSpace.usesExtendedRange` 멤버를 공개 Core Graphics 함수 `CGColorSpaceUsesExtendedRange(_:)`로 교체. HDR 색상 판정 및 톤 매핑 정책 유지. 정적 회귀 계약 추가; Xcode 재빌드는 미검증.
+
 ## 2026-12-14 — 미리보기 색상 일관성
 
 - BT.709 미리보기 태그, HDR 공통 합성 및 직접 프레임 색 처리 보완. 혼합 방향 SDR 프레임의 일반/커스텀 합성·정지·스크럽 픽셀 비교, 선형 HDR 중간톤/하이라이트 XCTest와 정적 계약 추가. HDR 이미지 디코드 실패 시 SDR 복구 및 캐시 분리. 커넥터에서 Xcode 및 실기기 미실행. 실제 신고 영상의 HDR 여부/밝기, HLG/PQ/Dolby Vision, iOS 17 복구 경로 및 성능은 별도 검증 필요.

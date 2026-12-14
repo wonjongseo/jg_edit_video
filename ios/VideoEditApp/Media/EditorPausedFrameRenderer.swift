@@ -304,7 +304,7 @@ actor EditorPausedFrameRenderer {
     static func isHDRImage(_ image: CGImage) -> Bool {
         guard let colorSpace = image.colorSpace else { return false }
         let name = colorSpace.name as String?
-        return colorSpace.usesExtendedRange || name == (CGColorSpace.itur_2100_HLG as String) || name == (CGColorSpace.itur_2100_PQ as String)
+        return CGColorSpaceUsesExtendedRange(colorSpace) || name == (CGColorSpace.itur_2100_HLG as String) || name == (CGColorSpace.itur_2100_PQ as String)
     }
 
     private func makeFrame(_ image: CIImage, bounds: CGRect, quality: PreviewFrameQuality, time: Double, linearHDR: Bool = false) throws -> CGImage {

@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-14 — HDR 미리보기 SDK 호환성
+
+- 존재하지 않는 `CGColorSpace.usesExtendedRange` 멤버를 공개 Core Graphics 함수 `CGColorSpaceUsesExtendedRange(_:)`로 교체. HDR 색상 판정 및 톤 매핑 정책 유지. 정적 회귀 계약 추가; Xcode 재빌드는 미검증.
+
 ## 2026-12-14 — 정지/재생 미리보기 색상
 
 - BT.709 미리보기 태그 및 커스텀 합성 버퍼 적용. HDR 일반 정지/스크럽의 재생 합성 재사용, 직접 조절 시 HDR 소스와 공유 tone-map 경로 추가. 기존 SDR/HDR 내보내기 색 설정 유지.

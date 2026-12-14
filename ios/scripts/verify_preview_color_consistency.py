@@ -19,6 +19,8 @@ assert "toneMappedHDRImage(image)" in compositor and "FrameCompositor.toneMapped
 assert "toneMappedPreview && !hasOverrides && quality != .photoDetail" in paused
 assert "preserveHDR ? .matchSource : .forceSDR" in paused
 assert "plane.sourceIsHDR && source.preservedHDR && Self.isHDRImage(source.frame)" in paused
+assert "CGColorSpaceUsesExtendedRange(colorSpace)" in paused
+assert "colorSpace.usesExtendedRange" not in paused
 assert "fallback.dynamicRangePolicy = .forceSDR" in paused
 assert "preserveHDR == preservedHDR" in paused
 assert "sourceHDR|" in paused and "CGColorSpace.extendedLinearSRGB" in paused
