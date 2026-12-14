@@ -665,6 +665,11 @@ extension EditorView {
     }
 
     func toggleAudioTimelineTool(_ tool: AudioEditTool) {
+        // 중복 진입이나 선택이 바뀐 직후의 호출로 기존 키 초안을 덮어쓰지 않습니다.
+        if tool == .keyframe {
+            guard !audioBusy, let cue = selectedAudioCue, cue.locked != true else { return }
+            if audioTimelineTool == .keyframe, audioKeyframeDraft?.id == cue.id { return }
+        }
         pausePlayback()
         audioSpeedDraft = nil
         audioFadeDraft = nil
