@@ -89,7 +89,13 @@ extension EditorView {
     }
 
     func openMainMediaPicker(before rightID: UUID? = nil) {
-        guard !compoundSelecting, !importing, !audioBusy, motionDraft == nil, advancedVisualDraft == nil, !textMode else { return }
+        guard prepareMainMediaInsertion(before: rightID) else { return }
+        presentAddMediaSource()
+    }
+
+    @discardableResult
+    func prepareMainMediaInsertion(before rightID: UUID?) -> Bool {
+        guard !compoundSelecting, !importing, !audioBusy, motionDraft == nil, advancedVisualDraft == nil, !textMode else { return false }
         finishMotionEditor(save: true)
         pausePlayback()
         addingVideoLayer = false
@@ -100,16 +106,20 @@ extension EditorView {
         } else {
             mainInsertionBeforeID = rightID
         }
-        presentAddMediaSource()
+        return true
     }
 
     func openMainMediaPickerAtPlayhead() {
+        openMainMediaPicker(before: mainMediaInsertionBeforeIDAtPlayhead())
+    }
+
+    func mainMediaInsertionBeforeIDAtPlayhead() -> UUID? {
         var index = project.mainMediaInsertionIndex(at: playhead)
         if compoundInternalGroup == nil, index > 0, index < project.clips.count,
            let group = project.clips[index - 1].compoundGroupID, project.clips[index].compoundGroupID == group {
             while index > 0 && project.clips[index - 1].compoundGroupID == group { index -= 1 }
         }
-        openMainMediaPicker(before: index < project.clips.count ? project.clips[index].id : nil)
+        return index < project.clips.count ? project.clips[index].id : nil
     }
 
     func openVideoLayerPicker(_ preset: VideoLayoutPreset = .free) {

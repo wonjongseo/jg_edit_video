@@ -460,7 +460,7 @@ extension EditorView {
 
     @inline(never)
     private func timelineKeyboardContent(_ content: AnyView) -> AnyView {
-        AnyView(content
+        let focused = AnyView(content
         // Keyboard transport is scoped to the focused timeline, not global shortcuts that
         // would steal Space or arrows from title, caption, numeric and other text inputs.
         .focusable(!textMode && !textFocused)
@@ -480,6 +480,13 @@ extension EditorView {
             return .handled
         }
         )
+        #if targetEnvironment(macCatalyst)
+        return AnyView(focused.onKeyPress(phases: .down) { (key: KeyPress) -> KeyPress.Result in
+            handleMacTimelineKey(key)
+        })
+        #else
+        return focused
+        #endif
     }
 
     @inline(never)
@@ -3157,3 +3164,184 @@ extension EditorView {
     }
 
 }
+
+#if targetEnvironment(macCatalyst)
+// 복사 대상은 현재 프로젝트의 안정 ID만 보유한다. 원본이 삭제되면 붙여넣기를 거절한다.
+enum MacEditorOperation { case split, duplicate, delete }
+
+enum MacEditorClipboard {
+    case main(UUID), compound(UUID), overlay(UUID), pip(UUID), audio(UUID)
+}
+
+extension EditorView {
+    var macCanEditTimeline: Bool {
+        canHandleTimelineKeyboard && !isTutorialPractice && scenePhase == .active && !showFullPreview &&
+        !showAddPicker && !showMacAddSource && !showMacAddImporter && !showTimelineManager && !showEditorPreferences &&
+        !showPhotoDuration && !showEditingTemplates && !timelineScrubActive && recorder == nil && !preparingRecording &&
+        !textMode && !canvasMode && !stickerMode && !audioMode && motionDraft == nil &&
+        effectDraft == nil && colorDraft == nil && transitionDraft == nil &&
+        mosaicWorkspace == nil && multicamCreation == nil && cropEditingClip == nil &&
+        frameArtworkRequest == nil && !usesDedicatedTrackWorkspace &&
+        trimDragClipID == nil && trackDrag == nil && clipDragID == nil && trackRowDrag == nil &&
+        timelineHeldClip == nil && timelinePanTrim == nil && scrubStart == nil
+    }
+
+    private var macSelectedItem: MacEditorClipboard? {
+        if selectedCompoundAudioGroup != nil { return nil }
+        if let track = selectedTrack {
+            switch track {
+            case .overlay(let id): return .overlay(id)
+            case .pip(let id): return .pip(id)
+            case .cue(let id): return .audio(id)
+            default: return nil
+            }
+        }
+        if let group = selectedCompoundGroup { return .compound(group) }
+        return selectedClip.map { .main($0.id) }
+    }
+
+    @discardableResult
+    private func macPerformItem(_ item: MacEditorClipboard, operation: MacEditorOperation) -> Bool {
+        guard macCanEditTimeline, !compoundSelecting else { return false }
+        switch item {
+        case .main(let id):
+            guard let clip = project.clips.first(where: { $0.id == id }),
+                  clip.compoundGroupID == compoundInternalGroup || clip.compoundGroupID == nil && compoundInternalGroup == nil else { return false }
+            switch operation {
+            case .split:
+                guard selectedClipID == id, canUseSharedVideoTool(.split, clip: clip, layer: nil) else { return false }
+                splitSelected()
+            case .duplicate: guard canUseSharedVideoTool(.duplicate, clip: clip, layer: nil) else { return false }; duplicateClip(clip)
+            case .delete: guard canUseSharedVideoTool(.delete, clip: clip, layer: nil), clip.originalAudioDetached == true || clip.originalAudioSettings?.locked != true else { return false }; removeClip(clip)
+            }
+        case .compound(let id):
+            guard !project.compoundMembers(for: id).isEmpty else { return false }
+            switch operation {
+            case .split: guard canSplitCompound(id) else { return false }; splitCompound(id)
+            case .duplicate: duplicateCompound(id)
+            case .delete:
+                let members = project.compoundMembers(for: id)
+                guard project.clips.count > members.count, !members.contains(where: { $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true }) else { return false }
+                deleteCompound(id)
+            }
+        case .overlay(let id):
+            guard let item = project.canvasOverlays.first(where: { $0.id == id }), item.locked != true else { return false }
+            switch operation {
+            case .split:
+                guard item.hidden != true else { return false }
+                if item.drawing != nil { splitDrawingOverlay(item) }
+                else if item.text != nil { splitContextualText(item) }
+                else { return false }
+            case .duplicate: duplicateContextualOverlay(item)
+            case .delete: deleteContextualOverlay(item)
+            }
+        case .pip(let id):
+            guard let layer = project.videoLayers?.first(where: { $0.id == id }) else { return false }
+            let tool: SharedVideoTool
+            switch operation {
+            case .split: tool = .split
+            case .duplicate: tool = .duplicate
+            case .delete: tool = .delete
+            }
+            guard canUseSharedVideoTool(tool, clip: layer.clip, layer: layer) else { return false }
+            performSharedVideoTool(tool, clip: layer.clip, layer: layer)
+        case .audio(let id):
+            guard let cue = audioCue(id: id), cue.locked != true else { return false }
+            switch operation {
+            case .split: guard canSplitAudio(cue) else { return false }; splitAudioCue(cue)
+            case .duplicate: guard !project.isLinkedOriginalAudio(id) else { return false }; duplicateAudioCue(cue)
+            case .delete: deleteAudioCue(cue)
+            }
+        }
+        return true
+    }
+
+    func macPerformMediaRow(_ id: UUID, operation: MacEditorOperation) {
+        guard macCanEditTimeline, !compoundSelecting,
+              let clip = project.clips.first(where: { $0.id == id }) else { return }
+        let item: MacEditorClipboard
+        if let group = clip.compoundGroupID, compoundInternalGroup == nil {
+            item = .compound(group)
+        } else { item = .main(id) }
+        // Right-click uses the clicked stable ID, never a cursor-derived selection.
+        _ = macPerformItem(item, operation: operation)
+    }
+
+    func macImportDroppedMedia(_ urls: [URL]) -> Bool {
+        guard macCanEditTimeline, !compoundSelecting, !urls.isEmpty,
+              urls.allSatisfy({ url in
+                  guard url.isFileURL, let type = UTType(filenameExtension: url.pathExtension) else { return false }
+                  return type.conforms(to: .movie) || type.conforms(to: .image)
+              }) else { return false }
+        guard prepareMainMediaInsertion(before: mainMediaInsertionBeforeIDAtPlayhead()) else { return false }
+        importing = true
+        Task { await appendFileMedia(urls) }
+        return true
+    }
+
+    func handleMacTimelineKey(_ key: KeyPress) -> KeyPress.Result {
+        guard macCanEditTimeline,
+              !key.modifiers.contains(.control), !key.modifiers.contains(.option) else { return .ignored }
+        let command = key.modifiers.contains(.command)
+        let character = key.characters.lowercased()
+        if key.key == .escape, !command {
+            if compoundSelecting { cancelCompoundSelection() }
+            else { clearTimelineSelection() }
+            return .handled
+        }
+        if command && !key.modifiers.contains(.shift) {
+            if character == "a" {
+                guard compoundInternalGroup == nil, selectedTrack == nil, project.clips.count >= 2 else { return .ignored }
+                pausePlayback()
+                compoundSelecting = true
+                compoundSelection = Set(project.clips.map(\.id))
+                return .handled
+            }
+            guard !compoundSelecting else { return .ignored }
+            switch character {
+            case "s":
+                if persist() { checkpointEditorCursor(force: true); checkpointTimelineZoom() }
+                return .handled
+            case "i": openMainMediaPickerAtPlayhead(); return .handled
+            case "c":
+                guard let item = macSelectedItem else { return .ignored }
+                macClipboard = item
+                return .handled
+            case "v":
+                guard let item = macClipboard, macPerformItem(item, operation: .duplicate) else { return .ignored }
+                return .handled
+            case "b", "d":
+                guard let item = macSelectedItem, macPerformItem(item, operation: character == "b" ? .split : .duplicate) else { return .ignored }
+                return .handled
+            default: return .ignored
+            }
+        }
+        guard !command, !compoundSelecting else { return .ignored }
+        if key.key == .delete {
+            guard let item = macSelectedItem, macPerformItem(item, operation: .delete) else { return .ignored }
+            return .handled
+        }
+        switch character {
+        case "+", "=": zoomTimeline(by: 1.5)
+        case "-": zoomTimeline(by: 1 / 1.5)
+        case "k":
+            if wantsPlayback || player.timeControlStatus != .paused { togglePlayback() }
+        case "l":
+            if player.rate < 0 { _ = pausePlayback() }
+            if !wantsPlayback && player.timeControlStatus == .paused { togglePlayback() }
+        case "j":
+            // Native reverse only: do not simulate reverse via forward seeks.
+            guard let item = player.currentItem, item.canPlayReverse, item.status == .readyToPlay,
+                  !isSeeking, playhead > 0 else { return .ignored }
+            let current = pausePlayback() ?? playhead
+            playhead = min(editorDuration, max(0, current))
+            guard abs(player.currentTime().seconds - playhead) <= max(0.01, motionFrameDuration) else { return .ignored }
+            cancelPreviewStill(clear: true)
+            wantsPlayback = true
+            player.rate = -1
+        default: return .ignored
+        }
+        return .handled
+    }
+}
+#endif

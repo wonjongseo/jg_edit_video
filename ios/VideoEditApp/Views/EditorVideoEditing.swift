@@ -805,8 +805,9 @@ extension EditorView {
         sharedVideoActionGrid(clip, layer: nil)
     }
 
-    func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?) -> some View {
-        HStack(spacing: EditorToolbarMetrics.spacing) {
+    func sharedVideoActionGrid(_ clip: EditClip, layer: VideoLayer?, vertical: Bool = false) -> some View {
+        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: EditorToolbarMetrics.spacing)) : AnyLayout(HStackLayout(spacing: EditorToolbarMetrics.spacing))
+        return layout {
             ForEach(toolOrder.items(layer == nil ? .mainVideo : .pipVideo)) { item in
                 switch item.command {
                 case .extra(.compoundDelete):
@@ -1977,6 +1978,59 @@ extension EditorView {
         default: break
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    @inline(never)
+    func macToolSidebar() -> AnyView {
+        let rows = globalToolRows()
+        var seen = Set<UUID>()
+        let media = project.clips.enumerated().compactMap { index, clip -> MacEditorMediaRow? in
+            if let group = compoundInternalGroup, clip.compoundGroupID != group { return nil }
+            if let group = clip.compoundGroupID, compoundInternalGroup == nil, !seen.insert(group).inserted { return nil }
+            let duration = clip.compoundGroupID.flatMap { group in
+                compoundInternalGroup == nil ? project.compoundEditScope(group)?.duration : nil
+            } ?? clip.duration
+            return MacEditorMediaRow(id: clip.id,
+                title: AppString.clipValueValue_352193.format(String(index + 1), duration.timeLabel),
+                icon: clip.isStillImage ? "photo" : "film",
+                selected: selectedTrack == nil && (selectedClipID == clip.id || selectedCompoundGroup != nil && selectedCompoundGroup == clip.compoundGroupID))
+        }
+        return AnyView(MacEditorToolSidebar(rows: rows, media: media, enabled: macCanEditTimeline && !compoundSelecting,
+            add: { openMainMediaPickerAtPlayhead() }, select: { id in
+                guard let clip = project.clips.first(where: { $0.id == id }) else { return }
+                selectMainTimelineClip(clip)
+                seek(to: clipStart(clip), followCursorSelection: false)
+            }, action: { performGlobalTool($0) },
+            contextAction: { id, operation in macPerformMediaRow(id, operation: operation) },
+            acceptDrop: { urls in macImportDroppedMedia(urls) }))
+    }
+
+    @inline(never)
+    func macToolInspector(height: CGFloat) -> AnyView {
+        if case let .main(clip, tool) = standardToolRoute, tool == .actions, activeCompoundGroup == nil {
+            let actions = AnyView(sharedVideoActionGrid(clip, layer: nil, vertical: true))
+            return AnyView(VStack(alignment: .leading, spacing: 8) {
+                mainClipPanelHeader(clip, tool: tool)
+                ScrollView(.vertical) { actions.frame(maxWidth: .infinity, alignment: .leading).padding(8) }
+            }.frame(height: height, alignment: .top).background(AppTheme.background)
+                .accessibilityIdentifier("editor.mac.inspector"))
+        }
+        if case .navigation = standardToolRoute, !hasContextualInspectorActions, !compoundSelecting {
+            return AnyView(VStack(alignment: .leading, spacing: 10) {
+                Text(AppString.editVideo.localized).font(.headline)
+                if let description = selectedItemDescription { Text(description).foregroundStyle(AppTheme.secondaryText) }
+                if selectedClip != nil {
+                    Button(AppString.editVideo.localized) { chooseTool(.trim) }.buttonStyle(.bordered)
+                        .disabled(!macCanEditTimeline)
+                }
+                Spacer(minLength: 0)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: height, alignment: .top).background(AppTheme.background)
+                .accessibilityIdentifier("editor.mac.inspector"))
+        }
+        return AnyView(standardToolPanel(height: height).accessibilityIdentifier("editor.mac.inspector"))
+    }
+    #endif
 
     // MARK: - 타임라인 키프레임 편집
 }
@@ -3242,3 +3296,79 @@ struct P1EditorOptionsPanel<Actions: View>: View {
         }.background(AppTheme.background).foregroundStyle(AppTheme.primaryText)
     }
 }
+
+#if targetEnvironment(macCatalyst)
+private struct MacEditorMediaRow: Identifiable {
+    let id: UUID
+    let title: String
+    let icon: String
+    let selected: Bool
+}
+
+private struct MacEditorToolSidebar: View {
+    let rows: [EditorGlobalToolRow]
+    let media: [MacEditorMediaRow]
+    let enabled: Bool
+    let add: () -> Void
+    let select: (UUID) -> Void
+    let action: (EditorToolbarCommand) -> Void
+    let contextAction: (UUID, MacEditorOperation) -> Void
+    let acceptDrop: ([URL]) -> Bool
+    @State private var mediaExpanded = true
+    @State private var dropTargeted = false
+
+    var body: some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(AppString.allTools.localized).font(.headline).padding(.bottom, 5)
+                Button(action: add) {
+                    Label(AppString.importMedia.localized, systemImage: "plus.circle")
+                        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                }.buttonStyle(.plain).disabled(!enabled)
+                    .editorPointerHelp(AppString.importMedia.rawValue)
+                Divider()
+                ForEach(rows) { row in
+                    Button { action(row.item.command) } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: row.item.icon).frame(width: 22)
+                            Text(row.item.title.localized).lineLimit(2)
+                            Spacer(minLength: 0)
+                            if row.applied { Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent) }
+                        }.font(.system(size: 13)).frame(minHeight: 38).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(!enabled || !row.enabled)
+                        .editorPointerHelp(row.item.title.rawValue)
+                        .tutorialHighlight(row.highlighted)
+                }
+                Divider()
+                DisclosureGroup(isExpanded: $mediaExpanded) {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        ForEach(media) { item in
+                            Button { select(item.id) } label: {
+                                Label(item.title, systemImage: item.icon)
+                                    .font(.system(size: 12))
+                                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                                    .padding(.horizontal, 5)
+                                    .background(item.selected ? AppTheme.accent.opacity(0.15) : Color.clear,
+                                                in: RoundedRectangle(cornerRadius: 5))
+                            }.buttonStyle(.plain).disabled(!enabled)
+                                .contextMenu {
+                                    Button(AppString.duplicate.localized) { contextAction(item.id, .duplicate) }.disabled(!enabled)
+                                    Button(AppString.delete.localized, role: .destructive) { contextAction(item.id, .delete) }.disabled(!enabled)
+                                }
+                        }
+                    }
+                } label: { Text(AppString.video.localized).font(.subheadline.weight(.semibold)) }
+            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        }.background(AppTheme.background)
+            .overlay {
+                if dropTargeted && enabled {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(AppTheme.accent, lineWidth: 2).allowsHitTesting(false)
+                }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                enabled && acceptDrop(urls)
+            } isTargeted: { dropTargeted = $0 }
+            .accessibilityIdentifier("editor.mac.sidebar")
+    }
+}
+#endif

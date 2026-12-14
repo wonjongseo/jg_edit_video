@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-14 — Mac 출시 준비
+
+- 최신 편집 경로 위에 Mac 3열/크기 조절, 도구·미디어 사이드바, 제한된 키보드 명령·우클릭·Finder 드롭을 복구. 앱 샌드박스 및 Catalyst 빌드 회귀 추가. 실제 SDK/실기기/성능/서명은 미검증.
+
 ## 2026-12-14 — HDR 미리보기 SDK 호환성
 
 - 존재하지 않는 `CGColorSpace.usesExtendedRange` 멤버를 공개 Core Graphics 함수 `CGColorSpaceUsesExtendedRange(_:)`로 교체. HDR 색상 판정 및 톤 매핑 정책 유지. 정적 회귀 계약 추가; Xcode 재빌드는 미검증.

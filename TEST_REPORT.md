@@ -1,5 +1,11 @@
 # 테스트 보고서
 
+## 2026-12-14 — QA-MAC-01~08 Mac 출시 준비
+
+- 기준 main `9a6a0ca`. 기존 Mac 브랜치가 main의 조상임에도 최신 코드에 누락된 화면/키 처리 확인. 과거 파일 전체 복원 대신 최신 공통 도구/미디어 라우팅 위에 필요한 부분만 재적용.
+- 원격 파일 앵커, 변경 전후 텍스트 및 참조 구조 확인. 정적 계약 추가 및 Release/Development Lite Mac Catalyst 빌드 job 등록. 이 작업 환경은 Apple SDK/Xcode 및 Git 직접 연결이 없어 전체 정적 회귀, 실제 SDK, 서명 Archive, Finder·마우스·창, 장시간 재생/정지/출력 실측은 미수행.
+- 네이티브 메뉴바, 휠 확대/축소, 합성 역재생 fallback 및 모든 상세 패널의 데스크톱 최적화는 완료 판정하지 않는다. Android/프로젝트 데이터 포맷 변경 없음.
+
 ## 2026-12-14 — HDR 미리보기 SDK 호환성
 
 - 존재하지 않는 `CGColorSpace.usesExtendedRange` 멤버를 공개 Core Graphics 함수 `CGColorSpaceUsesExtendedRange(_:)`로 교체. HDR 색상 판정 및 톤 매핑 정책 유지. 정적 회귀 계약 추가; Xcode 재빌드는 미검증.
