@@ -18,7 +18,9 @@ assert "if usesHDR" in compositor and "CGColorSpace.itur_2100_PQ" in compositor
 assert "toneMappedHDRImage(image)" in compositor and "FrameCompositor.toneMappedHDRImage(image)" in paused
 assert "toneMappedPreview && !hasOverrides && quality != .photoDetail" in paused
 assert "preserveHDR ? .matchSource : .forceSDR" in paused
-assert "plane.sourceIsHDR && Self.isHDRImage(frame)" in paused
+assert "plane.sourceIsHDR && source.preservedHDR && Self.isHDRImage(source.frame)" in paused
+assert "fallback.dynamicRangePolicy = .forceSDR" in paused
+assert "preserveHDR == preservedHDR" in paused
 assert "sourceHDR|" in paused and "CGColorSpace.extendedLinearSRGB" in paused
 assert "func testMixedOrientationPreviewColorParity()" in tests
 print("Preview color parity routing static contract passed; actual HDR pixels and playback require Apple SDK/device.")

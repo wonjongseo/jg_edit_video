@@ -6451,6 +6451,29 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(ClipCropGeometry.straightenScale(size: CGSize(width: 1920, height: 1080), degrees: 0), 1)
     }
 
+    func testPreviewHDRSharedToneMapPreservesMidtonesAndCompressesHighlights() throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
+        let context = CIContext(options: [.workingColorSpace: space, .workingFormat: CIFormat.RGBAh.rawValue])
+        let bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
+        func mapped(_ value: CGFloat) throws -> Float {
+            let color = try XCTUnwrap(CGColor(colorSpace: space, components: [value, value, value, 1]))
+            let source = CIImage(color: CIColor(cgColor: color)).cropped(to: bounds)
+            let result = try XCTUnwrap(FrameCompositor.toneMappedHDRImage(source))
+            var pixel = [Float](repeating: 0, count: 4)
+            pixel.withUnsafeMutableBytes {
+                context.render(result, toBitmap: $0.baseAddress!, rowBytes: 16, bounds: bounds, format: .RGBAf, colorSpace: space)
+            }
+            return pixel[0]
+        }
+        XCTAssertEqual(try mapped(0.25), 0.25, accuracy: 0.01)
+        XCTAssertEqual(try mapped(0.70), 0.70, accuracy: 0.01)
+        let shoulder = try mapped(1.0)
+        let highlight = try mapped(4.0)
+        XCTAssertGreaterThan(shoulder, 0.75)
+        XCTAssertGreaterThan(highlight, shoulder)
+        XCTAssertLessThanOrEqual(highlight, 1.001)
+    }
+
     @MainActor
     func testMixedOrientationPreviewColorParity() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

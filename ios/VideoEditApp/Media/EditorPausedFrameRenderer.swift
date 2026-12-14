@@ -27,9 +27,15 @@ enum PreviewFrameQuality: Equatable, Sendable {
 actor EditorPausedFrameRenderer {
     static let shared = EditorPausedFrameRenderer()
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private lazy var hdrContext = CIContext(options: [.cacheIntermediates: false,
-        .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
-        .workingFormat: CIFormat.RGBAh.rawValue])
+    private var hdrContext: CIContext?
+    private func linearHDRContext() -> CIContext {
+        if let hdrContext { return hdrContext }
+        let result = CIContext(options: [.cacheIntermediates: false,
+            .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+            .workingFormat: CIFormat.RGBAh.rawValue])
+        hdrContext = result
+        return result
+    }
     private let sourceCache: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
         cache.totalCostLimit = 32 * 1024 * 1024
@@ -92,7 +98,8 @@ actor EditorPausedFrameRenderer {
         preciseAsset = nil
         context.clearCaches()
         // HDR context is also used by live override rendering.
-        hdrContext.clearCaches()
+        hdrContext?.clearCaches()
+        hdrContext = nil
     }
 
     func endScrubSession(_ session: UUID) {
@@ -229,7 +236,7 @@ actor EditorPausedFrameRenderer {
                 // Continue with the existing source-decoding recovery route.
             }
         }
-        var sources: [CMPersistentTrackID: CGImage] = [:]
+        var sources: [CMPersistentTrackID: (frame: CGImage, preservedHDR: Bool)] = [:]
         let cache = quality == .scrub ? scrubSourceCache : sourceCache
         for plane in scene.planes {
             try Task.checkCancellation()
@@ -247,6 +254,7 @@ actor EditorPausedFrameRenderer {
             let colorPrefix = preserveHDR ? "sourceHDR|" : ""
             let key = "\(detailPrefix)\(colorPrefix)\(plane.sourceURL.path)|\(sourceTime.value)" as NSString
             let frame: CGImage
+            var preservedHDR = preserveHDR
             if let cached = cache.object(forKey: key) {
                 frame = cached
             } else {
@@ -256,14 +264,24 @@ actor EditorPausedFrameRenderer {
                 }
                 do { frame = try await decode(generator, at: sourceTime, quality: decodeQuality) }
                 catch {
+                    try Task.checkCancellation()
                     if quality == .precise { preciseSourceGenerators.removeValue(forKey: plane.sourceURL) }
                     else { scrubSourceGenerators.removeValue(forKey: plane.sourceURL) }
-                    throw error
+                    // An unsupported HDR image decode must not break the existing SDR recovery path.
+                    if #available(iOS 18.0, macCatalyst 18.0, *), preserveHDR {
+                        let fallback = sourceGenerator(url: plane.sourceURL, quality: decodeQuality, session: scrubSession)
+                        fallback.dynamicRangePolicy = .forceSDR
+                        frame = try await decode(fallback, at: sourceTime, quality: decodeQuality)
+                        preservedHDR = false
+                    } else { throw error }
                 }
                 try Task.checkCancellation()
-                cache.setObject(frame, forKey: key, cost: frame.bytesPerRow * frame.height)
+                // Do not store a fallback SDR image under an HDR cache key.
+                if preserveHDR == preservedHDR {
+                    cache.setObject(frame, forKey: key, cost: frame.bytesPerRow * frame.height)
+                }
             }
-            sources[plane.track] = frame
+            sources[plane.track] = (frame, preservedHDR)
         }
         try Task.checkCancellation()
         let bounds = CGRect(origin: .zero, size: videoComposition.renderSize)
@@ -272,10 +290,10 @@ actor EditorPausedFrameRenderer {
             if let override = colorOverrides[plane.clip.id] { resolved[plane.clip.id] = try ResolvedPreviewColor(override) }
         }
         let result = try FrameRenderPipeline.render(scene: scene, time: target.seconds, bounds: bounds, colorOverrides: resolved, canvasOverrides: canvasOverrides, pipOverrides: pipOverrides, motionPreviewTime:motionPreviewTime) { plane in
-            guard let frame = sources[plane.track] else { return nil }
-            let image = CIImage(cgImage: frame)
-            // The legacy generator already returns SDR. Never apply a second tone map.
-            if toneMappedPreview && plane.sourceIsHDR && Self.isHDRImage(frame) {
+            guard let source = sources[plane.track] else { return nil }
+            let image = CIImage(cgImage: source.frame)
+            // The legacy/fallback generator already returns SDR. Never apply a second tone map.
+            if toneMappedPreview && plane.sourceIsHDR && source.preservedHDR && Self.isHDRImage(source.frame) {
                 return FrameCompositor.toneMappedHDRImage(image)
             }
             return image
@@ -304,7 +322,7 @@ actor EditorPausedFrameRenderer {
                 .transformed(by: CGAffineTransform(scaleX: width / bounds.width, y: height / bounds.height))
         }
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let frame = (linearHDR ? hdrContext : context).createCGImage(output, from: outputBounds, format: .RGBA8, colorSpace: colorSpace) else {
+              let frame = (linearHDR ? linearHDRContext() : context).createCGImage(output, from: outputBounds, format: .RGBA8, colorSpace: colorSpace) else {
             throw CompositionError.missingCompositionFrame(time)
         }
         try Task.checkCancellation()
