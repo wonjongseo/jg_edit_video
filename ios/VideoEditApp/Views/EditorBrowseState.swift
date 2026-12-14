@@ -43,6 +43,8 @@ struct EditorBrowseMemory {
     private final class AnchorStore {
         var anchors: [EditorBrowseKey: String] = [:]
         var recentKeys: [EditorBrowseKey] = []
+        var audioOffsets: [EditorBrowseKey: CGFloat] = [:]
+        var recentAudioKeys: [EditorBrowseKey] = []
         var toolOffsets: [String: CGFloat] = [:]
         var recentTrackToolScopes: [String] = []
     }
@@ -68,6 +70,25 @@ struct EditorBrowseMemory {
             let oldest = positions.recentKeys.removeFirst()
             positions.anchors.removeValue(forKey: oldest)
         }
+    }
+
+    // 음악/효과음/즐겨찾기: 검색·카테고리별 실제 세로 오프셋. 화면 크기 보정은 기록하지 않습니다.
+    func audioOffset(for key: EditorBrowseKey) -> CGFloat {
+        positions.audioOffsets[key] ?? 0
+    }
+
+    func rememberAudioOffset(_ value: CGFloat, for key: EditorBrowseKey) {
+        guard value.isFinite, value >= 0 else { return }
+        positions.audioOffsets[key] = value
+        positions.recentAudioKeys.removeAll { $0 == key }
+        positions.recentAudioKeys.append(key)
+        while positions.recentAudioKeys.count > Self.maxContexts {
+            positions.audioOffsets.removeValue(forKey: positions.recentAudioKeys.removeFirst())
+        }
+    }
+
+    static func clampedAudioOffset(_ value: CGFloat, maximum: CGFloat) -> CGFloat {
+        clampedToolOffset(value, maximum: maximum)
     }
 
     // 전체 도구는 항목 ID가 아니라 가로 스크롤의 실제 좌표를 기억합니다.
@@ -283,6 +304,178 @@ struct EditorToolScrollMemoryBridge: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: Probe, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+}
+
+
+// 오디오 목록 전용: SwiftUI의 scrollPosition(id:anchor:)가 viewport 변경 때 행을 다시
+// 정렬하지 않게 합니다. 실제 UIScrollView의 위치만 세션에 기억하고, 높이 보정과
+// 사용자의 스크롤을 분리합니다. 다른 카탈로그의 ID 기반 탐색에는 영향을 주지 않습니다.
+struct EditorAudioCatalogScrollBridge: UIViewRepresentable {
+    let memory: EditorBrowseMemory
+    let key: EditorBrowseKey
+    @Environment(\.editorPanelResizing) private var resizing
+
+    final class Coordinator {
+        var memory: EditorBrowseMemory
+        var key: EditorBrowseKey
+        var resizing: Bool
+        weak var probe: EditorToolScrollMemoryBridge.Probe?
+        weak var scroll: UIScrollView?
+        var offsetObservation: NSKeyValueObservation?
+        var boundsObservation: NSKeyValueObservation?
+        var sizeObservation: NSKeyValueObservation?
+        var desiredOffset: CGFloat
+        var viewport: CGSize = .zero
+        var pendingRestore = true
+        var restoring = false
+        var queued = false
+        var detached = false
+
+        init(memory: EditorBrowseMemory, key: EditorBrowseKey, resizing: Bool) {
+            self.memory = memory
+            self.key = key
+            self.resizing = resizing
+            desiredOffset = memory.audioOffset(for: key)
+        }
+
+        func update(memory: EditorBrowseMemory, key: EditorBrowseKey, resizing: Bool) {
+            if self.key != key {
+                desiredOffset = memory.audioOffset(for: key)
+                pendingRestore = true
+            }
+            if self.resizing != resizing { pendingRestore = true }
+            self.memory = memory
+            self.key = key
+            self.resizing = resizing
+            if pendingRestore || scroll == nil { scheduleRestore() }
+        }
+
+        func scheduleRestore() {
+            guard !queued, !detached else { return }
+            queued = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.queued = false
+                self.attachAndRestore()
+            }
+        }
+
+        private func maximum(_ target: UIScrollView) -> CGFloat {
+            let inset = target.adjustedContentInset
+            return max(0, target.contentSize.height + inset.top + inset.bottom - target.bounds.height)
+        }
+
+        private func offset(_ target: UIScrollView) -> CGFloat {
+            EditorBrowseMemory.clampedAudioOffset(target.contentOffset.y + target.adjustedContentInset.top,
+                                                  maximum: maximum(target))
+        }
+
+        private func userScrolling(_ target: UIScrollView) -> Bool {
+            target.isTracking || target.isDragging || target.isDecelerating
+        }
+
+        func attachAndRestore() {
+            guard !detached, let probe, probe.window != nil else { return }
+            var ancestor = probe.superview
+            var target: UIScrollView?
+            while let view = ancestor {
+                if let candidate = view as? UIScrollView {
+                    target = candidate
+                    break
+                }
+                ancestor = view.superview
+            }
+            guard let target else { return }
+            if scroll !== target {
+                offsetObservation = nil
+                boundsObservation = nil
+                sizeObservation = nil
+                scroll = target
+                viewport = .zero
+                pendingRestore = true
+                offsetObservation = target.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+                    self?.recordOffset()
+                }
+                boundsObservation = target.observe(\.bounds, options: [.old, .new]) { [weak self] _, change in
+                    guard change.oldValue?.size != change.newValue?.size else { return }
+                    self?.pendingRestore = true
+                    self?.scheduleRestore()
+                }
+                sizeObservation = target.observe(\.contentSize, options: [.old, .new]) { [weak self] view, change in
+                    guard let self else { return }
+                    if self.userScrolling(view) && !self.resizing { return }
+                    // LazyVStack의 최초 추정 높이가 커지면 아직 도달하지 못한 저장 위치를 복원합니다.
+                    let oldHeight = change.oldValue?.height ?? 0
+                    let inset = view.adjustedContentInset
+                    let oldMaximum = max(0, oldHeight + inset.top + inset.bottom - view.bounds.height)
+                    if self.resizing || self.pendingRestore ||
+                        (self.desiredOffset > oldMaximum + 0.5 && self.maximum(view) > oldMaximum + 0.5) {
+                        self.pendingRestore = true
+                        self.scheduleRestore()
+                    }
+                }
+            }
+            guard target.bounds.height > 0, target.contentSize.height > 0 else { return }
+            guard pendingRestore || viewport != target.bounds.size else { return }
+            // 정상 스크롤과 관성 이동을 패널 보정이 가로채지 않습니다.
+            if userScrolling(target) && !resizing {
+                viewport = target.bounds.size
+                pendingRestore = false
+                recordOffset()
+                return
+            }
+            let value = EditorBrowseMemory.clampedAudioOffset(desiredOffset, maximum: maximum(target))
+            viewport = target.bounds.size
+            restoring = true
+            if abs(target.contentOffset.y + target.adjustedContentInset.top - value) > 0.5 {
+                target.setContentOffset(CGPoint(x: target.contentOffset.x,
+                                               y: value - target.adjustedContentInset.top), animated: false)
+            }
+            restoring = false
+            pendingRestore = false
+        }
+
+        func recordOffset() {
+            guard !detached, !resizing, !restoring, !pendingRestore,
+                  probe?.window != nil, let scroll, viewport == scroll.bounds.size else { return }
+            // 높이 변경으로 하단에서 강제 보정된 좌표는 기록하지 않습니다.
+            // 실제 드래그/휠/접근성 스크롤은 안정된 viewport에서만 기록합니다.
+            desiredOffset = offset(scroll)
+            memory.rememberAudioOffset(desiredOffset, for: key)
+        }
+
+        func detach() {
+            detached = true
+            probe?.onLayout = nil
+            offsetObservation = nil
+            boundsObservation = nil
+            sizeObservation = nil
+            scroll = nil
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(memory: memory, key: key, resizing: resizing)
+    }
+
+    func makeUIView(context: Context) -> EditorToolScrollMemoryBridge.Probe {
+        let probe = EditorToolScrollMemoryBridge.Probe(frame: .zero)
+        probe.isUserInteractionEnabled = false
+        probe.backgroundColor = .clear
+        let coordinator = context.coordinator
+        coordinator.probe = probe
+        probe.onLayout = { [weak coordinator] in coordinator?.scheduleRestore() }
+        coordinator.scheduleRestore()
+        return probe
+    }
+
+    func updateUIView(_ uiView: EditorToolScrollMemoryBridge.Probe, context: Context) {
+        context.coordinator.update(memory: memory, key: key, resizing: resizing)
+    }
+
+    static func dismantleUIView(_ uiView: EditorToolScrollMemoryBridge.Probe, coordinator: Coordinator) {
         coordinator.detach()
     }
 }
