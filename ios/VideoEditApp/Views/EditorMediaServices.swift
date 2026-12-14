@@ -1797,16 +1797,25 @@ enum AudioPitchRenderer {
     }
 }
 
+enum SpeechRatePolicy {
+    static func utteranceRate(_ multiplier: Double) -> Float {
+        let safe = multiplier.isFinite ? min(1.5, max(0.5, multiplier)) : 1
+        return min(AVSpeechUtteranceMaximumSpeechRate,
+                   max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * Float(safe)))
+    }
+}
+
 final class SpeechFileWriter {
     private let synthesizer = AVSpeechSynthesizer()
     private let lock = NSLock()
     private var file: AVAudioFile?
     private var finished = false
 
-    func render(text: String, voiceIdentifier: String, destination: URL) async throws {
+    func render(text: String, voiceIdentifier: String, destination: URL, rateMultiplier: Double = 1) async throws {
         guard let voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier) else { throw CaptionRecognitionError.voiceUnavailable }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
+        utterance.rate = SpeechRatePolicy.utteranceRate(rateMultiplier)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             synthesizer.write(utterance) { [self] buffer in
                 lock.lock(); defer { lock.unlock() }

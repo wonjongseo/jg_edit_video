@@ -30,7 +30,7 @@ enum StickerPanelLayout {
 // 오디오 추가 경로와 타임라인에서 선택한 트랙의 편집 도구를 분리합니다.
 enum AudioEditorTab: String, CaseIterable {
     case home, music, effects, record
-    case importFile, extract, favorites
+    case importFile, extract, favorites, speech
     var titleKey: AppString {
         switch self {
         case .home: return .addAudio
@@ -40,11 +40,15 @@ enum AudioEditorTab: String, CaseIterable {
         case .importFile: return .importText
         case .extract: return .extractAudio
         case .favorites: return .favorites
+        case .speech: return .textToSpeech
         }
     }
     var displayKey: String { titleKey.rawValue }
 
-    static let sources: [Self] = [.music, .effects, .record, .importFile, .extract, .favorites]
+    static let sources: [Self] = [.music, .effects, .speech, .record, .importFile, .favorites]
+
+    // Preserve old internal routing while consolidating extraction under import.
+    var addDestination: Self { self == .extract ? .importFile : self }
 
     var icon: String {
         switch self {
@@ -55,6 +59,7 @@ enum AudioEditorTab: String, CaseIterable {
         case .importFile: "folder"
         case .extract: "film"
         case .favorites: "star"
+        case .speech: "text.bubble"
         }
     }
 
@@ -67,6 +72,7 @@ enum AudioEditorTab: String, CaseIterable {
         case .importFile: AppString.useAudioFromDevice.rawValue
         case .extract: AppString.extractAudioFromVideo.rawValue
         case .favorites: AppString.savedAudio.rawValue
+        case .speech: AppString.voiceNarration.rawValue
         }
     }
 }

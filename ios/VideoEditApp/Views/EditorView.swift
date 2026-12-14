@@ -450,6 +450,8 @@ struct EditorView: View {
     @State var editorViewVisible = false
     @State var audioMode = false
     @State var audioTab: AudioEditorTab = .home
+    @StateObject var audioSpeechDictation = TextDictationController()
+    @StateObject var audioSpeechAudition = SpeechVoiceAudition()
     @State var audioTimelineTool: AudioEditTool?
     @State var audioSpeedDraft: AudioSpeedDraft?
     @State var audioKeyframeDraft: AudioCue?
@@ -654,6 +656,8 @@ struct EditorView: View {
             .onChange(of: textTab) { _, tab in if tab != .input { textDictation.cancel() } }
             .onChange(of: textMode) { _, active in if !active { textDictation.cancel(); textInputPortraitFraction = nil } }
             .onChange(of: editingOverlay) { _, _ in if textDictation.isBusy { textDictation.cancel() } }
+            .onChange(of: audioTab) { _, tab in if tab != .speech { audioSpeechDictation.cancel(); audioSpeechAudition.stop() } }
+            .onChange(of: audioMode) { _, active in if !active { audioSpeechDictation.cancel(); audioSpeechAudition.stop() } }
             .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
                 handleEditorAudioInterruption(notification)
             })
@@ -746,8 +750,10 @@ struct EditorView: View {
 
     private func handleEditorAudioInterruption(_ notification: Notification) {
         if let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-           AVAudioSession.InterruptionType(rawValue: raw) == .began, textDictation.isBusy {
-            textDictation.cancel()
+           AVAudioSession.InterruptionType(rawValue: raw) == .began {
+            if textDictation.isBusy { textDictation.cancel() }
+            audioSpeechDictation.cancel()
+            audioSpeechAudition.stop()
         }
     }
 
@@ -774,6 +780,10 @@ struct EditorView: View {
         if phase != .active && !isTutorialPractice { tutorialTip = nil }
         if phase == .background || (phase == .inactive && textDictation.phase == .listening) {
             textDictation.cancel()
+        }
+        if phase != .active {
+            if phase == .background || audioSpeechDictation.phase == .listening { audioSpeechDictation.cancel() }
+            audioSpeechAudition.stop()
         }
         if phase == .background {
             TimelineThumbnailCache.clearMemory()
@@ -903,6 +913,7 @@ struct EditorView: View {
         captionRecognitionTask?.cancel()
         captionReview = nil; captionReviewBase = nil; captionPendingTranslationIDs = []
         textDictation.cancel()
+        audioSpeechDictation.cancel(); audioSpeechAudition.stop()
         if overlayMotionFromSticker != nil { finishMotionEditor(save: false, rebuild: false) }
         if textMode { finishTextMode(save: false) }
         if stickerMode { finishStickerMode(save: false) }
@@ -1507,7 +1518,7 @@ struct EditorView: View {
     private func editorFullPreviewPresentationContent(_ content: AnyView) -> AnyView {
         AnyView(content
         .onChange(of: showFullPreview) { _, showing in
-            if showing { stopAudioAudition() }
+            if showing { audioSpeechDictation.cancel(); stopAudioAudition() }
         }
         .fullScreenCover(isPresented: $showFullPreview) {
             ZStack(alignment: .topTrailing) {

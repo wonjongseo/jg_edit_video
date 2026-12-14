@@ -17,7 +17,7 @@ extension EditorView {
         return audioCue(id: id)
     }
 
-    var audioBusy: Bool { audioAssetLoading != nil || processingPitch || audioExtracting || preparingRecording || importing || advancedProcessing != nil }
+    var audioBusy: Bool { audioAssetLoading != nil || processingPitch || audioExtracting || preparingRecording || importing || advancedProcessing != nil || generatingSpeech }
     var audioAddStart: Double { min(playhead, max(0, project.duration - 0.05)) }
 
     func beginAudioMode(tab: AudioEditorTab = .home) {
@@ -38,7 +38,7 @@ extension EditorView {
             }
         }
         audioSearchFocused = false
-        audioTab = tab
+        audioTab = tab.addDestination
         validateAudioCategory()
         audioTimelineTool = nil
         audioSpeedDraft = nil
@@ -57,6 +57,7 @@ extension EditorView {
     func closeAudioMode() {
         guard !audioBusy, recorder == nil else { return }
         audioSearchFocused = false
+        audioSpeechDictation.cancel()
         stopAudioAudition()
         pausePlayback()
         audioMode = false
@@ -66,10 +67,12 @@ extension EditorView {
 
     func chooseAudioTab(_ tab: AudioEditorTab) {
         guard !audioBusy, recorder == nil else { return }
-        guard tab != audioTab else { return }
+        let destination = tab.addDestination
+        guard destination != audioTab else { return }
+        audioSpeechDictation.cancel()
         stopAudioAudition()
         audioSearchFocused = false
-        audioTab = tab
+        audioTab = destination
         validateAudioCategory()
     }
 
@@ -195,7 +198,6 @@ extension EditorView {
 
     var audioAddHeader: some View {
         EditorWorkspaceHeader(title: audioTab.displayKey,
-            subtitle: audioTab == .extract ? AppString.detachAudioFromTheVideo.localized : nil,
             sideWidth: audioTab == .home ? 44 : 88) {
                 HStack(spacing: 0) {
                     EditorHeaderActionButton(.cancel, label: AppString.backToTimeline.rawValue, action: closeAudioMode)
@@ -215,15 +217,18 @@ extension EditorView {
         case .home: audioAddHome
         case .music, .effects, .favorites: EmptyView()
         case .record: audioRecordPanel
-        case .importFile: audioImportPanel
-        case .extract: audioExtractPanel
+        case .importFile, .extract: audioImportPanel
+        case .speech:
+            AudioSpeechGenerationPanel(dictation: audioSpeechDictation, audition: audioSpeechAudition,
+                busy: audioBusy, prepareAudio: prepareAudioSpeechInteraction,
+                restoreAudio: restoreAudioAfterSpeechDictation, onGenerate: generateStandaloneSpeech)
         }
     }
 
     var audioAddContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             audioAddPage
-            if audioBusy && !isAudioCatalogPage {
+            if audioBusy && !isAudioCatalogPage && audioTab != .speech {
                 EditorProgressStatus(title: AppString.preparingAudio.rawValue).frame(maxWidth: .infinity)
             }
         }
@@ -434,6 +439,7 @@ extension EditorView {
     }
 
     func stopAudioAudition() {
+        if audioSpeechAudition.playing { audioSpeechAudition.stop() }
         auditionScrubbing = false
         auditionResumeOnScrubEnd = false
         audioPreview?.stop(); audioPreview = nil
@@ -1306,18 +1312,62 @@ extension EditorView {
             audioActionTile(AppString.importSoundEffectFile.rawValue, icon: "waveform") {
                 pausePlayback(); stopAudioAudition(); audioImportKind = "effect"; showMusicPicker = true
             }
+            audioActionTile(AppString.extractAudioFromVideo.rawValue, icon: "film") {
+                pausePlayback(); stopAudioAudition(); audioImportKind = "extracted"; showMusicPicker = true
+            }
+            Text(AppString.originalAudioIsAlreadyOnTheTimelineSelectThatClipAndUnlinkIt_3cde93.localized)
+                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
             Text(AppString.youAreResponsibleForCheckingUsageRightsForImportedFiles.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
         }.disabled(audioBusy || recorder != nil)
     }
 
-    var audioExtractPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(AppString.importSoundFromAnotherVideo.localized).font(.system(size: 14, weight: .semibold))
-            Text(AppString.originalAudioIsAlreadyOnTheTimelineSelectThatClipAndUnlinkIt_3cde93.localized)
-                .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-            audioActionTile(AppString.extractFromAnotherVideoOnThisDevice.rawValue, icon: "film") {
-                pausePlayback(); stopAudioAudition(); audioImportKind = "extracted"; showMusicPicker = true
-            }.disabled(audioBusy)
+    func prepareAudioSpeechInteraction() -> Bool {
+        guard audioMode, audioTab == .speech, !audioBusy, recorder == nil,
+              !generatingCaptions, !textDictation.isBusy, scenePhase == .active else { return false }
+        pausePlayback(); stopAudioAudition()
+        do {
+            try configurePlaybackAudio()
+            return true
+        } catch {
+            importError = AppString.couldNotStartAudioPlaybackValue.format(error.localizedDescription)
+            return false
+        }
+    }
+
+    func restoreAudioAfterSpeechDictation() {
+        if scenePhase == .active && editorViewVisible {
+            do { try configurePlaybackAudio() }
+            catch { showEditorSnackbar(AppString.couldNotPreparePlaybackAudioValue.format(error.localizedDescription), icon: "speaker.slash") }
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    func generateStandaloneSpeech(_ text: String, _ voiceIdentifier: String, _ rateMultiplier: Double) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !voiceIdentifier.isEmpty, !audioSpeechDictation.isBusy,
+              project.duration > 0, prepareAudioSpeechInteraction() else { return }
+        let projectID = project.id
+        let start = audioAddStart
+        let name = "speech_\(UUID().uuidString).caf"
+        let destination = library.projectFile(name, projectID: projectID)
+        generatingSpeech = true
+        Task {
+            defer { generatingSpeech = false }
+            do {
+                let writer = SpeechFileWriter()
+                try await writer.render(text: value, voiceIdentifier: voiceIdentifier, destination: destination,
+                                        rateMultiplier: rateMultiplier)
+                guard project.id == projectID, audioMode, audioTab == .speech,
+                      scenePhase == .active, editorViewVisible else {
+                    try? FileManager.default.removeItem(at: destination)
+                    return
+                }
+                addCue(AudioCue(file: name, label: AppString.voiceNarration.rawValue, start: start, kind: "voice"))
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                if project.id == projectID, audioMode, audioTab == .speech { importError = error.localizedDescription }
+            }
         }
     }
 

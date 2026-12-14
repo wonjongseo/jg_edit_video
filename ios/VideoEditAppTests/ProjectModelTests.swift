@@ -7,6 +7,17 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testAudioSpeechSourceOrderAndRatePolicy() {
+        XCTAssertEqual(AudioEditorTab.sources.map(\.rawValue), ["music", "effects", "speech", "record", "importFile", "favorites"])
+        XCTAssertEqual(AudioEditorTab.extract.addDestination, .importFile)
+        XCTAssertEqual(AudioEditorTab.speech.addDestination, .speech)
+        XCTAssertEqual(SpeechRatePolicy.utteranceRate(1), AVSpeechUtteranceDefaultSpeechRate, accuracy: 0.0001)
+        XCTAssertEqual(SpeechRatePolicy.utteranceRate(.nan), SpeechRatePolicy.utteranceRate(1))
+        XCTAssertEqual(SpeechRatePolicy.utteranceRate(0), SpeechRatePolicy.utteranceRate(0.5))
+        XCTAssertEqual(SpeechRatePolicy.utteranceRate(9), SpeechRatePolicy.utteranceRate(1.5))
+        XCTAssertLessThan(SpeechRatePolicy.utteranceRate(0.5), SpeechRatePolicy.utteranceRate(1.5))
+    }
+
 
     func testSyncStoragePolicyPreservesLegacyPreferencesAndExplicitExclusion() throws {
         let previous = Data(#"{"mode":"automatic","wifiOnly":true,"chargingOnly":false,"autoDownload":true}"#.utf8)

@@ -22,10 +22,11 @@ final class SpeechVoiceAudition: NSObject, ObservableObject, AVSpeechSynthesizer
         synthesizer.delegate = self
     }
 
-    func play(text: String, voice: AVSpeechSynthesisVoice) {
+    func play(text: String, voice: AVSpeechSynthesisVoice, rateMultiplier: Double = 1) {
         stop()
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
+        utterance.rate = SpeechRatePolicy.utteranceRate(rateMultiplier)
         current = utterance
         playing = true
         synthesizer.speak(utterance)
@@ -45,6 +46,212 @@ final class SpeechVoiceAudition: NSObject, ObservableObject, AVSpeechSynthesizer
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         speechSynthesizer(synthesizer, didFinish: utterance)
+    }
+}
+
+// Audio-only TTS: the draft is local to this page and never creates a text overlay.
+struct AudioSpeechGenerationPanel: View {
+    @ObservedObject var dictation: TextDictationController
+    @ObservedObject var audition: SpeechVoiceAudition
+    let busy: Bool
+    let prepareAudio: () -> Bool
+    let restoreAudio: () -> Void
+    let onGenerate: (String, String, Double) -> Void
+    @Environment(\.locale) private var displayLocale
+    @AppStorage("editor.speechGenerationLanguage") private var recentLanguage = ""
+    @AppStorage("editor.speechGenerationVoice") private var recentVoice = ""
+    @AppStorage("editor.dictation.language") private var dictationLanguage = ""
+    @State private var draft = ""
+    @State private var voices: [AVSpeechSynthesisVoice] = []
+    @State private var language = ""
+    @State private var voiceID = ""
+    @State private var rate = 1.0
+    @State private var loaded = false
+    @State private var voiceQuery = ""
+    @State private var showDictationLanguages = false
+    @FocusState private var inputFocused: Bool
+
+    private var languages: [String] {
+        Set(voices.map(\.language)).sorted { languageName($0).localizedStandardCompare(languageName($1)) == .orderedAscending }
+    }
+    private var matchingVoices: [AVSpeechSynthesisVoice] {
+        voices.filter { $0.language == language }.sorted {
+            $0.name == $1.name ? $0.identifier < $1.identifier : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+    private var selectedVoice: AVSpeechSynthesisVoice? {
+        matchingVoices.first { $0.identifier == voiceID }
+    }
+    private var ready: Bool {
+        !busy && !dictation.isBusy && selectedVoice != nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    private func languageName(_ identifier: String) -> String {
+        displayLocale.localizedString(forIdentifier: identifier) ?? identifier
+    }
+    private func chooseLanguage(_ identifier: String) {
+        language = identifier
+        voiceID = matchingVoices.first(where: { $0.identifier == recentVoice })?.identifier ?? matchingVoices.first?.identifier ?? ""
+        voiceQuery = ""
+        audition.stop()
+    }
+
+    private var inputCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(AppString.text.localized).font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button {
+                    if dictation.isBusy { dictation.stop(); return }
+                    inputFocused = false
+                    guard prepareAudio() else { return }
+                    dictation.start(original: draft, localeIdentifier: dictationLanguage,
+                        onUpdate: { draft = $0 }, onError: { _ in inputFocused = false },
+                        restoreAudio: restoreAudio)
+                } label: {
+                    Image(systemName: dictation.isBusy ? "stop.fill" : "mic.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(dictation.isBusy ? Color.red : AppTheme.accent)
+                        .frame(width: 44, height: 44)
+                        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain)
+                    .disabled(busy || dictation.phase == .finishing)
+                    .accessibilityLabel(dictation.isBusy ? AppString.stopVoiceInput.localized : AppString.enterTextByVoice.localized)
+                    .accessibilityIdentifier("editor.audioSpeech.microphone")
+            }
+            Group {
+                if dictation.isBusy {
+                    Text(verbatim: draft.isEmpty ? AppString.enterTextHere.localized : draft)
+                        .foregroundStyle(draft.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText)
+                        .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
+                        .textSelection(.enabled)
+                } else {
+                    TextField(AppString.enterTextHere.localized, text: $draft, axis: .vertical)
+                        .lineLimit(3...8).focused($inputFocused)
+                        .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
+                        .disabled(busy)
+                }
+            }
+            .padding(10).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 9))
+            .accessibilityIdentifier("editor.audioSpeech.input")
+            HStack(spacing: 8) {
+                Text(verbatim: dictation.phase == .listening ? AppString.listening.localized :
+                    dictation.phase == .preparing ? FrameLocalization.text(dictation.preparationStatus) :
+                    dictation.phase == .finishing ? AppString.finalizingSpeechRecognition.localized : AppString.speakToEnterText.localized)
+                    .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength: 4)
+                Button {
+                    inputFocused = false; audition.stop(); showDictationLanguages = true
+                } label: {
+                    Label(dictationLanguage.isEmpty ? AppString.systemLanguage.localized : languageName(dictationLanguage), systemImage: "globe")
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1).foregroundStyle(AppTheme.accent).frame(minHeight: 44)
+                }.buttonStyle(.plain).disabled(busy || dictation.isBusy)
+                    .accessibilityLabel(AppString.dictationLanguage.localized)
+                if inputFocused {
+                    Button { inputFocused = false } label: {
+                        Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+                        .accessibilityLabel(AppString.hideKeyboard.localized)
+                }
+            }
+            if let message = dictation.lastError {
+                Text(FrameLocalization.text(message)).font(.system(size: 11)).foregroundStyle(.red)
+            }
+        }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private var voiceCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker(AppString.language.localized, selection: Binding(get: { language }, set: chooseLanguage)) {
+                if languages.isEmpty { Text(AppString.select.localized).tag("") }
+                ForEach(languages, id: \.self) { Text(verbatim: languageName($0)).tag($0) }
+            }.pickerStyle(.menu).frame(minHeight: 44).disabled(languages.isEmpty)
+            Rectangle().fill(AppTheme.line).frame(height: 1)
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
+                TextField(AppString.uxSearchVoices.localized, text: $voiceQuery).font(.system(size: 13))
+                if !voiceQuery.isEmpty {
+                    Button { voiceQuery = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
+                }
+            }.padding(.horizontal, 10).frame(minHeight: 44)
+                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 9))
+            Picker(AppString.voice.localized, selection: $voiceID) {
+                if matchingVoices.isEmpty { Text(AppString.select.localized).tag("") }
+                ForEach(matchingVoices.filter { voiceQuery.isEmpty || $0.identifier == voiceID || $0.name.localizedCaseInsensitiveContains(voiceQuery) }, id: \.identifier) {
+                    Text(verbatim: $0.name).tag($0.identifier)
+                }
+            }.pickerStyle(.menu).frame(minHeight: 44).disabled(matchingVoices.isEmpty)
+            if !voiceQuery.isEmpty && !matchingVoices.contains(where: { $0.name.localizedCaseInsensitiveContains(voiceQuery) }) {
+                Text(AppString.noResults.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+            if !loaded { Text(AppString.checkingSupportedLanguages.localized).font(.caption).foregroundStyle(AppTheme.secondaryText) }
+            else if voices.isEmpty { Text(AppString.noSupportedVoicesAreAvailable.localized).font(.caption).foregroundStyle(AppTheme.secondaryText) }
+            Rectangle().fill(AppTheme.line).frame(height: 1)
+            HStack {
+                Text(AppString.speed.localized).font(.system(size: 13, weight: .medium))
+                Spacer()
+                Text(verbatim: rate.formatted(.number.precision(.fractionLength(1))) + "×").monospacedDigit()
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            Slider(value: $rate, in: 0.5...1.5, step: 0.1).tint(AppTheme.accent)
+                .accessibilityLabel(AppString.speed.localized)
+        }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
+            .tint(AppTheme.accent).disabled(busy || dictation.isBusy)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            inputCard
+            voiceCard
+            HStack(spacing: 8) {
+                Button {
+                    inputFocused = false
+                    if audition.playing { audition.stop(); return }
+                    guard let voice = selectedVoice, prepareAudio() else { return }
+                    audition.play(text: draft.trimmingCharacters(in: .whitespacesAndNewlines), voice: voice, rateMultiplier: rate)
+                } label: {
+                    Label(audition.playing ? AppString.stopPreview.localized : AppString.previewAudio.localized,
+                        systemImage: audition.playing ? "stop.fill" : "play.fill")
+                        .font(.system(size: 12, weight: .semibold)).lineLimit(2)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(AppTheme.primaryText)
+                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain).disabled(!ready)
+                    .accessibilityIdentifier("editor.audioSpeech.preview")
+                Button {
+                    inputFocused = false
+                    guard ready else { return }
+                    audition.stop()
+                    recentLanguage = language; recentVoice = voiceID
+                    onGenerate(draft, voiceID, rate)
+                } label: {
+                    Label(AppString.addAudio.localized, systemImage: "plus")
+                        .font(.system(size: 12, weight: .bold)).lineLimit(2)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(AppTheme.accentForeground)
+                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain).disabled(!ready)
+                    .accessibilityIdentifier("editor.audioSpeech.add")
+            }
+            if busy { EditorProgressStatus(title: AppString.generating.rawValue).frame(maxWidth: .infinity) }
+        }
+        .sheet(isPresented: $showDictationLanguages) {
+            TextDictationLanguagePicker(selection: $dictationLanguage) { dictation.clearError() }
+        }
+        .task {
+            guard !loaded else { return }
+            voices = AVSpeechSynthesisVoice.speechVoices()
+            let preferred = AVSpeechSynthesisVoice.currentLanguageCode()
+            chooseLanguage(languages.contains(recentLanguage) ? recentLanguage :
+                (languages.contains(preferred) ? preferred : languages.first ?? ""))
+            loaded = true
+        }
+        .onChange(of: voiceID) { _, _ in audition.stop() }
+        .onChange(of: rate) { _, _ in audition.stop() }
+        .onChange(of: draft) { _, _ in if audition.playing { audition.stop() } }
+        .onDisappear { dictation.cancel(); audition.stop() }
     }
 }
 
