@@ -309,17 +309,19 @@ struct EditorToolScrollMemoryBridge: UIViewRepresentable {
 }
 
 
-// 오디오 목록 전용: SwiftUI의 scrollPosition(id:anchor:)가 viewport 변경 때 행을 다시
-// 정렬하지 않게 합니다. 실제 UIScrollView의 위치만 세션에 기억하고, 높이 보정과
-// 사용자의 스크롤을 분리합니다. 다른 카탈로그의 ID 기반 탐색에는 영향을 주지 않습니다.
+// 오디오·스티커 카탈로그: 항목 ID 자동 정렬 대신 실제 UIScrollView의 축별 위치를
+// 세션에 기억합니다. 패널 크기 보정과 사용자 스크롤을 분리합니다.
+// 기존 오디오 호출은 세로 기본값을 유지하고 스티커 가로 행만 축을 명시합니다.
 struct EditorAudioCatalogScrollBridge: UIViewRepresentable {
     let memory: EditorBrowseMemory
     let key: EditorBrowseKey
+    var axis: Axis = .vertical
     @Environment(\.editorPanelResizing) private var resizing
 
     final class Coordinator {
         var memory: EditorBrowseMemory
         var key: EditorBrowseKey
+        let axis: Axis
         var resizing: Bool
         weak var probe: EditorToolScrollMemoryBridge.Probe?
         weak var scroll: UIScrollView?
@@ -333,9 +335,10 @@ struct EditorAudioCatalogScrollBridge: UIViewRepresentable {
         var queued = false
         var detached = false
 
-        init(memory: EditorBrowseMemory, key: EditorBrowseKey, resizing: Bool) {
+        init(memory: EditorBrowseMemory, key: EditorBrowseKey, resizing: Bool, axis: Axis) {
             self.memory = memory
             self.key = key
+            self.axis = axis
             self.resizing = resizing
             desiredOffset = memory.audioOffset(for: key)
         }
@@ -364,12 +367,17 @@ struct EditorAudioCatalogScrollBridge: UIViewRepresentable {
 
         private func maximum(_ target: UIScrollView) -> CGFloat {
             let inset = target.adjustedContentInset
+            if axis == .horizontal {
+                return max(0, target.contentSize.width + inset.left + inset.right - target.bounds.width)
+            }
             return max(0, target.contentSize.height + inset.top + inset.bottom - target.bounds.height)
         }
 
         private func offset(_ target: UIScrollView) -> CGFloat {
-            EditorBrowseMemory.clampedAudioOffset(target.contentOffset.y + target.adjustedContentInset.top,
-                                                  maximum: maximum(target))
+            let coordinate = axis == .horizontal
+                ? target.contentOffset.x + target.adjustedContentInset.left
+                : target.contentOffset.y + target.adjustedContentInset.top
+            return EditorBrowseMemory.clampedAudioOffset(coordinate, maximum: maximum(target))
         }
 
         private func userScrolling(_ target: UIScrollView) -> Bool {
@@ -407,9 +415,12 @@ struct EditorAudioCatalogScrollBridge: UIViewRepresentable {
                     guard let self else { return }
                     if self.userScrolling(view) && !self.resizing { return }
                     // LazyVStack의 최초 추정 높이가 커지면 아직 도달하지 못한 저장 위치를 복원합니다.
-                    let oldHeight = change.oldValue?.height ?? 0
                     let inset = view.adjustedContentInset
-                    let oldMaximum = max(0, oldHeight + inset.top + inset.bottom - view.bounds.height)
+                    let oldHeight = change.oldValue?.height ?? 0
+                    let oldWidth = change.oldValue?.width ?? 0
+                    let oldMaximum = self.axis == .horizontal
+                        ? max(0, oldWidth + inset.left + inset.right - view.bounds.width)
+                        : max(0, oldHeight + inset.top + inset.bottom - view.bounds.height)
                     if self.resizing || self.pendingRestore ||
                         (self.desiredOffset > oldMaximum + 0.5 && self.maximum(view) > oldMaximum + 0.5) {
                         self.pendingRestore = true
@@ -417,7 +428,8 @@ struct EditorAudioCatalogScrollBridge: UIViewRepresentable {
                     }
                 }
             }
-            guard target.bounds.height > 0, target.contentSize.height > 0 else { return }
+            guard target.bounds.height > 0, target.contentSize.height > 0,
+                  target.bounds.width > 0, target.contentSize.width > 0 else { return }
             guard pendingRestore || viewport != target.bounds.size else { return }
             // 정상 스크롤과 관성 이동을 패널 보정이 가로채지 않습니다.
             if userScrolling(target) && !resizing {
@@ -429,7 +441,12 @@ struct EditorAudioCatalogScrollBridge: UIViewRepresentable {
             let value = EditorBrowseMemory.clampedAudioOffset(desiredOffset, maximum: maximum(target))
             viewport = target.bounds.size
             restoring = true
-            if abs(target.contentOffset.y + target.adjustedContentInset.top - value) > 0.5 {
+            if axis == .horizontal {
+                if abs(target.contentOffset.x + target.adjustedContentInset.left - value) > 0.5 {
+                    target.setContentOffset(CGPoint(x: value - target.adjustedContentInset.left,
+                                                   y: target.contentOffset.y), animated: false)
+                }
+            } else if abs(target.contentOffset.y + target.adjustedContentInset.top - value) > 0.5 {
                 target.setContentOffset(CGPoint(x: target.contentOffset.x,
                                                y: value - target.adjustedContentInset.top), animated: false)
             }
@@ -457,7 +474,7 @@ struct EditorAudioCatalogScrollBridge: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(memory: memory, key: key, resizing: resizing)
+        Coordinator(memory: memory, key: key, resizing: resizing, axis: axis)
     }
 
     func makeUIView(context: Context) -> EditorToolScrollMemoryBridge.Probe {
