@@ -46,6 +46,9 @@ extension EditorView {
             case .guides, .capture, .drawing: break
             }
         }
+        if [.trim, .effects, .filters].contains(title), selectedTrack == nil {
+            prepareMainClipToolTarget()
+        }
         let previousRoute = captureToolReturnRoute()
         discardMainClipRotationDraft()
         finishMotionEditor(save:true)

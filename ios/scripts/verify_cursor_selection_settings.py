@@ -13,8 +13,8 @@ assert "clip(at: min(time, duration.nextDown))" in model
 assert "compoundRepresentatives[group] ?? target.id" in model
 assert "if clip(id: current)?.compoundGroupID == group { return current }" in model
 playback = read("Views/EditorPlayback.swift")
-selection = playback.split("func followCursorMainSelection()", 1)[1].split("func seek(to", 1)[0]
-for token in ["cursorClipAutoSelection", "!wantsPlayback", "selectedTrack == nil", "activeTool == .trim",
+selection = playback.split("var allowsCursorMainSelection: Bool", 1)[1].split("func prepareMainClipToolTarget()", 1)[0]
+for token in ["cursorClipAutoSelection", "allowsCursorMainSelection", "selectedTrack == nil", "activeTool == .trim",
               "mainClipTool == nil || mainClipTool == .actions", "!compoundSelecting", "compoundInternalGroup == nil",
               "motionDraft == nil", "previewObjectDraft == nil", "transitionDraft == nil", "cropEditingClip == nil",
               "!textMode", "!stickerMode", "!canvasMode", "!audioMode", "timelinePanTrim == nil", "clipDragID == nil",
@@ -30,7 +30,18 @@ assert "updateSeekPosition(target)\n        followCursorMainSelection()" in play
 assert "seek(to: target, immediateStill: true, followCursorSelection: true)" in playback
 assert "followCursorMainSelection()\n            checkpointEditorCursor" in playback
 periodic = playback.split("player.addPeriodicTimeObserver(", 1)[1]
-assert "followCursorMainSelection()" not in periodic
+assert periodic.count("followCursorMainSelection()") == 1
+assert "if playhead != next { playhead = next }\n                                    followCursorMainSelection()" in periodic
+target = playback.split("func prepareMainClipToolTarget()", 1)[1].split("func seek(to", 1)[0]
+assert target.index("togglePlayback()") < target.index("let clip = selectedClip")
+assert "selectedCompoundScope?.members" in target and "immediateStill: true" in target
+video = read("Views/EditorVideoEditing.swift")
+route = video.split("func performSharedVideoTool(", 1)[1].split("func sharedVideoMoreControls", 1)[0]
+assert route.index("prepareMainClipToolTarget()") < route.index("ClipRotationDraft(clip: clip)")
+assert "performCurrentCompoundVideoTool(tool, group: group)" in route
+assert "let clip = prepareMainClipToolTarget()" in video
+assert "prepareMainClipToolTarget()" in read("Views/EditorMotion.swift")
+assert "prepareMainClipToolTarget()" in read("Views/EditorPlaybackBar.swift")
 view = read("Views/EditorView.swift")
 home = read("Views/HomeView.swift")
 timeline = read("Views/EditorTimeline.swift")

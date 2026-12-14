@@ -165,7 +165,10 @@ extension EditorView {
                 canToggle: canOpen && draft.contains(playhead) && (hasKey || draft.panRange == nil),
                 canOpen: canOpen, buttonWidth: buttonWidth, buttonHeight: buttonHeight,
                 toggle: { toggleGeneralVisualKeyframe(); offerTutorialTip(.motion) },
-                open: { beginMotionEditor(target: draft.target); offerTutorialTip(.motion) })
+                open: {
+                    if selectedTrack == nil, motionDraft == nil { prepareMainClipToolTarget() }
+                    if let target = contextualMotionDraft?.target { beginMotionEditor(target: target); offerTutorialTip(.motion) }
+                })
         } else if let cue = selectedAudioCue, cue.locked != true, let range = audioRange(cue) {
             let hasKey = range.keyframe(at: playhead, cue: cue, frameDuration: motionFrameDuration) != nil
             let canOpen = !workspaceKeyframeBlocked

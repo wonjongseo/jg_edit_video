@@ -490,8 +490,9 @@ extension EditorView {
 
     // 일반 화면의 마름모는 현재 위치의 키 추가/삭제만 수행합니다.
     func toggleGeneralVisualKeyframe() {
-        guard !workspaceKeyframeBlocked, motionDraft == nil,
-              var draft = contextualMotionDraft, draft.contains(playhead) else { return }
+        guard !workspaceKeyframeBlocked, motionDraft == nil else { return }
+        if selectedTrack == nil { prepareMainClipToolTarget() }
+        guard var draft = contextualMotionDraft, draft.contains(playhead) else { return }
         pausePlayback()
         if draft.key(at: playhead, frameDuration: motionFrameDuration) != nil {
             _ = draft.toggleKey(at: playhead, frameDuration: motionFrameDuration)
@@ -553,6 +554,9 @@ extension EditorView {
 
     // 일반 도구/헤더를 바꾸지 않고 선택된 대상만 자동 키 편집 상태로 진입합니다.
     func beginMotionEditor(target explicit: VisualMotionTarget? = nil, selectKeyAt markerTime: Double? = nil) {
+        if explicit == nil, markerTime == nil, selectedTrack == nil, motionDraft == nil {
+            prepareMainClipToolTarget()
+        }
         guard motionDraft == nil, transitionDraft == nil, !canvasMode, !overlayDraftMode,
               !audioMode, !audioBusy, colorDraft == nil, effectDraft == nil, !importing, !trackingOverlay,
               let target = explicit ?? selectedMotionTarget, let draft = makeMotionDraft(target) else { return }

@@ -816,12 +816,15 @@ extension EditorView {
                     }
                 case .extra(.multiSelect):
                     if layer == nil && compoundInternalGroup == nil {
-                        mainClipAction(.p1MultiSelect, icon: item.icon) { beginCompoundSelection() }
+                        mainClipAction(.p1MultiSelect, icon: item.icon) { if prepareMainClipToolTarget() != nil { beginCompoundSelection() } }
                             .disabled(project.clips.count < 2)
                     }
                 case .extra(.photoDuration):
                     if clip.isStillImage || isLegacyPhotoCandidate(clip) {
-                        mainClipAction(clip.isStillImage ? AppString.photoDuration.rawValue : AppString.legacyPhotoDuration.rawValue, icon: item.icon) { beginPhotoDuration(clip) }
+                        mainClipAction(clip.isStillImage ? AppString.photoDuration.rawValue : AppString.legacyPhotoDuration.rawValue, icon: item.icon) {
+                            if layer != nil { beginPhotoDuration(clip) }
+                            else if let current = prepareMainClipToolTarget(), current.isStillImage || isLegacyPhotoCandidate(current) { beginPhotoDuration(current) }
+                        }
                             .disabled(!canUseSharedVideoTool(.speed, clip: clip, layer: layer))
                     }
                 case .video(let tool):
@@ -867,8 +870,8 @@ extension EditorView {
     }
 
     func performSharedVideoTool(_ tool: SharedVideoTool, clip: EditClip, layer: VideoLayer?) {
-        guard canUseSharedVideoTool(tool, clip: clip, layer: layer) else { return }
         if let layer {
+            guard canUseSharedVideoTool(tool, clip: clip, layer: layer) else { return }
             switch tool {
             case .split: splitContextualPIP(layer)
             case .speed: beginAdvancedVisual(.speed, layer: layer)
@@ -885,6 +888,12 @@ extension EditorView {
             case .more: contextualMoreTrack = .pip(layer.id)
             }
         } else {
+            guard let clip = prepareMainClipToolTarget() else { return }
+            if let group = selectedCompoundGroup {
+                performCurrentCompoundVideoTool(tool, group: group)
+                return
+            }
+            guard canUseSharedVideoTool(tool, clip: clip, layer: nil) else { return }
             switch tool {
             case .split: splitSelected()
             case .speed: beginMainClipSpeed(clip)
@@ -914,7 +923,7 @@ extension EditorView {
                 p1MosaicAction(prepare: prepare)
                 p1StabilizationAction(prepare: prepare)
                 if selectedCompoundScope == nil, selectedClip?.multicam != nil {
-                    mainClipAction(.p1SwitchCamera, icon: "video.and.waveform", applied: true) { prepare(); p1Options = .camera }
+                    mainClipAction(.p1SwitchCamera, icon: "video.and.waveform", applied: true) { prepare(); if selectedCompoundScope == nil, selectedClip?.multicam != nil { p1Options = .camera } }
                 }
             }
         }
@@ -981,8 +990,12 @@ extension EditorView {
 
     var mainClipMoreControls: some View { mainClipMoreControls(prepare: {}) }
 
-    func mainClipMoreControls(prepare: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
+    func mainClipMoreControls(prepare originalPrepare: @escaping () -> Void) -> some View {
+        let prepare: () -> Void = {
+            prepareMainClipToolTarget()
+            originalPrepare()
+        }
+        return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.groupSpacing) {
             sharedVideoMoreControls(prepare: prepare).id("visual")
             EditorActionSection(title: AppString.timeAndMotion.rawValue) {
                 p1InterpolationAction(prepare: prepare)
@@ -1011,7 +1024,9 @@ extension EditorView {
                project.detachedOriginalAudio(for: clip.id).isEmpty {
                 EditorActionSection(title: AppString.originalAudio_dcb39d.rawValue) {
                     mainClipAction(.restoreAudio, icon: "link.badge.plus") {
-                        prepare(); requestOriginalAudioReconnect(clipID: clip.id)
+                        prepare()
+                        guard selectedClipID == clip.id else { return }
+                        requestOriginalAudioReconnect(clipID: clip.id)
                     }.disabled(audioBusy).accessibilityIdentifier("editor.video.reconnectOriginal")
                 }.id("other")
             }
@@ -1956,7 +1971,7 @@ extension EditorView {
             if activeTool == .audio && title != activeTool { finishRecording() }
             chooseTool(title)
         case .extra(.selectedVideoDelete):
-            guard selectedTrack == nil, let clip = selectedClip,
+            guard selectedTrack == nil, let clip = prepareMainClipToolTarget(),
                   canUseSharedVideoTool(.delete, clip: clip, layer: nil) else { return }
             if let group = selectedCompoundGroup { deleteCompound(group) } else { removeClip(clip) }
         default: break
@@ -2113,26 +2128,31 @@ extension EditorView {
                 ForEach(toolOrder.items(.mainVideo)) { item in
                     switch item.command {
                     case .extra(.editCompoundMembers):
-                        mainClipAction(.p1EditMembers, icon: item.icon) { beginCompoundWorkspace(group) }
+                        mainClipAction(.p1EditMembers, icon: item.icon) {
+                            guard prepareMainClipToolTarget() != nil, selectedCompoundGroup == group else { return }
+                            beginCompoundWorkspace(group)
+                        }
                     case .extra(.multiSelect):
-                        mainClipAction(.p1MultiSelect, icon: item.icon) { beginCompoundSelection() }
+                        mainClipAction(.p1MultiSelect, icon: item.icon) { if prepareMainClipToolTarget() != nil { beginCompoundSelection() } }
                     case .extra(.compoundDelete):
-                        mainClipAction(.delete, icon: item.icon, destructive: true) { deleteCompound(group) }
+                        mainClipAction(.delete, icon: item.icon, destructive: true) {
+                            if let clip = members.first { performSharedVideoTool(.delete, clip: clip, layer: nil) }
+                        }
                             .disabled(project.clips.count <= members.count || members.contains {
                                 $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true
                             })
                     case .video(let tool):
                         switch tool {
                         case .split:
-                            mainClipAction(tool.displayKey, icon: tool.icon) { splitCompound(group) }
+                            mainClipAction(tool.displayKey, icon: tool.icon) { if let clip = members.first { performSharedVideoTool(tool, clip: clip, layer: nil) } }
                                 .disabled(!canSplitCompound(group))
                         case .speed:
                             mainClipAction(tool.displayKey, icon: tool.icon, applied: (members.first?.groupRate ?? 1) != 1) {
-                                beginCompoundAdjustment(group, speed: true)
+                                if let clip = members.first { performSharedVideoTool(tool, clip: clip, layer: nil) }
                             }.disabled(!project.canAdjustCompound(group) || project.compoundRateRange(group).map { $0.lowerBound == $0.upperBound } != false)
                         case .volume:
                             mainClipAction(tool.displayKey, icon: tool.icon, applied: (members.first?.groupGain ?? 1) != 1) {
-                                beginCompoundAdjustment(group, speed: false)
+                                if let clip = members.first { performSharedVideoTool(tool, clip: clip, layer: nil) }
                             }.disabled(!project.canAdjustCompound(group) || !members.contains { $0.originalAudioDetached != true && videoHasOriginalAudio($0) })
                         case .rotation, .scale, .position, .opacity:
                             let channel: VisualMotionChannel = tool == .rotation ? .rotation : tool == .scale ? .scale : tool == .position ? .position : .opacity
@@ -2141,29 +2161,25 @@ extension EditorView {
                                 (channel == .position && style.motion.hasIndependentPosition)
                             let applied = hasKeys || channel.point(style.baseMotion ?? VisualMotionValue()) != channel.point(VisualMotionValue())
                             mainClipAction(tool.displayKey, icon: tool.icon, applied: applied) {
-                                guard let first = members.first else { return }
-                                beginMotionEditor(target: .main(first.id))
-                                if motionDraft?.compoundGroup == group { compoundStaticChannel = channel }
+                                if let clip = members.first { performSharedVideoTool(tool, clip: clip, layer: nil) }
                             }
                         case .crop:
                             mainClipAction(tool.displayKey, icon: item.icon, applied: members.contains { $0.crop != nil }) {
-                                if let scope = project.compoundEditScope(group),
-                                   let first=scope.members.first,
-                                   let reference=scope.segment(at:min(scope.duration,max(0,playhead-clipStart(first))))?.clip {
-                                    beginMainClipCrop(reference)
-                                }
+                                if let clip = members.first { performSharedVideoTool(tool, clip: clip, layer: nil) }
                             }
                         case .mask, .animation:
-                            mainClipAction(tool.displayKey, icon: item.icon) { beginAdvancedVisual(tool == .mask ? .mask : .animation) }
+                            mainClipAction(tool.displayKey, icon: item.icon) { if let clip = members.first { performSharedVideoTool(tool, clip: clip, layer: nil) } }
                         case .duplicate:
-                            mainClipAction(.duplicate, icon: item.icon) { duplicateCompound(group) }
+                            mainClipAction(.duplicate, icon: item.icon) { if let clip = members.first { performSharedVideoTool(tool, clip: clip, layer: nil) } }
                         case .delete:
-                            mainClipAction(.delete, icon: item.icon, destructive: true) { deleteCompound(group) }
+                            mainClipAction(.delete, icon: item.icon, destructive: true) {
+                            if let clip = members.first { performSharedVideoTool(.delete, clip: clip, layer: nil) }
+                        }
                                 .disabled(project.clips.count <= members.count || members.contains {
                                     $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true
                                 })
                         case .more:
-                            mainClipAction(tool.displayKey, icon: item.icon) { mainClipTool = .more }
+                            mainClipAction(tool.displayKey, icon: item.icon) { if let clip = members.first { performSharedVideoTool(tool, clip: clip, layer: nil) } }
                         default: EmptyView()
                         }
                     default: EmptyView()
@@ -2172,6 +2188,35 @@ extension EditorView {
             }
         }.frame(height: EditorToolbarMetrics.rowHeight)
             .disabled(audioBusy || importing).accessibilityIdentifier("editor.compound.actions")
+    }
+
+    // 일반/병합 행이 경계에서 바뀌어도 현재 선택의 의미로 동일한 명령을 실행합니다.
+    func performCurrentCompoundVideoTool(_ tool: SharedVideoTool, group: UUID) {
+        let members = project.compoundMembers(for: group)
+        guard let first = members.first, selectedCompoundGroup == group,
+              !audioBusy, !importing else { return }
+        switch tool {
+        case .split: splitCompound(group)
+        case .speed: beginCompoundAdjustment(group, speed: true)
+        case .volume:
+            guard members.contains(where: { $0.originalAudioDetached != true && videoHasOriginalAudio($0) }) else { return }
+            beginCompoundAdjustment(group, speed: false)
+        case .rotation, .scale, .position, .opacity:
+            let channel: VisualMotionChannel = tool == .rotation ? .rotation : tool == .scale ? .scale : tool == .position ? .position : .opacity
+            beginMotionEditor(target: .main(first.id))
+            if motionDraft?.compoundGroup == group { compoundStaticChannel = channel }
+        case .crop:
+            if let scope = project.compoundEditScope(group),
+               let reference = scope.segment(at: min(scope.duration, max(0, playhead - clipStart(first))))?.clip {
+                beginMainClipCrop(reference)
+            }
+        case .mask, .animation: beginAdvancedVisual(tool == .mask ? .mask : .animation)
+        case .duplicate: duplicateCompound(group)
+        case .delete:
+            guard canUseSharedVideoTool(.delete, clip: first, layer: nil) else { return }
+            deleteCompound(group)
+        case .more: mainClipTool = .more
+        }
     }
 
     func canSplitCompound(_ group: UUID) -> Bool {
@@ -2282,6 +2327,7 @@ extension EditorView {
             mainClipMoreControls(prepare: {})
             EditorActionSection(title: AppString.p1Compound.rawValue) {
                 mainClipAction(.p1Ungroup, icon: "link.badge.minus") {
+                    guard prepareMainClipToolTarget() != nil, selectedCompoundGroup == group else { return }
                     if members.first?.compoundAppearance?.isEmpty == false { confirmStyledUngroup = true }
                     else { ungroupCompound(group) }
                 }

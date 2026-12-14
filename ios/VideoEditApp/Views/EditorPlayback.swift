@@ -61,11 +61,11 @@ extension EditorView {
         }
     }
 
-    // 타임라인 사용자 탐색과 실제 정지에서만 선택을 변경합니다. 내부 seek, 프레임 재생 및 초안에는 적용하지 않습니다.
-    func followCursorMainSelection() {
-        guard cursorClipAutoSelection, !wantsPlayback, selectedTrack == nil,
+    // 일반 메인 영상만 추종하고 명시적 상세 편집 대상은 보호합니다.
+    var allowsCursorMainSelection: Bool {
+        guard selectedTrack == nil,
               overlaySelection == nil, pipSelection == nil, activeTool == .trim,
-              mainClipTool == nil || mainClipTool == .actions,
+              mainClipTool == nil || mainClipTool == .actions || mainClipTool == .more,
               !compoundSelecting, compoundInternalGroup == nil,
               !textMode, !stickerMode, !canvasMode, !audioMode, !usesDedicatedTrackWorkspace,
               motionDraft == nil, advancedVisualDraft == nil, effectDraft == nil, colorDraft == nil,
@@ -74,9 +74,18 @@ extension EditorView {
               previewObjectDraft == nil, !previewObjectMoveActive, !previewObjectTransformActive,
               !importing, !audioBusy, !generatingCaptions, advancedProcessing == nil,
               recorder == nil, !preparingRecording, !showExport, !showFullPreview,
+              p1Options == nil, p1PendingAction == nil, mosaicWorkspace == nil,
+              smartEditRequest == nil, smartEditPlan == nil, !showPhotoDuration,
+              !confirmStyledUngroup, !trackingOverlay,
               !showEditorPreferences, scenePhase == .active,
               timelineHeldClip == nil, timelinePanTrim == nil, trackDrag == nil,
-              trackRowDrag == nil, trimDragClipID == nil, clipDragID == nil,
+              trackRowDrag == nil, trimDragClipID == nil, clipDragID == nil else { return false }
+        return true
+    }
+
+    // 재생 위치가 반영되는 tick에서도 ID가 바뀔 때만 선택을 갱신합니다.
+    func followCursorMainSelection() {
+        guard cursorClipAutoSelection, allowsCursorMainSelection,
               let next = editorProject.mainClipIndex.cursorSelectionID(at: playhead, preserving: selectedClipID),
               next != selectedClipID else { return }
         // 새 영상에 이전 영상의 도구 행 위치를 이어받지 않습니다.
@@ -87,6 +96,24 @@ extension EditorView {
         if !isTutorialPractice { tutorialTip = nil }
         cursorAutoSelectedClipID = next
         selectedClipID = next
+    }
+
+    // 이전 행의 clip 캡처 대신 실제 정지 위치와 최신 선택을 사용합니다.
+    // 수동 선택은 유지하되 대상 밖의 미리보기는 선택 범위로 이동합니다.
+    @discardableResult
+    func prepareMainClipToolTarget() -> EditClip? {
+        guard allowsCursorMainSelection || (compoundInternalGroup != nil && selectedTrack == nil &&
+            (mainClipTool == .actions || mainClipTool == .more) && motionDraft == nil) else { return selectedClip }
+        if wantsPlayback || player.timeControlStatus != .paused { togglePlayback() }
+        guard let clip = selectedClip else { return nil }
+        let members = selectedCompoundScope?.members ?? [clip]
+        guard let first = members.first else { return nil }
+        let start = clipStart(first)
+        let end = start + members.reduce(0.0) { $0 + $1.duration }
+        if playhead < start || (playhead >= end && !(playhead == editorDuration && end >= editorDuration)) {
+            seek(to: start + min(0.03, max(0, end - start) / 2), immediateStill: true)
+        }
+        return clip
     }
 
     func seek(to value: Double, immediateStill: Bool = false, followCursorSelection: Bool = false) {
@@ -875,6 +902,7 @@ extension EditorView {
                                     // 편집기 전역 상태는 한 번에 최신 샘플만 반영합니다.
                                     if timelineViewportOffset != 0 { timelineViewportOffset = 0 }
                                     if playhead != next { playhead = next }
+                                    followCursorMainSelection()
                                 }
                             } else { interactionMetrics.resetPlaybackClock() }
                         }
