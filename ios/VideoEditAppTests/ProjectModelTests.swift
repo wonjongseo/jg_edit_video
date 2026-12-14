@@ -4939,6 +4939,42 @@ final class ProjectModelTests: XCTestCase {
     }
 
     @MainActor
+    func testStickerTextLegibilityAndSharedArtwork() throws {
+        let designs = StickerPackLibrary.designs.filter { $0.motif.layers.contains { $0.text != nil } }
+        XCTAssertFalse(designs.isEmpty)
+        for design in designs {
+            let motif = design.motif
+            let withoutText = StickerPackDesign(motif: StickerPackMotif(
+                id: motif.id, title: motif.title, category: motif.category, keywords: motif.keywords,
+                palette: motif.palette, layers: motif.layers.filter { $0.text == nil }, motion: motif.motion),
+                style: design.style)
+            var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5)
+            item.stickerPackID = design.id
+            for side in [64, 192] {
+                let size = CGSize(width: CGFloat(side), height: CGFloat(side))
+                let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
+                let blank = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                    StickerPackArtwork.draw(withoutText, item: item, in: CGRect(origin: .zero, size: size), context: ctx.cgContext)
+                }
+                let rendered = OverlayArtwork.image(for: item, size: size)
+                XCTAssertNotEqual(rendered.pngData(), blank.pngData(), "Missing text: \(design.id), \(side)")
+                XCTAssertEqual(rendered.pngData(), OverlayArtwork.previewImage(for: item, size: size, fontSize: nil).pngData(), design.id)
+            }
+            for layer in motif.layers where layer.text != nil {
+                guard layer.textBackgroundRole == "primary",
+                      design.style != .glossy, design.style != .motion else { continue }
+                for hex in ["FFFFFF", "000000", "808080", "transparent"] {
+                    item.textColor = hex
+                    let colors = StickerPackArtwork.textColors(layer, design: design, item: item)
+                    if hex == "transparent" { XCTAssertNotNil(colors.outline, design.id); continue }
+                    let background = try XCTUnwrap(OverlayArtwork.color(hex: hex))
+                    XCTAssertGreaterThanOrEqual(StickerPackArtwork.textContrast(colors.fill, background), 4.5, design.id)
+                }
+            }
+        }
+    }
+
+    @MainActor
     func testStickerStyleSerializationAndRasterUpdates() throws {
         var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, shape: "arrow")
         let legacy = try JSONDecoder().decode(CanvasOverlay.self, from: JSONEncoder().encode(item))

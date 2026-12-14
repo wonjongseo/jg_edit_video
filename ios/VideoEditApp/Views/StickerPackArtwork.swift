@@ -1,4 +1,5 @@
 import UIKit
+import CoreText
 
 // SVG와 유사한 제한된 경로 명령을 Core Graphics로 변환해 확대 시 해상도에 맞게 다시 그립니다.
 @MainActor
@@ -35,20 +36,24 @@ enum StickerPackArtwork {
     static func outlineColor(_ design: StickerPackDesign) -> UIColor { color(design.style.defaultOutline) }
 
     private static func roleColor(_ layer: StickerVectorLayer, design: StickerPackDesign, item: CanvasOverlay) -> UIColor {
+        roleColor(layer.role, design: design, item: item)
+    }
+
+    private static func roleColor(_ role: String, design: StickerPackDesign, item: CanvasOverlay) -> UIColor {
         let palette = design.motif.palette
-        if layer.role == "primary" {
+        if role == "primary" {
             if item.textColor == "transparent" { return .clear }
             if let hex = item.textColor { return color(hex) }
             return primaryColor(design)
         }
         let hex: String
-        switch layer.role {
+        switch role {
         case "secondary": hex = palette.count > 1 ? palette[1] : "FFF0DC"
         case "accent": hex = palette.count > 2 ? palette[2] : "9263C7"
-        default: hex = fixed[layer.role] ?? "344054"
+        default: hex = fixed[role] ?? "344054"
         }
         let raw = color(hex)
-        if ["ink", "white", "cream"].contains(layer.role) { return raw }
+        if ["ink", "white", "cream"].contains(role) { return raw }
         switch design.style {
         case .pastel, .paper: return mixed(raw, with: .white, amount: 0.15)
         case .retro: return mixed(raw, with: color("DE7A42"), amount: 0.10)
@@ -118,25 +123,89 @@ enum StickerPackArtwork {
         context.addPath(path); context.setFillColor(color.cgColor); context.drawPath(using: .eoFill)
     }
 
-    private static func drawText(_ value: String, in box: CGRect, color: UIColor, style: StickerPackStyle) {
+    private static func luminance(_ color: UIColor) -> CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0 }
+        func linear(_ x: CGFloat) -> CGFloat {
+            x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    }
+
+    static func textContrast(_ a: UIColor, _ b: UIColor) -> CGFloat {
+        let x = luminance(a), y = luminance(b)
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    // Contrast is based on the actual style and user-selected fill. A small opposite
+    // halo protects floating marks and gradients whose full range cannot reach 4.5:1.
+    static func textColors(_ layer: StickerVectorLayer, design: StickerPackDesign,
+                           item: CanvasOverlay) -> (fill: UIColor, outline: UIColor?) {
+        let preferred = roleColor(layer, design: design, item: item)
+        let darkened = mixed(preferred, with: .black, amount: 0.48)
+        let candidates = [preferred, darkened, UIColor.black, UIColor.white]
+        let halo: (UIColor) -> UIColor = { luminance($0) > 0.35 ? .black : .white }
+        guard let role = layer.textBackgroundRole else {
+            return (preferred, halo(preferred))
+        }
+        var background = roleColor(role, design: design, item: item)
+        guard background.cgColor.alpha > 0 else { return (preferred, halo(preferred)) }
+        if design.style == .line && role == "primary" && item.textColor == nil {
+            background = mixed(background, with: .white, amount: 0.80)
+        }
+        let glossy = (design.style == .glossy || design.style == .motion) && role != "ink"
+        let samples = glossy ? [mixed(background, with: .white, amount: 0.52),
+                               background, mixed(background, with: .black, amount: 0.26)] : [background]
+        func score(_ candidate: UIColor) -> CGFloat {
+            samples.map { textContrast(candidate, $0) }.min() ?? 1
+        }
+        if let readable = candidates.first(where: { score($0) >= 4.5 }) {
+            return (readable, glossy ? halo(readable) : nil)
+        }
+        let best = candidates.max(by: { score($0) < score($1) }) ?? preferred
+        return (best, halo(best))
+    }
+
+    // Measure visible glyphs rather than the nominal font line height. Drawing the
+    // same Core Text lines through an explicit y-up transform also keeps the preview
+    // and output independent of UIKit's implicit text drawing context.
+    private static func drawText(_ value: String, in box: CGRect, color: UIColor,
+                                 outline: UIColor?, style: StickerPackStyle, context: CGContext) {
         let lines = value.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard !lines.isEmpty, box.width > 0, box.height > 0 else { return }
-        let weight: UIFont.Weight = style == .line ? .semibold : .black
-        func font(_ size: CGFloat) -> UIFont {
-            let normal = UIFont.systemFont(ofSize: size, weight: weight)
-            let preferred: UIFontDescriptor.SystemDesign = style == .retro ? .monospaced : .rounded
-            return normal.fontDescriptor.withDesign(preferred).map { UIFont(descriptor: $0, size: size) } ?? normal
+        let reference: CGFloat = 32
+        let weight: UIFont.Weight = style == .line ? .heavy : .black
+        let normal = UIFont.systemFont(ofSize: reference, weight: weight)
+        let preferred: UIFontDescriptor.SystemDesign = style == .retro && lines.allSatisfy { $0.count <= 5 }
+            ? .monospaced : .rounded
+        let font = normal.fontDescriptor.withDesign(preferred).map { UIFont(descriptor: $0, size: reference) } ?? normal
+        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        if let outline {
+            attributes[.strokeColor] = outline
+            attributes[.strokeWidth] = -9.0
         }
-        let initial = box.height / CGFloat(lines.count) * 0.82
-        let trial = font(initial)
-        let maxWidth = max(1, lines.map { ($0 as NSString).size(withAttributes: [.font: trial]).width }.max() ?? 1)
-        let chosen = font(initial * min(1, box.width / maxWidth))
-        let lineHeight = chosen.lineHeight
-        let offset = box.midY - lineHeight * CGFloat(lines.count) / 2
-        for (i, line) in lines.enumerated() {
-            let attributes: [NSAttributedString.Key: Any] = [.font: chosen, .foregroundColor: color]
-            let width = (line as NSString).size(withAttributes: attributes).width
-            (line as NSString).draw(at: CGPoint(x: box.midX - width / 2, y: offset + CGFloat(i)*lineHeight), withAttributes: attributes)
+        let measured = lines.map { value -> (CTLine, CGRect) in
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes) as CFAttributedString)
+            let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            return (line, bounds.isNull || bounds.isEmpty ? CGRect(x: 0, y: 0, width: 1, height: font.capHeight) : bounds)
+        }
+        let spacing = reference * 0.13
+        let padding: CGFloat = outline == nil ? 1 : 2.5
+        let width = (measured.map { $0.1.width }.max() ?? 1) + padding * 2
+        let height = measured.reduce(CGFloat(0)) { $0 + $1.1.height }
+            + spacing * CGFloat(max(0, measured.count - 1)) + padding * 2
+        let scale = min(box.width / width, box.height / height)
+        guard scale.isFinite, scale > 0 else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: box.midX, y: box.midY)
+        context.scaleBy(x: scale, y: -scale)
+        context.textMatrix = .identity
+        var top = height / 2 - padding
+        for (line, bounds) in measured {
+            context.textPosition = CGPoint(x: -bounds.midX, y: top - bounds.maxY)
+            CTLineDraw(line, context)
+            top -= bounds.height + spacing
         }
     }
 
@@ -175,7 +244,8 @@ enum StickerPackArtwork {
             var tone = roleColor(layer, design: design, item: item)
             if let value = layer.text, let b = layer.box, b.count == 4 {
                 let box = CGRect(x: b[0], y: b[1], width: b[2], height: b[3])
-                drawText(value, in: box, color: tone, style: style)
+                let colors = textColors(layer, design: design, item: item)
+                drawText(value, in: box, color: colors.fill, outline: colors.outline, style: style, context: context)
                 continue
             }
             guard let raw = layer.path, let path = vectorPath(raw) else { continue }

@@ -263,7 +263,7 @@ extension EditorView {
                                               recent: stickerIDs(stickerRecent), favorites: stickerIDs(stickerFavorites))
         let key = EditorBrowseKey(page: "sticker.list", category: browseMemory.sticker.category, search: browseMemory.sticker.query)
         return ScrollView(.vertical, showsIndicators: true) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(60), maximum: EditorPlatformUI.sample(90)), spacing: 7)], spacing: 7) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(84), maximum: EditorPlatformUI.sample(112)), spacing: 7)], spacing: 7) {
                 Section {
                     ForEach(entries) { entry in stickerCollectionTile(entry).id(entry.id) }
                 } header: {
@@ -337,7 +337,7 @@ extension EditorView {
                 selectStickerAsset { item in entry.apply(to: &item) }
             } label: {
                 VStack(spacing: 2) {
-                    stickerThumbnail(entry).frame(width: EditorPlatformUI.sample(44), height: EditorPlatformUI.sample(42))
+                    stickerThumbnail(entry).frame(width: EditorPlatformUI.sample(64), height: EditorPlatformUI.sample(64))
                         .overlay(alignment: .bottomLeading) {
                             if entry.isGIF {
                                 Text("GIF").font(.system(size: 8, weight: .heavy))
@@ -351,7 +351,7 @@ extension EditorView {
                         }
                     Text(FrameLocalization.catalogText(entry.title)).font(.system(size: EditorPlatformUI.label(10), weight: selected ? .semibold : .regular))
                         .lineLimit(1)
-                }.frame(maxWidth: .infinity, minHeight: EditorPlatformUI.sample(68))
+                }.frame(maxWidth: .infinity, minHeight: EditorPlatformUI.sample(88))
                     .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                     .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
@@ -669,7 +669,7 @@ private struct EditorStickerPoster: View {
             default:
                 var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5)
                 entry.apply(to: &item)
-                poster = OverlayArtwork.previewImage(for: item, size: CGSize(width: 96, height: 96), fontSize: nil)
+                poster = OverlayArtwork.previewImage(for: item, size: CGSize(width: 144, height: 144), fontSize: nil)
             }
             loadedID = entry.id
         }

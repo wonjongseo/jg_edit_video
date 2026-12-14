@@ -8,6 +8,8 @@ struct StickerVectorLayer: Decodable {
     let path: String?
     let text: String?
     let box: [Double]?
+    // Optional: the filled layer underneath text; absent for free-floating marks.
+    let textBackgroundRole: String?
     let role: String
     let line: Bool?
     let outline: Bool?
