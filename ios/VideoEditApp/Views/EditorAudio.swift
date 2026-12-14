@@ -464,25 +464,44 @@ extension EditorView {
     }
 
     // 공통 툴바 위에 작은 컨트롤을 쌓지 않고 전용 설정 화면으로 교체합니다.
-    func audioDetailEditorLayout(size: CGSize, cue: AudioCue, tool: AudioEditTool) -> some View {
+    @inline(never)
+    func audioDetailEditorLayout(size: CGSize, cue: AudioCue, tool: AudioEditTool) -> AnyView {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        return EditorResizableSplit(size: size,
+        let previewContent = audioDetailPreview(cue, tool: tool)
+        let panelContent = audioDetailPanel(cue, tool: tool)
+        return AnyView(EditorResizableSplit(size: size,
             storedFraction: sharedDetailFraction(landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.audioDetailWorkspace.rawValue,
             save: { saveSharedDetailFraction($0, landscape: landscape) },
-            preview: VStack(spacing: 0) {
-                AnyView(preview).frame(maxWidth: .infinity,maxHeight: .infinity)
-                if tool != .keyframe, let range = audioRange(cue) {
-                    standardSelectionTimeStrip(range: range.start...max(range.start,range.end))
-                }
-                playbackControls(showKeyframe: false)
-            }, panel: audioDetailPanel(cue, tool: tool))
+            preview: previewContent, panel: panelContent))
     }
 
-    private func audioDetailSummary(_ cue: AudioCue) -> some View {
+    @inline(never)
+    private func audioDetailPreview(_ cue: AudioCue, tool: AudioEditTool) -> AnyView {
+        let video = audioDetailVideo()
+        let transport = audioDetailTransport()
+        var strip: AnyView?
+        if tool != .keyframe, let range = audioRange(cue) {
+            strip = audioKeyframeTimeStrip(range, times: [])
+        }
+        return AnyView(VStack(spacing: 0) {
+            video.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let strip { strip }
+            transport
+        })
+    }
+
+    @inline(never)
+    private func audioDetailVideo() -> AnyView { AnyView(preview) }
+
+    @inline(never)
+    private func audioDetailTransport() -> AnyView { AnyView(playbackControls(showKeyframe: false)) }
+
+    @inline(never)
+    private func audioDetailSummary(_ cue: AudioCue) -> AnyView {
         let current = (audioKeyframeDraft?.id == cue.id ? audioKeyframeDraft : nil) ?? cue
         let range = audioRange(current)
-        return VStack(spacing:4) {
+        return AnyView(VStack(spacing:4) {
             if let range {
                 HStack {
                     Label(AppString.start.localized,systemImage:"arrow.right.to.line")
@@ -500,12 +519,12 @@ extension EditorView {
                 }
             } else { Label(AppString.loadingWaveform.localized,systemImage:"waveform") }
         }.font(.caption).foregroundStyle(AppTheme.secondaryText).padding(8)
-            .frame(maxWidth:.infinity).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8)).padding(.horizontal,8)
+            .frame(maxWidth:.infinity).background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8)).padding(.horizontal,8))
     }
 
-    func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> some View {
-        VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: tool.displayKey,
+    @inline(never)
+    private func audioDetailHeader(_ cue: AudioCue, tool: AudioEditTool) -> AnyView {
+        AnyView(EditorWorkspaceHeader(title: tool.displayKey,
                                   subtitle: cue.displayLabel(language: editorLocale.identifier), subtitleVerbatim: true) {
                 if tool == .keyframe || tool == .speed {
                     EditorHeaderActionButton(.cancel, label: AppString.cancelAudioChanges.rawValue) {
@@ -519,36 +538,61 @@ extension EditorView {
             } trailing: {
                 EditorHeaderActionButton(.confirm, label: AppString.finishAudioEditing.rawValue) { confirmAudioDetail(cue, tool: tool) }
                     .disabled(tool == .speed && !canConfirmAudioSpeed(cue))
-            }
-            if tool == .volume {
+            })
+    }
+
+    @inline(never)
+    private func audioDetailVolumeScope(_ cue: AudioCue) -> AnyView {
+        AnyView(
                 HStack(spacing: 8) {
                     Text(verbatim: audioVolumeApplyAll ? (project.isLinkedOriginalAudio(cue.id) ? AppString.allLinkedMainVideoOriginalAudioExceptLockedClips.localized : AppString.allClipsOnTheSameAudioTrackExceptLockedClips.localized) : AppString.applyToCurrentClipOnly.localized)
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                     Spacer(minLength: 0)
                     AllClipsScopeButton(isOn: audioVolumeApplyAll) { audioVolumeApplyAll.toggle() }
                 }.editorApplyScopeRow()
-                    .disabled(audioBusy || cue.locked == true)
-            }
-            if tool == .keyframe { audioKeyframeHistoryButtons(cue) }
-            audioDetailSummary(cue)
-            audioDetailResetRow(cue, tool: tool).disabled(audioBusy || cue.locked == true)
+                    .disabled(audioBusy || cue.locked == true))
+    }
+
+    // QA-70과 동일하게 실제 활성 도구만 독립된 반환 경계에서 구성합니다.
+    @inline(never)
+    func audioDetailPanel(_ cue: AudioCue, tool: AudioEditTool) -> AnyView {
+        let header = audioDetailHeader(cue, tool: tool)
+        let summary = audioDetailSummary(cue)
+        let reset = audioDetailResetContent(cue, tool: tool)
+        let scope = tool == .volume ? audioDetailVolumeScope(cue) : nil
+        let history = tool == .keyframe ? audioKeyframeHistoryButtons(cue) : nil
+        let controls = tool == .keyframe ? audioKeyframeControls(cue) : audioNonKeyframeControls(cue, tool: tool)
+        let panel = AnyView(VStack(spacing: 0) {
+            header
+            if let scope { scope }
+            if let history { history }
+            summary
+            reset
             Divider()
             ScrollView(.vertical, showsIndicators: true) {
-                audioCueControls(cue, tool: tool)
-                    .disabled(audioBusy || cue.locked == true)
+                controls.disabled(audioBusy || cue.locked == true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .id(tool)
+                    .padding(12).id(tool)
             }.frame(maxHeight: .infinity)
-        }.background(AppTheme.surface)
-            .alert(AppString.editAudio.localized, isPresented: Binding(
+        }.background(AppTheme.surface))
+        return AnyView(panel.alert(AppString.editAudio.localized, isPresented: Binding(
                 get: { audioEditMessage != nil && !showTimelineManager },
                 set: { if !$0 && !showTimelineManager { audioEditMessage = nil } }
             )) {
                 Button(AppString.ok.localized, role: .cancel) { audioEditMessage = nil }
             } message: {
                 Text(FrameLocalization.text(audioEditMessage ?? ""))
-            }
+            })
+    }
+
+    @inline(never)
+    private func audioDetailResetContent(_ cue: AudioCue, tool: AudioEditTool) -> AnyView {
+        AnyView(audioDetailResetRow(cue, tool: tool).disabled(audioBusy || cue.locked == true))
+    }
+
+    @inline(never)
+    private func audioNonKeyframeControls(_ cue: AudioCue, tool: AudioEditTool) -> AnyView {
+        AnyView(audioCueControls(cue, tool: tool))
     }
 
     func closeAudioDetail(_ cue: AudioCue) {
@@ -778,6 +822,7 @@ extension EditorView {
     }
 
     @ViewBuilder
+    @inline(never)
     func audioCueControls(_ cue: AudioCue, tool: AudioEditTool) -> some View {
         switch tool {
         case .volume:
@@ -1053,8 +1098,9 @@ extension EditorView {
         pausePlayback(); audioKeyframeDraft = next; refreshPreview()
     }
 
-    func audioKeyframeHistoryButtons(_ cue: AudioCue) -> some View {
-        HStack(spacing: 0) {
+    @inline(never)
+    func audioKeyframeHistoryButtons(_ cue: AudioCue) -> AnyView {
+        AnyView(HStack(spacing: 0) {
             Spacer(minLength: 0)
             Button { changeAudioKeyframeHistory(cue, undo: true) } label: {
                 Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -1064,105 +1110,154 @@ extension EditorView {
                 Image(systemName: "arrow.uturn.forward").frame(width: 44,height: 44).contentShape(Rectangle())
             }.disabled(audioKeyframeHistory.redoStack.isEmpty || audioBusy || cue.locked == true)
                 .accessibilityLabel(AppString.redoAudioKeyframe.localized).keyboardShortcut("z", modifiers: [.command,.shift])
-        }.buttonStyle(.plain).padding(.horizontal, 8)
+        }.buttonStyle(.plain).padding(.horizontal, 8))
     }
 
-    func audioKeyframeControls(_ cue: AudioCue) -> some View {
-        let draft = audioKeyframeDraft ?? cue
-        return VStack(alignment: .leading, spacing: 12) {
-            if let range = audioRange(cue) {
-                let inside = playhead >= range.start - AudioLaneLayout.tolerance && playhead <= range.end + AudioLaneLayout.tolerance
-                let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead)
-                let points = (draft.volumePoints ?? []).filter {
-                    $0.sourceTime >= range.sourceStart - 0.000001 && $0.sourceTime <= range.sourceStart + range.sourceLength + 0.000001
-                }.sorted { $0.sourceTime < $1.sourceTime }
-                let nearest = points.min { abs($0.sourceTime-sourceTime) < abs($1.sourceTime-sourceTime) }
-                let key: AudioVolumePoint? = nearest.flatMap { abs($0.sourceTime-sourceTime) <= 1.0/60 ? $0 : nil }
-                let previous = points.last { $0.sourceTime < sourceTime - 1.0/60 }
-                let next = points.first { $0.sourceTime > sourceTime + 1.0/60 }
-                let value = draft.volumeMultiplier(at: sourceTime)
-                let times = points.map { range.time(at: ($0.sourceTime-range.sourceStart)/range.sourceLength) }
-                standardSelectionTimeStrip(range: range.start...range.end, keys: times)
-                GeometryReader { geo in
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8).fill(AppTheme.elevated)
-                        Path { path in
-                            for index in 0...100 {
-                                let f = Double(index)/100
-                                let level = draft.volumeMultiplier(at: range.sourceStart+range.sourceLength*f)
-                                let p = CGPoint(x: geo.size.width*CGFloat(f), y: geo.size.height*(1-CGFloat(level)))
-                                if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
-                            }
-                        }.stroke(AppTheme.accent,lineWidth: 2)
-                        ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                            let f = min(1,max(0,(point.sourceTime-range.sourceStart)/range.sourceLength))
-                            Image(systemName: "diamond.fill").font(.system(size: 10))
-                                .foregroundStyle(AppTheme.accent)
-                                .position(x: geo.size.width*CGFloat(f),y: geo.size.height*(1-CGFloat(min(1,max(0,point.value)))))
-                        }
-                        Rectangle().fill(AppTheme.primaryText).frame(width: 1)
-                            .position(x: geo.size.width*CGFloat(range.fraction(at: playhead)),y: geo.size.height/2)
-                    }.padding(6)
-                }.frame(height: 110).accessibilityLabel(AppString.linearVolumeKeyframeGraph.localized)
-                HStack(spacing: 5) {
-                    mainClipAction(.previous,icon:"backward.end.fill") {
-                        if let previous { seek(to:range.time(at:(previous.sourceTime-range.sourceStart)/range.sourceLength)) }
-                    }.disabled(previous == nil)
-                    mainClipAction(key == nil ? AppString.addKey_8a3893.rawValue : AppString.removeKey.rawValue,icon:key == nil ? "diamond" : "diamond.fill",emphasized:true) {
-                        editAudioKeyframeDraft(cue) {
-                            if let key { $0.volumePoints?.removeAll { point in abs(point.sourceTime-key.sourceTime)<0.000001 } }
-                            else { $0.setVolumePoint(at:sourceTime,value:value) }
-                        }
-                    }.disabled(!inside)
-                    mainClipAction(.next,icon:"forward.end.fill") {
-                        if let next { seek(to:range.time(at:(next.sourceTime-range.sourceStart)/range.sourceLength)) }
-                    }.disabled(next == nil)
-                }.padding(.top, 8)
-                Toggle(AppString.autoAddKeyframes.localized, isOn:$audioKeyframeAutoAdd).tint(AppTheme.accent)
-                AudioValueSlider(title:AppString.segmentVolume.rawValue,value:value,bounds:0...1,step:0.01,format:{ "\(Int(($0*100).rounded()))%" }) { next in
-                    editAudioKeyframeDraft(cue, group: "volume:\(key?.sourceTime ?? sourceTime)") { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:next) }
-                }.disabled(!inside || (!audioKeyframeAutoAdd && key == nil))
-                Divider()
-                let balance = draft.balance(at:sourceTime)
-                let balanceKey = (draft.balancePoints ?? []).first { abs($0.sourceTime-sourceTime)<=1.0/60 }
-                let balanceTimes = (draft.balancePoints ?? []).filter { $0.sourceTime >= range.sourceStart && $0.sourceTime <= range.sourceStart+range.sourceLength }
-                Text(AppString.stereoBalanceKeys.localized).font(.system(size:13,weight:.bold))
-                standardSelectionTimeStrip(range:range.start...range.end,keys:balanceTimes.map { range.time(at:($0.sourceTime-range.sourceStart)/range.sourceLength) })
-                AudioValueSlider(title:AppString.leftRightBalance.rawValue,value:balance,bounds:-1...1,step:0.01,format:{
-                    abs($0)<0.005 ? AppString.center_25c630.localized : ($0<0 ? "L " : "R ")+String(Int(abs($0)*100))+"%"
-                }, resetValue: 0) { next in
-                    editAudioKeyframeDraft(cue, group: "balance:\(balanceKey?.sourceTime ?? sourceTime)") { $0.setBalancePoint(at:balanceKey?.sourceTime ?? sourceTime,value:next) }
-                }.disabled(!inside || (!audioKeyframeAutoAdd && balanceKey == nil))
-                HStack {
-                    Button(balanceKey == nil ? AppString.addBalanceKeyframe.localized : AppString.removeBalanceKeyframe.localized) {
-                        editAudioKeyframeDraft(cue) {
-                            if let balanceKey { $0.balancePoints?.removeAll { abs($0.sourceTime-balanceKey.sourceTime)<0.000001 } }
-                            else { $0.setBalancePoint(at:sourceTime,value:balance) }
-                        }
-                    }.disabled(!inside)
-                    Spacer()
-                    Button(AppString.clearAllBalanceKeys.localized,role:.destructive) { editAudioKeyframeDraft(cue) { $0.balancePoints = nil } }
-                        .disabled(draft.balancePoints?.isEmpty != false)
-                }.font(.caption).buttonStyle(.bordered)
-                Text(AppString.preparesOriginalAudioInStereoToAdjustLeftAndRightVolumePrevi_cc4e7e.localized)
-                    .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                EditorActionGrid {
-                    mainClipAction(.copy_37b3d3,icon:"doc.on.doc") { audioKeyframeCopiedValue = key?.value }.disabled(key == nil)
-                    mainClipAction(.paste,icon:"doc.on.clipboard") {
-                        if let copied = audioKeyframeCopiedValue {
-                            editAudioKeyframeDraft(cue) { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:copied) }
-                        }
-                    }.disabled(!inside || audioKeyframeCopiedValue == nil)
-                    mainClipAction(.deleteAll,icon:"trash",destructive:true) {
-                        editAudioKeyframeDraft(cue) { $0.volumePoints = nil }
-                    }.disabled(draft.volumePoints?.isEmpty != false)
-                }
-                Text(AppString.segmentValuesMultiplyTheBaseVolumeLinearInterpolationIsPrese_3d06be.localized)
-                    .font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
-            } else {
-                Text(AppString.youCanEditOnceTheAudioDurationIsLoaded.localized).font(.footnote)
-            }
+    @inline(never)
+    func audioKeyframeControls(_ cue: AudioCue) -> AnyView {
+        let draft = (audioKeyframeDraft?.id == cue.id ? audioKeyframeDraft : nil) ?? cue
+        guard let range = audioRange(cue), range.start.isFinite, range.end.isFinite,
+              range.sourceStart.isFinite, range.sourceLength.isFinite, range.sourceLength > 0,
+              range.end > range.start else {
+            return AnyView(Text(AppString.youCanEditOnceTheAudioDurationIsLoaded.localized).font(.footnote))
         }
+        let inside = playhead.isFinite && playhead >= range.start - AudioLaneLayout.tolerance && playhead <= range.end + AudioLaneLayout.tolerance
+        let sourceTime = range.sourceStart + range.sourceLength * range.fraction(at: playhead.isFinite ? playhead : range.start)
+        let points = (draft.volumePoints ?? []).filter {
+            $0.sourceTime.isFinite && $0.value.isFinite &&
+            $0.sourceTime >= range.sourceStart - 0.000001 && $0.sourceTime <= range.sourceStart + range.sourceLength + 0.000001
+        }.sorted { $0.sourceTime < $1.sourceTime }
+        let nearest = points.min { abs($0.sourceTime-sourceTime) < abs($1.sourceTime-sourceTime) }
+        let key: AudioVolumePoint? = nearest.flatMap { abs($0.sourceTime-sourceTime) <= 1.0/60 ? $0 : nil }
+        let previous = points.last { $0.sourceTime < sourceTime - 1.0/60 }
+        let next = points.first { $0.sourceTime > sourceTime + 1.0/60 }
+        let value = draft.volumeMultiplier(at: sourceTime)
+        let times = points.map { range.time(at: ($0.sourceTime-range.sourceStart)/range.sourceLength) }
+        let strip = audioKeyframeTimeStrip(range, times: times)
+        let graph = audioKeyframeGraph(draft, range: range, points: points)
+        let volume = audioKeyframeVolumeSection(cue, range: range, sourceTime: sourceTime, inside: inside,
+            key: key, previous: previous, next: next, value: value)
+        let balance = audioKeyframeBalanceSection(cue, draft: draft, range: range, sourceTime: sourceTime, inside: inside)
+        let actions = audioKeyframeActions(cue, draft: draft, sourceTime: sourceTime, inside: inside, key: key)
+        return AnyView(VStack(alignment: .leading, spacing: 12) {
+            strip
+            graph
+            volume
+            Divider()
+            balance
+            actions
+        }.accessibilityIdentifier("editor.audio.keyframes.controls")
+            .onAppear { audioKeyframeRuntimeAppearance?() })
+    }
+
+    @inline(never)
+    private func audioKeyframeTimeStrip(_ range: AudioEditorRange, times: [Double]) -> AnyView {
+        AnyView(standardSelectionTimeStrip(range: range.start...range.end, keys: times))
+    }
+
+    @inline(never)
+    private func audioKeyframeGraph(_ draft: AudioCue, range: AudioEditorRange, points: [AudioVolumePoint]) -> AnyView {
+        let position = range.fraction(at: playhead.isFinite ? playhead : range.start)
+        return AnyView(
+        GeometryReader { geo in
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(AppTheme.elevated)
+                Path { path in
+                    for index in 0...100 {
+                        let f = Double(index)/100
+                        let level = draft.volumeMultiplier(at: range.sourceStart+range.sourceLength*f)
+                        let safeLevel = level.isFinite ? min(1, max(0, level)) : 0
+                        let p = CGPoint(x: geo.size.width*CGFloat(f), y: geo.size.height*(1-CGFloat(safeLevel)))
+                        if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
+                    }
+                }.stroke(AppTheme.accent,lineWidth: 2)
+                ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+                    let f = min(1,max(0,(point.sourceTime-range.sourceStart)/range.sourceLength))
+                    Image(systemName: "diamond.fill").font(.system(size: 10))
+                        .foregroundStyle(AppTheme.accent)
+                        .position(x: geo.size.width*CGFloat(f),y: geo.size.height*(1-CGFloat(min(1,max(0,point.value)))))
+                }
+                Rectangle().fill(AppTheme.primaryText).frame(width: 1)
+                    .position(x: geo.size.width*CGFloat(position),y: geo.size.height/2)
+            }.padding(6)
+        }.frame(height: 110).accessibilityLabel(AppString.linearVolumeKeyframeGraph.localized)
+        )
+    }
+
+    @inline(never)
+    private func audioKeyframeVolumeSection(_ cue: AudioCue, range: AudioEditorRange, sourceTime: Double,
+        inside: Bool, key: AudioVolumePoint?, previous: AudioVolumePoint?, next: AudioVolumePoint?, value: Double) -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 5) {
+            mainClipAction(.previous,icon:"backward.end.fill") {
+                if let previous { seek(to:range.time(at:(previous.sourceTime-range.sourceStart)/range.sourceLength)) }
+            }.disabled(previous == nil)
+            mainClipAction(key == nil ? AppString.addKey_8a3893.rawValue : AppString.removeKey.rawValue,icon:key == nil ? "diamond" : "diamond.fill",emphasized:true) {
+                editAudioKeyframeDraft(cue) {
+                    if let key { $0.volumePoints?.removeAll { point in abs(point.sourceTime-key.sourceTime)<0.000001 } }
+                    else { $0.setVolumePoint(at:sourceTime,value:value) }
+                }
+            }.disabled(!inside)
+            mainClipAction(.next,icon:"forward.end.fill") {
+                if let next { seek(to:range.time(at:(next.sourceTime-range.sourceStart)/range.sourceLength)) }
+            }.disabled(next == nil)
+        }.padding(.top, 8)
+        Toggle(AppString.autoAddKeyframes.localized, isOn:$audioKeyframeAutoAdd).tint(AppTheme.accent)
+        AudioValueSlider(title:AppString.segmentVolume.rawValue,value:value,bounds:0...1,step:0.01,format:{ "\(Int(($0*100).rounded()))%" }) { next in
+            editAudioKeyframeDraft(cue, group: "volume:\(key?.sourceTime ?? sourceTime)") { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:next) }
+        }.disabled(!inside || (!audioKeyframeAutoAdd && key == nil))
+        })
+    }
+
+    @inline(never)
+    private func audioKeyframeBalanceSection(_ cue: AudioCue, draft: AudioCue, range: AudioEditorRange,
+        sourceTime: Double, inside: Bool) -> AnyView {
+        let balance = draft.balance(at: sourceTime)
+        let balanceKey = (draft.balancePoints ?? []).first { abs($0.sourceTime-sourceTime)<=1.0/60 }
+        let balanceTimes = (draft.balancePoints ?? []).filter { $0.sourceTime.isFinite && $0.sourceTime >= range.sourceStart && $0.sourceTime <= range.sourceStart+range.sourceLength }
+        let strip = audioKeyframeTimeStrip(range, times: balanceTimes.map { range.time(at:($0.sourceTime-range.sourceStart)/range.sourceLength) })
+        return AnyView(VStack(alignment: .leading, spacing: 12) {
+        Text(AppString.stereoBalanceKeys.localized).font(.system(size:13,weight:.bold))
+        strip
+        AudioValueSlider(title:AppString.leftRightBalance.rawValue,value:balance,bounds:-1...1,step:0.01,format:{
+            abs($0)<0.005 ? AppString.center_25c630.localized : ($0<0 ? "L " : "R ")+String(Int(abs($0)*100))+"%"
+        }, resetValue: 0) { next in
+            editAudioKeyframeDraft(cue, group: "balance:\(balanceKey?.sourceTime ?? sourceTime)") { $0.setBalancePoint(at:balanceKey?.sourceTime ?? sourceTime,value:next) }
+        }.disabled(!inside || (!audioKeyframeAutoAdd && balanceKey == nil))
+        HStack {
+            Button(balanceKey == nil ? AppString.addBalanceKeyframe.localized : AppString.removeBalanceKeyframe.localized) {
+                editAudioKeyframeDraft(cue) {
+                    if let balanceKey { $0.balancePoints?.removeAll { abs($0.sourceTime-balanceKey.sourceTime)<0.000001 } }
+                    else { $0.setBalancePoint(at:sourceTime,value:balance) }
+                }
+            }.disabled(!inside)
+            Spacer()
+            Button(AppString.clearAllBalanceKeys.localized,role:.destructive) { editAudioKeyframeDraft(cue) { $0.balancePoints = nil } }
+                .disabled(draft.balancePoints?.isEmpty != false)
+        }.font(.caption).buttonStyle(.bordered)
+        Text(AppString.preparesOriginalAudioInStereoToAdjustLeftAndRightVolumePrevi_cc4e7e.localized)
+            .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+        })
+    }
+
+    @inline(never)
+    private func audioKeyframeActions(_ cue: AudioCue, draft: AudioCue, sourceTime: Double,
+        inside: Bool, key: AudioVolumePoint?) -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 12) {
+        EditorActionGrid {
+            mainClipAction(.copy_37b3d3,icon:"doc.on.doc") { audioKeyframeCopiedValue = key?.value }.disabled(key == nil)
+            mainClipAction(.paste,icon:"doc.on.clipboard") {
+                if let copied = audioKeyframeCopiedValue {
+                    editAudioKeyframeDraft(cue) { $0.setVolumePoint(at:key?.sourceTime ?? sourceTime,value:copied) }
+                }
+            }.disabled(!inside || audioKeyframeCopiedValue == nil)
+            mainClipAction(.deleteAll,icon:"trash",destructive:true) {
+                editAudioKeyframeDraft(cue) { $0.volumePoints = nil }
+            }.disabled(draft.volumePoints?.isEmpty != false)
+        }
+        Text(AppString.segmentValuesMultiplyTheBaseVolumeLinearInterpolationIsPrese_3d06be.localized)
+            .font(.system(size:11)).foregroundStyle(AppTheme.secondaryText)
+        })
     }
 
     func audioLegacyMusicPanel(_ file: String) -> some View {
