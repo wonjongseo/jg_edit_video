@@ -17,8 +17,14 @@ container = "iCloud.com.jongseowon.frameeditor"
 
 for source in ("ProjectBackup.swift", "ProjectBackupCloud.swift", "ProjectBackupView.swift"):
     assert pbx.count(f"{source} in Sources") == 2, f"Source registration: {source}"
-assert pbx.count("CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;") == 5
-assert pbx.count('CODE_SIGN_ENTITLEMENTS[sdk=macosx*]') == 5
+# All six app configurations, including Development Lite NoAds, must keep iCloud signing.
+for config in ("Debug", "Release", "Debug Lite", "Release Lite", "Development Lite", "Development Lite NoAds"):
+    blocks = re.findall(r"/\* " + re.escape(config) + r" \*/ = \{(.*?)\n\t\t\};", pbx, re.S)
+    app_blocks = [block for block in blocks if "CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;" in block]
+    assert len(app_blocks) == 1, config
+    assert '"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = VideoEditApp/MacCatalyst.entitlements;' in app_blocks[0], config
+assert pbx.count("CODE_SIGN_ENTITLEMENTS = VideoEditApp/iOS.entitlements;") == 6
+assert pbx.count('CODE_SIGN_ENTITLEMENTS[sdk=macosx*]') == 6
 for file in ("iOS.entitlements", "MacCatalyst.entitlements"):
     entitlements = plistlib.loads((app / file).read_bytes())
     assert entitlements["com.apple.developer.icloud-container-identifiers"] == [container]
