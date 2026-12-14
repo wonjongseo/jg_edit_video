@@ -14,6 +14,9 @@ import Vision
 extension EditorView {
     @discardableResult
     func pausePlayback(keepAdvancedVisualRequest: Bool = false) -> Double? {
+        #if targetEnvironment(macCatalyst)
+        macReversePlayback = false
+        #endif
         let hadIntent = wantsPlayback
         let wasPlaying = hadIntent || player.timeControlStatus != .paused
         let wasSeeking = isSeeking
@@ -883,6 +886,16 @@ extension EditorView {
                                 interactionMetrics.resetPlaybackClock()
                                 return
                             }
+                            #if targetEnvironment(macCatalyst)
+                            if macReversePlayback && wantsPlayback &&
+                                (time.seconds <= 0.025 || player.timeControlStatus == .paused) {
+                                let stoppedAt = pausePlayback() ?? time.seconds
+                                playhead = max(0, min(editorDuration, stoppedAt))
+                                followCursorMainSelection()
+                                checkpointEditorCursor(force: true)
+                                return
+                            }
+                            #endif
                             if wantsPlayback && player.timeControlStatus == .playing {
                                 let next = min(editorDuration, max(0, time.seconds))
                                 if playbackPreviewClock.time != next { playbackPreviewClock.time = next }

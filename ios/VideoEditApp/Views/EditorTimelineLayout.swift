@@ -1090,6 +1090,15 @@ struct TimelineTextClipFramesKey: PreferenceKey {
     }
 }
 
+#if targetEnvironment(macCatalyst)
+struct MacTimelineScrollHandlers {
+    let canBegin: () -> Bool
+    let begin: (Bool) -> Bool
+    let change: (CGFloat, Bool) -> Void
+    let finish: (Bool) -> Void
+}
+#endif
+
 struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let labelWidth: CGFloat
     let canBegin: (CGPoint) -> Bool
@@ -1103,6 +1112,9 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let onPanBegin: (CGPoint) -> Bool
     let onPanChange: (CGFloat, CGFloat, Double, CGFloat) -> Void
     let onPanFinish: (CGFloat, CGFloat, Double, Bool) -> Void
+    #if targetEnvironment(macCatalyst)
+    var macScroll: MacTimelineScrollHandlers? = nil
+    #endif
 
     static func canStartReorder(_ translation: CGPoint) -> Bool {
         translation.x.isFinite && translation.y.isFinite &&
@@ -1160,6 +1172,20 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             return value
         }()
 
+        #if targetEnvironment(macCatalyst)
+        private var wheelStarted = false
+        private var wheelZoom = false
+        private var wheelVertical = false
+        private lazy var wheelPan: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handleWheel(_:)))
+            recognizer.allowedTouchTypes = []
+            recognizer.allowedScrollTypesMask = .all
+            recognizer.cancelsTouchesInView = false
+            recognizer.delegate = self
+            return recognizer
+        }()
+        #endif
+
         init(_ configuration: TimelineTrackHeaderHoldBridge) { self.configuration = configuration }
 
         func attach(from probe: Probe) {
@@ -1172,6 +1198,9 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
                     detach(); self.probe = probe; scrollView = scroll
                     scroll.addGestureRecognizer(hold)
                     scroll.addGestureRecognizer(horizontalPan)
+                    #if targetEnvironment(macCatalyst)
+                    scroll.addGestureRecognizer(wheelPan)
+                    #endif
                     scroll.isDirectionalLockEnabled = true
                     return
                 }
@@ -1186,6 +1215,13 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
                 configuration.onPanFinish(lastPanTranslation, 0, CACurrentMediaTime(), true)
             }
             displayLink?.invalidate(); displayLink = nil
+            #if targetEnvironment(macCatalyst)
+            if wheelStarted {
+                wheelStarted = false
+                configuration.macScroll?.finish(wheelZoom)
+            }
+            scrollView?.removeGestureRecognizer(wheelPan)
+            #endif
             scrollView?.removeGestureRecognizer(horizontalPan)
             scrollView?.removeGestureRecognizer(hold)
             scrollView = nil; probe = nil
@@ -1211,6 +1247,22 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let scrollView, probe != nil else { return false }
+            #if targetEnvironment(macCatalyst)
+            if gestureRecognizer === wheelPan {
+                guard !started, !panStarted, configuration.macScroll?.canBegin() == true else { return false }
+                let point = wheelPan.location(in: scrollView)
+                let x = point.x - scrollView.bounds.minX
+                guard x >= configuration.labelWidth, x <= scrollView.bounds.width else { return false }
+                let velocity = wheelPan.velocity(in: scrollView)
+                let translation = wheelPan.translation(in: scrollView)
+                let direction = velocity == .zero ? translation : velocity
+                let flags = wheelPan.modifierFlags
+                wheelZoom = flags.contains(.command)
+                wheelVertical = abs(direction.y) >= abs(direction.x)
+                // Unmodified vertical wheel remains native track scrolling.
+                return wheelZoom || flags.contains(.shift) || !wheelVertical
+            }
+            #endif
             if gestureRecognizer === hold {
                 let nativePan = scrollView.panGestureRecognizer
                 return !panStarted && nativePan.state != .began && nativePan.state != .changed &&
@@ -1227,6 +1279,9 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             // 네이티브 세로 스크롤은 홀드가 성립하기 전까지 지연시키지 않습니다.
             // 행의 탭/더블 탭도 실제 이동 여부를 별도로 검사합니다.
+            #if targetEnvironment(macCatalyst)
+            if gestureRecognizer === wheelPan || otherGestureRecognizer === wheelPan { return false }
+            #endif
             if otherGestureRecognizer === hold || otherGestureRecognizer === horizontalPan { return false }
             if otherGestureRecognizer === scrollView?.panGestureRecognizer { return true }
             return !(otherGestureRecognizer is UIPinchGestureRecognizer)
@@ -1293,6 +1348,27 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             default: break
             }
         }
+
+        #if targetEnvironment(macCatalyst)
+        @objc private func handleWheel(_ recognizer: UIPanGestureRecognizer) {
+            guard let scrollView, let handlers = configuration.macScroll else { return }
+            let translation = recognizer.translation(in: scrollView)
+            let delta = wheelVertical ? translation.y : translation.x
+            switch recognizer.state {
+            case .began:
+                wheelStarted = handlers.begin(wheelZoom)
+                if wheelStarted { handlers.change(delta, wheelZoom) }
+            case .changed:
+                if wheelStarted { handlers.change(delta, wheelZoom) }
+            case .ended, .cancelled, .failed:
+                guard wheelStarted else { return }
+                wheelStarted = false
+                if recognizer.state == .ended { handlers.change(delta, wheelZoom) }
+                handlers.finish(wheelZoom)
+            default: break
+            }
+        }
+        #endif
 
         @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
             guard let scrollView else { return }

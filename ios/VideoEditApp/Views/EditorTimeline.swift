@@ -587,7 +587,7 @@ extension EditorView {
 
     @inline(never)
     func timelineInteractionBridge(width: CGFloat, labelWidth: CGFloat, pps: CGFloat) -> TimelineTrackHeaderHoldBridge {
-        TimelineTrackHeaderHoldBridge(labelWidth: labelWidth,
+        var bridge = TimelineTrackHeaderHoldBridge(labelWidth: labelWidth,
             canBegin: { point in
                 (canBeginTrackHeaderReorder && trackHeaderRow(at: point, labelWidth: labelWidth) != nil) ||
                 timelineHoldTarget(at: point, labelWidth: labelWidth, width: width, pps: pps) != nil
@@ -685,6 +685,14 @@ extension EditorView {
                     finishTimelineScrub(at: playhead)
                 }
             })
+        #if targetEnvironment(macCatalyst)
+        bridge.macScroll = MacTimelineScrollHandlers(
+            canBegin: { macCanEditTimeline && !compoundSelecting },
+            begin: { zoom in macBeginWheel(zoom: zoom, width: width, pps: pps) },
+            change: { delta, zoom in macChangeWheel(delta, zoom: zoom, width: width, pps: pps) },
+            finish: { zoom in macFinishWheel(zoom: zoom) })
+        #endif
+        return bridge
     }
 
     func updateTimelineTrim(_ target: TimelinePanTrim, translation: CGFloat, width: CGFloat, pps: CGFloat) {
@@ -3175,7 +3183,7 @@ enum MacEditorClipboard {
 
 extension EditorView {
     var macCanEditTimeline: Bool {
-        canHandleTimelineKeyboard && !isTutorialPractice && scenePhase == .active && !showFullPreview &&
+        canHandleTimelineKeyboard && !isTutorialPractice && scenePhase == .active && !showFullPreview && !showMacShortcutGuide &&
         !showAddPicker && !showMacAddSource && !showMacAddImporter && !showTimelineManager && !showEditorPreferences &&
         !showPhotoDuration && !showEditingTemplates && !timelineScrubActive && recorder == nil && !preparingRecording &&
         !textMode && !canvasMode && !stickerMode && !audioMode && motionDraft == nil &&
@@ -3279,6 +3287,71 @@ extension EditorView {
         return true
     }
 
+
+    // Scroll-only input is separate from touch/press trim and never reorders clips.
+    private func macBeginWheel(zoom: Bool, width: CGFloat, pps: CGFloat) -> Bool {
+        guard macCanEditTimeline, !compoundSelecting, pps.isFinite, pps > 0 else { return false }
+        if zoom {
+            macWheelZoomStart = timelineZoom
+        } else {
+            beginTimelineScrub(width: width, pps: pps, includeOtherTracks: true)
+            macWheelScrubActive = true
+        }
+        return true
+    }
+
+    private func macChangeWheel(_ delta: CGFloat, zoom: Bool, width: CGFloat, pps: CGFloat) {
+        guard delta.isFinite, pps.isFinite, pps > 0, scenePhase == .active else { return }
+        if zoom, let original = macWheelZoomStart {
+            let factor = CGFloat(exp(Double(min(1200, max(-1200, -delta))) * 0.003))
+            let minimum = TimelineZoomLayout.minimum(duration: timelineScopeDuration, width: width)
+            let next = min(TimelineZoomLayout.maximum, max(minimum, original * factor))
+            guard abs(next - timelineZoom) > 0.0001 else { return }
+            timelineFitActive = false
+            timelineZoom = next
+            lastScale = next
+            timelineZoomDirty = true
+        } else if !zoom, macWheelScrubActive, let start = scrubStart {
+            let scale = timelineScrubPPS ?? pps
+            let target = snappedTimelineDrag(start: start, translation: delta, pps: scale, sampleTime: CACurrentMediaTime())
+            updateTimelineContentScrub(target, translation: delta, pps: scale)
+            requestScrubPreview()
+        }
+    }
+
+    private func macFinishWheel(zoom: Bool) {
+        if zoom {
+            guard macWheelZoomStart != nil else { return }
+            macWheelZoomStart = nil
+            checkpointTimelineZoom()
+        } else if macWheelScrubActive {
+            macWheelScrubActive = false
+            if scrubStart != nil { finishTimelineScrub(at: playhead) }
+        }
+    }
+
+    var macMenuContext: FrameMacEditorMenuContext? {
+        guard macCanEditTimeline, !compoundSelecting else { return nil }
+        let item = macSelectedItem
+        return FrameMacEditorMenuContext(
+            save: { if macCanEditTimeline, persist() { checkpointEditorCursor(force: true); checkpointTimelineZoom() } },
+            importMedia: { if macCanEditTimeline { openMainMediaPickerAtPlayhead() } },
+            export: {
+                guard macCanEditTimeline else { return }
+                finishMotionEditor(save: true, rebuild: false)
+                guard motionDraft == nil else { return }
+                tutorialTip = nil; showExport = true; suspendPreviewForExport(); offerTutorialTip(.export)
+            },
+            split: item.map { target in { _ = macPerformItem(target, operation: .split) } },
+            duplicate: item.map { target in { _ = macPerformItem(target, operation: .duplicate) } },
+            delete: item.map { target in { _ = macPerformItem(target, operation: .delete) } },
+            zoomIn: { if macCanEditTimeline { zoomTimeline(by: 1.5) } },
+            zoomOut: { if macCanEditTimeline { zoomTimeline(by: 1 / 1.5) } },
+            fit: { if macCanEditTimeline { zoomTimeline(by: 1, fit: true) } },
+            guide: { if macCanEditTimeline { pausePlayback(); showMacShortcutGuide = true } },
+            settings: { if macCanEditTimeline { pausePlayback(); showEditorPreferences = true } })
+    }
+
     func handleMacTimelineKey(_ key: KeyPress) -> KeyPress.Result {
         guard macCanEditTimeline,
               !key.modifiers.contains(.control), !key.modifiers.contains(.option) else { return .ignored }
@@ -3332,11 +3405,12 @@ extension EditorView {
         case "j":
             // Native reverse only: do not simulate reverse via forward seeks.
             guard let item = player.currentItem, item.canPlayReverse, item.status == .readyToPlay,
-                  !isSeeking, playhead > 0 else { return .ignored }
+                  !isSeeking, detailPlaybackRange == nil, playhead > 0 else { return .ignored }
             let current = pausePlayback() ?? playhead
             playhead = min(editorDuration, max(0, current))
             guard abs(player.currentTime().seconds - playhead) <= max(0.01, motionFrameDuration) else { return .ignored }
             cancelPreviewStill(clear: true)
+            macReversePlayback = true
             wantsPlayback = true
             player.rate = -1
         default: return .ignored

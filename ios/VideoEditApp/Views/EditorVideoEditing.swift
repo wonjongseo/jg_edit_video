@@ -1983,17 +1983,28 @@ extension EditorView {
     @inline(never)
     func macToolSidebar() -> AnyView {
         let rows = globalToolRows()
+        let clips = project.clips
+        let internalGroup = compoundInternalGroup
+        let selectedGroup = selectedCompoundGroup
+        let selection = selectedClipID
+        let mainSelected = selectedTrack == nil
+        var groupDurations: [UUID: Double] = [:]
+        if internalGroup == nil {
+            for clip in clips {
+                if let group = clip.compoundGroupID { groupDurations[group, default: 0] += clip.duration }
+            }
+        }
         var seen = Set<UUID>()
-        let media = project.clips.enumerated().compactMap { index, clip -> MacEditorMediaRow? in
-            if let group = compoundInternalGroup, clip.compoundGroupID != group { return nil }
-            if let group = clip.compoundGroupID, compoundInternalGroup == nil, !seen.insert(group).inserted { return nil }
+        let media = clips.enumerated().compactMap { index, clip -> MacEditorMediaRow? in
+            if let group = internalGroup, clip.compoundGroupID != group { return nil }
+            if let group = clip.compoundGroupID, internalGroup == nil, !seen.insert(group).inserted { return nil }
             let duration = clip.compoundGroupID.flatMap { group in
-                compoundInternalGroup == nil ? project.compoundEditScope(group)?.duration : nil
+                internalGroup == nil ? groupDurations[group] : nil
             } ?? clip.duration
             return MacEditorMediaRow(id: clip.id,
                 title: AppString.clipValueValue_352193.format(String(index + 1), duration.timeLabel),
                 icon: clip.isStillImage ? "photo" : "film",
-                selected: selectedTrack == nil && (selectedClipID == clip.id || selectedCompoundGroup != nil && selectedCompoundGroup == clip.compoundGroupID))
+                selected: mainSelected && (selection == clip.id || selectedGroup != nil && selectedGroup == clip.compoundGroupID))
         }
         return AnyView(MacEditorToolSidebar(rows: rows, media: media, enabled: macCanEditTimeline && !compoundSelecting,
             add: { openMainMediaPickerAtPlayhead() }, select: { id in

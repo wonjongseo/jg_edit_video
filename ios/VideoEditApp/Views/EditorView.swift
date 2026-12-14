@@ -65,6 +65,10 @@ struct EditorView: View {
     @AppStorage("editor.mac.inspectorFraction") var macInspectorFraction = 0.27
     @AppStorage("editor.mac.timelineFraction") var macTimelineFraction = 0.38
     @State var macClipboard: MacEditorClipboard?
+    @State var macReversePlayback = false
+    @State var macWheelZoomStart: CGFloat?
+    @State var macWheelScrubActive = false
+    @State var showMacShortcutGuide = false
     #endif
     @State var player = AVPlayer()
     @State var showPhotoDuration = false
@@ -765,7 +769,7 @@ struct EditorView: View {
 
     private func handleEditorScenePhase(_ phase: ScenePhase) {
         #if targetEnvironment(macCatalyst)
-        if phase != .active && player.rate < 0 { pausePlayback() }
+        if phase != .active && (macReversePlayback || player.rate < 0) { pausePlayback() }
         #endif
         if phase != .active && !isTutorialPractice { tutorialTip = nil }
         if phase == .background || (phase == .inactive && textDictation.phase == .listening) {
@@ -1481,7 +1485,16 @@ struct EditorView: View {
         content = editorSubtitlePresentationContent(content)
         content = editorSettingsPresentationContent(content)
         content = editorKeyboardLifecycleContent(content)
-        return editorFullPreviewPresentationContent(content)
+        content = editorFullPreviewPresentationContent(content)
+        #if targetEnvironment(macCatalyst)
+        return AnyView(content
+            .focusedSceneValue(\.frameMacEditorMenu, macMenuContext)
+            .sheet(isPresented: $showMacShortcutGuide) {
+                MacEditorShortcutGuide()
+            })
+        #else
+        return content
+        #endif
     }
 
     @inline(never)

@@ -18,6 +18,9 @@ struct VideoEditAppApp: App {
                 .environment(\.locale, FrameLocalization.locale(for: appLanguage))
                 .preferredColorScheme(colorScheme)
         }
+        #if targetEnvironment(macCatalyst)
+        .commands { FrameMacEditorCommands() }
+        #endif
     }
 
     private var colorScheme: ColorScheme? {
@@ -176,3 +179,101 @@ enum FrameLocalization {
         return tokens.allSatisfy { term in searchable.contains { $0.localizedStandardContains(term) } }
     }
 }
+
+#if targetEnvironment(macCatalyst)
+// Scene-focused commands avoid global notifications and cross-window project mutation.
+struct FrameMacEditorMenuContext {
+    let save: () -> Void
+    let importMedia: () -> Void
+    let export: () -> Void
+    let split: (() -> Void)?
+    let duplicate: (() -> Void)?
+    let delete: (() -> Void)?
+    let zoomIn: () -> Void
+    let zoomOut: () -> Void
+    let fit: () -> Void
+    let guide: () -> Void
+    let settings: () -> Void
+}
+
+private struct FrameMacEditorMenuKey: FocusedValueKey {
+    typealias Value = FrameMacEditorMenuContext
+}
+
+extension FocusedValues {
+    var frameMacEditorMenu: FrameMacEditorMenuContext? {
+        get { self[FrameMacEditorMenuKey.self] }
+        set { self[FrameMacEditorMenuKey.self] = newValue }
+    }
+}
+
+struct FrameMacEditorCommands: Commands {
+    @FocusedValue(\.frameMacEditorMenu) private var context
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button(AppString.save.localized) { context?.save() }.disabled(context == nil)
+            Button(AppString.importMedia.localized) { context?.importMedia() }.disabled(context == nil)
+            Button(AppString.export.localized) { context?.export() }.disabled(context == nil)
+        }
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button(AppString.split.localized) { context?.split?() }.disabled(context?.split == nil)
+            Button(AppString.duplicate.localized) { context?.duplicate?() }.disabled(context?.duplicate == nil)
+            Button(AppString.delete.localized) { context?.delete?() }.disabled(context?.delete == nil)
+        }
+        CommandGroup(after: .toolbar) {
+            Button(AppString.zoomIn_11c2e8.localized) { context?.zoomIn() }.disabled(context == nil)
+            Button(AppString.zoomOut_69d1c5.localized) { context?.zoomOut() }.disabled(context == nil)
+            Button(AppString.fitTimeline.localized) { context?.fit() }.disabled(context == nil)
+        }
+        CommandGroup(after: .help) {
+            Button(AppString.macTooltipTimelineFocus.localized) { context?.guide() }.disabled(context == nil)
+            Button(AppString.editingSettings.localized) { context?.settings() }.disabled(context == nil)
+        }
+    }
+}
+
+struct MacEditorShortcutGuide: View {
+    @Environment(\.dismiss) private var dismiss
+    private let items: [(AppString, String)] = [
+        (.macTooltipPlay, EditorShortcutHint.playPause.display),
+        (.macTooltipPreviousFrame, EditorShortcutHint.previousFrame.display),
+        (.macTooltipNextFrame, EditorShortcutHint.nextFrame.display),
+        (.macTooltipUndo, EditorShortcutHint.undo.display),
+        (.macTooltipRedo, EditorShortcutHint.redo.display),
+        (.macTooltipExport, EditorShortcutHint.export.display),
+        (.save, "⌘S"), (.importMedia, "⌘I"),
+        (.macTooltipSplit, "⌘B"), (.macTooltipDuplicate, "⌘D"),
+        (.macTooltipDelete, "⌫"),
+        (.zoomIn_11c2e8, "+"), (.zoomOut_69d1c5, "−"),
+        (.zoomIn_11c2e8, "⌘ + ↕"), (.zoomOut_69d1c5, "⌘ + ↕"),
+        (.pause_4f51c0, "K"), (.play, "L")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(AppString.macTooltipTimelineFocus.localized).font(.headline)
+                Spacer()
+                Button(AppString.close.localized) { dismiss() }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(items.indices, id: \.self) { index in
+                        HStack {
+                            Text(items[index].0.localized)
+                            Spacer(minLength: 16)
+                            Text(verbatim: items[index].1).monospaced().foregroundStyle(AppTheme.secondaryText)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 360, idealWidth: 440, minHeight: 320, idealHeight: 520)
+        .background(AppTheme.background)
+        .foregroundStyle(AppTheme.primaryText)
+    }
+}
+#endif

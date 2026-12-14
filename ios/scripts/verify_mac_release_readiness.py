@@ -18,7 +18,7 @@ for item in ("handleMacTimelineKey", "macCanEditTimeline", "macPerformMediaRow",
     assert item in timeline, item
 for item in ("func prepareMainMediaInsertion", "func mainMediaInsertionBeforeIDAtPlayhead", "guard editorProject == revision"):
     assert item in commands, item
-for item in ("editor.mac.sidebarFraction", "editor.mac.inspectorFraction", "editor.mac.timelineFraction", "phase != .active && player.rate < 0"):
+for item in ("editor.mac.sidebarFraction", "editor.mac.inspectorFraction", "editor.mac.timelineFraction", "phase != .active && (macReversePlayback || player.rate < 0)"):
     assert item in view, item
 for item in ("mac-release-readiness:", "VideoEditApp-Release", "variant=Mac Catalyst"):
     assert item in workflow, item
@@ -27,3 +27,10 @@ assert entitlements["com.apple.security.app-sandbox"] is True
 assert entitlements["com.apple.security.files.user-selected.read-write"] is True
 assert entitlements["com.apple.security.device.audio-input"] is True
 print("Mac release readiness source contracts passed; SDK and device tests are separate")
+
+assert "allowedScrollTypesMask = .all" in layout and "recognizer.allowedTouchTypes = []" in layout
+assert "macBeginWheel" in timeline and "macFinishWheel" in timeline
+assert "groupDurations[group, default: 0] += clip.duration" in video
+assert ".focusedSceneValue" in view
+app = (ROOT / "ios/VideoEditApp/VideoEditAppApp.swift").read_text()
+assert "FrameMacEditorCommands" in app and "MacEditorShortcutGuide" in app
