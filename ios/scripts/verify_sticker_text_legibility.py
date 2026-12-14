@@ -22,7 +22,7 @@ assert by_id["extra2-clap"]["layers"][3]["path"] == "M 25 73 L 75 73 M 25 79 L 5
 art = (root / "Views/StickerPackArtwork.swift").read_text()
 for token in ("CTLineGetBoundsWithOptions", "CTLineDraw", "context.textMatrix = .identity",
               "context.scaleBy(x: scale, y: -scale)", "textContrast", "score($0) >= 4.5",
-              "attributes[.strokeWidth] = -9.0", "layer.textBackgroundRole"):
+              "kCTStrokeWidthAttributeName as String)] = -9.0", "layer.textBackgroundRole"):
     assert token in art, token
 ui = (root / "Views/EditorStickers.swift").read_text()
 assert "sample(64), height: EditorPlatformUI.sample(64)" in ui

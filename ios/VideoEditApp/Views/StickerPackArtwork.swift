@@ -144,7 +144,7 @@ enum StickerPackArtwork {
         let preferred = roleColor(layer, design: design, item: item)
         let darkened = mixed(preferred, with: .black, amount: 0.48)
         let candidates = [preferred, darkened, UIColor.black, UIColor.white]
-        let halo: (UIColor) -> UIColor = { luminance($0) > 0.35 ? .black : .white }
+        let halo: (UIColor) -> UIColor = { textContrast($0, .black) >= textContrast($0, .white) ? .black : .white }
         guard let role = layer.textBackgroundRole else {
             return (preferred, halo(preferred))
         }
@@ -179,10 +179,14 @@ enum StickerPackArtwork {
         let preferred: UIFontDescriptor.SystemDesign = style == .retro && lines.allSatisfy { $0.count <= 5 }
             ? .monospaced : .rounded
         let font = normal.fontDescriptor.withDesign(preferred).map { UIFont(descriptor: $0, size: reference) } ?? normal
-        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        let ctFont = CTFontCreateWithName(font.fontName as CFString, reference, nil)
+        var attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]
         if let outline {
-            attributes[.strokeColor] = outline
-            attributes[.strokeWidth] = -9.0
+            attributes[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = outline.cgColor
+            attributes[NSAttributedString.Key(kCTStrokeWidthAttributeName as String)] = -9.0
         }
         let measured = lines.map { value -> (CTLine, CGRect) in
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes) as CFAttributedString)
