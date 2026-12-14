@@ -1077,6 +1077,75 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.canvasOverlays, [item])
     }
 
+    // QA-70 후속: 실제 음성/일반 오디오 트랙 선택에서 키프레임 화면을 반복 마운트합니다.
+    @MainActor
+    func testAudioKeyframeWorkspaceRuntimeMount() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let duration = try await AVURLAsset(url: sample).load(.duration).seconds
+        XCTAssertTrue(duration.isFinite && duration > 0.1)
+        let length = min(1, duration)
+        var project = EditProject(name: "Audio keyframe runtime QA", clips: [EditClip(fileName: "qa.mp4", sourceDuration: duration, end: duration)])
+        let destination = library.projectFile("qa.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sample, to: destination)
+        let audioURL = library.projectFile("voice.caf", projectID: project.id)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+        for index in 0..<Int(buffer.frameLength) { samples[index] = Float(sin(Double(index) * 0.06) * 0.2) }
+        do {
+            let audio = try AVAudioFile(forWriting: audioURL, settings: format.settings)
+            try audio.write(from: buffer)
+        }
+        let emptyVoice = AudioCue(file: "voice.caf", label: "Voice", start: 0, length: length, kind: "voice")
+        var keyedVoice = AudioCue(file: "voice.caf", label: "Narration", start: 0, length: length, kind: "voice")
+        keyedVoice.setVolumePoint(at: length * 0.2, value: 0.6)
+        keyedVoice.setBalancePoint(at: length * 0.5, value: -0.2)
+        let music = AudioCue(file: "voice.caf", label: "Music", start: 0, length: length, kind: "music")
+        let effect = AudioCue(file: "voice.caf", label: "Effect", start: 0, length: length, kind: "effect")
+        project.cues = [emptyVoice, keyedVoice, music, effect]
+        XCTAssertTrue(library.save(project))
+        let originalAudio = try Data(contentsOf: audioURL)
+        let originalVideo = try Data(contentsOf: destination)
+        let history = library.loadHistory(projectID: project.id)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+        for cue in [emptyVoice, keyedVoice, music, effect, emptyVoice, keyedVoice] {
+            let window = UIWindow(windowScene: scene)
+            let host = UIHostingController(rootView: AnyView(Color.clear))
+            window.rootViewController = host; window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+            var mounted = false
+            host.rootView = AnyView(NavigationStack {
+                EditorView(project: project, initialCursor: length * 0.3, initialAudioKeyframeID: cue.id,
+                           audioKeyframeRuntimeAppearance: { mounted = true }).environmentObject(library)
+            })
+            for _ in 0..<60 {
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                if mounted { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertTrue(mounted, "오디오 키프레임 실제 컨트롤 표시: \(cue.kind)")
+            XCTAssertTrue(host.view.window === window)
+            for _ in 0..<5 { host.view.layoutIfNeeded(); try await Task.sleep(for: .milliseconds(100)) }
+            host.rootView = AnyView(Color.clear)
+            try await Task.sleep(for: .milliseconds(200))
+            window.isHidden = true; window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let saved = try XCTUnwrap(library.projects.first(where: { $0.id == project.id }))
+        XCTAssertEqual(saved.cues, project.cues)
+        XCTAssertEqual(library.loadHistory(projectID: project.id).undo.count, history.undo.count)
+        XCTAssertEqual(library.loadHistory(projectID: project.id).redo.count, history.redo.count)
+        XCTAssertEqual(try Data(contentsOf: audioURL), originalAudio)
+        XCTAssertEqual(try Data(contentsOf: destination), originalVideo)
+    }
+
     // QA-70: 최적화된 실제 호스트에서 메인 영상 및 텍스트의 3개 탭을 반복 평가합니다.
     @MainActor
     func testKeyframeWorkspaceAllTabsRuntimeMount() async throws {
