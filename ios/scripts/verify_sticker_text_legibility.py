@@ -25,7 +25,8 @@ for token in ("CTLineGetBoundsWithOptions", "CTLineDraw", "context.textMatrix = 
               "kCTStrokeWidthAttributeName as String)] = -9.0", "layer.textBackgroundRole"):
     assert token in art, token
 ui = (root / "Views/EditorStickers.swift").read_text()
-assert "sample(64), height: EditorPlatformUI.sample(64)" in ui
+assert "let posterSize = min(EditorPlatformUI.sample(64), max(1, tileWidth - 8))" in ui
+assert ".frame(width: posterSize, height: posterSize)" in ui
 assert "width: 144, height: 144" in ui
 assert "StickerPackArtwork.draw" in (root / "Views/Theme.swift").read_text()
 print("33 text motifs / Full-Lite geometry, contrast and shared text renderer contracts: OK; Apple SDK/device separate.")
