@@ -62,7 +62,8 @@ for root, tracks in [(full, rows), (lite, [r for r in rows if r["lite"]])]:
     assert (root/"SOURCES.md").is_file()
 project = (app.parent / "VideoEditApp.xcodeproj/project.pbxproj").read_text()
 assert project.count("BuiltInSounds in Resources") == 2
-assert project.count("BuiltInMusic, BuiltInSounds,") == 3
+# Debug Lite, Release Lite, Development Lite and Development Lite NoAds.
+assert project.count("BuiltInMusic, BuiltInSounds,") == 4
 assert project.count("ResourcesLite, );") == 2
 catalog = (app/"Models/AudioCatalog.swift").read_text()
 source = (app/"Models/ProjectLibrary.swift").read_text()
