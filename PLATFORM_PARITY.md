@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## 2026-12-14 — 음성·오디오 키프레임 상세 진입 안정화 (Apple, QA-70 후속)
+
+- AUDIO-002 / MOTION-001/002, QA-70 후속: Apple iPhone/iPad/Mac Catalyst 공통 오디오 키프레임 작업 공간 독립 렌더링 경계 및 진입 보호. 음량/밸런스·키/편집/출력 의미 불변, 기존 7개 언어 유지. 최적화 iPhone/iPad 런타임 검사 추가, 실제 SDK/실기기 미검증. Android 보류.
+
 ## 2026-12-14 — 스티커 카탈로그 스크롤 및 폭 안정화 (Apple, STICKER-001/002, QA-09/10)
 
 - STICKER-001/002, QA-09/10: iPhone/iPad/Mac Catalyst 공통 스티커 폭·축별 탐색 위치 변경. 기존 선택/검색/즐겨찾기/렌더링 및 7개 언어 유지. Apple SDK/실기기 검증 필요. Android 보류.
