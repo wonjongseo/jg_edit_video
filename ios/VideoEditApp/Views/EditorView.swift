@@ -1463,8 +1463,23 @@ struct EditorView: View {
 
     var body: some View {
         let _ = editorLocale
+        #if targetEnvironment(macCatalyst)
+        macEditorPresentationContent(makeEditorContent())
+        #else
         makeEditorContent()
+        #endif
     }
+
+    #if targetEnvironment(macCatalyst)
+    @inline(never)
+    private func macEditorPresentationContent(_ content: AnyView) -> AnyView {
+        AnyView(content
+            .focusedSceneValue(\.frameMacEditorMenu, macMenuContext)
+            .sheet(isPresented: $showMacShortcutGuide) {
+                MacEditorShortcutGuide()
+            })
+    }
+    #endif
 
     // @ViewBuilder 밖에서 이미 만들어진 자식 뷰를 한 단계씩 적용합니다.
     // 모든 단계의 View 타입·순서·상태 소유권은 그대로 유지하고 호출 스택만 평탄화합니다.
@@ -1485,16 +1500,7 @@ struct EditorView: View {
         content = editorSubtitlePresentationContent(content)
         content = editorSettingsPresentationContent(content)
         content = editorKeyboardLifecycleContent(content)
-        content = editorFullPreviewPresentationContent(content)
-        #if targetEnvironment(macCatalyst)
-        return AnyView(content
-            .focusedSceneValue(\.frameMacEditorMenu, macMenuContext)
-            .sheet(isPresented: $showMacShortcutGuide) {
-                MacEditorShortcutGuide()
-            })
-        #else
-        return content
-        #endif
+        return editorFullPreviewPresentationContent(content)
     }
 
     @inline(never)
