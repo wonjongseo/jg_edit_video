@@ -195,7 +195,7 @@ extension EditorView {
 
     var audioAddHeader: some View {
         EditorWorkspaceHeader(title: audioTab.displayKey,
-            subtitle: audioTab == .extract ? AppString.detachAudioFromTheVideo.localized : AppString.insertAtValue.format( audioAddStart.timeLabel),
+            subtitle: audioTab == .extract ? AppString.detachAudioFromTheVideo.localized : nil,
             sideWidth: audioTab == .home ? 44 : 88) {
                 HStack(spacing: 0) {
                     EditorHeaderActionButton(.cancel, label: AppString.backToTimeline.rawValue, action: closeAudioMode)
@@ -204,7 +204,8 @@ extension EditorView {
                     }
                 }.disabled(audioBusy || recorder != nil)
         } trailing: {
-            EmptyView()
+            // Reserve the same concrete width as the leading controls.
+            Color.clear.accessibilityHidden(true).allowsHitTesting(false)
         }
     }
 
@@ -368,13 +369,10 @@ extension EditorView {
 
     // 재생 전, 로딩, 재생, 일시정지, 정지 모두 정확히 같은 높이를 사용합니다.
     var audioAuditionDock: some View {
-        VStack(spacing: 4) {
-            audioAuditionDockHeader
-            audioAuditionDockWaveform
-        }
+        audioAuditionDockHeader
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .frame(height: 92)
+        .frame(height: 58)
         .background(AppTheme.surface)
         .overlay(alignment: .top) {
             Rectangle().fill(AppTheme.line).frame(height: 1)
@@ -433,64 +431,6 @@ extension EditorView {
             }.buttonStyle(.plain).disabled(auditionEntry == nil || audioBusy)
                 .accessibilityLabel(AppString.stopAudioPreview.localized)
         }.frame(height: 44)
-    }
-
-    var audioAuditionDockWaveform: some View {
-        HStack(spacing: 5) {
-            Text(verbatim: audioAuditionTimeLabel(audioPreviewTime))
-                .frame(width: 44, alignment: .leading)
-            if let url = auditionURL, audioPreviewDuration > 0 {
-                AudioWaveformScrubber(url: url, sourceStart: 0, sourceLength: audioPreviewDuration,
-                                      progress: audioPreviewTime / audioPreviewDuration, height: 28,
-                                      onScrubbingChanged: { active in
-                    handleAuditionScrubbing(active, url: url)
-                }, seek: { fraction in
-                    guard let audition = audioPreview, auditionURL == url else { return }
-                    let target = min(audition.duration, max(0, fraction * audition.duration))
-                    audition.currentTime = target
-                    audioPreviewTime = target
-                }).id(url)
-            } else {
-                // 로딩 중에도 실제 파형과 동일한 높이의 빈 영역을 유지합니다.
-                RoundedRectangle(cornerRadius: 7).fill(AppTheme.background)
-                    .overlay {
-                        Text(verbatim: audioAssetLoading == nil ? (waveformDisplayEnabled ? AppString.waveformPreview.localized : AppString.previewAudio.localized) : AppString.preparing_44f859.localized)
-                            .font(.system(size: 10)).lineLimit(1)
-                    }.frame(height: 28)
-            }
-            Text(verbatim: audioAuditionTimeLabel(audioPreviewDuration))
-                .frame(width: 44, alignment: .trailing)
-        }
-        .font(.system(size: 10, design: .monospaced))
-        .foregroundStyle(AppTheme.secondaryText)
-        .frame(height: 28)
-    }
-
-    func audioAuditionTimeLabel(_ time: Double) -> String {
-        // 매우 짧은 효과음도 재생 시간을 구분할 수 있게 합니다.
-        if audioPreviewDuration > 0, audioPreviewDuration < 1 {
-            return AppString.valueS_ea3f2f.format( max(0, time))
-        }
-        return time.timeLabel
-    }
-
-    func handleAuditionScrubbing(_ active: Bool, url: URL) {
-        guard auditionURL == url, let audition = audioPreview else { return }
-        if active {
-            guard !auditionScrubbing else { return }
-            auditionScrubbing = true
-            auditionResumeOnScrubEnd = audioPreviewPlaying
-            audition.pause()
-            audioPreviewPlaying = false
-        } else {
-            guard auditionScrubbing else { return }
-            auditionScrubbing = false
-            let resume = auditionResumeOnScrubEnd
-            auditionResumeOnScrubEnd = false
-            if resume && audioPreviewTime < audition.duration - 0.001 {
-                audioPreviewPlaying = audition.play()
-            }
-        }
     }
 
     func stopAudioAudition() {

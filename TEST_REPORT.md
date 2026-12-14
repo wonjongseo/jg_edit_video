@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-14 — 오디오 추가 화면 UI (Apple)
+
+- 기준 main `9a6a0ca`. 오디오 전용 헤더/하단 패널 수정; 소스 조건 검사(대칭 영역, 위치 문구 제거, 파형 행 제거, 58pt, 추가/정지·실제 삽입 위치 및 상세 파형 유지) 통과. 정적 회귀 스크립트 추가; 전체 CI, Apple SDK 빌드 및 실기기 화면 검증은 커넥터에서 미실행. Android 변경 없음.
+
 ## 2026-12-14 — HDR 미리보기 SDK 호환성
 
 - 존재하지 않는 `CGColorSpace.usesExtendedRange` 멤버를 공개 Core Graphics 함수 `CGColorSpaceUsesExtendedRange(_:)`로 교체. HDR 색상 판정 및 톤 매핑 정책 유지. 정적 회귀 계약 추가; Xcode 재빌드는 미검증.
