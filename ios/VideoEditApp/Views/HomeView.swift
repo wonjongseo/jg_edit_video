@@ -889,6 +889,7 @@ struct FrameEditingPreferencesView: View {
     @AppStorage("editor.preview.aspectLocked") private var aspectLocked = true
     @AppStorage("editor.tools.rememberScroll") private var rememberToolScroll = true
     #if targetEnvironment(macCatalyst)
+    @AppStorage(MacWorkspaceLayoutPreference.key) private var macWorkspaceLayout = MacWorkspaceLayoutPreference.defaultValue
     @AppStorage(MacPointerTooltipPreferences.enabledKey) private var pointerTooltips = MacPointerTooltipPreferences.defaultEnabled
     @AppStorage(MacPointerTooltipPreferences.delayKey) private var pointerTooltipDelay = MacPointerTooltipPreferences.defaultDelay
     #endif
@@ -920,6 +921,15 @@ struct FrameEditingPreferencesView: View {
                 }
             }
             #if targetEnvironment(macCatalyst)
+            Section {
+                Picker(AppString.macWorkspaceLayout.localized, selection: $macWorkspaceLayout) {
+                    ForEach(MacWorkspaceLayoutPreference.allCases) { option in
+                        Text(option.title.localized).tag(option)
+                    }
+                }.accessibilityIdentifier("settings.mac.workspaceLayout")
+            } footer: {
+                Text(AppString.macWorkspaceLayoutHint.localized)
+            }
             Section(AppString.macPointerTooltips.localized) {
                 Toggle(AppString.macPointerTooltips.localized, isOn: $pointerTooltips)
                 Picker(AppString.macTooltipDelay.localized, selection: $pointerTooltipDelay) {
@@ -937,6 +947,7 @@ struct FrameEditingPreferencesView: View {
                     keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
                     aspectLocked = true; rememberToolScroll = true
                     #if targetEnvironment(macCatalyst)
+                    macWorkspaceLayout = MacWorkspaceLayoutPreference.defaultValue
                     pointerTooltips = MacPointerTooltipPreferences.defaultEnabled
                     pointerTooltipDelay = MacPointerTooltipPreferences.defaultDelay
                     #endif

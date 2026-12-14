@@ -3356,3 +3356,8 @@
 "editor.mac.tooltip.duplicate" = "Ausgewähltes Element duplizieren.";
 "editor.mac.tooltip.delete" = "Ausgewähltes Element löschen.";
 "editor.mac.tooltip.space" = "Leertaste";
+"editor.mac.layout.title" = "Mac-Editorlayout";
+"editor.mac.layout.automatic" = "Automatisch";
+"editor.mac.layout.desktop" = "Desktop";
+"editor.mac.layout.horizontal" = "Horizontale Werkzeuge";
+"editor.mac.layout.hint" = "Automatisch passt das Layout an die Fenstergröße an. Desktop wechselt bei schmalen Fenstern zum gemeinsamen Layout.";

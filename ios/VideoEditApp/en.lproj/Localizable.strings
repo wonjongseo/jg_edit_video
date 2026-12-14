@@ -3356,3 +3356,8 @@
 "editor.mac.tooltip.duplicate" = "Duplicate the selected item.";
 "editor.mac.tooltip.delete" = "Delete the selected item.";
 "editor.mac.tooltip.space" = "Space";
+"editor.mac.layout.title" = "Mac editor layout";
+"editor.mac.layout.automatic" = "Automatic";
+"editor.mac.layout.desktop" = "Desktop";
+"editor.mac.layout.horizontal" = "Horizontal tools";
+"editor.mac.layout.hint" = "Automatic adapts to the window size. Desktop uses the shared layout in narrow windows.";

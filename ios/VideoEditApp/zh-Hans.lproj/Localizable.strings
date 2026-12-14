@@ -3356,3 +3356,8 @@
 "editor.mac.tooltip.duplicate" = "复制所选项。";
 "editor.mac.tooltip.delete" = "删除所选项。";
 "editor.mac.tooltip.space" = "空格";
+"editor.mac.layout.title" = "Mac 编辑界面布局";
+"editor.mac.layout.automatic" = "自动";
+"editor.mac.layout.desktop" = "桌面布局";
+"editor.mac.layout.horizontal" = "横向工具菜单";
+"editor.mac.layout.hint" = "自动根据窗口大小调整布局。桌面布局在狭窄窗口中切换为通用布局。";

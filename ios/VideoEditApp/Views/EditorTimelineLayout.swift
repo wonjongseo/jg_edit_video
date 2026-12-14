@@ -95,11 +95,16 @@ extension EditorView {
     }
 
     @inline(never)
-    private func workspaceGeometryContent(size: CGSize, landscape: Bool) -> AnyView {
+    private func workspaceGeometryContent(size: CGSize, landscape requestedLandscape: Bool) -> AnyView {
         #if targetEnvironment(macCatalyst)
-        if size.width >= 1040 && size.height >= 500 && !textMode && !isTutorialPractice {
+        if macWorkspaceLayout.usesDesktop(size: size, textMode: textMode, tutorial: isTutorialPractice) {
             return macDesktopWorkspace(size: size)
         }
+        let landscape = macWorkspaceLayout == .horizontal && size.height >= 500 ? false : requestedLandscape
+        let allowsWideInspector = macWorkspaceLayout.allowsWideInspector
+        #else
+        let landscape = requestedLandscape
+        let allowsWideInspector = true
         #endif
         let typing = textMode && textUsesSoftwareKeyboardLayout
         let height = max(0, size.height)
@@ -111,7 +116,7 @@ extension EditorView {
             : workspacePortraitBase(height: budget).movingUpper(by: workspaceUpperTranslation).movingLower(by: singleRow ? 0 : -workspaceLowerTranslation)
         let widths = workspaceLandscapeWidths(width: size.width).moving(by: workspaceSideTranslation)
         let previewHeight = typing ? height * 0.27 : heights.preview
-        if !landscape, EditorAdaptiveLayout.usesWideInspector(size, desktop: EditorPlatformUI.isDesktop, tablet: EditorPlatformUI.isTablet), !singleRow, !typing {
+        if allowsWideInspector, !landscape, EditorAdaptiveLayout.usesWideInspector(size, desktop: EditorPlatformUI.isDesktop, tablet: EditorPlatformUI.isTablet), !singleRow, !typing {
             return wideWorkspace(size: size, heights: heights, widths: widths, transport: transport, budget: budget)
         }
         return standardWorkspace(size: size, landscape: landscape, typing: typing, singleRow: singleRow,

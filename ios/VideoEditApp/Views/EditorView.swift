@@ -61,6 +61,7 @@ struct EditorView: View {
     }
 
     #if targetEnvironment(macCatalyst)
+    @AppStorage(MacWorkspaceLayoutPreference.key) var macWorkspaceLayout = MacWorkspaceLayoutPreference.defaultValue
     @AppStorage("editor.mac.sidebarFraction") var macSidebarFraction = 0.17
     @AppStorage("editor.mac.inspectorFraction") var macInspectorFraction = 0.27
     @AppStorage("editor.mac.timelineFraction") var macTimelineFraction = 0.38
@@ -1726,6 +1727,9 @@ struct EditorView: View {
             workspaceHistoryButtons(buttonWidth: 44)
                 .fixedSize(horizontal: true, vertical: false)
             Menu {
+                #if targetEnvironment(macCatalyst)
+                macWorkspaceLayoutMenu()
+                #endif
                 Menu(AppString.previewSettings.localized) {
                     Button {
                         previewProxiesEnabled.toggle()
@@ -1786,6 +1790,31 @@ struct EditorView: View {
             .background(AppTheme.surface)
     }
 
+
+    #if targetEnvironment(macCatalyst)
+    private func macWorkspaceLayoutMenu() -> some View {
+        Menu {
+            ForEach(MacWorkspaceLayoutPreference.allCases) { option in
+                Button {
+                    guard macCanEditTimeline, !compoundSelecting, !tutorialInteractionActive else { return }
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { macWorkspaceLayout = option }
+                } label: {
+                    if macWorkspaceLayout == option {
+                        Label(option.title.localized, systemImage: "checkmark")
+                    } else {
+                        Text(option.title.localized)
+                    }
+                }.accessibilityIdentifier("editor.mac.layout." + option.rawValue)
+            }
+        } label: {
+            Label(AppString.macWorkspaceLayout.localized, systemImage: "rectangle.split.3x1")
+        }
+        .disabled(!macCanEditTimeline || compoundSelecting || tutorialInteractionActive)
+        .accessibilityIdentifier("editor.mac.layoutMenu")
+    }
+    #endif
 
     var textPalette: [String] { SharedTextColorSwatches.palette }
 }

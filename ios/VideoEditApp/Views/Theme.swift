@@ -81,6 +81,30 @@ enum EditorShortcutHint {
     }
 }
 
+#if targetEnvironment(macCatalyst)
+enum MacWorkspaceLayoutPreference: String, CaseIterable, Identifiable {
+    case automatic, desktop, horizontal
+    static let key = "editor.mac.workspaceLayout"
+    static let defaultValue: Self = .automatic
+    var id: String { rawValue }
+    var title: AppString {
+        switch self {
+        case .automatic: return .macWorkspaceAutomatic
+        case .desktop: return .macWorkspaceDesktop
+        case .horizontal: return .macWorkspaceHorizontal
+        }
+    }
+
+    func usesDesktop(size: CGSize, textMode: Bool, tutorial: Bool) -> Bool {
+        self != .horizontal && size.width >= 1040 && size.height >= 500 && !textMode && !tutorial
+    }
+
+    // Explicit horizontal mode never enters the wide inspector.
+    // Desktop preference falls back to the common tool strip in narrow windows.
+    var allowsWideInspector: Bool { self == .automatic }
+}
+#endif
+
 enum MacPointerTooltipPreferences {
     static let enabledKey = "editor.mac.tooltips.enabled"
     static let delayKey = "editor.mac.tooltips.delay"
