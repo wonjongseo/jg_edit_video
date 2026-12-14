@@ -21,6 +21,8 @@ struct EditorView: View {
     @State var tutorialPractice: TutorialPracticeProgress?
     @State private var initialKeyframeOverlayID: UUID?
     @State private var initialKeyframeMain: Bool
+    @State private var initialAudioKeyframeID: UUID?
+    let audioKeyframeRuntimeAppearance: (() -> Void)?
     private let motionRuntimeAppearance: (() -> Void)?
     let motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)?
     @State var tutorialTipRequest: TutorialTipRequest?
@@ -39,9 +41,12 @@ struct EditorView: View {
 
     init(project: EditProject, initialCursor: Double? = nil, initialTimelineZoom: EditorTimelineZoomPreference? = nil, tutorialLesson: TutorialLesson? = nil,
          initialKeyframeOverlayID: UUID? = nil, motionRuntimeAppearance: (() -> Void)? = nil,
-         initialKeyframeMain: Bool = false, motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)? = nil) {
+         initialKeyframeMain: Bool = false, motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)? = nil,
+         initialAudioKeyframeID: UUID? = nil, audioKeyframeRuntimeAppearance: (() -> Void)? = nil) {
         _initialKeyframeOverlayID = State(initialValue: initialKeyframeOverlayID)
         _initialKeyframeMain = State(initialValue: initialKeyframeMain)
+        _initialAudioKeyframeID = State(initialValue: initialAudioKeyframeID)
+        self.audioKeyframeRuntimeAppearance = audioKeyframeRuntimeAppearance
         self.motionRuntimeAppearance = motionRuntimeAppearance
         self.motionRuntimeTabAppearance = motionRuntimeTabAppearance
         _tutorialPractice = State(initialValue: tutorialLesson.map { TutorialPracticeProgress(lesson: $0) })
@@ -857,6 +862,15 @@ struct EditorView: View {
                     guard editingOverlay == id else { return }
                     openOverlayMotionEditor(item, sticker: item.text == nil)
                 }
+            }
+        }
+        // 앱 호스트 테스트에서 실제 오디오 트랙 선택 및 키 편집 진입 명령을 호출합니다.
+        if let id = initialAudioKeyframeID {
+            initialAudioKeyframeID = nil
+            DispatchQueue.main.async {
+                guard let row = studioTracks.first(where: { $0.id == .cue(id) }) else { return }
+                selectTrack(row)
+                toggleAudioTimelineTool(.keyframe)
             }
         }
         // 앱 호스트 테스트에서 실제 메인 클립 키 편집 진입 명령을 호출합니다.
