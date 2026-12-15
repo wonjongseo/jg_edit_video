@@ -486,6 +486,7 @@ extension EnvironmentValues {
 struct EditorResizableSplit<Preview: View, Panel: View>: View {
     @Environment(\.locale) private var frameDisplayLocale
     let size: CGSize
+    let landscapeOverride: Bool?
     let storedFraction: Double
     let defaultFraction: Double
     let label: String
@@ -496,8 +497,9 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     @GestureState private var translation: CGFloat? = nil
 
     init(size: CGSize, storedFraction: Double, defaultFraction: Double, label: String,
-         save: @escaping (CGFloat) -> Void, preview: Preview, panel: Panel) {
+         save: @escaping (CGFloat) -> Void, preview: Preview, panel: Panel, landscapeOverride: Bool? = nil) {
         self.size = size
+        self.landscapeOverride = landscapeOverride
         self.storedFraction = storedFraction
         self.defaultFraction = defaultFraction
         self.label = label
@@ -506,7 +508,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
         self.panel = panel
     }
 
-    private var landscape: Bool { EditorAdaptiveLayout.isLandscape(size) }
+    private var landscape: Bool { landscapeOverride ?? EditorAdaptiveLayout.isLandscape(size) }
     private var available: CGFloat { max(1, (landscape ? size.width : size.height) - EditorWorkspaceHeights.handleHeight) }
     private var resizing: Bool { translation != nil }
     private func fraction(_ movement: CGFloat = 0) -> CGFloat {
