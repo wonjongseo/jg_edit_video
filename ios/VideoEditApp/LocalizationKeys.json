@@ -13038,5 +13038,13 @@
   "스페이스": {
     "key": "editor.mac.tooltip.space",
     "member": "macTooltipSpace"
+  },
+  "목록 확대": {
+    "key": "ui.catalog_expand_list",
+    "member": "catalogExpandList"
+  },
+  "미리보기 크기 복원": {
+    "key": "ui.catalog_restore_preview",
+    "member": "catalogRestorePreview"
   }
 }
