@@ -168,9 +168,10 @@ extension EditorView {
     // 핸들의 폭/높이를 제외한 공간을 기준으로 비율을 유지합니다.
     func stickerEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        return EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+        let page: String? = stickerTab == .collection && stickerDraft?.drawing == nil ? "sticker" : nil
+        return EditorResizableSplit(size: size, storedFraction: catalogSplitFraction(page, landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.stickerEditorPanelSize.rawValue,
-            save: { saveSharedDetailFraction($0, landscape: landscape) },
+            save: { saveCatalogSplit($0, page: page, landscape: landscape) },
             preview: AnyView(effectVideoPreview), panel: AnyView(stickerModePanel()))
     }
 
@@ -262,128 +263,104 @@ extension EditorView {
 
     var stickerCollection: some View {
         let entries = StickerCatalog.filtered(category: browseMemory.sticker.category, search: browseMemory.sticker.query,
-                                              recent: stickerIDs(stickerRecent), favorites: stickerIDs(stickerFavorites))
+            recent: stickerIDs(stickerRecent), favorites: stickerIDs(stickerFavorites))
         let key = EditorBrowseKey(page: "sticker.list", category: browseMemory.sticker.category, search: browseMemory.sticker.query)
-        return GeometryReader { geometry in
-            // 헤더의 가로 카테고리와 긴 번역이 세로 목록의 실제 폭을 늘리지 않도록 제한합니다.
-            let width = max(1, geometry.size.width - 24)
-            let spacing: CGFloat = 7
-            let minimum = EditorPlatformUI.sample(84)
-            let maximum = EditorPlatformUI.sample(112)
-            let count = max(1, Int((width + spacing) / (minimum + spacing)))
-            let tileWidth = min(maximum, (width - CGFloat(count - 1) * spacing) / CGFloat(count))
-            let columns = Array(repeating: GridItem(.fixed(tileWidth), spacing: spacing), count: count)
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(spacing: spacing) {
-                    stickerCollectionHeader(count: entries.count)
-                        .frame(width: width)
-                        .clipped()
-                        .id("sticker.header")
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: spacing) {
+        return VStack(spacing: 0) {
+            stickerCollectionHeader(count: entries.count)
+            GeometryReader { geometry in
+                let width = max(1, geometry.size.width - 2 * EditorCatalogMetrics.inset)
+                let columns = EditorCatalogMetrics.columns(width: width, sticker: true)
+                let tileWidth = max(1, (width - CGFloat(columns.count - 1) * EditorCatalogMetrics.gap) / CGFloat(columns.count))
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVGrid(columns: columns, spacing: EditorCatalogMetrics.gap) {
                         ForEach(entries) { entry in
                             stickerCollectionTile(entry, tileWidth: tileWidth).id(entry.id)
                         }
-                    }.frame(width: width, alignment: .leading)
-                }.frame(width: width)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(EditorAudioCatalogScrollBridge(memory: browseMemory, key: key))
+                    }.scrollTargetLayout().frame(width: width)
+                        .padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 4)
+                    if entries.isEmpty {
+                        EditorCatalogEmptyState(title: browseMemory.sticker.category == AppString.favorites.rawValue && browseMemory.sticker.query.isEmpty ? .tapTheStarToAddFavorites : .noStickersToDisplay,
+                            clear: { browseMemory.sticker.query = "" }, canClear: !browseMemory.sticker.query.isEmpty)
+                    }
+                }.editorBrowsePosition($browseMemory, key: key, validIDs: entries.map(\.id))
+                    .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                    .scrollDismissesKeyboard(.interactively)
+                    .accessibilityIdentifier("editor.sticker.catalog")
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .clipped()
-            .scrollDismissesKeyboard(.interactively)
-            .accessibilityIdentifier("editor.sticker.catalog")
         }
     }
 
     func stickerCollectionHeader(count: Int) -> some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
-                TextField(AppString.searchStickersAndGifs.localized, text: $browseMemory.sticker.query).font(.system(size: 13))
-                    .autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
-                    .onSubmit { stickerSearchFocused = false }
-                if !browseMemory.sticker.query.isEmpty {
-                    Button { browseMemory.sticker.query = "" } label: { Image(systemName: "xmark.circle.fill").frame(width:44,height:44) }
-                        .accessibilityLabel(AppString.clearSearch_3201d0.localized)
-                }
-                }.padding(.leading, 10).padding(.trailing, 4).frame(minHeight: 44)
-                    .background {
-                        RoundedRectangle(cornerRadius: 8).fill(AppTheme.elevated)
-                            .padding(.vertical, 3)
-                    }
-                Menu {
-                    Picker(AppString.category.localized, selection: $browseMemory.sticker.category) {
-                        ForEach(StickerCatalog.categories, id: \.self) { category in
-                            Text(FrameLocalization.text(category)).tag(category)
-                        }
-                    }
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .font(.system(size: 19)).foregroundStyle(AppTheme.accent)
-                        .frame(minWidth: 44, minHeight: 44)
-                }.accessibilityLabel(AppString.chooseStickerCategory.localized)
-            }.frame(minHeight: 44)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+        EditorCatalogBar(searching: browseMemory.sticker.searchVisible,
+            categories: AnyView(ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
                     ForEach(StickerCatalog.categories, id: \.self) { category in
-                        EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.sticker.category==category){browseMemory.sticker.category=category}.id(category)
+                        EditorCatalogCategory(title: FrameLocalization.text(category), selected: browseMemory.sticker.category == category) {
+                            browseMemory.sticker.category = category
+                        }.id(category)
                     }
                 }.background(EditorAudioCatalogScrollBridge(memory: browseMemory,
                     key: EditorBrowseKey(page: "sticker.categories"), axis: .horizontal))
-            }.frame(maxWidth: .infinity).clipped()
-            if count == 0 {
-                EditorCatalogEmptyState(title:browseMemory.sticker.category == AppString.favorites.rawValue && browseMemory.sticker.query.isEmpty ? .tapTheStarToAddFavorites : .noStickersToDisplay,
-                    clear:{browseMemory.sticker.query=""},canClear:!browseMemory.sticker.query.isEmpty)
-            } else {
-                HStack {
-                    Text(AppString.valueItems_9d715b.format( Int64(count))).font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
-                    Spacer()
-                    Text(verbatim: browseMemory.sticker.category == AppString.gif.rawValue ? AppString.selectToPreviewMovement.localized : AppString.youCanAlsoSearchByStyle.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1).truncationMode(.tail)
+            }),
+            searchField: AnyView(HStack(spacing: 6) {
+                TextField(AppString.searchStickersAndGifs.localized, text: $browseMemory.sticker.query)
+                    .font(.subheadline).autocorrectionDisabled().focused($stickerSearchFocused).submitLabel(.search)
+                    .onSubmit { stickerSearchFocused = false }
+                if !browseMemory.sticker.query.isEmpty {
+                    Button { browseMemory.sticker.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_3201d0.localized)
                 }
-            }
-        }
+            }.padding(.leading, 10).frame(minHeight: 44)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))),
+            searchAction: {
+                if browseMemory.sticker.searchVisible {
+                    stickerSearchFocused = false; browseMemory.sticker.searchVisible = false; browseMemory.sticker.query = ""
+                } else { browseMemory.sticker.searchVisible = true; stickerSearchFocused = true }
+            }, searchTitle: AppString.searchStickersAndGifs.rawValue, expanded: catalogExpanded("sticker"),
+            expandAction: { toggleCatalogExpansion("sticker") })
     }
 
     func stickerCollectionTile(_ entry: StickerCatalogEntry, tileWidth: CGFloat) -> some View {
-        let posterSize = min(EditorPlatformUI.sample(64), max(1, tileWidth - 8))
+        let posterSize = min(EditorPlatformUI.sample(72), max(1, tileWidth - 8))
         let selected = stickerDraft?.stickerCatalogID == entry.id
         let favorite = stickerIDs(stickerFavorites).contains(entry.id)
-        return ZStack(alignment: .topTrailing) {
-            Button {
-                stickerSearchFocused = false
-                selectStickerAsset { item in entry.apply(to: &item) }
-            } label: {
-                VStack(spacing: 2) {
-                    stickerThumbnail(entry).frame(width: posterSize, height: posterSize).clipped()
-                        .overlay(alignment: .bottomLeading) {
-                            if entry.isGIF {
-                                Text("GIF").font(.system(size: 8, weight: .heavy))
-                                    .padding(.horizontal, 3).padding(.vertical, 2)
-                                    .foregroundStyle(AppTheme.accentForeground)
-                                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 3))
-                            } else if entry.animated {
-                                Image(systemName: "play.circle.fill").font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(AppTheme.accent).background(AppTheme.surface, in: Circle())
-                            }
+        let select: () -> Void = {
+            stickerSearchFocused = false
+            selectStickerAsset { item in entry.apply(to: &item) }
+        }
+        return VStack(spacing: 0) {
+            Button(action: select) {
+                stickerThumbnail(entry).frame(width: posterSize, height: posterSize).clipped()
+                    .overlay(alignment: .bottomLeading) {
+                        if entry.isGIF {
+                            Text("GIF").font(.system(size: 8, weight: .heavy))
+                                .padding(.horizontal, 3).padding(.vertical, 2)
+                                .foregroundStyle(AppTheme.accentForeground)
+                                .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 3))
+                        } else if entry.animated {
+                            Image(systemName: "play.circle.fill").font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(AppTheme.accent).background(AppTheme.surface, in: Circle())
                         }
-                    Text(FrameLocalization.catalogText(entry.title)).font(.system(size: EditorPlatformUI.label(10), weight: selected ? .semibold : .regular))
-                        .lineLimit(1).truncationMode(.tail).padding(.horizontal, 4)
-                }.frame(width: tileWidth, height: EditorPlatformUI.sample(88))
-                    .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                    .background(selected ? AppTheme.accent.opacity(0.14) : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
-            }.accessibilityLabel(entry.isGIF ? AppString.valueGifSticker.format( FrameLocalization.catalogText(entry.title)) : entry.animated ? AppString.valueAnimatedSticker.format( FrameLocalization.catalogText(entry.title)) : FrameLocalization.catalogText(entry.title)).accessibilityAddTraits(selected ? .isSelected : [])
-            Button { toggleStickerFavorite(entry.id) } label: {
-                Image(systemName: favorite ? "star.fill" : "star")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText)
-                    .padding(.top, 5)
-                    .padding(.trailing, 5)
-                    .frame(width: 44, height: 44, alignment: .topTrailing)
-                    .contentShape(Rectangle())
-            }.accessibilityLabel(FrameLocalization.format(favorite ? AppString.removeValueFromFavorites.rawValue : AppString.addValueToFavorites.rawValue, FrameLocalization.catalogText(entry.title)))
-        }.frame(width: tileWidth).clipped()
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent).accessibilityHidden(true)
+                        }
+                    }.frame(maxWidth: .infinity)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(entry.isGIF ? AppString.valueGifSticker.format(FrameLocalization.catalogText(entry.title)) : entry.animated ? AppString.valueAnimatedSticker.format(FrameLocalization.catalogText(entry.title)) : FrameLocalization.catalogText(entry.title))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            HStack(spacing: 0) {
+                Button(action: select) {
+                    Text(FrameLocalization.catalogText(entry.title))
+                        .font(.system(size: EditorPlatformUI.label(10), weight: selected ? .semibold : .regular))
+                        .lineLimit(2).frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.plain).accessibilityHidden(true)
+                EditorCatalogFavoriteButton(favorite: favorite) { toggleStickerFavorite(entry.id) }
+            }
+        }.frame(width: tileWidth).modifier(EditorCatalogCardChrome(selected: selected))
+            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText).clipped()
     }
 
     @ViewBuilder
