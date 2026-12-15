@@ -31,6 +31,7 @@ struct EditorView: View {
     @State var tutorialGuideCollapsed = false
     @AppStorage(TutorialPreferences.highlights) var tutorialHighlightEnabled = true
     @State var browseMemory = EditorBrowseMemory()
+    @State var expandedCatalogPages: Set<String> = []
     @State var timelineReadCache = TimelineReadCache()
     @State var interactionMetrics = EditorInteractionMetrics()
     @State var playbackPreviewClock = EditorPlaybackPreviewClock()
