@@ -538,7 +538,7 @@ extension EditorView {
                 if browseMemory.color.searchVisible { resetColorSearch() }
                 else { browseMemory.color.searchVisible = true; colorSearchFocused = true }
             }, searchTitle: AppString.searchFilters.rawValue, expanded: catalogExpanded("color"),
-            expandAction: { toggleCatalogExpansion("color") }, accessory: colorCatalogStatus)
+            expandAction: { toggleCatalogExpansion("color") }, accessory: colorCatalogStatus, runtimeAppearance: catalogRuntimeAppearance)
     }
 
     private var colorCatalogStatus: AnyView? {
