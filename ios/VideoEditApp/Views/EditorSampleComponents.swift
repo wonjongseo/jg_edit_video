@@ -99,6 +99,7 @@ struct EffectSampleThumbnail: View {
     let autoplay: Bool
     let renderAllowed: Bool
     let tint: Color
+    var catalogTile = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.editorPanelResizing) private var resizing
@@ -135,7 +136,8 @@ struct EffectSampleThumbnail: View {
                 }
             }
         }
-        .frame(width: EditorPlatformUI.sample(124), height: EditorPlatformUI.sample(70))
+        .aspectRatio(16.0 / 9, contentMode: .fit)
+        .frame(width: catalogTile ? nil : EditorPlatformUI.sample(124), height: catalogTile ? nil : EditorPlatformUI.sample(70))
         .clipShape(RoundedRectangle(cornerRadius: 9))
         .overlay(alignment: .bottomTrailing) {
             if entry.animated {
@@ -204,11 +206,11 @@ struct EffectSampleThumbnail: View {
     }
 
     private func sampleImage(_ image: CGImage) -> some View {
-        Image(decorative: image, scale: 1, orientation: .up)
-            .resizable()
-            .scaledToFill()
-            .frame(width: EditorPlatformUI.sample(124), height: EditorPlatformUI.sample(70))
-            .clipped()
+        GeometryReader { geo in
+            Image(decorative: image, scale: 1, orientation: .up)
+                .resizable().scaledToFill()
+                .frame(width: geo.size.width, height: geo.size.height).clipped()
+        }
     }
 }
 
