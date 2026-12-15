@@ -318,7 +318,7 @@ extension EditorView {
                     stickerSearchFocused = false; browseMemory.sticker.searchVisible = false; browseMemory.sticker.query = ""
                 } else { browseMemory.sticker.searchVisible = true; stickerSearchFocused = true }
             }, searchTitle: AppString.searchStickersAndGifs.rawValue, expanded: catalogExpanded("sticker"),
-            expandAction: { toggleCatalogExpansion("sticker") })
+            expandAction: { toggleCatalogExpansion("sticker") }, runtimeAppearance: catalogRuntimeAppearance)
     }
 
     func stickerCollectionTile(_ entry: StickerCatalogEntry, tileWidth: CGFloat) -> some View {
