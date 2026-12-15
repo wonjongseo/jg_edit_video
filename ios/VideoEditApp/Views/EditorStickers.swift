@@ -329,8 +329,8 @@ extension EditorView {
             stickerSearchFocused = false
             selectStickerAsset { item in entry.apply(to: &item) }
         }
-        return VStack(spacing: 0) {
-            Button(action: select) {
+        return Button(action: select) {
+            VStack(spacing: 4) {
                 stickerThumbnail(entry).frame(width: posterSize, height: posterSize).clipped()
                     .overlay(alignment: .bottomLeading) {
                         if entry.isGIF {
@@ -342,25 +342,24 @@ extension EditorView {
                             Image(systemName: "play.circle.fill").font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(AppTheme.accent).background(AppTheme.surface, in: Circle())
                         }
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if selected {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent).accessibilityHidden(true)
-                        }
                     }.frame(maxWidth: .infinity)
-            }.buttonStyle(.plain)
-                .accessibilityLabel(entry.isGIF ? AppString.valueGifSticker.format(FrameLocalization.catalogText(entry.title)) : entry.animated ? AppString.valueAnimatedSticker.format(FrameLocalization.catalogText(entry.title)) : FrameLocalization.catalogText(entry.title))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            HStack(spacing: 0) {
-                Button(action: select) {
-                    Text(FrameLocalization.catalogText(entry.title))
-                        .font(.system(size: EditorPlatformUI.label(10), weight: selected ? .semibold : .regular))
-                        .lineLimit(2).frame(maxWidth: .infinity, minHeight: 44)
-                }.buttonStyle(.plain).accessibilityHidden(true)
-                EditorCatalogFavoriteButton(favorite: favorite) { toggleStickerFavorite(entry.id) }
+                Text(FrameLocalization.catalogText(entry.title))
+                    .font(.system(size: EditorPlatformUI.label(10), weight: selected ? .semibold : .regular))
+                    .lineLimit(2).frame(maxWidth: .infinity, minHeight: 28)
+            }.frame(width: tileWidth).modifier(EditorCatalogCardChrome(selected: selected))
+                .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(entry.isGIF ? AppString.valueGifSticker.format(FrameLocalization.catalogText(entry.title)) : entry.animated ? AppString.valueAnimatedSticker.format(FrameLocalization.catalogText(entry.title)) : FrameLocalization.catalogText(entry.title))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .overlay(alignment: .topLeading) {
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                        .padding(4).accessibilityHidden(true).allowsHitTesting(false)
+                }
             }
-        }.frame(width: tileWidth).modifier(EditorCatalogCardChrome(selected: selected))
-            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText).clipped()
+            .overlay(alignment: .topTrailing) {
+                EditorCatalogFavoriteButton(favorite: favorite, corner: true) { toggleStickerFavorite(entry.id) }
+            }.clipped()
     }
 
     @ViewBuilder
