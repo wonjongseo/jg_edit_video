@@ -391,9 +391,8 @@ extension EditorView {
     @inline(never)
     private func makeColorPanel() -> AnyView {
         let header = AnyView(colorModeHeader)
-        let scope = AnyView(colorScopeFooter)
-        let strength: AnyView? = colorTab == .filters && colorDraft?.grade.tintFilter != nil
-            ? colorStrengthPanel() : nil
+        let scope = colorTab == .filters ? AnyView(EmptyView()) : AnyView(HStack { Spacer(); colorScopeFooter }.padding(.horizontal, 10))
+        let strength: AnyView? = nil
         let tabs = colorPanelTabs()
         let content = colorSelectedPanel()
         let panel = ColorPanelLayout(header: header, scope: scope, strength: strength, tabs: tabs, content: content)
@@ -514,68 +513,72 @@ extension EditorView {
     }
 
     var colorFilterCategoryBar: some View {
-        HStack(spacing: 5) {
-            if browseMemory.color.searchVisible {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 12))
-                    TextField(AppString.searchValueFilters.format( String(describing: ColorFilterCatalog.entries.count)), text: $browseMemory.color.query)
-                        .font(.system(size: 12)).focused($colorSearchFocused).submitLabel(.search)
-                        .onSubmit { colorSearchFocused = false }
-                    if !browseMemory.color.query.isEmpty {
-                        Button { browseMemory.color.query = "" } label: {
-                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
+        EditorCatalogBar(searching: browseMemory.color.searchVisible,
+            categories: AnyView(ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(ColorFilterCatalog.categories, id: \.self) { category in
+                        EditorCatalogCategory(title: FrameLocalization.text(category), selected: browseMemory.color.category == category) {
+                            browseMemory.color.category = category; browseMemory.color.query = ""
+                        }.id(category)
                     }
-                }.padding(.horizontal, 8).frame(minHeight: 44)
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-                Button(AppString.close.localized) { resetColorSearch() }
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(AppTheme.accent)
-                    .buttonStyle(.plain).frame(minWidth: 44, minHeight: 44)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        ForEach(ColorFilterCatalog.categories, id: \.self) { category in
-                            EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.color.category==category){browseMemory.color.category=category; browseMemory.color.query=""}.id(category)
-                        }
-                    }.scrollTargetLayout()
-                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.categories"), anchor: .leading)
-                if colorSourceLoading && colorSource == nil {
-                    ProgressView().controlSize(.small).accessibilityLabel(AppString.preparingVideoFrame.localized)
-                } else if colorSourceError {
-                    Button { loadColorThumbnailFrame() } label: {
-                        Image(systemName: "arrow.clockwise.circle").font(.system(size: 17))
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(AppTheme.secondaryText)
-                        .accessibilityLabel(AppString.reloadVideoFrame.localized)
+                }.scrollTargetLayout()
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.categories"), anchor: .leading)),
+            searchField: AnyView(HStack(spacing: 6) {
+                TextField(AppString.searchValueFilters.format(String(ColorFilterCatalog.entries.count)), text: $browseMemory.color.query)
+                    .font(.subheadline).focused($colorSearchFocused).submitLabel(.search)
+                    .onSubmit { colorSearchFocused = false }
+                if !browseMemory.color.query.isEmpty {
+                    Button { browseMemory.color.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
                 }
-                Button {
-                    browseMemory.color.searchVisible = true; colorSearchFocused = true
-                } label: {
-                    Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
-                }.buttonStyle(.plain).foregroundStyle(AppTheme.primaryText).accessibilityLabel(AppString.searchFilters.localized)
-            }
-        }.padding(.horizontal, 8)
+            }.padding(.leading, 10).frame(minHeight: 44)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))),
+            searchAction: {
+                if browseMemory.color.searchVisible { resetColorSearch() }
+                else { browseMemory.color.searchVisible = true; colorSearchFocused = true }
+            }, searchTitle: AppString.searchFilters.rawValue, expanded: catalogExpanded("color"),
+            expandAction: { toggleCatalogExpansion("color") }, accessory: colorCatalogStatus)
+    }
+
+    private var colorCatalogStatus: AnyView? {
+        if colorSourceLoading && colorSource == nil {
+            return AnyView(ProgressView().controlSize(.small).accessibilityLabel(AppString.preparingVideoFrame.localized))
+        }
+        if colorSourceError {
+            return AnyView(EditorCatalogIconButton(icon: "arrow.clockwise", title: AppString.reloadVideoFrame.rawValue) {
+                loadColorThumbnailFrame()
+            })
+        }
+        return nil
     }
 
     var colorFilterBrowser: some View {
         let entries = ColorFilterCatalog.filtered(category: browseMemory.color.category, search: browseMemory.color.query, favorites: colorFavorites, recent: recentColorFilters)
         return VStack(spacing: 2) {
             colorFilterCategoryBar
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: EditorPlatformUI.sample(95)), spacing: 6)], spacing: 6) {
-                    colorFilterCard(nil).id("color.none")
-                    ForEach(entries) { entry in
-                        colorFilterCard(entry).id(entry.id)
-                    }
+            GeometryReader { geo in
+                let width = max(1, geo.size.width - 2 * EditorCatalogMetrics.inset)
+                ScrollView {
+                    LazyVGrid(columns: EditorCatalogMetrics.columns(width: width), spacing: EditorCatalogMetrics.gap) {
+                        colorFilterCard(nil).id("color.none")
+                        ForEach(entries) { entry in colorFilterCard(entry).id(entry.id) }
+                    }.scrollTargetLayout().padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 4)
                     if entries.isEmpty { EditorCatalogEmptyState(clear: { resetColorSearch() }, canClear: !browseMemory.color.query.isEmpty) }
-                }.scrollTargetLayout().padding(.horizontal, 8).padding(.vertical, 5)
-            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.list", category: browseMemory.color.category, search: browseMemory.color.query), validIDs: ["color.none"] + entries.map(\.id))
-                .scrollDismissesKeyboard(.interactively)
-                .frame(maxHeight: .infinity)
+                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.list", category: browseMemory.color.category, search: browseMemory.color.query), validIDs: ["color.none"] + entries.map(\.id))
+                    .scrollDismissesKeyboard(.interactively).clipped()
+            }
+            colorCatalogFooter
         }.frame(maxHeight: .infinity)
+    }
+
+    private var colorCatalogFooter: some View {
+        HStack(spacing: 8) {
+            if colorDraft?.grade.tintFilter != nil { colorStrengthControl }
+            else { Spacer(minLength: 0) }
+            colorScopeFooter
+        }.padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 2)
+            .background(AppTheme.surface)
     }
 
     func colorFilterCard(_ entry: ColorFilterCatalog.Entry?) -> some View {
@@ -583,28 +586,31 @@ extension EditorView {
         let selected = colorDraft?.grade.tintFilter == id
         var grade = ClipColorGrade(); grade.tintFilter = id
         let thumbnailGrade = grade
-        return ZStack(alignment: .topTrailing) {
+        return VStack(spacing: 0) {
             Button { chooseColorFilter(id) } label: {
-                VStack(spacing: 5) {
-                    ColorFilterThumbnail(key: "builtin:" + (id ?? "original"), grade: thumbnailGrade, lutURL: nil, source: colorSource)
-                        .frame(height: EditorPlatformUI.sample(62))
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
-                    Text(FrameLocalization.text(entry?.title ?? AppString.noFilter.rawValue)).font(.system(size: EditorPlatformUI.label(11), weight: selected ? .bold : .medium))
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                        .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                }.padding(5).frame(maxWidth: .infinity)
-                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? AppTheme.accent : AppTheme.line, lineWidth: selected ? 2 : 1) }
-            }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-            if let id {
-                Button { toggleColorFavorite(id) } label: {
-                    Image(systemName: colorFavorites.contains(id) ? "heart.fill" : "heart")
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(colorFavorites.contains(id) ? .pink : .white)
-                        .frame(width: 30, height: 30)
-                        .background(.black.opacity(0.62), in: Circle())
-                }.buttonStyle(.plain).padding(8).accessibilityLabel(AppString.changeFavorite.localized)
+                ColorFilterThumbnail(key: "builtin:" + (id ?? "original"), grade: thumbnailGrade, lutURL: nil, source: colorSource)
+                    .aspectRatio(16.0 / 10.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(alignment: .topTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                                .padding(4).accessibilityHidden(true)
+                        }
+                    }
+            }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(entry?.title ?? AppString.noFilter.rawValue)))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            HStack(spacing: 0) {
+                Button { chooseColorFilter(id) } label: {
+                    Text(FrameLocalization.text(entry?.title ?? AppString.noFilter.rawValue))
+                        .font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .medium))
+                        .lineLimit(2).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.plain).accessibilityHidden(true)
+                if let id {
+                    EditorCatalogFavoriteButton(favorite: colorFavorites.contains(id)) { toggleColorFavorite(id) }
+                }
             }
-        }
+        }.padding(3).modifier(EditorCatalogCardChrome(selected: selected))
     }
 
     var colorScopeLabel: String {
@@ -638,21 +644,22 @@ extension EditorView {
     }
 
     var colorScopeFooter: some View {
-        HStack(spacing: 5) {
-            Text(verbatim: colorScopeLabel).font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                .lineLimit(2)
-            Spacer(minLength: 0)
-            Button { colorScopeSheet = true } label: {
-                Image(systemName: "list.bullet.rectangle")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(colorDraft?.additionalClipIDs.isEmpty == false ? AppTheme.accent : AppTheme.secondaryText).frame(width: 44, height: 44)
-            }.buttonStyle(.plain).accessibilityLabel(AppString.chooseClipsToApplyToValue.format( colorScopeLabel))
-                .disabled(project.clips.count <= 1)
-            AllClipsScopeButton(isOn: colorDraft?.allClips == true) {
-                changeColorScope(all: colorDraft?.allClips != true)
+        Menu {
+            Button { changeColorScope(all: false) } label: {
+                Label(AppString.currentClip.localized, systemImage: colorDraft?.allClips != true && colorDraft?.additionalClipIDs.isEmpty != false ? "checkmark" : "film")
+            }
+            Button { changeColorScope(all: true) } label: {
+                Label(AppString.applyToAll.localized, systemImage: colorDraft?.allClips == true ? "checkmark" : "square.stack")
             }.disabled(project.clips.count <= 1)
-                .layoutPriority(1)
-        }.editorApplyScopeRow()
+            Button { colorScopeSheet = true } label: {
+                Label(AppString.selectClipsToApplyTo_d55ef1.localized, systemImage: "list.bullet.rectangle")
+            }.disabled(project.clips.count <= 1)
+        } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: colorScopeLabel).font(.caption.weight(.medium)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2)
+            }.foregroundStyle(AppTheme.accent).frame(minHeight: 44)
+        }.accessibilityLabel(AppString.chooseClipsToApplyToValue.format(colorScopeLabel))
     }
 
     var colorScopePicker: some View {
