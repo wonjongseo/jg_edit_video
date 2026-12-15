@@ -54,6 +54,8 @@ extension AppString {
     static let addAudio = AppString("ui.add_audio")
     static let addBackgroundMusic = AppString("ui.add_background_music")
     static let addBalanceKeyframe = AppString("ui.add_balance_keyframe")
+    static let catalogExpandList = AppString("ui.catalog_expand_list")
+    static let catalogRestorePreview = AppString("ui.catalog_restore_preview")
     static let addEffect = AppString("ui.add_effect")
     static let addKey_8a3893 = AppString("ui.add_key_8a3893")
     static let addKey_dec2ff = AppString("ui.add_key_dec2ff")
