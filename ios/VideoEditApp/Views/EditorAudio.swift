@@ -135,12 +135,12 @@ extension EditorView {
 
     @ViewBuilder
     func audioEditorLayout(size: CGSize) -> some View {
-        let landscape = EditorAdaptiveLayout.isLandscape(size)
+        let landscape = isAudioCatalogPage ? catalogLandscape(size: size) : EditorAdaptiveLayout.isLandscape(size)
         let page: String? = isAudioCatalogPage ? "audio:" + audioBrowsePage : nil
         EditorResizableSplit(size: size, storedFraction: catalogSplitFraction(page, landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.audioEditorPanelSize.rawValue,
             save: { saveCatalogSplit($0, page: page, landscape: landscape) },
-            preview: AnyView(audioVideoPreview), panel: AnyView(audioModePanel))
+            preview: AnyView(audioVideoPreview), panel: AnyView(audioModePanel), landscapeOverride: landscape)
     }
 
     var isAudioCatalogPage: Bool {
