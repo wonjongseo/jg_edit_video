@@ -1425,3 +1425,106 @@ struct EditorCatalogCategory: View {
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
+
+
+// 네 가지 카탈로그에서 동일한 탐색 행, 카드 강조 및 폭 기준을 사용합니다.
+enum EditorCatalogMetrics {
+    static let gap: CGFloat = 6
+    static let inset: CGFloat = 10
+    static func columnCount(width: CGFloat, minimum: CGFloat, maximum: Int) -> Int {
+        guard width.isFinite, minimum.isFinite, minimum > 0, width > 0 else { return 1 }
+        return Int(min(CGFloat(max(1, maximum)), max(1, floor((width + gap) / (minimum + gap)))))
+    }
+    static func columns(width: CGFloat, sticker: Bool = false, desktop: Bool = EditorPlatformUI.isDesktop) -> [GridItem] {
+        let minimum: CGFloat = sticker ? (desktop ? 90 : 76) : (desktop ? 106 : 94)
+        let count = columnCount(width: width, minimum: minimum, maximum: sticker ? 12 : 10)
+        return Array(repeating: GridItem(.flexible(minimum: 1), spacing: gap), count: count)
+    }
+}
+
+struct EditorCatalogIconButton: View {
+    let icon: String
+    let title: String
+    var active = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(active ? AppTheme.accent : AppTheme.primaryText)
+                .frame(width: 44, height: 44)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(title)))
+            .editorPointerHelp(title)
+    }
+}
+
+struct EditorCatalogFavoriteButton: View {
+    let favorite: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: favorite ? "star.fill" : "star")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(favorite ? AppTheme.accent : AppTheme.secondaryText)
+                .frame(width: 44, height: 44, alignment: .center)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(favorite ? AppString.removeFromFavorites.localized : AppString.addToFavorites.localized)
+    }
+}
+
+struct EditorCatalogBar: View {
+    let searching: Bool
+    let categories: AnyView
+    let searchField: AnyView
+    let searchAction: () -> Void
+    let searchTitle: String
+    let expanded: Bool
+    let expandAction: () -> Void
+    var accessory: AnyView? = nil
+    var body: some View {
+        HStack(spacing: 5) {
+            if searching { searchField.frame(maxWidth: .infinity) }
+            else { categories.frame(maxWidth: .infinity).clipped() }
+            if let accessory, !searching { accessory }
+            EditorCatalogIconButton(icon: searching ? "xmark" : "magnifyingglass",
+                title: searching ? AppString.close.rawValue : searchTitle, active: searching, action: searchAction)
+            EditorCatalogIconButton(icon: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                title: expanded ? AppString.catalogRestorePreview.rawValue : AppString.catalogExpandList.rawValue,
+                active: expanded, action: expandAction)
+        }.padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 3)
+    }
+}
+
+struct EditorCatalogCardChrome: ViewModifier {
+    let selected: Bool
+    @State private var hovering = false
+    func body(content: Content) -> some View {
+        content.background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.elevated,
+                           in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9).strokeBorder(
+                    selected ? AppTheme.accent : (hovering ? AppTheme.secondaryText : Color.clear),
+                    lineWidth: selected ? 1.5 : 1)
+                    .allowsHitTesting(false)
+            }
+            .onHover { hovering = $0 }
+    }
+}
+
+extension EditorView {
+    func catalogExpanded(_ page: String) -> Bool { expandedCatalogPages.contains(page) }
+    func toggleCatalogExpansion(_ page: String) {
+        if expandedCatalogPages.contains(page) { expandedCatalogPages.remove(page) }
+        else { expandedCatalogPages.insert(page) }
+    }
+    func catalogSplitFraction(_ page: String?, landscape: Bool) -> Double {
+        if let page, catalogExpanded(page) { return 0.88 }
+        return sharedDetailFraction(landscape: landscape)
+    }
+    func saveCatalogSplit(_ value: CGFloat, page: String?, landscape: Bool) {
+        if let page { expandedCatalogPages.remove(page) }
+        saveSharedDetailFraction(value, landscape: landscape)
+    }
+}
