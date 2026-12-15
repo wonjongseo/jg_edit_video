@@ -276,7 +276,7 @@ extension EditorView {
         audioRecent = ([id] + audioIDs(audioRecent).filter { $0 != id }).prefix(30).joined(separator: "|")
     }
 
-    var audioCollection: AnyView { makeAudioCollection() }
+    var audioCollection: some View { makeAudioCollection() }
 
     @inline(never)
     private func makeAudioCollection() -> AnyView {
@@ -352,7 +352,7 @@ extension EditorView {
                 browseMemory.audio[page] = filter
                 audioSearchFocused = filter.searchVisible
             }, searchTitle: AppString.search.rawValue, expanded: catalogExpanded("audio:" + page),
-            expandAction: { toggleCatalogExpansion("audio:" + page) }))
+            expandAction: { toggleCatalogExpansion("audio:" + page) }, runtimeAppearance: catalogRuntimeAppearance))
     }
 
     func audioCatalogTile(_ entry: AudioCatalogEntry) -> some View {
