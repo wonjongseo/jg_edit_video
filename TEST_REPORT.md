@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-15 — Apple 내보내기 작업 공간 개선 (EXPORT-001, QA-23i)
+
+- 기준 main `17c5208`; 별도 `feat/apple-export-workspace-ux` 작업. 원격 소스 계약 37개 조건 및 render/cancel/save/ad gate 함수 원문 동일성, 신규 AppString 참조 0개 확인. `ios/scripts/verify_export_workspace_ux.py` 추가(전체 정적 회귀 자동 발견). Google Sheets `25 내보내기·저장` F2:I2/F3:I3/F5:I5/F7:I7 갱신 및 읽기 검증, 이전 미검증·선택 규칙 및 WRAP 유지; 시각 렌더 미확인. Python 전체 회귀, Apple SDK 빌드 및 실제 출력/취소/권한·광고·레이아웃/썸네일 성능은 아직 미검증. Android 변경 없음.
+
 ## 2026-12-14 — 음성·오디오 키프레임 상세 진입 안정화 (Apple, QA-70 후속)
 
 - 기준 main `46bb1e9`(스티커 스크롤 변경 포함). 사용자 음성 키 편집 진입 크래시 보고(스택 로그 없음). 코드에서 QA-70과 유사한 깊은 오디오 SwiftUI 제네릭 조립 경로 확인, 독립 비인라인 렌더 경계 적용. 원격 소스 조건 43개 JS 검사 통과, Python 정적 계약 스크립트 및 실제 음성(키 없음/있음)·음악·효과음 6회 마운트 XCTest 추가, 최적화 iPhone/iPad SDK CI 등록. XCTest는 원본 오디오/영상, 키/프로젝트/Undo 및 Redo 이력 불변을 확인하도록 구성했으나 실제 실행 결과 미확인. Google Sheets 10 오디오·음악 F7:I7 및 15 키프레임·모션 F2:I2 갱신·읽기 검증, 기존 상태/유효성 규칙 및 WRAP 유지(시각 렌더 미검증). 전체 정적 CI, Apple SDK, 실기기 및 사용자 크래시 원인 확정은 별도. Android 변경 없음.
