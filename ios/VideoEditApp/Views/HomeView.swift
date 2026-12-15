@@ -33,6 +33,14 @@ struct HomeEditorDestination: View {
     }
 }
 
+// 새 프로젝트의 모달은 하나의 단계만 가지며 닫힘 완료 전까지 작업을 예약합니다.
+enum HomeCreationStep: Equatable { case template, source, media }
+
+private enum HomeCreationMedia {
+    case files([URL], scoped: [URL])
+    case photos([PHAsset])
+}
+
 struct HomeView: View {
     @EnvironmentObject private var library: ProjectLibrary
     @EnvironmentObject private var backup: ProjectBackupCoordinator
@@ -45,10 +53,12 @@ struct HomeView: View {
     @State private var syncOpenTask: Task<Void, Never>?
     @State private var fallbackProjectID: UUID?
     @State private var editorSession = UUID()
-    @State private var showPicker = false
-    @State private var showMacMediaSource = false
+    @State private var showCreationSheet = false
+    @State private var creationStep: HomeCreationStep?
+    @State private var creationMedia: HomeCreationMedia?
     @State private var showFileImporter = false
-    @State private var selectedItems: [PhotosPickerItem] = []
+    @State private var creationTask: Task<Void, Never>?
+    @State private var creationFileError: String?
     @State private var importing = false
     @State private var errorMessage: String?
     @State private var activeProject: EditProject?
@@ -64,8 +74,6 @@ struct HomeView: View {
     @AppStorage(TutorialPreferences.home) private var tutorialHomeVisible = true
     @State private var showTutorialIntro = false
     @State private var showTutorialCenter = false
-    @State private var showNewTemplate = false
-    @State private var openPickerAfterTemplate = false
     @State private var pendingTemplate: ProjectTemplateChoice?
     @State private var pendingIntro = false
     @AppStorage(ProjectTemplateChoice.defaultKey) private var defaultTemplateID = ProjectTemplateChoice.askID
@@ -132,7 +140,13 @@ struct HomeView: View {
                                 Button(AppString.cancel.localized) { syncOpenTask?.cancel() }
                             }.padding(10)
                         }
-                        if importing { ProgressView(AppString.importingMedia.localized).tint(AppTheme.accent).frame(maxWidth: .infinity).padding() }
+                        if importing {
+                            HStack {
+                                ProgressView(AppString.importingMedia.localized).tint(AppTheme.accent)
+                                Spacer()
+                                Button(AppString.cancel.localized) { creationTask?.cancel() }
+                            }.padding(12).accessibilityIdentifier("home.creationProgress")
+                        }
                         if searchText.isEmpty, !library.indexLoadFailed, let recent = recentCard {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(AppString.continueEditing.localized).font(.headline)
@@ -205,43 +219,13 @@ struct HomeView: View {
                         .frame(maxWidth: 1100).frame(maxWidth: .infinity)
                 }
                 .background {
-                    if activeProject == nil && !showSettings && !showTutorialIntro && !showTutorialCenter && !showPicker && !showNewTemplate && !importing && syncOpenTask == nil {
+                    if activeProject == nil && !showSettings && !showTutorialIntro && !showTutorialCenter && creationStep == nil && !importing && syncOpenTask == nil {
                         FrameAdHomeBootstrap()
                     }
                 }
             }.toolbar(.hidden, for: .navigationBar)
-                .sheet(isPresented: $showNewTemplate, onDismiss: {
-                    if openPickerAfterTemplate {
-                        openPickerAfterTemplate = false
-                        presentMediaSource()
-                    }
-                }) {
-                    EditingTemplatesPanel(mode: .create) { selection in
-                        pendingTemplate = selection.choice; pendingIntro = selection.addTitle
-                        if selection.remember {
-                            defaultTemplateID = selection.id; defaultTemplateIntro = selection.addTitle
-                        }
-                        openPickerAfterTemplate = selection.choice != nil
-                        showNewTemplate = false
-                    }
-                }
-                .confirmationDialog(AppString.importMedia.localized, isPresented: $showMacMediaSource, titleVisibility: .visible) {
-                    Button(EditorPlatformUI.isDesktop ? AppString.chooseFromFinder.localized : AppString.chooseFromFiles.localized) { showFileImporter = true }
-                    Button(AppString.photoLibrary.localized) { showPicker = true }
-                    Button(AppString.cancel.localized, role: .cancel) {}
-                }
-                .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
-                    switch result {
-                    case .success(let urls):
-                        importFileMedia(urls)
-                    case .failure(let error):
-                        if (error as NSError).code != NSUserCancelledError { errorMessage = error.localizedDescription }
-                    }
-                }
-                .sheet(isPresented: $showPicker) {
-                    MediaSelectionView(onFilesSelect: { urls, _, _ in importFileMedia(urls) }) { assets in
-                        Task { await importAssets(assets) }
-                    }
+                .sheet(isPresented: $showCreationSheet, onDismiss: finishCreationSheet) {
+                    creationSheetContent
                 }
                 .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
                 .sheet(isPresented: $showTutorialIntro, onDismiss: { tutorialIntroSeen = true }) {
@@ -260,7 +244,7 @@ struct HomeView: View {
                     guard tutorialAutoStart else { return }
                     // 다른 첫 실행 시트와 충돌하지 않도록 홈이 실제로 준비된 다음 표시한다.
                     await Task.yield()
-                    if tutorialAutoStart { showTutorialIntro = true }
+                    if !Task.isCancelled && tutorialAutoStart { showTutorialIntro = true }
                 }
                 .navigationDestination(item: $activeProject) { project in
                     HomeEditorDestination(project: project, onEditingChanged: { [backup, editorSession] active in
@@ -285,7 +269,7 @@ struct HomeView: View {
                 }
                 .onOpenURL { url in
                     guard url.pathExtension.lowercased() == "frameproject" else { return }
-                    guard activeProject == nil, !importing, backupRoute == nil, syncRoute == nil, syncOpenTask == nil, !showSettings, !showTutorialIntro, !showTutorialCenter else {
+                    guard activeProject == nil, creationStep == nil, !importing, backupRoute == nil, syncRoute == nil, syncOpenTask == nil, !showSettings, !showTutorialIntro, !showTutorialCenter else {
                         errorMessage = AppString.finishEditingOrOtherTasksBeforeImportingTheProjectFile.localized; return
                     }
                     backup.suspendAutomatic()
@@ -392,15 +376,12 @@ struct HomeView: View {
             }.buttonStyle(.plain).accessibilityIdentifier("home.importVideos")
                 .editorPointerHelp(AppString.newProject.rawValue)
             Button {
-                pendingTemplate = nil
-                pendingIntro = false
-                openPickerAfterTemplate = false
-                showNewTemplate = true
+                beginCreation(forceTemplate: true)
             } label: {
                 homeStudioAction(AppString.template, icon: "rectangle.split.2x2", primary: false)
             }.buttonStyle(.plain).accessibilityIdentifier("home.templates")
                 .editorPointerHelp(AppString.template.rawValue)
-        }.disabled(importing || syncOpenTask != nil || library.indexLoadFailed)
+        }.disabled(importing || syncOpenTask != nil || library.indexLoadFailed || creationStep != nil)
     }
 
     private func homeStudioAction(_ title: AppString, icon: String, primary: Bool) -> some View {
@@ -418,14 +399,13 @@ struct HomeView: View {
 
     private var idleHome: Bool {
         scenePhase == .active && activeProject == nil && !showSettings && !showTutorialIntro && !showTutorialCenter && backupRoute == nil && syncRoute == nil &&
-            syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter && !showNewTemplate &&
+            syncOpenTask == nil && !importing && creationStep == nil &&
             deletingProject == nil && removingLocalProject == nil && deletingRemoteProject == nil && !showProjectNameEditor
     }
     private var autoBackupAllowed: Bool { autoBackup && idleHome }
     private var autoSyncAllowed: Bool {
         sync.automaticEnabled && scenePhase == .active && activeProject == nil && !showTutorialIntro && !showTutorialCenter && backupRoute == nil &&
-            syncOpenTask == nil && !importing && !showPicker && !showMacMediaSource && !showFileImporter &&
-            !showNewTemplate && deletingProject == nil && removingLocalProject == nil && deletingRemoteProject == nil && !showProjectNameEditor
+            syncOpenTask == nil && !importing && creationStep == nil && deletingProject == nil && removingLocalProject == nil && deletingRemoteProject == nil && !showProjectNameEditor
     }
     private var syncManualBusy: Bool {
         backup.foregroundOperationActive || (sync.running && !sync.runningAutomatically) || (backup.busy && !backup.automatic)
@@ -658,7 +638,7 @@ struct HomeView: View {
     }
 
     private func runHomeSync(_ operation: @escaping @MainActor () async throws -> Void) {
-        guard syncOpenTask == nil, activeProject == nil, !importing else { return }
+        guard syncOpenTask == nil, activeProject == nil, !importing, creationStep == nil else { return }
         syncOpenTask = Task { @MainActor in
             defer { syncOpenTask = nil }
             do { try await sync.performForeground(backup: backup, operation: operation) }
@@ -680,7 +660,7 @@ struct HomeView: View {
     }
 
     private func openProject(_ id: UUID) {
-        guard syncOpenTask == nil, activeProject == nil else { return }
+        guard syncOpenTask == nil, activeProject == nil, !importing, creationStep == nil else { return }
         if let local = localProjects.first(where: { $0.id == id }), sync.preferences.mode == .manual ||
             !sync.hasRemoteUpdate(local) {
             openLocalProject(id); return
@@ -701,65 +681,125 @@ struct HomeView: View {
         }
     }
 
-    private func presentMediaSource() {
-        if EditorPlatformUI.usesFileMediaPicker { showMacMediaSource = true }
-        else { showPicker = true }
+    @ViewBuilder private var creationSheetContent: some View {
+        switch creationStep {
+        case .template:
+            EditingTemplatesPanel(mode: .create) { selection in
+                guard let choice = selection.choice, creationStep == .template else { return }
+                pendingTemplate = choice; pendingIntro = selection.addTitle
+                if selection.remember {
+                    defaultTemplateID = selection.id; defaultTemplateIntro = selection.addTitle
+                }
+                // 현재 시트를 유지하고 내용만 전환합니다.
+                creationStep = EditorPlatformUI.usesFileMediaPicker ? .source : .media
+            }
+        case .source:
+            NavigationStack {
+                VStack(spacing: 12) {
+                    Button { showFileImporter = true } label: {
+                        Label(EditorPlatformUI.isDesktop ? AppString.chooseFromFinder.localized : AppString.chooseFromFiles.localized,
+                              systemImage: "folder").frame(maxWidth: .infinity, minHeight: 48)
+                    }.buttonStyle(.borderedProminent)
+                    Button { creationStep = .media } label: {
+                        Label(AppString.photoLibrary.localized, systemImage: "photo.on.rectangle")
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }.buttonStyle(.bordered)
+                    Spacer(minLength: 0)
+                }.padding(20).navigationTitle(AppString.importMedia.localized)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(AppString.cancel.localized) { showCreationSheet = false }
+                        }
+                    }
+                    .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
+                        switch result {
+                        case .success(let urls):
+                            if !urls.isEmpty { queueCreationFiles(urls); showCreationSheet = false }
+                        case .failure(let error):
+                            if (error as NSError).code != NSUserCancelledError {
+                                creationFileError = ProjectLibrary.importFailureDescription(error)
+                            }
+                        }
+                    }
+                    .alert(AppString.somethingWentWrong.localized, isPresented: Binding(
+                        get: { creationFileError != nil }, set: { if !$0 { creationFileError = nil } })) {
+                        Button(AppString.ok.localized, role: .cancel) { creationFileError = nil }
+                    } message: { Text(verbatim: creationFileError ?? "") }
+            }
+        case .media:
+            MediaSelectionView(onFilesSelect: { urls, _, _ in queueCreationFiles(urls) }) { assets in
+                guard creationMedia == nil, !assets.isEmpty else { return }
+                creationMedia = .photos(assets)
+            }
+        case nil:
+            EmptyView()
+        }
     }
 
-    private func startNewProject() {
-        guard !importing, syncOpenTask == nil, !library.indexLoadFailed else { return }
-        pendingTemplate = nil; pendingIntro = false; openPickerAfterTemplate = false
+    private func startNewProject() { beginCreation(forceTemplate: false) }
+
+    private func beginCreation(forceTemplate: Bool) {
+        guard !importing, syncOpenTask == nil, !library.indexLoadFailed,
+              creationStep == nil, activeProject == nil else { return }
+        backup.suspendAutomatic()
+        pendingTemplate = nil; pendingIntro = false; creationMedia = nil; creationFileError = nil
         let users = ProjectTemplateChoice.decodeUsers(userTemplatesData)
-        if let choice = ProjectTemplateChoice.resolve(defaultTemplateID, users: users) {
+        if !forceTemplate, let choice = ProjectTemplateChoice.resolve(defaultTemplateID, users: users) {
             pendingTemplate = choice; pendingIntro = choice.supportsIntro && defaultTemplateIntro
-            presentMediaSource()
+            creationStep = EditorPlatformUI.usesFileMediaPicker ? .source : .media
         } else {
-            // 매번 선택 또는 삭제된 사용자 템플릿은 선택 화면으로 복구합니다.
-            showNewTemplate = true
+            creationStep = .template
         }
+        showCreationSheet = true
     }
 
-    private func importFileMedia(_ urls: [URL]) {
-        guard !urls.isEmpty, !importing else { return }
+    private func queueCreationFiles(_ urls: [URL]) {
+        guard creationMedia == nil, !urls.isEmpty else { return }
+        // 파일 선택 콜백에서 권한을 확보해 모달이 닫힐 때까지 유지합니다.
+        let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
+        creationMedia = .files(urls, scoped: scoped)
+    }
+
+    private func finishCreationSheet() {
+        let media = creationMedia
+        let template = pendingTemplate
+        let intro = pendingIntro
+        creationMedia = nil; pendingTemplate = nil; pendingIntro = false
+        creationFileError = nil; showFileImporter = false
+        // 취소/스와이프 닫기에는 작업을 시작하지 않습니다.
+        guard let media else { creationStep = nil; return }
+        guard !importing else {
+            if case .files(_, let scoped) = media { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+            creationStep = nil
+            return
+        }
         importing = true
-        Task {
-            defer { importing = false }
+        creationStep = nil
+        creationTask = Task { @MainActor in
+            defer {
+                if case .files(_, let scoped) = media { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+                importing = false; creationTask = nil
+            }
             do {
-                let project = try await library.createProject(from: urls, template: pendingTemplate, addTitle: pendingIntro)
+                let project: EditProject
+                switch media {
+                case .files(let urls, _):
+                    project = try await library.createProject(from: urls, template: template, addTitle: intro)
+                case .photos(let assets):
+                    project = try await library.createProject(fromAssets: assets, template: template, addTitle: intro)
+                }
+                // 이미 저장된 프로젝트는 취소가 늦게 도착해도 목록에 보존합니다.
                 connectCreated(project)
-                activeProject = project
-                rememberCreatedTemplate(project)
-            } catch { errorMessage = error.localizedDescription }
-        }
-    }
-
-    private func importAssets(_ assets: [PHAsset]) async {
-        guard !assets.isEmpty, !importing else { return }
-        importing = true
-        defer { importing = false }
-        do {
-            let project = try await library.createProject(fromAssets: assets, template: pendingTemplate, addTitle: pendingIntro)
-            connectCreated(project)
-            activeProject = project
-            rememberCreatedTemplate(project)
-        }
-        catch { errorMessage = error.localizedDescription }
-    }
-
-    private func importItems(_ items: [PhotosPickerItem]) async {
-        importing = true
-        defer { importing = false; selectedItems = [] }
-        do {
-            let project = try await library.createProject(from: items, template: pendingTemplate, addTitle: pendingIntro)
-            connectCreated(project)
-            activeProject = project
-            rememberCreatedTemplate(project)
-        } catch { errorMessage = error.localizedDescription }
-    }
-
-    private func rememberCreatedTemplate(_ project: EditProject) {
-        if let id = project.recentTemplateID ?? pendingTemplate?.id {
-            EditorRecentUsage.remember(id, scope: .template)
+                searchText = ""
+                if !Task.isCancelled { activeProject = project }
+                if let id = project.recentTemplateID ?? template?.id {
+                    EditorRecentUsage.remember(id, scope: .template)
+                }
+            } catch is CancellationError {
+                // 사용자가 취소한 경우 정상 복귀합니다.
+            } catch {
+                errorMessage = ProjectLibrary.importFailureDescription(error)
+            }
         }
     }
 
