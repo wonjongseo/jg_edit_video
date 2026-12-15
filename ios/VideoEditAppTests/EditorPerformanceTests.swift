@@ -1170,6 +1170,98 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.clips, project.clips)
     }
 
+    // 필터에서 기본/고급 조정과 내 필터를 반복 진입하고 실제 적용/취소 및 원본 보존을 확인합니다.
+    @MainActor
+    func testColorAdjustmentAllTabsRuntimeMountAndCommit() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let duration = try await AVURLAsset(url: sample).load(.duration).seconds
+        XCTAssertTrue(duration.isFinite && duration > 0.1)
+        let clip = EditClip(fileName: "qa.mp4", sourceDuration: duration, end: duration)
+        let project = EditProject(name: "Color adjustment runtime QA", clips: [clip])
+        let destination = library.projectFile("qa.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sample, to: destination)
+        XCTAssertTrue(library.save(project))
+        let original = try Data(contentsOf: destination)
+        let history = library.loadHistory(projectID: project.id)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+
+        for keep in [false, true] {
+            let window = UIWindow(windowScene: scene)
+            let host = UIHostingController(rootView: AnyView(Color.clear))
+            window.rootViewController = host; window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+            var mounted: [(EditorPanelTab, Bool)] = []
+            var controls: ColorRuntimeControls?
+            host.rootView = AnyView(NavigationStack {
+                EditorView(project: project, initialCursor: duration * 0.2,
+                    initialColorEditor: true, colorRuntimeAppearance: { tab, advanced, actions in
+                        mounted.append((tab, advanced)); controls = actions
+                    }).environmentObject(library)
+            })
+            for _ in 0..<60 {
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                if mounted.contains(where: { $0.0 == .filters }) { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertTrue(mounted.contains(where: { $0.0 == .filters }))
+            let actions = try XCTUnwrap(controls)
+            let sequence: [(EditorPanelTab, Bool)] = [
+                (.colorAdjust, false), (.colorAdjust, true), (.colorAdjust, false),
+                (.myFilters, false), (.filters, false), (.colorAdjust, false),
+                (.colorAdjust, true), (.colorAdjust, false)
+            ]
+            for (tab, advanced) in sequence {
+                let count = mounted.count
+                actions.advanced.wrappedValue = advanced
+                actions.tab.wrappedValue = tab
+                for _ in 0..<50 {
+                    host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                    if mounted.dropFirst(count).contains(where: { $0.0 == tab && $0.1 == advanced }) { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                XCTAssertTrue(mounted.dropFirst(count).contains(where: { $0.0 == tab && $0.1 == advanced }),
+                    "Actual color tab: \(tab.rawValue), advanced=\(advanced)")
+                for _ in 0..<3 { host.view.layoutIfNeeded(); try await Task.sleep(for: .milliseconds(100)) }
+            }
+            let latest = try XCTUnwrap(controls)
+            latest.changeBrightness(0.25)
+            try await Task.sleep(for: .milliseconds(250))
+            latest.finish(keep)
+            for _ in 0..<20 {
+                host.view.layoutIfNeeded()
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let saved = try XCTUnwrap(library.projects.first(where: { $0.id == project.id }))
+            XCTAssertEqual(saved.clips.first?.brightness ?? 0, keep ? 0.25 : 0, accuracy: 0.000001)
+            XCTAssertEqual(saved.clips.first?.fileName, clip.fileName)
+            XCTAssertEqual(saved.clips.first?.duration ?? 0, duration, accuracy: 0.001)
+            let after = library.loadHistory(projectID: project.id)
+            XCTAssertEqual(after.undo.count, history.undo.count + (keep ? 1 : 0))
+            XCTAssertEqual(after.redo.count, history.redo.count)
+            XCTAssertEqual(try Data(contentsOf: destination), original)
+            controls = nil
+            host.rootView = AnyView(Color.clear)
+            try await Task.sleep(for: .milliseconds(200))
+            window.isHidden = true; window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+    }
+
+    func testColorAdjustmentSafetyRejectsNonfiniteAndBoundsValues() {
+        XCTAssertEqual(ColorAdjustmentSafety.value(.nan, range: -0.5...0.5, fallback: 0), 0)
+        XCTAssertEqual(ColorAdjustmentSafety.value(.infinity, range: 0...2, fallback: 1), 1)
+        XCTAssertEqual(ColorAdjustmentSafety.value(-.infinity, range: 0...1, fallback: 1), 1)
+        XCTAssertEqual(ColorAdjustmentSafety.value(10, range: 0...2, fallback: 1), 2)
+        XCTAssertEqual(ColorAdjustmentSafety.value(-10, range: -0.5...0.5, fallback: 0), -0.5)
+        XCTAssertEqual(ColorAdjustmentSafety.value(0.25, range: -0.5...0.5, fallback: 0), 0.25)
+    }
+
     // QA-70 후속: 실제 음성/일반 오디오 트랙 선택에서 키프레임 화면을 반복 마운트합니다.
     @MainActor
     func testAudioKeyframeWorkspaceRuntimeMount() async throws {
