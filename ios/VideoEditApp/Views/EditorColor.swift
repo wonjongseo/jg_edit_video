@@ -586,31 +586,35 @@ extension EditorView {
         let selected = colorDraft?.grade.tintFilter == id
         var grade = ClipColorGrade(); grade.tintFilter = id
         let thumbnailGrade = grade
-        return VStack(spacing: 0) {
-            Button { chooseColorFilter(id) } label: {
+        return Button { chooseColorFilter(id) } label: {
+            VStack(spacing: 4) {
                 ColorFilterThumbnail(key: "builtin:" + (id ?? "original"), grade: thumbnailGrade, lutURL: nil, source: colorSource)
                     .aspectRatio(16.0 / 10.0, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(alignment: .topTrailing) {
+                    .overlay(alignment: .topLeading) {
                         if selected {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
                                 .padding(4).accessibilityHidden(true)
                         }
                     }
-            }.buttonStyle(.plain).accessibilityLabel(Text(FrameLocalization.text(entry?.title ?? AppString.noFilter.rawValue)))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            HStack(spacing: 0) {
-                Button { chooseColorFilter(id) } label: {
-                    Text(FrameLocalization.text(entry?.title ?? AppString.noFilter.rawValue))
-                        .font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .medium))
-                        .lineLimit(2).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }.buttonStyle(.plain).accessibilityHidden(true)
+                Text(FrameLocalization.text(entry?.title ?? AppString.noFilter.rawValue))
+                    .font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .medium))
+                    .lineLimit(2).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                    .frame(maxWidth: .infinity, minHeight: 28)
+            }.padding(3).modifier(EditorCatalogCardChrome(selected: selected))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(Text(FrameLocalization.text(entry?.title ?? AppString.noFilter.rawValue)))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .overlay(alignment: .topTrailing) {
                 if let id {
-                    EditorCatalogFavoriteButton(favorite: colorFavorites.contains(id)) { toggleColorFavorite(id) }
+                    EditorCatalogFavoriteButton(favorite: colorFavorites.contains(id), corner: true) { toggleColorFavorite(id) }
+                        .background(alignment: .topTrailing) {
+                            Circle().fill(AppTheme.surface.opacity(0.9)).frame(width: 24, height: 24).padding(2)
+                                .allowsHitTesting(false)
+                        }
                 }
             }
-        }.padding(3).modifier(EditorCatalogCardChrome(selected: selected))
     }
 
     var colorScopeLabel: String {
