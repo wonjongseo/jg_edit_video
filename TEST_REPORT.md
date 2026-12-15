@@ -912,3 +912,7 @@
 - 원격 main 37f3e83 기준으로 재통합, QA-91 및 QA-92 보존. 전체 표시용 파형 구조적 OFF, 공유 표시 캐시 대기 취소·메모리 해제, 진행바/페이드/키 및 녹음·사용자 분석/출력 보존.
 - Linux 전체 정적 회귀 `bash ios/scripts/run_static_regression.sh --baseline-ref origin/main` exit 0, 3,228 키/7개 언어. 기존 `testTimelineWaveformTileCacheRetainsAdjacentCoverage`에 OFF/ON 실제 호스트·표시 캐시 해제·PCM 분석 독립성 검사 추가, iPhone/iPad SDK CI 등록. Apple SDK/실기기 미사용, 실제 스크롤/메모리/CPU/FPS 성능 개선율 미측정.
 - Google Sheets 04 #1, 06 #7, 10 #6, 22 #4, 29 #2 F/G/I 갱신·재조회, 기존 미검증/드롭다운/WRAP 및 데이터 보존.
+
+## Mac workspace layout preference
+
+- QA-MAC-LAYOUT: Mac 전용 로컬 환경설정/두 진입점/3분할·와이드 인스펙터 분기/모바일 분기/7개 번역 정적 계약 추가. 실제 Catalyst 빌드, 창 조절, 재생·선택·줌 유지, 키보드·휠 및 iPhone/iPad 실기기 검증은 미실행. 낮은 창은 압축 공통 배치 유지.
