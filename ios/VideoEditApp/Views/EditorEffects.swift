@@ -248,12 +248,12 @@ extension EditorView {
 
     @ViewBuilder
     func effectEditorLayout(size: CGSize) -> some View {
-        let landscape = EditorAdaptiveLayout.isLandscape(size)
+        let landscape = catalogLandscape(size: size)
         let page: String? = colorDraft != nil ? (colorTab == .filters ? "color" : nil) : (effectAppliedTab ? nil : "effect")
         EditorResizableSplit(size: size, storedFraction: catalogSplitFraction(page, landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: colorDraft != nil ? AppString.filterPanelSize.rawValue : AppString.effectEditorPanelSize.rawValue,
             save: { saveCatalogSplit($0, page: page, landscape: landscape) },
-            preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel))
+            preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel), landscapeOverride: landscape)
     }
 
     var visualEditorPanel: AnyView { makeVisualEditorPanel() }
