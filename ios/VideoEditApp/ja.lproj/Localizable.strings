@@ -3359,3 +3359,9 @@
 
 "ui.catalog_expand_list" = "一覧を拡大";
 "ui.catalog_restore_preview" = "プレビューサイズを戻す";
+
+"editor.mac.layout.title" = "Mac編集画面のレイアウト";
+"editor.mac.layout.automatic" = "自動";
+"editor.mac.layout.desktop" = "デスクトップ";
+"editor.mac.layout.horizontal" = "横並びツールメニュー";
+"editor.mac.layout.hint" = "自動はウインドウサイズに合わせて配置します。デスクトップは狭いウインドウで共通レイアウトに切り替わります。";
