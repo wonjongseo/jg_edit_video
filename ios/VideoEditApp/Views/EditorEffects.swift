@@ -255,10 +255,16 @@ extension EditorView {
             preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel))
     }
 
-    @ViewBuilder
-    var visualEditorPanel: some View {
-        if colorDraft != nil { colorPanel } else { effectPanel }
+    var visualEditorPanel: AnyView { makeVisualEditorPanel() }
+
+    @inline(never)
+    private func makeVisualEditorPanel() -> AnyView {
+        if colorDraft != nil { return colorPanel }
+        return isolatedEffectPanel()
     }
+
+    @inline(never)
+    private func isolatedEffectPanel() -> AnyView { AnyView(effectPanel) }
 
     var effectModeHeader: some View {
         EditorWorkspaceHeader(title: AppString.videoEffects.rawValue, subtitle: effectDraft.map { AppString.selectedVideoValue.format( String(describing: $0.duration.timeLabel)) }) {
