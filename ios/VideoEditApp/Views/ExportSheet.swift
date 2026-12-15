@@ -30,7 +30,9 @@ struct ExportSheet: View {
     @State private var adAnchor: UIViewController?
     @State private var finishingResult = false
     @State private var showAdvancedEncoding = false
-    private enum ScrollAnchor: Hashable { case exportActions }
+    @State private var projectThumbnail: UIImage?
+    private enum ScrollAnchor: Hashable { case settingsTop, exportActions }
+    private var isShowingResultOrProgress: Bool { exporter.isExporting || outputURL != nil || exportTask != nil }
 
     init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true, tutorialHighlightStart: Bool = false, onTutorialExportStart: @escaping () -> Void = {}) {
         self.project = project; self.library = library; self.adsEnabled = adsEnabled; self.tutorialHighlightStart = tutorialHighlightStart
@@ -66,35 +68,40 @@ struct ExportSheet: View {
                 ScrollViewReader { scrollProxy in
                     ScrollView {
                         VStack(spacing: 16) {
-                        HStack(spacing: 16) {
-                            Image(systemName: "film.stack").font(.system(size: 26, weight: .light)).foregroundStyle(AppTheme.accent)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(verbatim: project.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                                Text("\(project.duration.timeLabel) · MP4 · \(settings.codec.title) · \(fpsLabel)").font(.system(size: 11, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                            projectSummary.id(ScrollAnchor.settingsTop)
+                            if isShowingResultOrProgress {
+                                exportActions.id(ScrollAnchor.exportActions)
+                            } else {
+                                if analysis == nil { sourceInformation }
+                                if let analysis, !showAdvancedEncoding {
+                                    sourceAnalysisWarnings(analysis)
+                                }
+                                geometryControls.disabled(controlsLocked)
+                                    .tutorialHighlight(tutorialHighlightStart && !controlsLocked && outputURL == nil)
+                                quickCompressionControls.disabled(controlsLocked)
+                                if !showAdvancedEncoding {
+                                    exportEncodingSummary
+                                }
+                                DisclosureGroup(isExpanded: $showAdvancedEncoding) {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis)
+                                            .disabled(controlsLocked)
+                                        if analysis != nil { sourceInformation }
+                                    }.padding(.top, 8)
+                                } label: {
+                                    Label(AppString.uxAdvancedSettings.localized, systemImage: "slider.horizontal.3")
+                                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                                }.tint(AppTheme.accent)
+                                    .padding(.horizontal, 12)
+                                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                             }
-                            Spacer()
-                            Text(verbatim: project.canvas ?? AppString.original.localized).font(.system(size: 11, weight: .semibold)).padding(7).background(AppTheme.elevated, in: Capsule())
-                        }.padding(14).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                        sourceInformation
-                        geometryControls.disabled(controlsLocked)
-                            .tutorialHighlight(tutorialHighlightStart && !controlsLocked && outputURL == nil)
-                        if !showAdvancedEncoding {
-                            exportEncodingSummary
-                        }
-                        DisclosureGroup(isExpanded: $showAdvancedEncoding) {
-                            ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis)
-                                .disabled(controlsLocked)
-                        } label: {
-                            Label(AppString.uxAdvancedSettings.localized, systemImage: "slider.horizontal.3")
-                                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-                        }.tint(AppTheme.accent)
-                        if exporter.isExporting || outputURL != nil || exportTask != nil {
-                            exportActions.id(ScrollAnchor.exportActions)
-                        }
-                    }.padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: 620)
+                    }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24).frame(maxWidth: 620)
                         .frame(maxWidth: .infinity)
                 }
                 .tutorialTargetViewport().scrollIndicators(.visible)
+                .onChange(of: isShowingResultOrProgress) { _, showing in
+                    if !showing { scrollProxy.scrollTo(ScrollAnchor.settingsTop, anchor: .top) }
+                }
                 .onChange(of: exporter.isExporting) { _, exporting in
                     guard exporting else { return }
                     // 상세 영역이 생성된 다음 한 번만 이동하며 이후 수동 스크롤을 존중한다.
@@ -122,6 +129,7 @@ struct ExportSheet: View {
             }
         }.frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true))
         .task(id: analysisID) { await analyzeSource() }
+        .task { await loadProjectThumbnail() }
         .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving || finishingResult || (adsEnabled && FrameAdConfiguration.mode != nil && adGate.delivered))
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
         #if targetEnvironment(macCatalyst)
@@ -141,11 +149,109 @@ struct ExportSheet: View {
         .alert(AppString.exportFailed.localized, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button(AppString.ok.localized, role: .cancel) {} } message: { Text(FrameLocalization.text(error ?? "")) }
     }
 
+    // 기존 홈 썸네일 렌더러 재사용. 프로젝트 표지이며 최종 합성 결과가 아닙니다.
+    @MainActor private func loadProjectThumbnail() async {
+        guard let clip = project.clips.first(where: { $0.duration > 0 }),
+              let request = ProjectThumbnailRequest(clip: clip,
+                  url: library.mediaURL(for: clip, projectID: project.id), canvas: project.canvas,
+                  backgroundURL: clip.backgroundFile.map { library.projectFile($0, projectID: project.id) },
+                  lutURL: clip.lutFile.map { library.projectFile($0, projectID: project.id) }) else { return }
+        do {
+            let image = try await ProjectThumbnailLoader.image(for: request)
+            try Task.checkCancellation()
+            projectThumbnail = image
+        } catch {
+            // 읽기 실패/취소 시 기본 아이콘 유지. 내보내기와 독립적입니다.
+        }
+    }
+
+    private var projectSummary: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10).fill(AppTheme.elevated)
+                if let projectThumbnail {
+                    Image(uiImage: projectThumbnail).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "film.stack").font(.system(size: 26, weight: .light))
+                        .foregroundStyle(AppTheme.accent)
+                }
+            }.frame(width: 100, height: 64).clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(verbatim: project.name).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                Text(verbatim: "\(project.duration.timeLabel) · MP4 · \(project.canvas ?? AppString.original.localized)")
+                    .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
+                Text(verbatim: "\(settings.codec.title) · \(fpsLabel)")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+            Spacer(minLength: 0)
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var quickCompressionControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(AppString.compressionMode.localized).font(.subheadline.weight(.semibold))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    quickCompressionCard(.economy, icon: "internaldrive")
+                    quickCompressionCard(.balanced, icon: "scale.3d")
+                    quickCompressionCard(.high, icon: "sparkles")
+                }
+                VStack(spacing: 8) {
+                    quickCompressionCard(.economy, icon: "internaldrive")
+                    quickCompressionCard(.balanced, icon: "scale.3d")
+                    quickCompressionCard(.high, icon: "sparkles")
+                }
+            }
+            if ![ExportCompressionMode.economy, .balanced, .high].contains(settings.mode) {
+                Text(FrameLocalization.text(settings.mode.title))
+                    .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.accent)
+            }
+        }
+    }
+
+    private func quickCompressionCard(_ mode: ExportCompressionMode, icon: String) -> some View {
+        let selected = settings.mode == mode
+        return Button {
+            settings.mode = mode
+            settings.megabitsPerSecond = nil
+            settings.targetMegabytes = nil
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 17, weight: .medium)).accessibilityHidden(true)
+                Text(FrameLocalization.text(mode.title)).font(.caption.weight(.semibold))
+                    .multilineTextAlignment(.center)
+            }.foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                .padding(.horizontal, 6).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 64)
+                .background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.surface,
+                            in: RoundedRectangle(cornerRadius: 13))
+                .overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private var exportStartFooter: some View {
         VStack(spacing: 6) {
             if let plan {
-                LabeledContent(AppString.estimatedFileSize.localized, value: FrameLocalization.byteCount(plan.estimatedBytes, style: .file))
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(AppString.estimatedFileSize.localized)
+                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Text(verbatim: FrameLocalization.byteCount(plan.estimatedBytes, style: .file))
+                            .font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(AppTheme.accent)
+                    }
+                    Spacer(minLength: 4)
+                    if let source = plan.sourceBytes, source > 0 {
+                        let delta = Double(plan.estimatedBytes) / Double(source) - 1
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(AppString.estimatedSizeVsSource.localized)
+                                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            Text(verbatim: ExportSizeComparison.format(delta)).font(.subheadline.monospacedDigit())
+                                .foregroundStyle(delta > 0.01 ? .orange : AppTheme.secondaryText)
+                        }.multilineTextAlignment(.trailing)
+                    }
+                }.accessibilityElement(children: .combine)
             } else if analyzing {
                 ProgressView(AppString.sourceMediaInformation.localized).font(.caption)
             } else {
@@ -155,7 +261,7 @@ struct ExportSheet: View {
                 guard !controlsLocked, plan != nil else { return }
                 onTutorialExportStart(); exportTask = Task { await render(); exportTask = nil }
             } label: {
-                Text(AppString.startExport.localized).font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                Label(AppString.startExport.localized, systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 48)
                     .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain).disabled(controlsLocked || plan == nil)
                 .opacity(controlsLocked || plan == nil ? 0.5 : 1)
@@ -168,9 +274,12 @@ struct ExportSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent(AppString.codec.localized, value: settings.codec.title)
             LabeledContent(AppString.dynamicRange.localized, value: FrameLocalization.text(settings.color.title))
-            LabeledContent(AppString.compressionMode.localized, value: FrameLocalization.text(settings.mode.title))
             if let plan {
-                ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis).estimate(plan)
+                ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis).bitrateWarnings(plan)
+                if let source = plan.sourceBytes, source > 0, Double(plan.estimatedBytes) / Double(source) - 1 > 0.01 {
+                    Text(AppString.outputSettingsMayProduceALargerFileThanTheOriginalChooseSave_6fb7fd.localized)
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
             } else if analysis != nil {
                 Text(AppString.selectValidExportSettings.localized).font(.caption).foregroundStyle(.orange)
             }
@@ -181,8 +290,18 @@ struct ExportSheet: View {
         VStack(spacing: 20) {
             if exporter.isExporting {
                 if exporter.stage == .encoding {
-                    ProgressView(value: exporter.progress).tint(AppTheme.accent)
-                    Text(verbatim: exporter.progressLabel).font(.system(size: 20, weight: .semibold, design: .monospaced))
+                    ZStack {
+                        Circle().stroke(AppTheme.elevated, lineWidth: 8)
+                        Circle().trim(from: 0, to: CGFloat(min(1, max(0, exporter.progress))))
+                            .stroke(AppTheme.accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text(verbatim: exporter.progressLabel)
+                            .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(AppTheme.accent)
+                    }.frame(width: 116, height: 116).padding(8)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: exporter.stage.title))
+                        .accessibilityValue(Text(verbatim: exporter.progressLabel))
                 } else {
                     ProgressView().tint(AppTheme.accent)
                 }
@@ -213,7 +332,7 @@ struct ExportSheet: View {
                 Button(AppString.cancel.localized, role: .cancel) { cancelExport() }.foregroundStyle(AppTheme.primaryText)
                     .disabled(exporter.stage == .cancelling)
             } else if let outputURL {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(AppTheme.accent)
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 58)).foregroundStyle(AppTheme.accent).accessibilityHidden(true)
                 Text(AppString.yourVideoIsReady.localized).font(.system(size: 17, weight: .semibold))
                 VStack(alignment: .leading, spacing: 8) {
                     Text(verbatim: exporter.benchmark.resultSummary).font(.system(size: 11, design: .monospaced))
@@ -244,7 +363,20 @@ struct ExportSheet: View {
                 }
                 ShareLink(item: outputURL) { Label(AppString.share_ab8864.localized, systemImage: "square.and.arrow.up") }
             #else
-                Button { showShare = true } label: { Label(AppString.share_ab8864.localized, systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 15)) }.disabled(finishingResult || saving)
+                Button { Task { await save(outputURL) } } label: {
+                    Label(savedToPhotos ? AppString.savedToPhotos.localized : (saving ? AppString.savingToPhotos.localized : AppString.saveToPhotos.localized),
+                          systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .foregroundStyle(AppTheme.accentForeground)
+                        .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
+                }.buttonStyle(.plain).disabled(saving || savedToPhotos || finishingResult)
+                    .opacity(saving || savedToPhotos || finishingResult ? 0.55 : 1)
+                Button { showShare = true } label: {
+                    Label(AppString.share_ab8864.localized, systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .foregroundStyle(AppTheme.primaryText)
+                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
+                }.buttonStyle(.plain).disabled(finishingResult || saving)
             #endif
                 Button(AppString.changeSettingsAndExportAgain.localized) {
                     finishResult { self.outputURL = nil; savedToPhotos = false; adGate.reset() }
@@ -253,11 +385,28 @@ struct ExportSheet: View {
                     Button(AppString.done.localized) { finishResult { dismiss() } }
                         .buttonStyle(.borderedProminent).disabled(finishingResult || saving)
                 }
+                #if targetEnvironment(macCatalyst)
                 Button { Task { await save(outputURL) } } label: { Label(savedToPhotos ? AppString.savedToPhotos.localized : (saving ? AppString.savingToPhotos.localized : AppString.saveToPhotos.localized), systemImage: savedToPhotos ? "checkmark.circle.fill" : "arrow.down.to.line").frame(maxWidth: .infinity).padding(15).foregroundStyle(AppTheme.primaryText).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 15)) }.disabled(saving || savedToPhotos || finishingResult)
+                #endif
             } else if exportTask != nil {
                 ProgressView().tint(AppTheme.accent)
                 Button(AppString.cancel.localized, role: .cancel) { cancelExport() }
             }
+        }
+    }
+
+    @ViewBuilder private func sourceAnalysisWarnings(_ analysis: ExportSourceAnalysis) -> some View {
+        if analysis.sourceFPS == nil {
+            Text(AppString.sourceFpsCouldNotBeReadSelectAFrameRateManually.localized)
+                .font(.caption).foregroundStyle(.orange)
+        }
+        if analysis.samples.contains(where: { !$0.still && ($0.fps == nil || $0.codec == nil || $0.color == nil) }) {
+            Text(AppString.someSourceFormatsCouldNotBeIdentifiedUnknownPropertiesUseH26_70afab.localized)
+                .font(.caption).foregroundStyle(.orange)
+        }
+        if analysis.incompleteBitrate {
+            Text(AppString.someSourceBitratesAreUnavailableGeneralEstimatesAreAlsoUsed.localized)
+                .font(.caption).foregroundStyle(.orange)
         }
     }
 
@@ -291,18 +440,7 @@ struct ExportSheet: View {
                     Text(AppString.forMixedSourcesUseTheFirstMainClipsResolutionAndTheHighestMa_ad4384.localized)
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
-                if analysis.sourceFPS == nil {
-                    Text(AppString.sourceFpsCouldNotBeReadSelectAFrameRateManually.localized)
-                        .font(.caption).foregroundStyle(.orange)
-                }
-                if analysis.samples.contains(where: { !$0.still && ($0.fps == nil || $0.codec == nil || $0.color == nil) }) {
-                    Text(AppString.someSourceFormatsCouldNotBeIdentifiedUnknownPropertiesUseH26_70afab.localized)
-                        .font(.caption).foregroundStyle(.orange)
-                }
-                if analysis.incompleteBitrate {
-                    Text(AppString.someSourceBitratesAreUnavailableGeneralEstimatesAreAlsoUsed.localized)
-                        .font(.caption).foregroundStyle(.orange)
-                }
+                sourceAnalysisWarnings(analysis)
                 Button(AppString.useSourceSettings.localized) {
                     selectedQuality = nil; selectedFrameRate = 0
                     settings.mode = .original; settings.megabitsPerSecond = nil; settings.targetMegabytes = nil
@@ -526,12 +664,8 @@ private struct ExportEncodingControls: View {
                     .font(.caption)
             }
             bitrateWarnings(plan)
-            LabeledContent(AppString.estimatedFileSize.localized, value: FrameLocalization.byteCount(plan.estimatedBytes, style: .file))
-                .font(.subheadline.weight(.semibold))
             if let source = plan.sourceBytes, source > 0 {
                 let delta = Double(plan.estimatedBytes) / Double(source) - 1
-                LabeledContent(AppString.estimatedSizeVsSource.localized, value: ExportSizeComparison.format(delta))
-                    .font(.caption).foregroundStyle(delta > 0.01 ? .orange : AppTheme.secondaryText)
                 if delta > 0.01 {
                     Text(AppString.outputSettingsMayProduceALargerFileThanTheOriginalChooseSave_6fb7fd.localized)
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
@@ -545,7 +679,7 @@ private struct ExportEncodingControls: View {
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    @ViewBuilder private func bitrateWarnings(_ plan: ExportPlan) -> some View {
+    @ViewBuilder fileprivate func bitrateWarnings(_ plan: ExportPlan) -> some View {
         if let recommended = plan.recommendedVideoBitrate {
             LabeledContent(AppString.balancedRecommendedVideoBitrate.localized, value: (Double(recommended) / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
                 .font(.caption)
