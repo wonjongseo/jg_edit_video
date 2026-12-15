@@ -3359,3 +3359,9 @@
 
 "ui.catalog_expand_list" = "Agrandir la liste";
 "ui.catalog_restore_preview" = "Rétablir la taille de l’aperçu";
+
+"editor.mac.layout.title" = "Disposition de l’éditeur Mac";
+"editor.mac.layout.automatic" = "Automatique";
+"editor.mac.layout.desktop" = "Bureau";
+"editor.mac.layout.horizontal" = "Outils horizontaux";
+"editor.mac.layout.hint" = "Automatique adapte la disposition à la taille de la fenêtre. Bureau utilise la disposition commune dans les fenêtres étroites.";
