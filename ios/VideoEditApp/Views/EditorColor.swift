@@ -10,6 +10,48 @@ import Translation
 import AudioToolbox
 import Vision
 
+// 개별 조정 행과 탭을 작은 타입 경계로 조립합니다. 최적화 빌드에서 큰 EditorView
+// 제네릭 튜플을 한 프레임에 생성하지 않고 실제 선택된 탭만 평가합니다.
+private struct ColorAdjustmentRows: View {
+    let rows: [AnyView]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(rows.indices, id: \.self) { index in rows[index] }
+        }.scrollTargetLayout()
+    }
+}
+
+private struct ColorPanelLayout: View {
+    let header: AnyView
+    let scope: AnyView
+    let strength: AnyView?
+    let tabs: AnyView
+    let content: AnyView
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            scope
+            if let strength { strength }
+            tabs
+            content
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(AppTheme.background)
+    }
+}
+
+struct ColorRuntimeControls {
+    let tab: Binding<EditorPanelTab>
+    let advanced: Binding<Bool>
+    let changeBrightness: (Double) -> Void
+    let finish: (Bool) -> Void
+}
+
+enum ColorAdjustmentSafety {
+    static func value(_ value: Double, range: ClosedRange<Double>, fallback: Double) -> Double {
+        min(range.upperBound, max(range.lowerBound, value.isFinite ? value : fallback))
+    }
+}
+
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     func beginColorMode() {
@@ -338,34 +380,82 @@ extension EditorView {
         } catch { colorError = error.localizedDescription }
     }
 
-    var colorPanel: some View {
-        VStack(spacing: 0) {
-            colorModeHeader
-            colorScopeFooter
-            if colorTab == .filters, colorDraft?.grade.tintFilter != nil {
-                colorStrengthControl.padding(.horizontal, 10)
+    var colorPanel: AnyView { makeColorPanel() }
+
+    @inline(never)
+    private func makeColorPanel() -> AnyView {
+        let header = AnyView(colorModeHeader)
+        let scope = AnyView(colorScopeFooter)
+        let strength = colorTab == .filters && colorDraft?.grade.tintFilter != nil
+            ? colorStrengthPanel() : nil
+        let tabs = colorPanelTabs()
+        let content = colorSelectedPanel()
+        let panel = ColorPanelLayout(header: header, scope: scope, strength: strength, tabs: tabs, content: content)
+        return colorPanelLifecycle(AnyView(panel))
+    }
+
+    @inline(never)
+    private func colorStrengthPanel() -> AnyView {
+        AnyView(colorStrengthControl.padding(.horizontal, 10))
+    }
+
+    @inline(never)
+    private func colorPanelTabs() -> AnyView {
+        AnyView(HStack(spacing: 5) {
+            ForEach([(EditorPanelTab.filters, "camera.filters"), (.colorAdjust, "slider.horizontal.3"), (.myFilters, "heart.text.square")], id: \.0) { title, icon in
+                fxTabButton(title.displayKey, icon: icon, active: colorTab == title) {
+                    if colorTab != title { colorSearchFocused = false; colorTab = title }
+                }.tutorialHighlight((tutorialStep == .color || tutorialTip == .effects) && title == .colorAdjust && colorTab != .colorAdjust)
             }
-            HStack(spacing: 5) {
-                ForEach([(EditorPanelTab.filters, "camera.filters"), (.colorAdjust, "slider.horizontal.3"), (.myFilters, "heart.text.square")], id: \.0) { title, icon in
-                    fxTabButton(title.displayKey, icon: icon, active: colorTab == title) {
-                        if colorTab != title { colorSearchFocused = false; colorTab = title }
-                    }.tutorialHighlight((tutorialStep == .color || tutorialTip == .effects) && title == .colorAdjust && colorTab != .colorAdjust)
-                }
-            }.padding(.horizontal, 8).padding(.vertical, 3)
-            if colorTab == .filters {
-                colorFilterBrowser
-            } else if colorTab == .colorAdjust {
-                EditorResetRow(title: AppString.resetAdjustments.rawValue) { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
-                ScrollView { colorAdjustmentContent.padding(8) }.tutorialTargetViewport()
-                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.adjust", category: colorAdvancedTab ? "advanced" : "basic"))
-                    .frame(maxHeight: .infinity)
-            } else {
-                colorPersonalResetMenu
-                ScrollView { colorPersonalContent.padding(8) }
-                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.personal"))
-                    .frame(maxHeight: .infinity)
-            }
-        }
+        }.padding(.horizontal, 8).padding(.vertical, 3))
+    }
+
+    @inline(never)
+    private func colorSelectedPanel() -> AnyView {
+        let selected = colorTab
+        let advanced = colorAdvancedTab
+        let content: AnyView
+        if selected == .colorAdjust { content = colorAdjustmentPanel() }
+        else if selected == .myFilters { content = colorPersonalPanel() }
+        else { content = colorFiltersPanel() }
+        guard let appearance = colorRuntimeAppearance else { return content }
+        let controls = ColorRuntimeControls(tab: $colorTab, advanced: $colorAdvancedTab,
+            changeBrightness: { value in
+                updateColorDraft { $0.brightness = ColorAdjustmentSafety.value(value, range: -0.5...0.5, fallback: 0) }
+                scheduleColorPreview(immediate: true)
+            }, finish: { finishColorMode(keep: $0) })
+        return AnyView(content.onAppear { appearance(selected, advanced, controls) }
+            .id(selected.rawValue + (selected == .colorAdjust ? (advanced ? ".advanced" : ".basic") : "")))
+    }
+
+    @inline(never)
+    private func colorFiltersPanel() -> AnyView { AnyView(colorFilterBrowser) }
+
+    @inline(never)
+    private func colorAdjustmentPanel() -> AnyView {
+        let content = colorAdjustmentContent
+        return AnyView(VStack(spacing: 0) {
+            EditorResetRow(title: AppString.resetAdjustments.rawValue) { updateColorDraft(immediate: true) { $0.resetAdjustments() } }
+            ScrollView { content.padding(8) }.tutorialTargetViewport()
+                .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.adjust", category: colorAdvancedTab ? "advanced" : "basic"))
+                .frame(maxHeight: .infinity)
+        })
+    }
+
+    @inline(never)
+    private func colorPersonalPanel() -> AnyView {
+        let content = colorPersonalContent
+        return AnyView(VStack(spacing: 0) {
+            colorPersonalResetMenu
+            ScrollView { content.padding(8) }
+                .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "color.personal"))
+                .frame(maxHeight: .infinity)
+        })
+    }
+
+    @inline(never)
+    private func colorPanelLifecycle(_ panel: AnyView) -> AnyView {
+        AnyView(panel
         .onChange(of: playhead) { _, _ in
             guard !wantsPlayback else { return }
             loadColorThumbnailFrame()
@@ -402,7 +492,7 @@ extension EditorView {
         }
         .alert(AppString.colorCorrection.localized, isPresented: Binding(get: { colorError != nil }, set: { if !$0 { colorError = nil } })) {
             Button(AppString.ok.localized, role: .cancel) {}
-        } message: { Text(FrameLocalization.text(colorError ?? "")) }
+        } message: { Text(FrameLocalization.text(colorError ?? "")) })
     }
 
     var colorModeHeader: some View {
@@ -525,7 +615,7 @@ extension EditorView {
     }
 
     var colorStrengthControl: some View {
-        let value = colorDraft?.grade.filterIntensity ?? 1
+        let value = ColorAdjustmentSafety.value(colorDraft?.grade.filterIntensity ?? 1, range: 0...1, fallback: 1)
         return HStack(spacing: 5) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(AppString.intensity.localized).font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
@@ -533,7 +623,7 @@ extension EditorView {
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(AppTheme.accent)
             }.frame(minWidth: 31, alignment: .leading)
-            Slider(value: Binding(get: { min(1, max(0, colorDraft?.grade.filterIntensity ?? 1)) },
+            Slider(value: Binding(get: { ColorAdjustmentSafety.value(colorDraft?.grade.filterIntensity ?? 1, range: 0...1, fallback: 1) },
                                   set: { value in updateColorDraft { $0.filterIntensity = value } }),
                    in: 0...1, onEditingChanged: { editing in
                 if !editing { scheduleColorPreview(immediate: true) }
@@ -588,49 +678,59 @@ extension EditorView {
         }
     }
 
+    @inline(never)
     func colorSlider(_ title: String, key: WritableKeyPath<ClipColorGrade, Double?>,
-                             normal: Double, range: ClosedRange<Double>, percent: Bool = false) -> some View {
+                             normal: Double, range: ClosedRange<Double>, percent: Bool = false) -> AnyView {
         let value = colorDraft?.grade[keyPath: key] ?? normal
         return colorValueSlider(title, value: value, range: range, resetValue: normal, read: {
             colorDraft?.grade[keyPath: key] ?? normal
         }, write: { value in updateColorDraft { $0[keyPath: key] = value } }, percent: percent)
     }
 
+    @inline(never)
     func colorValueSlider(_ title: String, value: Double, range: ClosedRange<Double>, resetValue: Double,
                                   read: @escaping () -> Double, write: @escaping (Double) -> Void,
-                                  percent: Bool = false) -> some View {
-        let changed = abs(read() - resetValue) > 0.000001
-        return Group {
-            if !colorChangedOnly || changed || colorActiveControl == title {
-                EditorLayerValueSlider(title: title, value: read(), range: range, step: nil,
+                                  percent: Bool = false) -> AnyView {
+        let safe = ColorAdjustmentSafety.value(read(), range: range, fallback: resetValue)
+        let changed = abs(safe - resetValue) > 0.000001
+        guard !colorChangedOnly || changed || colorActiveControl == title else { return AnyView(EmptyView()) }
+        let apply: (Double) -> Void = { write(ColorAdjustmentSafety.value($0, range: range, fallback: resetValue)) }
+        return AnyView(
+                EditorLayerValueSlider(title: title, value: safe, range: range, step: nil,
                     format: percent ? "%.0f%%" : "%.2f", multiplier: percent ? 100 : 1, resetValue: resetValue,
                     onEditingChanged: { editing in
                         colorActiveControl = editing ? title : nil
                         if !editing { scheduleColorPreview(immediate: true) }
                     },
-                    onCommit: { next in write(next); scheduleColorPreview(immediate: true) }, change: write)
-                    .padding(6).background(changed ? AppTheme.accent.opacity(0.10) : Color.clear,in:RoundedRectangle(cornerRadius:8))
-            }
-        }
+                    onCommit: { next in apply(next); scheduleColorPreview(immediate: true) }, change: apply)
+                    .padding(6).background(changed ? AppTheme.accent.opacity(0.10) : Color.clear,in:RoundedRectangle(cornerRadius:8)))
     }
 
-    var colorAdjustmentContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    var colorAdjustmentContent: AnyView { makeColorAdjustmentContent() }
+
+    @inline(never)
+    private func makeColorAdjustmentContent() -> AnyView {
+        let controls = colorAdjustmentTabs()
+        let content = colorAdvancedTab ? colorAdvancedContent : colorBasicContent
+        return AnyView(VStack(alignment: .leading, spacing: 8) {
+            controls
+            if !colorAdvancedTab && colorChangedOnly && !hasChangedBasicColor {
+                Text(AppString.uxNoChangedProperties.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+            content
+        })
+    }
+
+    @inline(never)
+    private func colorAdjustmentTabs() -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 textSegment(AppString.basic.rawValue, selected: !colorAdvancedTab) { colorAdvancedTab = false }
                 textSegment(AppString.advanced.rawValue, selected: colorAdvancedTab) { colorAdvancedTab = true }
                 Spacer(minLength: 0)
             }
             Toggle(AppString.uxChangedProperties.localized, isOn: $colorChangedOnly).tint(AppTheme.accent).font(.subheadline)
-            if colorAdvancedTab {
-                colorAdvancedContent
-            } else {
-                if colorChangedOnly && !hasChangedBasicColor {
-                    Text(AppString.uxNoChangedProperties.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
-                }
-                colorBasicContent
-            }
-        }
+        })
     }
 
     private var hasChangedBasicColor: Bool {
@@ -641,8 +741,30 @@ extension EditorView {
         return values.contains { abs($0) > 0.000001 }
     }
 
-    var colorBasicContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    var colorBasicContent: AnyView { makeColorBasicContent() }
+
+    @inline(never)
+    private func makeColorBasicContent() -> AnyView {
+        var rows: [AnyView] = []
+        rows.append(colorAutomaticCorrection())
+        rows.append(AnyView(colorSlider(AppString.brightness.rawValue, key: \.brightness, normal: 0, range: -0.5...0.5).id(AppString.brightness.rawValue)))
+        rows.append(AnyView(colorSlider(AppString.exposure.rawValue, key: \.exposure, normal: 0, range: -2...2).id(AppString.exposure.rawValue)))
+        rows.append(AnyView(colorSlider(AppString.contrast.rawValue, key: \.contrast, normal: 1, range: 0...2).id(AppString.contrast.rawValue)))
+        rows.append(AnyView(colorSlider(AppString.highlights_1b7d4d.rawValue, key: \.highlights, normal: 1, range: 0...1).id(AppString.highlights_1b7d4d.rawValue)))
+        rows.append(AnyView(colorSlider(AppString.shadow.rawValue, key: \.shadows, normal: 0, range: 0...1).id(AppString.shadow.rawValue)))
+        rows.append(AnyView(Divider()))
+        rows.append(AnyView(colorSlider(AppString.saturation.rawValue, key: \.saturation, normal: 1, range: 0...2).id(AppString.saturation.rawValue)))
+        rows.append(AnyView(colorAdvancedSlider(AppString.vibrance.rawValue, key: \.vibrance, range: -1...1).id(AppString.vibrance.rawValue).tutorialHighlight(tutorialStep == .color || tutorialTip == .effects, priority: 10)))
+        rows.append(AnyView(colorSlider(AppString.temperature.rawValue, key: \.warmth, normal: 0, range: -1...1).id(AppString.temperature.rawValue)))
+        rows.append(AnyView(colorSlider(AppString.hue.rawValue, key: \.hue, normal: 0, range: -1...1).id(AppString.hue.rawValue)))
+        rows.append(AnyView(colorSlider(AppString.sharpness.rawValue, key: \.sharpness, normal: 0, range: 0...2).id(AppString.sharpness.rawValue)))
+        rows.append(AnyView(colorSlider(AppString.vignette_dc96e5.rawValue, key: \.vignetteAmount, normal: 0, range: 0...2).id(AppString.vignette_dc96e5.rawValue)))
+        return AnyView(ColorAdjustmentRows(rows: rows))
+    }
+
+    @inline(never)
+    private func colorAutomaticCorrection() -> AnyView {
+        AnyView(Group {
             if colorSource?.isHDR != true, let histogram = colorSource?.histogram {
                 Button {
                     updateColorDraft(immediate: true) {
@@ -653,24 +775,38 @@ extension EditorView {
                         .font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity)
                 }.buttonStyle(.bordered).tint(AppTheme.accent)
             }
-            colorSlider(AppString.brightness.rawValue, key: \.brightness, normal: 0, range: -0.5...0.5).id(AppString.brightness.rawValue)
-            colorSlider(AppString.exposure.rawValue, key: \.exposure, normal: 0, range: -2...2).id(AppString.exposure.rawValue)
-            colorSlider(AppString.contrast.rawValue, key: \.contrast, normal: 1, range: 0...2).id(AppString.contrast.rawValue)
-            colorSlider(AppString.highlights_1b7d4d.rawValue, key: \.highlights, normal: 1, range: 0...1).id(AppString.highlights_1b7d4d.rawValue)
-            colorSlider(AppString.shadow.rawValue, key: \.shadows, normal: 0, range: 0...1).id(AppString.shadow.rawValue)
-            Divider()
-            colorSlider(AppString.saturation.rawValue, key: \.saturation, normal: 1, range: 0...2).id(AppString.saturation.rawValue)
-            colorAdvancedSlider(AppString.vibrance.rawValue, key: \.vibrance, range: -1...1).id(AppString.vibrance.rawValue)
-                .tutorialHighlight(tutorialStep == .color || tutorialTip == .effects, priority: 10)
-            colorSlider(AppString.temperature.rawValue, key: \.warmth, normal: 0, range: -1...1).id(AppString.temperature.rawValue)
-            colorSlider(AppString.hue.rawValue, key: \.hue, normal: 0, range: -1...1).id(AppString.hue.rawValue)
-            colorSlider(AppString.sharpness.rawValue, key: \.sharpness, normal: 0, range: 0...2).id(AppString.sharpness.rawValue)
-            colorSlider(AppString.vignette_dc96e5.rawValue, key: \.vignetteAmount, normal: 0, range: 0...2).id(AppString.vignette_dc96e5.rawValue)
-        }.scrollTargetLayout()
+        })
     }
 
-    var colorAdvancedContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    var colorAdvancedContent: AnyView { makeColorAdvancedContent() }
+
+    @inline(never)
+    private func makeColorAdvancedContent() -> AnyView {
+        let grade = colorDraft?.grade
+        let curves = grade?.rgbCurves ?? RGBCurves()
+        let identity = RGBCurves()
+        let hasCurves = curves.red != identity.red || curves.green != identity.green || curves.blue != identity.blue ||
+            (curves.master ?? identity.red) != identity.red
+        let hasHSL = (grade?.hslAdjustments ?? HSLAdjustments()) != HSLAdjustments()
+        let hasWheel = grade?.advancedColor?.hasWheel == true
+        var rows: [AnyView] = [colorScopeGraphs()]
+        // 고급 항목의 ID와 순서를 고정해 변경 항목 필터에서도 다른 컨트롤로 상태가 이동하지 않도록 합니다.
+        rows.append(!colorChangedOnly || hasCurves || colorActiveControl == "curve"
+            ? colorCurveSection(changed: hasCurves) : AnyView(EmptyView()))
+        rows.append(!colorChangedOnly || hasHSL || colorActiveControl != nil
+            ? colorHSLSection(changed: hasHSL) : AnyView(EmptyView()))
+        rows.append(!colorChangedOnly || hasWheel || colorActiveControl == "wheel"
+            ? colorWheelSection() : AnyView(EmptyView()))
+        rows.append(AnyView(Divider()))
+        rows.append(colorAdvancedEmptyNotice(hasCurves: hasCurves, hasHSL: hasHSL, hasWheel: hasWheel))
+        rows.append(AnyView(colorAdvancedSlider(AppString.dehazeContrast.rawValue, key: \.dehaze, range: 0...1).id("dehaze")))
+        rows.append(AnyView(colorAdvancedSlider(AppString.filmGrain.rawValue, key: \.grain, range: 0...1).id("grain")))
+        return AnyView(ColorAdjustmentRows(rows: rows))
+    }
+
+    @inline(never)
+    private func colorScopeGraphs() -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 8) {
             if let tags = colorSource?.sourceColorTags, !tags.isEmpty {
                 Text(AppString.p1SourceColorTags.localized).font(.system(size: 12, weight: .semibold))
                 Text(verbatim: tags.joined(separator: " · ")).font(.system(size: 11, design: .monospaced))
@@ -711,41 +847,50 @@ extension EditorView {
                 Text(AppString.p1Vectorscope.localized).font(.system(size: 12, weight: .semibold))
                 sourceScope(histogram.vectorscope, circular: true).id("vectorscope")
             }
-            let grade = colorDraft?.grade
-            let curves = grade?.rgbCurves ?? RGBCurves()
-            let identity = RGBCurves()
-            let hasCurves = curves.red != identity.red || curves.green != identity.green || curves.blue != identity.blue ||
-                (curves.master ?? identity.red) != identity.red
-            let hasHSL = (grade?.hslAdjustments ?? HSLAdjustments()) != HSLAdjustments()
-            let hasWheel = grade?.advancedColor?.hasWheel == true
-            if !colorChangedOnly || hasCurves || colorActiveControl == "curve" {
-                colorCurveContent.id("curve").padding(6).background(hasCurves ? AppTheme.accent.opacity(0.08) : Color.clear)
-                Divider()
-            }
-            if !colorChangedOnly || hasHSL || colorActiveControl != nil {
-                colorHSLContent.id("hsl").padding(6).background(hasHSL ? AppTheme.accent.opacity(0.08) : Color.clear)
-                Divider()
-            }
-            if !colorChangedOnly || hasWheel || colorActiveControl == "wheel" {
-            Text(AppString.colorWheel.localized).font(.system(size: 13, weight: .bold))
-            HStack(alignment: .top, spacing: 10) {
-                colorWheel(AppString.shadow.rawValue, key: \.shadows)
-                colorWheel(AppString.midtones.rawValue, key: \.midtones)
-                colorWheel(AppString.highlights_1b7d4d.rawValue, key: \.highlights)
-            }
-            }
+        })
+    }
+
+    @inline(never)
+    private func colorCurveSection(changed: Bool) -> AnyView {
+        AnyView(VStack(spacing: 8) {
+            colorCurveContent.id("curve").padding(6).background(changed ? AppTheme.accent.opacity(0.08) : Color.clear)
             Divider()
+        })
+    }
+
+    @inline(never)
+    private func colorHSLSection(changed: Bool) -> AnyView {
+        AnyView(VStack(spacing: 8) {
+            colorHSLContent.id("hsl").padding(6).background(changed ? AppTheme.accent.opacity(0.08) : Color.clear)
+            Divider()
+        })
+    }
+
+    @inline(never)
+    private func colorWheelSection() -> AnyView {
+        let shadow = AnyView(colorWheel(AppString.shadow.rawValue, key: \.shadows))
+        let middle = AnyView(colorWheel(AppString.midtones.rawValue, key: \.midtones))
+        let highlights = AnyView(colorWheel(AppString.highlights_1b7d4d.rawValue, key: \.highlights))
+        return AnyView(VStack(alignment: .leading, spacing: 8) {
+            Text(AppString.colorWheel.localized).font(.system(size: 13, weight: .bold))
+            HStack(alignment: .top, spacing: 10) { shadow; middle; highlights }
+        })
+    }
+
+    @inline(never)
+    private func colorAdvancedEmptyNotice(hasCurves: Bool, hasHSL: Bool, hasWheel: Bool) -> AnyView {
+        let grade = colorDraft?.grade
+        return AnyView(Group {
             if colorChangedOnly && !hasCurves && !hasHSL && !hasWheel &&
                 abs(grade?.advancedColor?.dehaze ?? 0) < 0.000001 && abs(grade?.advancedColor?.grain ?? 0) < 0.000001 {
                 Text(AppString.uxNoChangedProperties.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
-            colorAdvancedSlider(AppString.dehazeContrast.rawValue, key: \.dehaze, range: 0...1).id("dehaze")
-            colorAdvancedSlider(AppString.filmGrain.rawValue, key: \.grain, range: 0...1).id("grain")
-        }.scrollTargetLayout()
+        })
     }
 
+    @inline(never)
     func colorAdvancedSlider(_ title: String, key: WritableKeyPath<AdvancedColorGrade, Double>,
-                                     range: ClosedRange<Double>) -> some View {
+                                     range: ClosedRange<Double>) -> AnyView {
         let read: () -> Double = { (colorDraft?.grade.advancedColor ?? AdvancedColorGrade())[keyPath: key] }
         return colorValueSlider(title, value: read(), range: range, resetValue: AdvancedColorGrade()[keyPath: key], read: read, write: { value in
             updateColorDraft {
@@ -846,8 +991,9 @@ extension EditorView {
         }
     }
 
-    func colorHSLSlider(_ title: String, key: WritableKeyPath<HSLBand, Double>) -> some View {
-        let band = hslBand
+    @inline(never)
+    func colorHSLSlider(_ title: String, key: WritableKeyPath<HSLBand, Double>) -> AnyView {
+        let band = min(5, max(0, hslBand))
         let read: () -> Double = {
             let values = colorDraft?.grade.hslAdjustments?.bands ?? HSLAdjustments().bands
             return values.count == 6 ? values[band][keyPath: key] : 0
@@ -875,6 +1021,7 @@ extension EditorView {
             }
             let color: Color = curveChannel == "red" ? .red : curveChannel == "green" ? .green : curveChannel == "blue" ? .blue : AppTheme.primaryText
             ColorCurveControl(values: colorCurveValues(), color: color, write: { index, value in
+                guard (0..<5).contains(index), value.isFinite else { return }
                 colorActiveControl = "curve"
                 updateColorDraft {
                     var curves = $0.rgbCurves ?? RGBCurves()
