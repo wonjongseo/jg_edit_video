@@ -219,23 +219,24 @@ struct ExportSheet: View {
     private var exportStartFooter: some View {
         VStack(spacing: 6) {
             if let plan {
-                HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(AppString.estimatedFileSize.localized)
-                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                        Text(verbatim: FrameLocalization.byteCount(plan.estimatedBytes, style: .file))
-                            .font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(AppTheme.accent)
-                    }
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "externaldrive").font(.system(size: 19))
+                        .foregroundStyle(AppTheme.accent).accessibilityHidden(true)
+                    Text(AppString.estimatedFileSize.localized).font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    if let source = plan.sourceBytes, source > 0 {
-                        let delta = Double(plan.estimatedBytes) / Double(source) - 1
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Text(AppString.estimatedSizeVsSource.localized)
-                                .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                            Text(verbatim: ExportSizeComparison.format(delta)).font(.subheadline.monospacedDigit())
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(verbatim: FrameLocalization.byteCount(plan.estimatedBytes, style: .file))
+                            .font(.headline).monospacedDigit().foregroundStyle(AppTheme.accent)
+                        if let source = plan.sourceBytes, source > 0 {
+                            let delta = Double(plan.estimatedBytes) / Double(source) - 1
+                            HStack(spacing: 4) {
+                                Text(AppString.estimatedSizeVsSource.localized)
+                                Text(verbatim: ExportSizeComparison.format(delta))
+                            }.font(.caption2.monospacedDigit())
                                 .foregroundStyle(delta > 0.01 ? .orange : AppTheme.secondaryText)
-                        }.multilineTextAlignment(.trailing)
-                    }
+                        }
+                    }.multilineTextAlignment(.trailing)
                 }.accessibilityElement(children: .combine)
             } else if analyzing {
                 ProgressView(AppString.sourceMediaInformation.localized).font(.caption)
@@ -252,7 +253,7 @@ struct ExportSheet: View {
                     exportTask = nil
                 }
             } label: {
-                Label(AppString.startExport.localized, systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                Text(AppString.startExport.localized).font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                     .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain).disabled(controlsLocked || plan == nil)
                 .opacity(controlsLocked || plan == nil ? 0.5 : 1)
