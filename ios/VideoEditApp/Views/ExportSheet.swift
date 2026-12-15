@@ -289,6 +289,11 @@ struct ExportSheet: View {
     private var exportActions: some View {
         VStack(spacing: 20) {
             if exporter.isExporting {
+                if let plan {
+                    Text(verbatim: "\(Int(plan.size.width)) × \(Int(plan.size.height)) · \(fpsLabel) · \(FrameLocalization.text(settings.color.title))")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                }
                 if exporter.stage == .encoding {
                     ZStack {
                         Circle().stroke(AppTheme.elevated, lineWidth: 8)
@@ -329,8 +334,9 @@ struct ExportSheet: View {
                 }
                 Text(AppString.keepTheAppOpenUntilExportFinishes.localized)
                     .font(.system(size: 11)).foregroundStyle(AppTheme.secondaryText)
-                Button(AppString.cancel.localized, role: .cancel) { cancelExport() }.foregroundStyle(AppTheme.primaryText)
-                    .disabled(exporter.stage == .cancelling)
+                Button(AppString.cancel.localized, role: .cancel) { cancelExport() }
+                    .buttonStyle(.bordered).foregroundStyle(AppTheme.primaryText)
+                    .frame(minHeight: 44).disabled(exporter.stage == .cancelling)
             } else if let outputURL {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 58)).foregroundStyle(AppTheme.accent).accessibilityHidden(true)
                 Text(AppString.yourVideoIsReady.localized).font(.system(size: 17, weight: .semibold))
@@ -355,7 +361,8 @@ struct ExportSheet: View {
                         UIPasteboard.general.string = exporter.benchmark.summary
                     }.buttonStyle(.bordered)
                     #endif
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
             #if targetEnvironment(macCatalyst)
                 Button { showFileSave = true } label: {
                     Label(AppString.saveToFiles.localized, systemImage: "folder").frame(maxWidth: .infinity).padding(15)
