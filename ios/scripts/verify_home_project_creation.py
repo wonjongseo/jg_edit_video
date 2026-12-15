@@ -33,7 +33,7 @@ checks = [
         ".allowsHitTesting(loaded && !suspended)",
         "view.clipsToBounds = true",
         "viewIfLoaded?.isUserInteractionEnabled = !suspended && adView != nil",
-        "ad.bottomAnchor.constraint(equalTo: view.bottomAnchor)"
+        "ad.heightAnchor.constraint(equalToConstant: 250)"
     ]
 ]
 for path, tokens in zip(paths, checks):
