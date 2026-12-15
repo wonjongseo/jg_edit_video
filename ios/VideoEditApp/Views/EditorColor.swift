@@ -752,24 +752,51 @@ extension EditorView {
         return values.contains { abs($0) > 0.000001 }
     }
 
+    private func colorRowVisible(_ title: String, value: Double, range: ClosedRange<Double>, normal: Double) -> Bool {
+        !colorChangedOnly || colorActiveControl == title ||
+            abs(ColorAdjustmentSafety.value(value, range: range, fallback: normal) - normal) > 0.000001
+    }
+
     var colorBasicContent: AnyView { makeColorBasicContent() }
 
     @inline(never)
     private func makeColorBasicContent() -> AnyView {
         var rows: [ColorAdjustmentRow] = []
         if colorSource?.isHDR != true, colorSource?.histogram != nil { rows.append(ColorAdjustmentRow("auto", colorAutomaticCorrection())) }
-        rows.append(ColorAdjustmentRow(AppString.brightness.rawValue, AnyView(colorSlider(AppString.brightness.rawValue, key: \.brightness, normal: 0, range: -0.5...0.5).id(AppString.brightness.rawValue))))
-        rows.append(ColorAdjustmentRow(AppString.exposure.rawValue, AnyView(colorSlider(AppString.exposure.rawValue, key: \.exposure, normal: 0, range: -2...2).id(AppString.exposure.rawValue))))
-        rows.append(ColorAdjustmentRow(AppString.contrast.rawValue, AnyView(colorSlider(AppString.contrast.rawValue, key: \.contrast, normal: 1, range: 0...2).id(AppString.contrast.rawValue))))
-        rows.append(ColorAdjustmentRow(AppString.highlights_1b7d4d.rawValue, AnyView(colorSlider(AppString.highlights_1b7d4d.rawValue, key: \.highlights, normal: 1, range: 0...1).id(AppString.highlights_1b7d4d.rawValue))))
-        rows.append(ColorAdjustmentRow(AppString.shadow.rawValue, AnyView(colorSlider(AppString.shadow.rawValue, key: \.shadows, normal: 0, range: 0...1).id(AppString.shadow.rawValue))))
+        if colorRowVisible(AppString.brightness.rawValue, value: colorDraft?.grade.brightness ?? 0, range: -0.5...0.5, normal: 0) {
+            rows.append(ColorAdjustmentRow(AppString.brightness.rawValue, AnyView(colorSlider(AppString.brightness.rawValue, key: \.brightness, normal: 0, range: -0.5...0.5).id(AppString.brightness.rawValue))))
+        }
+        if colorRowVisible(AppString.exposure.rawValue, value: colorDraft?.grade.exposure ?? 0, range: -2...2, normal: 0) {
+            rows.append(ColorAdjustmentRow(AppString.exposure.rawValue, AnyView(colorSlider(AppString.exposure.rawValue, key: \.exposure, normal: 0, range: -2...2).id(AppString.exposure.rawValue))))
+        }
+        if colorRowVisible(AppString.contrast.rawValue, value: colorDraft?.grade.contrast ?? 1, range: 0...2, normal: 1) {
+            rows.append(ColorAdjustmentRow(AppString.contrast.rawValue, AnyView(colorSlider(AppString.contrast.rawValue, key: \.contrast, normal: 1, range: 0...2).id(AppString.contrast.rawValue))))
+        }
+        if colorRowVisible(AppString.highlights_1b7d4d.rawValue, value: colorDraft?.grade.highlights ?? 1, range: 0...1, normal: 1) {
+            rows.append(ColorAdjustmentRow(AppString.highlights_1b7d4d.rawValue, AnyView(colorSlider(AppString.highlights_1b7d4d.rawValue, key: \.highlights, normal: 1, range: 0...1).id(AppString.highlights_1b7d4d.rawValue))))
+        }
+        if colorRowVisible(AppString.shadow.rawValue, value: colorDraft?.grade.shadows ?? 0, range: 0...1, normal: 0) {
+            rows.append(ColorAdjustmentRow(AppString.shadow.rawValue, AnyView(colorSlider(AppString.shadow.rawValue, key: \.shadows, normal: 0, range: 0...1).id(AppString.shadow.rawValue))))
+        }
         rows.append(ColorAdjustmentRow("divider", AnyView(Divider())))
-        rows.append(ColorAdjustmentRow(AppString.saturation.rawValue, AnyView(colorSlider(AppString.saturation.rawValue, key: \.saturation, normal: 1, range: 0...2).id(AppString.saturation.rawValue))))
-        rows.append(ColorAdjustmentRow(AppString.vibrance.rawValue, AnyView(colorAdvancedSlider(AppString.vibrance.rawValue, key: \.vibrance, range: -1...1).id(AppString.vibrance.rawValue).tutorialHighlight(tutorialStep == .color || tutorialTip == .effects, priority: 10))))
-        rows.append(ColorAdjustmentRow(AppString.temperature.rawValue, AnyView(colorSlider(AppString.temperature.rawValue, key: \.warmth, normal: 0, range: -1...1).id(AppString.temperature.rawValue))))
-        rows.append(ColorAdjustmentRow(AppString.hue.rawValue, AnyView(colorSlider(AppString.hue.rawValue, key: \.hue, normal: 0, range: -1...1).id(AppString.hue.rawValue))))
-        rows.append(ColorAdjustmentRow(AppString.sharpness.rawValue, AnyView(colorSlider(AppString.sharpness.rawValue, key: \.sharpness, normal: 0, range: 0...2).id(AppString.sharpness.rawValue))))
-        rows.append(ColorAdjustmentRow(AppString.vignette_dc96e5.rawValue, AnyView(colorSlider(AppString.vignette_dc96e5.rawValue, key: \.vignetteAmount, normal: 0, range: 0...2).id(AppString.vignette_dc96e5.rawValue))))
+        if colorRowVisible(AppString.saturation.rawValue, value: colorDraft?.grade.saturation ?? 1, range: 0...2, normal: 1) {
+            rows.append(ColorAdjustmentRow(AppString.saturation.rawValue, AnyView(colorSlider(AppString.saturation.rawValue, key: \.saturation, normal: 1, range: 0...2).id(AppString.saturation.rawValue))))
+        }
+        if colorRowVisible(AppString.vibrance.rawValue, value: colorDraft?.grade.advancedColor?.vibrance ?? 0, range: -1...1, normal: 0) {
+            rows.append(ColorAdjustmentRow(AppString.vibrance.rawValue, AnyView(colorAdvancedSlider(AppString.vibrance.rawValue, key: \.vibrance, range: -1...1).id(AppString.vibrance.rawValue).tutorialHighlight(tutorialStep == .color || tutorialTip == .effects, priority: 10))))
+        }
+        if colorRowVisible(AppString.temperature.rawValue, value: colorDraft?.grade.warmth ?? 0, range: -1...1, normal: 0) {
+            rows.append(ColorAdjustmentRow(AppString.temperature.rawValue, AnyView(colorSlider(AppString.temperature.rawValue, key: \.warmth, normal: 0, range: -1...1).id(AppString.temperature.rawValue))))
+        }
+        if colorRowVisible(AppString.hue.rawValue, value: colorDraft?.grade.hue ?? 0, range: -1...1, normal: 0) {
+            rows.append(ColorAdjustmentRow(AppString.hue.rawValue, AnyView(colorSlider(AppString.hue.rawValue, key: \.hue, normal: 0, range: -1...1).id(AppString.hue.rawValue))))
+        }
+        if colorRowVisible(AppString.sharpness.rawValue, value: colorDraft?.grade.sharpness ?? 0, range: 0...2, normal: 0) {
+            rows.append(ColorAdjustmentRow(AppString.sharpness.rawValue, AnyView(colorSlider(AppString.sharpness.rawValue, key: \.sharpness, normal: 0, range: 0...2).id(AppString.sharpness.rawValue))))
+        }
+        if colorRowVisible(AppString.vignette_dc96e5.rawValue, value: colorDraft?.grade.vignetteAmount ?? 0, range: 0...2, normal: 0) {
+            rows.append(ColorAdjustmentRow(AppString.vignette_dc96e5.rawValue, AnyView(colorSlider(AppString.vignette_dc96e5.rawValue, key: \.vignetteAmount, normal: 0, range: 0...2).id(AppString.vignette_dc96e5.rawValue))))
+        }
         return AnyView(ColorAdjustmentRows(rows: rows))
     }
 
@@ -807,8 +834,12 @@ extension EditorView {
         if !colorChangedOnly || hasWheel || colorActiveControl == "wheel" { rows.append(ColorAdjustmentRow("wheel", colorWheelSection())) }
         rows.append(ColorAdjustmentRow("divider", AnyView(Divider())))
         rows.append(ColorAdjustmentRow("empty", colorAdvancedEmptyNotice(hasCurves: hasCurves, hasHSL: hasHSL, hasWheel: hasWheel)))
-        rows.append(ColorAdjustmentRow(AppString.dehazeContrast.rawValue, AnyView(colorAdvancedSlider(AppString.dehazeContrast.rawValue, key: \.dehaze, range: 0...1).id("dehaze"))))
-        rows.append(ColorAdjustmentRow(AppString.filmGrain.rawValue, AnyView(colorAdvancedSlider(AppString.filmGrain.rawValue, key: \.grain, range: 0...1).id("grain"))))
+        if colorRowVisible(AppString.dehazeContrast.rawValue, value: colorDraft?.grade.advancedColor?.dehaze ?? 0, range: 0...1, normal: 0) {
+            rows.append(ColorAdjustmentRow("dehaze", AnyView(colorAdvancedSlider(AppString.dehazeContrast.rawValue, key: \.dehaze, range: 0...1).id("dehaze"))))
+        }
+        if colorRowVisible(AppString.filmGrain.rawValue, value: colorDraft?.grade.advancedColor?.grain ?? 0, range: 0...1, normal: 0) {
+            rows.append(ColorAdjustmentRow("grain", AnyView(colorAdvancedSlider(AppString.filmGrain.rawValue, key: \.grain, range: 0...1).id("grain"))))
+        }
         return AnyView(ColorAdjustmentRows(rows: rows))
     }
 
