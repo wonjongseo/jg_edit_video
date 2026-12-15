@@ -1170,6 +1170,75 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.clips, project.clips)
     }
 
+    @MainActor
+    func testUnifiedCatalogAdaptiveColumnsAndExpansionRuntime() async throws {
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 370, desktop: false).count, 3)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 370, sticker: true, desktop: false).count, 4)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 900, desktop: true).count, 8)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 1200, sticker: true, desktop: true).count, 12)
+        XCTAssertEqual(EditorCatalogMetrics.columnCount(width: .nan, minimum: 94, maximum: 10), 1)
+        XCTAssertEqual(EditorCatalogMetrics.columnCount(width: 40, minimum: 94, maximum: 10), 1)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let duration = try await AVURLAsset(url: sample).load(.duration).seconds
+        XCTAssertTrue(duration.isFinite && duration > 0.1)
+        let clip = EditClip(fileName: "qa.mp4", sourceDuration: duration, end: duration)
+        let project = EditProject(name: "Catalog runtime QA", clips: [clip])
+        let destination = library.projectFile("qa.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sample, to: destination)
+        XCTAssertTrue(library.save(project))
+        let bytes = try Data(contentsOf: destination)
+        let history = library.loadHistory(projectID: project.id)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+        for route in EditorCatalogRuntimeRoute.allCases {
+            if route == .music && AudioCatalog.libraryMusic.isEmpty { continue }
+            let window = UIWindow(windowScene: scene)
+            let host = UIHostingController(rootView: AnyView(Color.clear))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+            var states: [Bool] = []
+            var action: (() -> Void)?
+            host.rootView = AnyView(NavigationStack {
+                EditorView(project: project, initialCursor: duration * 0.2,
+                    initialCatalogRoute: route, catalogRuntimeAppearance: { expanded, toggle in
+                        states.append(expanded); action = toggle
+                    }).environmentObject(library)
+            })
+            for _ in 0..<60 {
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                if states.last == false { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(states.last, false, route.rawValue)
+            for expected in [true, false] {
+                let before = states.count
+                try XCTUnwrap(action)()
+                for _ in 0..<40 {
+                    host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                    if states.dropFirst(before).contains(expected) { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                XCTAssertTrue(states.dropFirst(before).contains(expected), route.rawValue)
+                XCTAssertTrue(host.view.window === window)
+            }
+            action = nil
+            host.rootView = AnyView(Color.clear)
+            try await Task.sleep(for: .milliseconds(100))
+            window.isHidden = true; window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+            XCTAssertEqual(library.projects.first { $0.id == project.id }?.clips, project.clips)
+            XCTAssertEqual(library.projects.first { $0.id == project.id }?.canvasOverlays, project.canvasOverlays)
+            XCTAssertEqual(library.loadHistory(projectID: project.id).undo.count, history.undo.count)
+            XCTAssertEqual(try Data(contentsOf: destination), bytes)
+        }
+    }
+
     // 필터에서 기본/고급 조정과 내 필터를 반복 진입하고 실제 적용/취소 및 원본 보존을 확인합니다.
     @MainActor
     func testColorAdjustmentAllTabsRuntimeMountAndCommit() async throws {
