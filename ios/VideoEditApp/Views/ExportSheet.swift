@@ -3,6 +3,7 @@ import AVKit
 import UIKit
 import Combine
 
+@MainActor
 struct ExportSheet: View {
     @Environment(\.locale) private var frameDisplayLocale
     @Environment(\.dismiss) private var dismiss
@@ -59,7 +60,7 @@ struct ExportSheet: View {
         ZStack {
             AppTheme.background.ignoresSafeArea()
             VStack(spacing: 0) {
-                EditorWorkspaceHeader(title: AppString.exportVideo.rawValue) {
+                EditorWorkspaceHeader(title: AppString.export.rawValue) {
                     EditorBackButton(label: AppString.closeExport.rawValue) {
                 if exporter.isExporting || exportTask != nil { cancelExport() }
                 else if !saving { finishResult { dismiss() } }
@@ -629,7 +630,7 @@ struct ExportSheet: View {
 
 // 별도의 저해상도 실제 합성. 편집기 플레이어와 출력을 공유하거나 원본만 재생하지 않습니다.
 @MainActor
-private final class ExportPlaybackSession: ObservableObject {
+final class ExportPlaybackSession: ObservableObject {
     let player = AVPlayer()
     @Published private(set) var ready = false
     @Published private(set) var loading = false
@@ -723,6 +724,7 @@ private final class ExportPlaybackSession: ObservableObject {
     }
 }
 
+@MainActor
 private struct ExportPlaybackPreview: View {
     @ObservedObject var session: ExportPlaybackSession
     let retry: () -> Void
@@ -746,7 +748,7 @@ private struct ExportPlaybackPreview: View {
                     if playing {
                         session.player.pause()
                         playing = false
-                    } else if position >= session.duration - 0.04 {
+                    } else if position >= session.duration - 0.08 {
                         seek(0, resume: true)
                     } else {
                         showPoster = false
@@ -799,8 +801,12 @@ private struct ExportPlaybackPreview: View {
             .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
                 guard session.ready, !dragging, !seeking else { return }
                 let time = session.player.currentTime().seconds
-                if time.isFinite { position = min(session.duration, max(0, time)) }
-                playing = session.player.rate != 0
+                if time.isFinite {
+                    let next = min(session.duration, max(0, time))
+                    if abs(next - position) > 0.001 { position = next }
+                }
+                let active = session.player.rate != 0
+                if playing != active { playing = active }
             }
             .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
                 session.playbackFailed(notification)
