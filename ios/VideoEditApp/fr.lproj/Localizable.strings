@@ -3356,3 +3356,6 @@
 "editor.mac.tooltip.duplicate" = "Duplique l’élément sélectionné.";
 "editor.mac.tooltip.delete" = "Supprime l’élément sélectionné.";
 "editor.mac.tooltip.space" = "Espace";
+
+"ui.catalog_expand_list" = "Agrandir la liste";
+"ui.catalog_restore_preview" = "Rétablir la taille de l’aperçu";
