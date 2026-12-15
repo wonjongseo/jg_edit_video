@@ -3356,3 +3356,6 @@
 "editor.mac.tooltip.duplicate" = "复制所选项。";
 "editor.mac.tooltip.delete" = "删除所选项。";
 "editor.mac.tooltip.space" = "空格";
+
+"ui.catalog_expand_list" = "展开列表";
+"ui.catalog_restore_preview" = "恢复预览大小";
