@@ -22,6 +22,8 @@ struct EditorView: View {
     @State private var initialKeyframeOverlayID: UUID?
     @State private var initialKeyframeMain: Bool
     @State private var initialAudioKeyframeID: UUID?
+    @State private var initialCatalogRoute: EditorCatalogRuntimeRoute?
+    let catalogRuntimeAppearance: ((Bool, @escaping () -> Void) -> Void)?
     @State private var initialColorEditor: Bool
     let colorRuntimeAppearance: ((EditorPanelTab, Bool, ColorRuntimeControls) -> Void)?
     let audioKeyframeRuntimeAppearance: (() -> Void)?
@@ -46,11 +48,14 @@ struct EditorView: View {
          initialKeyframeOverlayID: UUID? = nil, motionRuntimeAppearance: (() -> Void)? = nil,
          initialKeyframeMain: Bool = false, motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)? = nil,
          initialAudioKeyframeID: UUID? = nil, audioKeyframeRuntimeAppearance: (() -> Void)? = nil,
-         initialColorEditor: Bool = false, colorRuntimeAppearance: ((EditorPanelTab, Bool, ColorRuntimeControls) -> Void)? = nil) {
+         initialColorEditor: Bool = false, colorRuntimeAppearance: ((EditorPanelTab, Bool, ColorRuntimeControls) -> Void)? = nil,
+         initialCatalogRoute: EditorCatalogRuntimeRoute? = nil, catalogRuntimeAppearance: ((Bool, @escaping () -> Void) -> Void)? = nil) {
         _initialKeyframeOverlayID = State(initialValue: initialKeyframeOverlayID)
         _initialKeyframeMain = State(initialValue: initialKeyframeMain)
         _initialAudioKeyframeID = State(initialValue: initialAudioKeyframeID)
         _initialColorEditor = State(initialValue: initialColorEditor)
+        _initialCatalogRoute = State(initialValue: initialCatalogRoute)
+        self.catalogRuntimeAppearance = catalogRuntimeAppearance
         self.colorRuntimeAppearance = colorRuntimeAppearance
         self.audioKeyframeRuntimeAppearance = audioKeyframeRuntimeAppearance
         self.motionRuntimeAppearance = motionRuntimeAppearance
@@ -878,6 +883,19 @@ struct EditorView: View {
                 guard let row = studioTracks.first(where: { $0.id == .cue(id) }) else { return }
                 selectTrack(row)
                 toggleAudioTimelineTool(.keyframe)
+            }
+        }
+        if let route = initialCatalogRoute {
+            initialCatalogRoute = nil
+            DispatchQueue.main.async {
+                switch route {
+                case .color: beginColorMode()
+                case .effect: beginEffectMode()
+                case .sticker: beginStickerMode(nil, tab: .collection)
+                case .music: beginAudioMode(tab: .music)
+                case .soundEffects: beginAudioMode(tab: .effects)
+                case .favorites: beginAudioMode(tab: .favorites)
+                }
             }
         }
         if initialColorEditor {
