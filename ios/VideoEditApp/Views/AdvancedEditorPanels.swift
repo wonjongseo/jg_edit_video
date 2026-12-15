@@ -777,6 +777,7 @@ struct EditingTemplatesPanel: View {
                 if mode != .manage { selectionFooter }
             }.background(AppTheme.background)
                 .navigationTitle(FrameLocalization.text(heading)).navigationBarTitleDisplayMode(.inline)
+                .toolbar(onClose == nil ? .automatic : .visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         EditorHeaderActionButton(.cancel, label: AppString.closeTemplates.rawValue) {
