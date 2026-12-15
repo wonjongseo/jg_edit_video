@@ -286,12 +286,39 @@ final class ProjectLibrary: ObservableObject {
         root.appendingPathComponent("history_\(projectID.uuidString).json")
     }
 
+    // 저장 공간 오류를 시스템 언어에 의존하지 않고 앱 언어로 전달합니다.
+    static func importFailureDescription(_ error: Error) -> String {
+        var current: NSError? = error as NSError
+        for _ in 0..<8 {
+            guard let value = current else { break }
+            if (value.domain == NSCocoaErrorDomain && value.code == NSFileWriteOutOfSpaceError) ||
+                (value.domain == NSPOSIXErrorDomain && value.code == Int(POSIXErrorCode.ENOSPC.rawValue)) {
+                return AppString.insufficientStorage.localized
+            }
+            current = value.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return error.localizedDescription
+    }
+
+    // 긴 영상 복사 중에도 홈 UI의 메인 액터를 점유하지 않습니다.
+    private func copyImportFile(from source: URL, to destination: URL) async throws {
+        try Task.checkCancellation()
+        let work = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            try FileManager.default.copyItem(at: source, to: destination)
+            try Task.checkCancellation()
+        }
+        try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
+        try Task.checkCancellation()
+    }
+
     func createProject(from urls: [URL], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         var project = EditProject(name: AppString.newProject.localized, clips: [])
         let folder = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
         do {
             project.clips = try await importClips(from: urls, projectID: project.id)
+            try Task.checkCancellation()
             if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
             guard save(project) else { throw ProjectError.indexSaveFailed }
             return project
@@ -325,7 +352,7 @@ final class ProjectLibrary: ObservableObject {
                     let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
                     let destination = folder.appendingPathComponent("clip_\(UUID().uuidString).\(ext)")
                     created.append(destination)
-                    try FileManager.default.copyItem(at: source, to: destination)
+                    try await copyImportFile(from: source, to: destination)
                     clips.append(EditClip(fileName: destination.lastPathComponent, sourceDuration: end, start: start, end: end, stillImage: false))
                 }
             }
@@ -341,25 +368,27 @@ final class ProjectLibrary: ObservableObject {
     func createProject(from items: [PhotosPickerItem], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         var project = EditProject(name: AppString.newProject.localized, clips: [])
-        project.clips = try await importClips(from: items, projectID: project.id)
-        if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
-        guard save(project) else {
-            try? FileManager.default.removeItem(at: root.appendingPathComponent(project.id.uuidString, isDirectory: true))
-            throw ProjectError.indexSaveFailed
-        }
-        return project
+        let folder = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
+        do {
+            project.clips = try await importClips(from: items, projectID: project.id)
+            try Task.checkCancellation()
+            if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
+            guard save(project) else { throw ProjectError.indexSaveFailed }
+            return project
+        } catch { try? FileManager.default.removeItem(at: folder); throw error }
     }
 
     func createProject(fromAssets assets: [PHAsset], template: ProjectTemplateChoice? = nil, addTitle: Bool = false) async throws -> EditProject {
         guard !indexLoadFailed else { throw ProjectError.projectIndexUnavailable }
         var project = EditProject(name: AppString.newProject.localized, clips: [])
-        project.clips = try await importClips(fromAssets: assets, projectID: project.id)
-        if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
-        guard save(project) else {
-            try? FileManager.default.removeItem(at: root.appendingPathComponent(project.id.uuidString, isDirectory: true))
-            throw ProjectError.indexSaveFailed
-        }
-        return project
+        let folder = root.appendingPathComponent(project.id.uuidString, isDirectory: true)
+        do {
+            project.clips = try await importClips(fromAssets: assets, projectID: project.id)
+            try Task.checkCancellation()
+            if let template { project = template.applying(to: project, addTitle: addTitle, isNew: true) }
+            guard save(project) else { throw ProjectError.indexSaveFailed }
+            return project
+        } catch { try? FileManager.default.removeItem(at: folder); throw error }
     }
 
     func importClips(fromAssets assets: [PHAsset], projectID: UUID) async throws -> [EditClip] {
@@ -383,6 +412,7 @@ final class ProjectLibrary: ObservableObject {
                         }
                     }
                     defer { try? FileManager.default.removeItem(at: temp) }
+                    try Task.checkCancellation()
                     if asset.mediaType == .video {
                         let source = AVURLAsset(url: temp)
                         guard let track = try await source.loadTracks(withMediaType: .video).first else { throw ProjectError.cannotReadSelectedMedia }
@@ -391,7 +421,8 @@ final class ProjectLibrary: ObservableObject {
                         let name = "clip_\(UUID().uuidString).\(temp.pathExtension)"
                         let dest = folder.appendingPathComponent(name)
                         created.append(dest)
-                        try FileManager.default.copyItem(at: temp, to: dest)
+                        // 선택한 사진 보관함 영상은 이미 임시 복사본이므로 이동해 추가 공간을 점유하지 않습니다.
+                        try FileManager.default.moveItem(at: temp, to: dest)
                         clips.append(EditClip(fileName: name, sourceDuration: range.end.seconds, start: range.start.seconds, end: range.end.seconds, stillImage: false))
                     } else {
                         let name = "clip_\(UUID().uuidString).mp4"
@@ -409,6 +440,7 @@ final class ProjectLibrary: ObservableObject {
                     throw error
                 }
             }
+            try Task.checkCancellation()
             guard !clips.isEmpty else { throw ProjectError.noPlayableMedia }
             return clips
         } catch {
@@ -442,7 +474,7 @@ final class ProjectLibrary: ObservableObject {
                     let movieName = "clip_\(index)_\(UUID().uuidString).\(ext)"
                     let movieDestination = folder.appendingPathComponent(movieName)
                     createdFiles.append(movieDestination)
-                    try FileManager.default.copyItem(at: source, to: movieDestination)
+                    try FileManager.default.moveItem(at: source, to: movieDestination)
                     clips.append(EditClip(fileName: movieName, sourceDuration: duration, start: start, end: duration, stillImage: false))
                 } else {
                     guard let imageData = try await item.loadTransferable(type: Data.self) else {
