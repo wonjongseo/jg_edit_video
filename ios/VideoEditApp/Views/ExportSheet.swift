@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import UIKit
+import Combine
 
 struct ExportSheet: View {
     @Environment(\.locale) private var frameDisplayLocale
@@ -30,7 +31,9 @@ struct ExportSheet: View {
     @State private var adAnchor: UIViewController?
     @State private var finishingResult = false
     @State private var showAdvancedEncoding = false
-    @State private var projectThumbnail: UIImage?
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var exportPreview = ExportPlaybackSession()
+    @State private var preferredHDR: ExportColorMode = .hdrHLG
     private enum ScrollAnchor: Hashable { case settingsTop, exportActions }
     private var isShowingResultOrProgress: Bool { exporter.isExporting || outputURL != nil || exportTask != nil }
 
@@ -57,7 +60,7 @@ struct ExportSheet: View {
             AppTheme.background.ignoresSafeArea()
             VStack(spacing: 0) {
                 EditorWorkspaceHeader(title: AppString.exportVideo.rawValue) {
-                    EditorHeaderActionButton(.cancel, label: AppString.closeExport.rawValue) {
+                    EditorBackButton(label: AppString.closeExport.rawValue) {
                 if exporter.isExporting || exportTask != nil { cancelExport() }
                 else if !saving { finishResult { dismiss() } }
                     }.disabled(saving || finishingResult || exporter.stage == .cancelling && exporter.isExporting)
@@ -67,11 +70,13 @@ struct ExportSheet: View {
                 Divider()
                 ScrollViewReader { scrollProxy in
                     ScrollView {
-                        VStack(spacing: 16) {
-                            projectSummary.id(ScrollAnchor.settingsTop)
+                        VStack(spacing: 12) {
                             if isShowingResultOrProgress {
                                 exportActions.id(ScrollAnchor.exportActions)
                             } else {
+                                ExportPlaybackPreview(session: exportPreview) {
+                                    exportPreview.prepare(project: project, library: library)
+                                }.id(ScrollAnchor.settingsTop)
                                 if analysis == nil { sourceInformation }
                                 if let analysis, !showAdvancedEncoding {
                                     sourceAnalysisWarnings(analysis)
@@ -79,9 +84,7 @@ struct ExportSheet: View {
                                 geometryControls.disabled(controlsLocked)
                                     .tutorialHighlight(tutorialHighlightStart && !controlsLocked && outputURL == nil)
                                 quickCompressionControls.disabled(controlsLocked)
-                                if !showAdvancedEncoding {
-                                    exportEncodingSummary
-                                }
+                                if !showAdvancedEncoding { exportEncodingSummary }
                                 DisclosureGroup(isExpanded: $showAdvancedEncoding) {
                                     VStack(alignment: .leading, spacing: 12) {
                                         ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis)
@@ -89,13 +92,13 @@ struct ExportSheet: View {
                                         if analysis != nil { sourceInformation }
                                     }.padding(.top, 8)
                                 } label: {
-                                    Label(AppString.uxAdvancedSettings.localized, systemImage: "slider.horizontal.3")
+                                    Label(AppString.uxAdvancedSettings.localized, systemImage: "gearshape")
                                         .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                                 }.tint(AppTheme.accent)
                                     .padding(.horizontal, 12)
                                     .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                             }
-                    }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24).frame(maxWidth: 620)
+                    }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16).frame(maxWidth: 620)
                         .frame(maxWidth: .infinity)
                 }
                 .tutorialTargetViewport().scrollIndicators(.visible)
@@ -129,7 +132,23 @@ struct ExportSheet: View {
             }
         }.frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true))
         .task(id: analysisID) { await analyzeSource() }
-        .task { await loadProjectThumbnail() }
+        .onAppear {
+            if scenePhase == .active && !isShowingResultOrProgress {
+                exportPreview.prepare(project: project, library: library)
+            }
+        }
+        .onDisappear { exportPreview.stop() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { exportPreview.stop() }
+            else if !isShowingResultOrProgress { exportPreview.prepare(project: project, library: library) }
+        }
+        .onChange(of: isShowingResultOrProgress) { _, showing in
+            if showing { exportPreview.stop() }
+            else if scenePhase == .active { exportPreview.prepare(project: project, library: library) }
+        }
+        .onChange(of: settings.color) { _, color in
+            if color.isHDR { preferredHDR = color }
+        }
         .interactiveDismissDisabled(exporter.isExporting || exportTask != nil || saving || finishingResult || (adsEnabled && FrameAdConfiguration.mode != nil && adGate.delivered))
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
         #if targetEnvironment(macCatalyst)
@@ -149,59 +168,18 @@ struct ExportSheet: View {
         .alert(AppString.exportFailed.localized, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button(AppString.ok.localized, role: .cancel) {} } message: { Text(FrameLocalization.text(error ?? "")) }
     }
 
-    // 기존 홈 썸네일 렌더러 재사용. 프로젝트 표지이며 최종 합성 결과가 아닙니다.
-    @MainActor private func loadProjectThumbnail() async {
-        guard let clip = project.clips.first(where: { $0.duration > 0 }),
-              let request = ProjectThumbnailRequest(clip: clip,
-                  url: library.mediaURL(for: clip, projectID: project.id), canvas: project.canvas,
-                  backgroundURL: clip.backgroundFile.map { library.projectFile($0, projectID: project.id) },
-                  lutURL: clip.lutFile.map { library.projectFile($0, projectID: project.id) }) else { return }
-        do {
-            let image = try await ProjectThumbnailLoader.image(for: request)
-            try Task.checkCancellation()
-            projectThumbnail = image
-        } catch {
-            // 읽기 실패/취소 시 기본 아이콘 유지. 내보내기와 독립적입니다.
-        }
-    }
-
-    private var projectSummary: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(AppTheme.elevated)
-                if let projectThumbnail {
-                    Image(uiImage: projectThumbnail).resizable().scaledToFit()
-                } else {
-                    Image(systemName: "film.stack").font(.system(size: 26, weight: .light))
-                        .foregroundStyle(AppTheme.accent)
-                }
-            }.frame(width: 100, height: 64).clipShape(RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(verbatim: project.name).font(.system(size: 15, weight: .semibold)).lineLimit(2)
-                Text(verbatim: "\(project.duration.timeLabel) · MP4 · \(project.canvas ?? AppString.original.localized)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
-                Text(verbatim: "\(settings.codec.title) · \(fpsLabel)")
-                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
-            }
-            Spacer(minLength: 0)
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-    }
-
     private var quickCompressionControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(AppString.compressionMode.localized).font(.subheadline.weight(.semibold))
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    quickCompressionCard(.economy, icon: "internaldrive")
+                    quickCompressionCard(.economy, icon: "leaf")
                     quickCompressionCard(.balanced, icon: "scale.3d")
-                    quickCompressionCard(.high, icon: "sparkles")
+                    quickCompressionCard(.high, icon: "diamond")
                 }
                 VStack(spacing: 8) {
-                    quickCompressionCard(.economy, icon: "internaldrive")
+                    quickCompressionCard(.economy, icon: "leaf")
                     quickCompressionCard(.balanced, icon: "scale.3d")
-                    quickCompressionCard(.high, icon: "sparkles")
+                    quickCompressionCard(.high, icon: "diamond")
                 }
             }
             if ![ExportCompressionMode.economy, .balanced, .high].contains(settings.mode) {
@@ -224,10 +202,16 @@ struct ExportSheet: View {
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }.foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .padding(.horizontal, 6).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 64)
+                .frame(maxWidth: .infinity, minHeight: 70)
                 .background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.surface,
                             in: RoundedRectangle(cornerRadius: 13))
-                .overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : AppTheme.line, lineWidth: selected ? 1.5 : 1))
+                .overlay(alignment: .topTrailing) {
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 13))
+                            .foregroundStyle(AppTheme.accent).padding(5).accessibilityHidden(true)
+                    }
+                }
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -259,7 +243,13 @@ struct ExportSheet: View {
             }
             Button {
                 guard !controlsLocked, plan != nil else { return }
-                onTutorialExportStart(); exportTask = Task { await render(); exportTask = nil }
+                onTutorialExportStart()
+                exportPreview.stop()
+                exportTask = Task {
+                    await exportPreview.drain()
+                    if !Task.isCancelled { await render() }
+                    exportTask = nil
+                }
             } label: {
                 Label(AppString.startExport.localized, systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 48)
                     .foregroundStyle(AppTheme.accentForeground).background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14))
@@ -272,8 +262,6 @@ struct ExportSheet: View {
 
     private var exportEncodingSummary: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LabeledContent(AppString.codec.localized, value: settings.codec.title)
-            LabeledContent(AppString.dynamicRange.localized, value: FrameLocalization.text(settings.color.title))
             if let plan {
                 if plan.transfer != .none {
                     Label(FrameLocalization.text(plan.transfer == .copyMP4 ? AppString.copyOriginalNoReEncoding.rawValue : AppString.keepSourceStreamsNoReEncoding.rawValue), systemImage: "checkmark.circle")
@@ -287,7 +275,7 @@ struct ExportSheet: View {
             } else if analysis != nil {
                 Text(AppString.selectValidExportSettings.localized).font(.caption).foregroundStyle(.orange)
             }
-        }.font(.subheadline).padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+        }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var exportActions: some View {
@@ -468,32 +456,111 @@ struct ExportSheet: View {
             .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 
+    private var resolutionLabel: String {
+        let title = selectedQuality.map(\.title) ?? AppString.original.localized
+        guard let plan else { return title }
+        return "\(title) (\(Int(plan.size.width))×\(Int(plan.size.height)))"
+    }
+
     private var geometryControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(AppString.resolution.localized).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 3), spacing: 8) {
-                Button { selectedQuality = nil } label: {
-                    qualityCard(AppString.original.rawValue, selected: selectedQuality == nil)
-                }.buttonStyle(.plain).accessibilityAddTraits(selectedQuality == nil ? .isSelected : [])
-                ForEach(ExportQuality.allCases) { quality in
-                    Button { selectedQuality = quality } label: {
-                        qualityCard(quality.title, selected: selectedQuality == quality)
-                    }.buttonStyle(.plain).accessibilityAddTraits(selectedQuality == quality ? .isSelected : [])
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(AppString.settings.localized).font(.caption.weight(.semibold))
+                .foregroundStyle(AppTheme.secondaryText)
+            exportSettingRow(AppString.resolution, icon: "rectangle") {
+                Menu {
+                    Button { selectedQuality = nil } label: {
+                        optionLabel(AppString.original.localized, selected: selectedQuality == nil)
+                    }
+                    ForEach(ExportQuality.allCases) { quality in
+                        Button { selectedQuality = quality } label: {
+                            optionLabel(quality.title, selected: selectedQuality == quality)
+                        }
+                    }
+                } label: { menuValue(resolutionLabel) }
+                    .accessibilityLabel(Text(AppString.resolution.localized))
+                    .accessibilityValue(Text(verbatim: resolutionLabel))
             }
-            Text(AppString.frameRate.localized).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-            Picker(AppString.frameRate.localized, selection: $selectedFrameRate) {
-                Text(AppString.original.localized).tag(0)
-                ForEach([24, 25, 30, 50, 60], id: \.self) { fps in Text("\(fps)").tag(fps) }
-            }.pickerStyle(.segmented)
-            if let plan {
-                Text("\(Int(plan.size.width)) × \(Int(plan.size.height)) · \(fpsLabel)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondaryText)
-                if plan.expandsResolution {
-                    Text(AppString.outputResolutionExceedsTheSourceUpscalingCannotRestoreMissin_e93dbd.localized)
-                        .font(.caption).foregroundStyle(.orange)
-                }
+            exportSettingRow(AppString.frameRate, icon: "rectangle.on.rectangle") {
+                Menu {
+                    Button { selectedFrameRate = 0 } label: {
+                        optionLabel(AppString.original.localized, selected: selectedFrameRate == 0)
+                    }
+                    ForEach([24, 25, 30, 50, 60], id: \.self) { fps in
+                        Button { selectedFrameRate = fps } label: {
+                            optionLabel("\(fps) FPS", selected: selectedFrameRate == fps)
+                        }
+                    }
+                } label: { menuValue(selectedFrameRate == 0 ? AppString.original.localized + " · " + fpsLabel : fpsLabel) }
+                    .accessibilityLabel(Text(AppString.frameRate.localized))
+                    .accessibilityValue(Text(verbatim: fpsLabel))
             }
+            exportSettingRow(AppString.codec, icon: "cpu") {
+                Menu {
+                    ForEach(ExportVideoCodec.allCases) { codec in
+                        Button {
+                            settings.codec = codec
+                            if codec == .h264 { settings.color = .sdr }
+                        } label: { optionLabel(codec.title, selected: settings.codec == codec) }
+                    }
+                } label: { menuValue(settings.codec.title) }
+                    .accessibilityLabel(Text(AppString.codec.localized))
+                    .accessibilityValue(Text(verbatim: settings.codec.title))
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "sun.max").font(.system(size: 19)).foregroundStyle(AppTheme.accent)
+                    .frame(width: 24).accessibilityHidden(true)
+                Text(verbatim: "HDR").font(.subheadline.weight(.medium))
+                Spacer(minLength: 4)
+                Toggle(isOn: Binding(get: { settings.color.isHDR }, set: { enabled in
+                    if enabled {
+                        settings.codec = .hevc
+                        settings.color = preferredHDR
+                    } else {
+                        if settings.color.isHDR { preferredHDR = settings.color }
+                        settings.color = .sdr
+                    }
+                })) {
+                    Text(verbatim: settings.color.isHDR ? FrameLocalization.text(settings.color.title) : "SDR")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }.tint(AppTheme.accent).fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel(Text(verbatim: "HDR"))
+            }.padding(.horizontal, 12).frame(minHeight: 52)
+                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            if let plan, plan.expandsResolution {
+                Text(AppString.outputResolutionExceedsTheSourceUpscalingCannotRestoreMissin_e93dbd.localized)
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if settings.color.isHDR, analysis?.sourceColor == .sdr {
+                Text(AppString.convertingSdrToHdrCannotRestoreBrightnessOrColorInformationM_0ed2d5.localized)
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+        }
+    }
+
+    private func exportSettingRow<Control: View>(_ title: AppString, icon: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 19)).foregroundStyle(AppTheme.accent)
+                .frame(width: 24).accessibilityHidden(true)
+            Text(title.localized).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            control()
+        }.padding(.horizontal, 12).frame(minHeight: 52)
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func menuValue(_ value: String) -> some View {
+        HStack(spacing: 7) {
+            Text(verbatim: value).font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true)
+        }.foregroundStyle(AppTheme.accent).padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(minHeight: 44).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func optionLabel(_ value: String, selected: Bool) -> some View {
+        HStack {
+            Text(verbatim: value)
+            if selected { Image(systemName: "checkmark") }
         }
     }
 
@@ -514,14 +581,6 @@ struct ExportSheet: View {
     private var elapsedLabel: String {
         let seconds = Int(max(0, exporter.elapsed))
         return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-    }
-
-    private func qualityCard(_ title: String, selected: Bool) -> some View {
-        Text(FrameLocalization.text(title)).font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(selected ? AppTheme.accent.opacity(0.13) : AppTheme.surface, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? AppTheme.accent : .clear, lineWidth: 1.5))
     }
 
     private func render() async {
@@ -565,6 +624,193 @@ struct ExportSheet: View {
     }
 }
 
+// 별도의 저해상도 실제 합성. 편집기 플레이어와 출력을 공유하거나 원본만 재생하지 않습니다.
+@MainActor
+private final class ExportPlaybackSession: ObservableObject {
+    let player = AVPlayer()
+    @Published private(set) var ready = false
+    @Published private(set) var loading = false
+    @Published private(set) var failure: String?
+    @Published private(set) var duration: Double = 0
+    private var preparation: Task<Void, Never>?
+    private var generation = UUID()
+
+    func prepare(project: EditProject, library: ProjectLibrary) {
+        guard !ready, !loading else { return }
+        let previous = preparation
+        previous?.cancel()
+        let request = UUID()
+        generation = request
+        loading = true
+        failure = nil
+        preparation = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, !Task.isCancelled, self.generation == request else { return }
+            do {
+                let result = try await CompositionBuilder.make(project: project, library: library,
+                    quality: .p720, includeOverlays: true, frameRate: 30,
+                    forceCustomVideoComposition: true, exportColor: .sdr)
+                try Task.checkCancellation()
+                guard self.generation == request else { return }
+                let item = AVPlayerItem(asset: result.composition)
+                item.videoComposition = result.videoComposition
+                item.audioMix = result.audioMix.inputParameters.isEmpty ? nil : result.audioMix
+                item.preferredForwardBufferDuration = 1
+                self.player.actionAtItemEnd = .pause
+                self.player.replaceCurrentItem(with: item)
+                let duration = try await result.composition.load(.duration).seconds
+                guard duration.isFinite, duration > 0 else { throw ExportError.noClips }
+                for _ in 0..<160 {
+                    try Task.checkCancellation()
+                    if item.status != .unknown { break }
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard item.status == .readyToPlay else {
+                    throw item.error ?? NSError(domain: "FRAME.ExportPreview", code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: AppString.previewPreparationTimedOut.localized])
+                }
+                try Task.checkCancellation()
+                guard self.generation == request else { return }
+                self.duration = duration
+                self.ready = true
+                self.loading = false
+            } catch {
+                guard self.generation == request, !Task.isCancelled else { return }
+                self.player.replaceCurrentItem(with: nil)
+                self.failure = compositionErrorDetails(error)
+                self.loading = false
+            }
+        }
+    }
+
+    func stop() {
+        generation = UUID()
+        preparation?.cancel()
+        player.pause()
+        player.currentItem?.cancelPendingSeeks()
+        player.replaceCurrentItem(with: nil)
+        ready = false
+        loading = false
+        duration = 0
+        failure = nil
+    }
+
+    func drain() async {
+        await preparation?.value
+        preparation = nil
+    }
+
+    func playbackFailed(_ notification: Notification) {
+        guard let item = notification.object as? AVPlayerItem, item === player.currentItem else { return }
+        stop()
+        failure = AppString.compositionErrorOccurredDuringVideoPlayback.localized
+    }
+}
+
+private struct ExportPlaybackPreview: View {
+    @ObservedObject var session: ExportPlaybackSession
+    let retry: () -> Void
+    @State private var position: Double = 0
+    @State private var dragging = false
+    @State private var playing = false
+    @State private var resumeAfterSeek = false
+    @State private var seekID = UUID()
+    @State private var seeking = false
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if session.ready {
+                EditorPlayerView(player: session.player).allowsHitTesting(false)
+                Button {
+                    if playing {
+                        session.player.pause()
+                        playing = false
+                    } else if position >= session.duration - 0.04 {
+                        seek(0, resume: true)
+                    } else {
+                        session.player.play()
+                        playing = true
+                    }
+                } label: {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 24, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 54, height: 54).background(.black.opacity(0.55), in: Circle())
+                }.buttonStyle(.plain).disabled(seeking || dragging)
+                    .accessibilityLabel(Text((playing ? AppString.pause_4f51c0 : AppString.play).localized))
+                    .padding(.bottom, 28)
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        Text(verbatim: position.timeLabel)
+                        Slider(value: Binding(get: { position }, set: { value in
+                            position = value
+                            if !dragging { seek(value, resume: playing || resumeAfterSeek) }
+                        }), in: 0...max(0.01, session.duration), onEditingChanged: { editing in
+                            if editing {
+                                resumeAfterSeek = playing
+                                dragging = true
+                                session.player.pause()
+                                playing = false
+                            } else {
+                                dragging = false
+                                seek(position, resume: resumeAfterSeek)
+                            }
+                        }).tint(.white).accessibilityLabel(Text(AppString.previewPlayhead.localized))
+                        Text(verbatim: session.duration.timeLabel)
+                    }.font(.caption2.monospacedDigit()).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 3)
+                        .background(.black.opacity(0.55))
+                }
+            } else if let failure = session.failure {
+                VStack(spacing: 8) {
+                    Text(AppString.compositionErrorOccurredDuringVideoPlayback.localized).font(.caption.weight(.semibold))
+                    Text(verbatim: failure).font(.caption2).lineLimit(3)
+                    Button(AppString.retry.localized, action: retry).buttonStyle(.bordered)
+                }.foregroundStyle(.white).multilineTextAlignment(.center).padding(12)
+            } else {
+                ProgressView(AppString.loadingVideoFrame.localized).tint(.white).foregroundStyle(.white)
+            }
+        }.aspectRatio(16.0 / 9, contentMode: .fit)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
+                guard session.ready, !dragging, !seeking else { return }
+                let time = session.player.currentTime().seconds
+                if time.isFinite { position = min(session.duration, max(0, time)) }
+                playing = session.player.rate != 0
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { notification in
+                session.playbackFailed(notification)
+            }
+            .onChange(of: session.ready) { _, ready in
+                if !ready { seekID = UUID(); seeking = false; dragging = false; playing = false; position = 0; resumeAfterSeek = false }
+            }
+    }
+
+    private func seek(_ value: Double, resume: Bool) {
+        guard session.ready, let item = session.player.currentItem else { return }
+        let id = UUID()
+        seekID = id
+        seeking = true
+        resumeAfterSeek = resume
+        session.player.pause()
+        item.cancelPendingSeeks()
+        let target = min(max(0, value), max(0, session.duration - 1.0 / 30.0))
+        session.player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                            toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+            Task { @MainActor in
+                guard seekID == id, session.player.currentItem === item else { return }
+                seeking = false
+                resumeAfterSeek = false
+                if finished && resume { session.player.play(); playing = true }
+                else { playing = false }
+            }
+        }
+    }
+}
+
 private enum ExportSizeComparison {
     static func format(_ delta: Double) -> String {
         guard delta.isFinite else { return "—" }
@@ -587,14 +833,13 @@ private struct ExportEncodingControls: View {
     var body: some View {
         let _ = frameDisplayLocale
         VStack(alignment: .leading, spacing: 12) {
-            Text(AppString.codec.localized).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-            Picker(AppString.codec.localized, selection: $settings.codec) {
-                ForEach(ExportVideoCodec.allCases) { codec in Text(verbatim: codec.title).tag(codec) }
-            }.pickerStyle(.segmented)
-            Text(AppString.dynamicRange.localized).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.secondaryText)
-            Picker(AppString.dynamicRange.localized, selection: $settings.color) {
-                ForEach(ExportColorMode.allCases) { color in Text(FrameLocalization.text(color.title)).tag(color) }
-            }.pickerStyle(.segmented)
+            if settings.color.isHDR {
+                Picker(AppString.dynamicRange.localized, selection: $settings.color) {
+                    ForEach([ExportColorMode.hdrHLG, .hdrPQ]) { color in
+                        Text(FrameLocalization.text(color.title)).tag(color)
+                    }
+                }.pickerStyle(.segmented)
+            }
             if settings.color.isHDR {
                 Text((settings.color == .hdrPQ ? AppString.p1HDRPQDescription : AppString.hdrExportsAs10BitHevcHlgUnsupportedSettingsShowAnErrorQualit_21790f).localized)
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
