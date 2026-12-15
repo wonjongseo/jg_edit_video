@@ -3359,3 +3359,9 @@
 
 "ui.catalog_expand_list" = "Ampliar lista";
 "ui.catalog_restore_preview" = "Restaurar tamaño de vista previa";
+
+"editor.mac.layout.title" = "Diseño del editor en Mac";
+"editor.mac.layout.automatic" = "Automático";
+"editor.mac.layout.desktop" = "Escritorio";
+"editor.mac.layout.horizontal" = "Herramientas horizontales";
+"editor.mac.layout.hint" = "Automático adapta el diseño al tamaño de la ventana. Escritorio usa el diseño compartido en ventanas estrechas.";
