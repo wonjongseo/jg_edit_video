@@ -22,6 +22,8 @@ struct EditorView: View {
     @State private var initialKeyframeOverlayID: UUID?
     @State private var initialKeyframeMain: Bool
     @State private var initialAudioKeyframeID: UUID?
+    @State private var initialColorEditor: Bool
+    let colorRuntimeAppearance: ((EditorPanelTab, Bool, ColorRuntimeControls) -> Void)?
     let audioKeyframeRuntimeAppearance: (() -> Void)?
     private let motionRuntimeAppearance: (() -> Void)?
     let motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)?
@@ -42,10 +44,13 @@ struct EditorView: View {
     init(project: EditProject, initialCursor: Double? = nil, initialTimelineZoom: EditorTimelineZoomPreference? = nil, tutorialLesson: TutorialLesson? = nil,
          initialKeyframeOverlayID: UUID? = nil, motionRuntimeAppearance: (() -> Void)? = nil,
          initialKeyframeMain: Bool = false, motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)? = nil,
-         initialAudioKeyframeID: UUID? = nil, audioKeyframeRuntimeAppearance: (() -> Void)? = nil) {
+         initialAudioKeyframeID: UUID? = nil, audioKeyframeRuntimeAppearance: (() -> Void)? = nil,
+         initialColorEditor: Bool = false, colorRuntimeAppearance: ((EditorPanelTab, Bool, ColorRuntimeControls) -> Void)? = nil) {
         _initialKeyframeOverlayID = State(initialValue: initialKeyframeOverlayID)
         _initialKeyframeMain = State(initialValue: initialKeyframeMain)
         _initialAudioKeyframeID = State(initialValue: initialAudioKeyframeID)
+        _initialColorEditor = State(initialValue: initialColorEditor)
+        self.colorRuntimeAppearance = colorRuntimeAppearance
         self.audioKeyframeRuntimeAppearance = audioKeyframeRuntimeAppearance
         self.motionRuntimeAppearance = motionRuntimeAppearance
         self.motionRuntimeTabAppearance = motionRuntimeTabAppearance
@@ -872,6 +877,10 @@ struct EditorView: View {
                 selectTrack(row)
                 toggleAudioTimelineTool(.keyframe)
             }
+        }
+        if initialColorEditor {
+            initialColorEditor = false
+            DispatchQueue.main.async { beginColorMode() }
         }
         // 앱 호스트 테스트에서 실제 메인 클립 키 편집 진입 명령을 호출합니다.
         if initialKeyframeMain {
