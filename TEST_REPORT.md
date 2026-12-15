@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-15 — Apple 내보내기 실제 미리보기 및 설정 행 (EXPORT-001, QA-23j)
+
+- 기준 main `b46a2c0`, 작업 `feat/apple-export-preview-layout`. 원격 소스 조건 64개 검사 통과, AppString 참조 77개 선언 확인 및 render/cancel/save/ad gate 함수 원문 동일성 확인. QA-23i/23j 정적 스크립트와 QA-92 실행 계약 갱신, 실제 영상 합성 미리보기 준비/취소/재준비·원본 불변 XCTest 및 최적화 iPhone/iPad CI 2개 등록. Google Sheets `25 내보내기·저장` F2:I2/F5:I5/F6:I6 갱신·재조회(검증 규칙과 WRAP 유지, 시각 렌더 미검증). 현재 전체 CI 및 SDK/실기기 재생/출력/색상/성능 검증 완료 전. 기존 main 다국어·모자이크·오디오 합성 관련 CI 실패는 별도 범위이며 이 작업에서 수정하지 않음. Android 변경 없음.
+
 ## 2026-12-15 — Apple 내보내기 작업 공간 개선 (EXPORT-001, QA-23i)
 
 - 기준 main `17c5208`; 별도 `feat/apple-export-workspace-ux` 작업. 원격 소스 계약 37개 조건 및 render/cancel/save/ad gate 함수 원문 동일성, 신규 AppString 참조 0개 확인. `ios/scripts/verify_export_workspace_ux.py` 추가(전체 정적 회귀 자동 발견). Google Sheets `25 내보내기·저장` F2:I2/F3:I3/F5:I5/F7:I7 갱신 및 읽기 검증, 이전 미검증·선택 규칙 및 WRAP 유지; 시각 렌더 미확인. Python 전체 회귀, Apple SDK 빌드 및 실제 출력/취소/권한·광고·레이아웃/썸네일 성능은 아직 미검증. Android 변경 없음.
