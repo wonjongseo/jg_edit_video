@@ -25,7 +25,9 @@ assert 'subjectTrackingReview = SubjectTrackingReview' in tracking
 assert 'project == review.base' in tracking and 'commitEditorChange(review.result)' in tracking
 export=view('ExportSheet')
 assert 'exportStartFooter' in export and 'DisclosureGroup(isExpanded: $showAdvancedEncoding)' in export
-assert export.count('onTutorialExportStart(); exportTask = Task') == 1
+assert export.count('onTutorialExportStart()') == 1
+assert export.count('exportTask = Task') == 1
+assert 'await exportPreview.drain()' in export and 'if !Task.isCancelled { await render() }' in export
 home=view('HomeView')
 assert '.dropDestination(for: String.self)' in home and 'selected.remove(at:from)' in home
 assert 'selectedStripMoveButton' in home
