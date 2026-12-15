@@ -1066,6 +1066,60 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), originalBytes)
     }
 
+    // 긴 프로젝트 1개와 짧은 프로젝트 2개가 존재해도 새 프로젝트 저장이 가능해야 합니다.
+    @MainActor
+    func testFourthProjectCreationPreservesExistingProjectsAndRetriesFailedSave() async throws {
+        let manager = FileManager.default
+        let documents = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? manager.removeItem(at: documents) }
+        let library = ProjectLibrary(documentsDirectory: documents)
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let bytes = try Data(contentsOf: source)
+        var originals: [EditProject] = []
+        for length in [882.0, 19.0, 118.0] {
+            let project = EditProject(name: "QA existing", clips: [EditClip(fileName: "existing.mp4", sourceDuration: length, end: length)])
+            let media = library.projectFile("existing.mp4", projectID: project.id)
+            try manager.createDirectory(at: media.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes.write(to: media)
+            XCTAssertTrue(library.save(project))
+            originals.append(project)
+        }
+        let index = documents.appendingPathComponent("projects.json")
+        let savedIndex = try Data(contentsOf: index)
+        let folder = documents.appendingPathComponent("Projects")
+        let before = try manager.contentsOfDirectory(atPath: folder.path).sorted()
+        try manager.removeItem(at: index)
+        try manager.createDirectory(at: index, withIntermediateDirectories: false)
+        do {
+            _ = try await library.createProject(from: [source])
+            XCTFail("Saving must not succeed when the index is unavailable")
+        } catch {
+            XCTAssertTrue(library.indexSaveFailed)
+        }
+        XCTAssertEqual(library.projects.count, 3)
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).sorted(), before)
+        try manager.removeItem(at: index)
+        try savedIndex.write(to: index)
+        let fourth = try await library.createProject(from: [source])
+        XCTAssertEqual(library.projects.count, 4)
+        XCTAssertTrue(library.projects.contains { $0.id == fourth.id })
+        XCTAssertFalse(library.indexSaveFailed)
+        for original in originals {
+            XCTAssertEqual(library.projects.first { $0.id == original.id }?.clips, original.clips)
+            XCTAssertEqual(try Data(contentsOf: library.projectFile("existing.mp4", projectID: original.id)), bytes)
+        }
+        XCTAssertEqual(ProjectLibrary(documentsDirectory: documents).projects.count, 4)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+
+    @MainActor
+    func testProjectImportStorageErrorUsesAppLanguage() {
+        let underlying = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
+        let wrapped = NSError(domain: "FRAME.Test", code: 1, userInfo: [NSUnderlyingErrorKey: underlying])
+        XCTAssertEqual(ProjectLibrary.importFailureDescription(wrapped), AppString.insufficientStorage.localized)
+        XCTAssertEqual(ProjectLibrary.importFailureDescription(ProjectError.noPlayableMedia), ProjectError.noPlayableMedia.localizedDescription)
+    }
+
     func testLocalizedFormattingAndCatalogSearch() {
         XCTAssertEqual(FrameLocalization.format("영상 %lld · %lld 사이", 1, 2, language: "en"),
                        "Between videos 1 and 2")
