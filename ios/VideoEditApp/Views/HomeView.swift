@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 import Combine
 import CoreImage
 import CryptoKit
+import OSLog
 
 // 홈 NavigationStack의 실제 목적지와 편집기 초기화 사이의 런타임 타입 경계.
 struct HomeEditorDestination: View {
@@ -33,8 +34,10 @@ struct HomeEditorDestination: View {
     }
 }
 
-// 새 프로젝트의 모달은 하나의 단계만 가지며 닫힘 완료 전까지 작업을 예약합니다.
-enum HomeCreationStep: Equatable { case template, source, media }
+// 홈 목록이나 시스템 모달에 의존하지 않는 신규 생성 화면입니다.
+enum HomeCreationStep: String, Hashable { case template, source, media }
+
+private let homeCreationLog = Logger(subsystem: "com.wonjongseo.frame", category: "HomeCreation")
 
 private enum HomeCreationMedia {
     case files([URL], scoped: [URL])
@@ -53,7 +56,6 @@ struct HomeView: View {
     @State private var syncOpenTask: Task<Void, Never>?
     @State private var fallbackProjectID: UUID?
     @State private var editorSession = UUID()
-    @State private var showCreationSheet = false
     @State private var creationStep: HomeCreationStep?
     @State private var creationMedia: HomeCreationMedia?
     @State private var showFileImporter = false
@@ -84,15 +86,31 @@ struct HomeView: View {
     @AppStorage("frame.home.listLayout") private var homeListLayout = false
     @Environment(\.dynamicTypeSize) private var homeDynamicType
     private var usesListLayout: Bool { homeListLayout || homeDynamicType.isAccessibilitySize }
+    private let runtimeStartCreation: Bool
+    private let runtimeCreationAppearance: ((HomeCreationStep) -> Void)?
+    @State private var runtimeStarted = false
+
+    init(runtimeStartCreation: Bool = false, runtimeCreationAppearance: ((HomeCreationStep) -> Void)? = nil) {
+        self.runtimeStartCreation = runtimeStartCreation
+        self.runtimeCreationAppearance = runtimeCreationAppearance
+    }
 
     var body: some View {
         let _ = appLanguage // 설정 변경 즉시 홈 표시 갱신; 프로젝트/시트 상태는 유지
         NavigationStack {
             ZStack {
-                HomeStudioPalette.background.ignoresSafeArea()
-                ScrollView {
+                HomeStudioPalette.background.ignoresSafeArea().allowsHitTesting(false)
+                VStack(spacing: 0) {
+                    // 목록/썸네일/광고 레이아웃과 독립된 상단 버튼 영역.
                     VStack(alignment: .leading, spacing: 18) {
                         homeStudioHeader
+                        homeStudioActions
+                    }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
+                        .frame(maxWidth: 1100).frame(maxWidth: .infinity)
+                        .background(HomeStudioPalette.background)
+                        .zIndex(1)
+                    ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
                         if library.indexLoadFailed {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(AppString.couldNotLoadProjects.localized).font(.headline)
@@ -108,7 +126,6 @@ struct HomeView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                 .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 14))
                         }
-                        homeStudioActions
                         if sync.enabled {
                             HStack(spacing: 8) {
                                 Label(FrameLocalization.text(sync.preferences.mode == .automatic ? AppString.automaticSyncOn.rawValue : AppString.manualSyncOn.rawValue),
@@ -215,17 +232,35 @@ struct HomeView: View {
                             }.buttonStyle(.plain).disabled(importing || syncOpenTask != nil)
                                 .accessibilityIdentifier("home.tutorials")
                         }
-                    }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
+                    }.padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 30)
                         .frame(maxWidth: 1100).frame(maxWidth: .infinity)
+                    }.clipped()
                 }
-                .background {
+                .allowsHitTesting(creationStep == nil)
+                .accessibilityHidden(creationStep != nil)
+                .background(alignment: .bottomTrailing) {
                     if activeProject == nil && !showSettings && !showTutorialIntro && !showTutorialCenter && creationStep == nil && !importing && syncOpenTask == nil {
-                        FrameAdHomeBootstrap()
+                        FrameAdHomeBootstrap().allowsHitTesting(false)
                     }
                 }
+                if let step = creationStep {
+                    // 기존 홈은 유지하고 새 화면을 직접 표시합니다. sheet 승인/해제 콜백에 의존하지 않습니다.
+                    creationRouteContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(AppTheme.background.ignoresSafeArea())
+                        .id(step)
+                        .zIndex(2)
+                        .onAppear {
+                            homeCreationLog.notice("FRAME_HOME_CREATE visible step=\(step.rawValue, privacy: .public)")
+                            runtimeCreationAppearance?(step)
+                        }
+                }
             }.toolbar(.hidden, for: .navigationBar)
-                .sheet(isPresented: $showCreationSheet, onDismiss: finishCreationSheet) {
-                    creationSheetContent
+                .onAppear {
+                    if runtimeStartCreation && !runtimeStarted {
+                        runtimeStarted = true
+                        startNewProject()
+                    }
                 }
                 .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
                 .sheet(isPresented: $showTutorialIntro, onDismiss: { tutorialIntroSeen = true }) {
@@ -681,16 +716,16 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder private var creationSheetContent: some View {
+    @ViewBuilder private var creationRouteContent: some View {
         switch creationStep {
         case .template:
-            EditingTemplatesPanel(mode: .create) { selection in
+            EditingTemplatesPanel(mode: .create, onClose: finishCreationRoute) { selection in
                 guard let choice = selection.choice, creationStep == .template else { return }
                 pendingTemplate = choice; pendingIntro = selection.addTitle
                 if selection.remember {
                     defaultTemplateID = selection.id; defaultTemplateIntro = selection.addTitle
                 }
-                // 현재 시트를 유지하고 내용만 전환합니다.
+                // 같은 화면 경계에서 템플릿 다음 단계로 직접 전환합니다.
                 creationStep = EditorPlatformUI.usesFileMediaPicker ? .source : .media
             }
         case .source:
@@ -708,13 +743,13 @@ struct HomeView: View {
                 }.padding(20).navigationTitle(AppString.importMedia.localized)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(AppString.cancel.localized) { showCreationSheet = false }
+                            Button(AppString.cancel.localized) { finishCreationRoute() }
                         }
                     }
                     .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
                         switch result {
                         case .success(let urls):
-                            if !urls.isEmpty { queueCreationFiles(urls); showCreationSheet = false }
+                            if !urls.isEmpty { queueCreationFiles(urls); finishCreationRoute() }
                         case .failure(let error):
                             if (error as NSError).code != NSUserCancelledError {
                                 creationFileError = ProjectLibrary.importFailureDescription(error)
@@ -727,7 +762,7 @@ struct HomeView: View {
                     } message: { Text(verbatim: creationFileError ?? "") }
             }
         case .media:
-            MediaSelectionView(onFilesSelect: { urls, _, _ in queueCreationFiles(urls) }) { assets in
+            MediaSelectionView(onFilesSelect: { urls, _, _ in queueCreationFiles(urls) }, onClose: finishCreationRoute) { assets in
                 guard creationMedia == nil, !assets.isEmpty else { return }
                 creationMedia = .photos(assets)
             }
@@ -739,9 +774,13 @@ struct HomeView: View {
     private func startNewProject() { beginCreation(forceTemplate: false) }
 
     private func beginCreation(forceTemplate: Bool) {
-        guard !importing, syncOpenTask == nil, !library.indexLoadFailed,
-              creationStep == nil, activeProject == nil else { return }
-        backup.suspendAutomatic()
+        homeCreationLog.notice("FRAME_HOME_CREATE tap count=\(library.projects.count, privacy: .public)")
+        guard !importing, syncOpenTask == nil, !library.indexLoadFailed, creationStep == nil else {
+            homeCreationLog.error("FRAME_HOME_CREATE blocked importing=\(importing, privacy: .public) sync=\(syncOpenTask != nil, privacy: .public) index=\(library.indexLoadFailed, privacy: .public) route=\(creationStep != nil, privacy: .public)")
+            return
+        }
+        // 홈에서 버튼을 실제로 누른 경우 남은 편집 목적지 값이 새 화면을 막지 않도록 정리합니다.
+        activeProject = nil
         pendingTemplate = nil; pendingIntro = false; creationMedia = nil; creationFileError = nil
         let users = ProjectTemplateChoice.decodeUsers(userTemplatesData)
         if !forceTemplate, let choice = ProjectTemplateChoice.resolve(defaultTemplateID, users: users) {
@@ -750,7 +789,8 @@ struct HomeView: View {
         } else {
             creationStep = .template
         }
-        showCreationSheet = true
+        homeCreationLog.notice("FRAME_HOME_CREATE route=\(creationStep?.rawValue ?? "none", privacy: .public)")
+        backup.suspendAutomatic()
     }
 
     private func queueCreationFiles(_ urls: [URL]) {
@@ -760,13 +800,15 @@ struct HomeView: View {
         creationMedia = .files(urls, scoped: scoped)
     }
 
-    private func finishCreationSheet() {
+    private func finishCreationRoute() {
+        guard creationStep != nil else { return }
+        homeCreationLog.notice("FRAME_HOME_CREATE close selected=\(creationMedia != nil, privacy: .public)")
         let media = creationMedia
         let template = pendingTemplate
         let intro = pendingIntro
         creationMedia = nil; pendingTemplate = nil; pendingIntro = false
         creationFileError = nil; showFileImporter = false
-        // 취소/스와이프 닫기에는 작업을 시작하지 않습니다.
+        // 선택 없이 닫으면 작업을 시작하지 않습니다.
         guard let media else { creationStep = nil; return }
         guard !importing else {
             if case .files(_, let scoped) = media { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
@@ -776,6 +818,7 @@ struct HomeView: View {
         importing = true
         creationStep = nil
         creationTask = Task { @MainActor in
+            homeCreationLog.notice("FRAME_HOME_CREATE import start")
             defer {
                 if case .files(_, let scoped) = media { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
                 importing = false; creationTask = nil
@@ -789,6 +832,7 @@ struct HomeView: View {
                     project = try await library.createProject(fromAssets: assets, template: template, addTitle: intro)
                 }
                 // 이미 저장된 프로젝트는 취소가 늦게 도착해도 목록에 보존합니다.
+                homeCreationLog.notice("FRAME_HOME_CREATE saved count=\(library.projects.count, privacy: .public)")
                 connectCreated(project)
                 searchText = ""
                 if !Task.isCancelled { activeProject = project }
@@ -798,6 +842,7 @@ struct HomeView: View {
             } catch is CancellationError {
                 // 사용자가 취소한 경우 정상 복귀합니다.
             } catch {
+                homeCreationLog.error("FRAME_HOME_CREATE import failed code=\((error as NSError).code, privacy: .public)")
                 errorMessage = ProjectLibrary.importFailureDescription(error)
             }
         }
@@ -1663,6 +1708,7 @@ struct MediaSelectionView: View {
     var layoutAspect: Double = 1
     var onLayoutSelect: (([PHAsset], VideoLayoutPreset, Double) -> Void)? = nil
     var onFilesSelect: (([URL], VideoLayoutPreset?, Double) -> Void)? = nil
+    var onClose: (() -> Void)? = nil
     let onSelect: ([PHAsset]) -> Void
     @State private var chosenLayout: VideoLayoutPreset?
     @State private var splitRatio = 0.5
@@ -1721,6 +1767,10 @@ struct MediaSelectionView: View {
         dragSelection = nil; dragAssets = [:]; dragFrames = [:]; lastDragID = nil
     }
 
+    private func closeSelection() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
     private func chooseFiles() {
         guard onFilesSelect != nil else { return }
         if selected.isEmpty { filePicker = true }
@@ -1736,7 +1786,7 @@ struct MediaSelectionView: View {
                 return
             }
             onFilesSelect(urls, activeLayout, splitRatio)
-            dismiss()
+            closeSelection()
         case .failure(let error):
             if (error as NSError).code != NSUserCancelledError { fileError = error.localizedDescription }
         }
@@ -2031,7 +2081,7 @@ struct MediaSelectionView: View {
                 if let preset = activeLayout, let onLayoutSelect {
                     onLayoutSelect(result, preset, splitRatio)
                 } else { onSelect(result) }
-                dismiss()
+                closeSelection()
             }.buttonStyle(.borderedProminent)
                 .disabled(selected.isEmpty || (requiredCount.map { selected.count != $0 } ?? false))
         }.padding(14)
@@ -2088,7 +2138,7 @@ struct MediaSelectionView: View {
             .navigationTitle(activeLayout == nil ? AppString.selectMedia.localized : AppString.videoLayout.localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { closeSelection() } }
                 if !EditorPlatformUI.isDesktop && onFilesSelect != nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button { chooseFiles() } label: {
