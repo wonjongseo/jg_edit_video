@@ -1077,6 +1077,47 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.canvasOverlays, [item])
     }
 
+    // QA-23j: 내보내기 전용 실제 합성 및 취소/재준비 검증.
+    @MainActor
+    func testExportPlaybackSessionPreparationAndCancellation() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        let duration = try await AVURLAsset(url: sample).load(.duration).seconds
+        XCTAssertTrue(duration.isFinite && duration > 0.1)
+        let project = EditProject(name: "Export preview QA", clips: [
+            EditClip(fileName: "qa.mp4", sourceDuration: duration, end: duration)
+        ])
+        let destination = library.projectFile("qa.mp4", projectID: project.id)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sample, to: destination)
+        XCTAssertTrue(library.save(project))
+        let source = try Data(contentsOf: destination)
+        let session = ExportPlaybackSession()
+        session.prepare(project: project, library: library)
+        session.stop()
+        await session.drain()
+        XCTAssertNil(session.player.currentItem)
+        XCTAssertFalse(session.ready)
+        XCTAssertFalse(session.loading)
+        session.prepare(project: project, library: library)
+        for _ in 0..<300 {
+            if session.ready || session.failure != nil { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(session.ready, session.failure ?? "합성 미리보기 준비")
+        XCTAssertNotNil(session.poster)
+        XCTAssertNotNil(session.player.currentItem?.videoComposition)
+        XCTAssertEqual(session.duration, duration, accuracy: 0.05)
+        session.stop()
+        await session.drain()
+        XCTAssertNil(session.player.currentItem)
+        XCTAssertNil(session.poster)
+        XCTAssertEqual(try Data(contentsOf: destination), source)
+        XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.clips, project.clips)
+    }
+
     // QA-70 후속: 실제 음성/일반 오디오 트랙 선택에서 키프레임 화면을 반복 마운트합니다.
     @MainActor
     func testAudioKeyframeWorkspaceRuntimeMount() async throws {
