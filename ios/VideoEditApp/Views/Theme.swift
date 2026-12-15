@@ -1500,6 +1500,10 @@ struct EditorCatalogFavoriteButton: View {
     }
 }
 
+enum EditorCatalogRuntimeRoute: String, CaseIterable {
+    case color, effect, sticker, music, soundEffects, favorites
+}
+
 struct EditorCatalogBar: View {
     let searching: Bool
     let categories: AnyView
@@ -1509,6 +1513,7 @@ struct EditorCatalogBar: View {
     let expanded: Bool
     let expandAction: () -> Void
     var accessory: AnyView? = nil
+    var runtimeAppearance: ((Bool, @escaping () -> Void) -> Void)? = nil
     var body: some View {
         HStack(spacing: 5) {
             if searching { searchField.frame(maxWidth: .infinity) }
@@ -1520,6 +1525,8 @@ struct EditorCatalogBar: View {
                 title: expanded ? AppString.catalogRestorePreview.rawValue : AppString.catalogExpandList.rawValue,
                 active: expanded, action: expandAction)
         }.padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 3)
+            .onAppear { runtimeAppearance?(expanded, expandAction) }
+            .onChange(of: expanded) { _, value in runtimeAppearance?(value, expandAction) }
     }
 }
 
