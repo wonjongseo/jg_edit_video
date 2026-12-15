@@ -249,9 +249,10 @@ extension EditorView {
     @ViewBuilder
     func effectEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+        let page: String? = colorDraft != nil ? (colorTab == .filters ? "color" : nil) : (effectAppliedTab ? nil : "effect")
+        EditorResizableSplit(size: size, storedFraction: catalogSplitFraction(page, landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: colorDraft != nil ? AppString.filterPanelSize.rawValue : AppString.effectEditorPanelSize.rawValue,
-            save: { saveSharedDetailFraction($0, landscape: landscape) },
+            save: { saveCatalogSplit($0, page: page, landscape: landscape) },
             preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel))
     }
 
@@ -310,79 +311,126 @@ extension EditorView {
         }.padding(.horizontal, 12)
     }
 
-    var effectPanel: some View {
-        VStack(spacing: 0) {
-            effectModeHeader
-            Divider()
-            effectWorkspaceActions
-            Divider()
-            HStack(spacing: 8) {
-                Text(verbatim: effectDraft?.compoundGroup != nil ? AppString.p1Compound.localized : (effectDraft?.allClips == true ? AppString.allClips.localized : AppString.currentClip.localized))
-                    .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
-                Spacer(minLength: 0)
-                if effectDraft?.compoundGroup == nil && compoundInternalGroup == nil {
-                AllClipsScopeButton(isOn: effectDraft?.allClips == true) {
-                    guard var draft = effectDraft else { return }
-                    draft.allClips.toggle(); effectDraft = draft
-                    scheduleEffectPreview(immediate: true)
-                }.disabled(project.clips.count <= 1)
-                }
-            }.editorApplyScopeRow()
-            Divider()
-            HStack(spacing: 6) {
-                fxTabButton(AppString.findEffects.rawValue, icon: "sparkles", active: !effectAppliedTab) {
-                    if effectAppliedTab { returnToEffectBrowser() }
-                }
-                .tutorialHighlight(tutorialTip == .effects)
-                fxTabButton(AppString.appliedEffectsValue.format( String(describing: effectDraft?.effects.count ?? 0)), icon: "square.stack", active: effectAppliedTab) {
-                    showAppliedEffects()
-                }
-            }.padding(.horizontal, 12).padding(.vertical, 8)
+    var effectPanel: AnyView { makeEffectCatalogPanel() }
 
-            if effectAppliedTab {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            effectAppliedContent
-                        }.padding(.horizontal, 12).padding(.bottom, 16)
-                    }
-                    .task(id: effectSelectedID) {
-                        guard let id = effectSelectedID else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        proxy.scrollTo(id, anchor: .top)
-                    }
-                }
-            } else {
-                effectCategoryBar
-                effectSampleHeader
-                GeometryReader { viewport in
-                    ScrollView {
-                        LazyVStack(spacing: 7) {
-                            ForEach(visibleEffectKinds, id: \.self) { kind in
-                                if let entry = VideoEffectCatalog.byID[kind] {
-                                    effectRow(entry, viewportHeight: viewport.size.height).id(kind)
-                                        .tutorialHighlight(tutorialTip == .effects && kind == visibleEffectKinds.first, priority: 10)
-                                }
-                            }
-                            if visibleEffectKinds.isEmpty {
-                                EditorCatalogEmptyState(clear:{resetEffectSearch()},canClear:!browseMemory.effect.query.isEmpty)
-                            }
-                        }.scrollTargetLayout().padding(.horizontal, 12).padding(.vertical, 7)
-                    }
-                    .tutorialTargetViewport().editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.list", category: browseMemory.effect.searchVisible ? "search" : browseMemory.effect.category, search: browseMemory.effect.searchVisible ? browseMemory.effect.query : ""), validIDs: visibleEffectKinds)
-                    .coordinateSpace(name: EffectSampleThumbnail.viewport)
-                    .scrollDismissesKeyboard(.interactively)
-                }
-                effectBrowseFooter
+    @inline(never)
+    private func makeEffectCatalogPanel() -> AnyView {
+        let header = AnyView(effectModeHeader)
+        let tabs = effectCatalogTabs()
+        let content = effectAppliedTab ? effectAppliedPanel() : effectCatalogGrid()
+        return AnyView(VStack(spacing: 0) {
+            header
+            tabs
+            content
+            effectCatalogFooter
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(AppTheme.background)
+            .alert(AppString.videoEffects.localized, isPresented: Binding(get: { effectEditError != nil }, set: { if !$0 { effectEditError = nil } })) {
+                Button(AppString.ok.localized, role: .cancel) {}
+            } message: { Text(FrameLocalization.text(effectEditError ?? "")) })
+    }
+
+    @inline(never)
+    private func effectCatalogTabs() -> AnyView {
+        AnyView(HStack(spacing: 6) {
+            fxTabButton(AppString.findEffects.rawValue, icon: "sparkles", active: !effectAppliedTab) {
+                if effectAppliedTab { returnToEffectBrowser() }
+            }.tutorialHighlight(tutorialTip == .effects)
+            fxTabButton(AppString.appliedEffectsValue.format(String(effectDraft?.effects.count ?? 0)), icon: "square.stack", active: effectAppliedTab) {
+                showAppliedEffects()
             }
+        }.padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 3))
+    }
 
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppTheme.background)
-        .alert(AppString.videoEffects.localized, isPresented: Binding(get: { effectEditError != nil }, set: { if !$0 { effectEditError = nil } })) {
-            Button(AppString.ok.localized, role: .cancel) {}
-        } message: { Text(FrameLocalization.text(effectEditError ?? "")) }
+    @inline(never)
+    private func effectAppliedPanel() -> AnyView {
+        AnyView(ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) { effectAppliedContent }
+                    .padding(.horizontal, 12).padding(.bottom, 16)
+            }.task(id: effectSelectedID) {
+                guard let id = effectSelectedID else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(id, anchor: .top)
+            }
+        })
+    }
+
+    @inline(never)
+    private func effectCatalogGrid() -> AnyView {
+        let kinds = visibleEffectKinds
+        return AnyView(VStack(spacing: 0) {
+            effectCategoryBar
+            GeometryReader { viewport in
+                let width = max(1, viewport.size.width - 2 * EditorCatalogMetrics.inset)
+                ScrollView {
+                    LazyVGrid(columns: EditorCatalogMetrics.columns(width: width), spacing: EditorCatalogMetrics.gap) {
+                        ForEach(kinds, id: \.self) { kind in
+                            if let entry = VideoEffectCatalog.byID[kind] {
+                                effectRow(entry, viewportHeight: viewport.size.height).id(kind)
+                                    .tutorialHighlight(tutorialTip == .effects && kind == kinds.first, priority: 10)
+                            }
+                        }
+                    }.scrollTargetLayout().padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 4)
+                    if kinds.isEmpty {
+                        EditorCatalogEmptyState(clear: { resetEffectSearch() }, canClear: !browseMemory.effect.query.isEmpty)
+                    }
+                }.tutorialTargetViewport()
+                    .editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.list", category: browseMemory.effect.searchVisible ? "search" : browseMemory.effect.category, search: browseMemory.effect.searchVisible ? browseMemory.effect.query : ""), validIDs: kinds)
+                    .coordinateSpace(name: EffectSampleThumbnail.viewport)
+                    .scrollDismissesKeyboard(.interactively).clipped()
+            }
+        })
+    }
+
+    private var effectCatalogFooter: some View {
+        HStack(spacing: 5) {
+            Menu {
+                Button { previewVideoEffects() } label: {
+                    Label((wantsPlayback ? AppString.pause_4f51c0 : AppString.preview).localized, systemImage: wantsPlayback ? "pause.fill" : "play.fill")
+                }.disabled(!wantsPlayback && (effectDraft?.effects.isEmpty != false || effectRefreshTask != nil || previewLoading || previewError != nil || player.currentItem == nil))
+                    .accessibilityIdentifier("editor.effects.preview")
+                Button { fxSampleAutoplay.toggle() } label: {
+                    Label(AppString.autoplay.localized, systemImage: fxSampleAutoplay ? "checkmark" : "play.circle")
+                }
+                if effectDraft?.compoundGroup == nil && compoundInternalGroup == nil {
+                    Button { setEffectScope(all: false) } label: {
+                        Label(AppString.currentClip.localized, systemImage: effectDraft?.allClips == true ? "film" : "checkmark")
+                    }
+                    Button { setEffectScope(all: true) } label: {
+                        Label(AppString.applyToAll.localized, systemImage: effectDraft?.allClips == true ? "checkmark" : "square.stack")
+                    }.disabled(project.clips.count <= 1)
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.system(size: 20))
+                    .foregroundStyle(AppTheme.accent).frame(width: 44, height: 44)
+            }.accessibilityLabel(AppString.effectSettings.localized)
+            if let id = effectBrowseID ?? effectSelectedID, let entry = effectDraft?.effect(id) {
+                Text(verbatim: effectTitle(entry.kind)).font(.caption.weight(.semibold)).lineLimit(1)
+                if !effectAppliedTab {
+                    Button { showAppliedEffects() } label: {
+                        Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+                        .accessibilityLabel(AppString.adjust_bdb0be.localized)
+                }
+            }
+            Spacer(minLength: 0)
+            if let draft = effectDraft, draft.compoundGroup == nil || draft.effects.isEmpty {
+                Button { beginAdditionalEffect() } label: {
+                    Label(AppString.addEffect.localized, systemImage: "plus")
+                        .font(.caption.weight(.semibold)).lineLimit(1).padding(.horizontal, 8).frame(minHeight: 44)
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+                    .accessibilityIdentifier("editor.effects.add")
+            }
+        }.padding(.horizontal, EditorCatalogMetrics.inset)
+            .background(AppTheme.surface)
+    }
+
+    private func setEffectScope(all: Bool) {
+        guard var draft = effectDraft, draft.compoundGroup == nil, compoundInternalGroup == nil, draft.allClips != all else { return }
+        draft.allClips = all; effectDraft = draft
+        scheduleEffectPreview(immediate: true)
     }
 
     func fxTabButton(_ title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -390,136 +438,59 @@ extension EditorView {
     }
 
     var effectCategoryBar: some View {
-        HStack(spacing: 6) {
-            if browseMemory.effect.searchVisible {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 13))
-                    TextField(AppString.searchValueEffects.format( String(describing: VideoEffectCatalog.entries.count)), text: $browseMemory.effect.query)
-                        .font(.system(size: 13))
-                        .focused($effectSearchFocused)
-                        .submitLabel(.search)
-                        .onSubmit { effectSearchFocused = false }
-                    if !browseMemory.effect.query.isEmpty {
-                        Text(AppString.valueItems_9d715b.format( Int64(visibleEffectKinds.count))).font(.system(size: 10, design: .monospaced))
-                        Button { browseMemory.effect.query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
+        EditorCatalogBar(searching: browseMemory.effect.searchVisible,
+            categories: AnyView(ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(fxCategories, id: \.self) { category in
+                        EditorCatalogCategory(title: FrameLocalization.text(category), selected: browseMemory.effect.category == category) {
+                            browseMemory.effect.category = category; browseMemory.effect.query = ""
+                        }.id(category)
                     }
-                }.padding(.horizontal, 10).frame(height: 34)
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
-                Button(AppString.close.localized) { resetEffectSearch() }
-                    .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(fxCategories, id: \.self) { category in
-                            EditorCatalogCategory(title:FrameLocalization.text(category),selected:browseMemory.effect.category==category){browseMemory.effect.category=category; browseMemory.effect.query=""}.id(category)
-                        }
-                    }.scrollTargetLayout()
-                }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.categories"), anchor: .leading)
-                Button {
-                    browseMemory.effect.searchVisible = true
-                    effectSearchFocused = true
-                } label: {
-                    Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                        .foregroundStyle(AppTheme.primaryText)
-                        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))
-                }.buttonStyle(.plain).accessibilityLabel(AppString.searchEffects.localized)
-            }
-        }.padding(.horizontal, 12).padding(.bottom, 3)
-    }
-
-    var effectSampleHeader: some View {
-        HStack(spacing: 8) {
-            Label(AppString.sharedSample100Intensity.localized, systemImage: "film")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(AppTheme.secondaryText)
-            Spacer(minLength: 2)
-            Button {
-                fxSampleAutoplay.toggle()
-            } label: {
-                Label(fxSampleAutoplay ? AppString.autoplay.localized : AppString.stillPreview.localized,
-                      systemImage: fxSampleAutoplay ? "pause.circle" : "play.circle")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(fxSampleAutoplay ? AppTheme.accent : AppTheme.secondaryText)
-                    .padding(.vertical, 5)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(fxSampleAutoplay ? AppString.turnOffSampleAutoplay.localized : AppString.turnOnSampleAutoplay.localized)
-        }
-        .padding(.horizontal, 14)
+                }.scrollTargetLayout()
+            }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "effect.categories"), anchor: .leading)),
+            searchField: AnyView(HStack(spacing: 6) {
+                TextField(AppString.searchValueEffects.format(String(VideoEffectCatalog.entries.count)), text: $browseMemory.effect.query)
+                    .font(.subheadline).focused($effectSearchFocused).submitLabel(.search)
+                    .onSubmit { effectSearchFocused = false }
+                if !browseMemory.effect.query.isEmpty {
+                    Button { browseMemory.effect.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel(AppString.clearSearch_13121d.localized)
+                }
+            }.padding(.leading, 10).frame(minHeight: 44)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))),
+            searchAction: {
+                if browseMemory.effect.searchVisible { resetEffectSearch() }
+                else { browseMemory.effect.searchVisible = true; effectSearchFocused = true }
+            }, searchTitle: AppString.searchEffects.rawValue, expanded: catalogExpanded("effect"),
+            expandAction: { toggleCatalogExpansion("effect") })
     }
 
     func effectRow(_ entry: VideoEffectCatalog.Entry, viewportHeight: CGFloat) -> some View {
         let selected = effectBrowseID.flatMap { effectDraft?.effect($0)?.kind } == entry.id
-        let tint = fxTint(entry.id)
         return Button { chooseEffect(entry.id) } label: {
-            HStack(spacing: 10) {
+            VStack(spacing: 4) {
                 EffectSampleThumbnail(entry: entry, viewportHeight: viewportHeight,
-                                      autoplay: fxSampleAutoplay,
-                                      renderAllowed: !wantsPlayback && !previewLoading && previewStillTask == nil
-                                          && scenePhase == .active && !showFullPreview,
-                                      tint: tint)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(FrameLocalization.text(entry.title))
-                        .font(.system(size: EditorPlatformUI.label(13), weight: .semibold))
-                        .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                        .lineLimit(2)
-                    Text(FrameLocalization.text(entry.detail))
-                        .font(.system(size: EditorPlatformUI.label(11)))
-                        .foregroundStyle(AppTheme.secondaryText)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Label(entry.animated ? AppString.animatedEffects.localized : AppString.staticEffects.localized,
-                          systemImage: entry.animated ? "play.circle" : "photo")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(tint)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: selected ? "checkmark.circle.fill" : "chevron.right")
-                    .font(.system(size: selected ? 17 : 11, weight: .semibold))
-                    .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
-                    .frame(width: 18)
-            }
-            .padding(7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(
-                    selected ? AppTheme.accent : AppTheme.line, lineWidth: selected ? 1.5 : 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(FrameLocalization.text(entry.title)))
-        .accessibilityHint(FrameLocalization.text(entry.detail) + " " + AppString.tapToApplyToTheEditedVideo.localized)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    var effectBrowseFooter: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if let id = effectBrowseID, let entry = effectDraft?.effect(id) {
-                HStack(spacing: 8) {
-                    Image(systemName: fxIcon(entry.kind)).foregroundStyle(fxTint(entry.kind))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: effectTitle(entry.kind)).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        Text(AppString.intensityValueValueValue.format( String(describing: Int((entry.intensity * 100).rounded())), String(describing: entry.start.timeLabel), String(describing: entry.end.timeLabel)))
-                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
+                    autoplay: fxSampleAutoplay && selected,
+                    renderAllowed: !wantsPlayback && !previewLoading && previewStillTask == nil && scenePhase == .active && !showFullPreview,
+                    tint: fxTint(entry.id), catalogTile: true)
+                    .overlay(alignment: .topTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                                .padding(4).accessibilityHidden(true)
+                        }
                     }
-                    Spacer(minLength: 0)
-                    Button(AppString.adjust_bdb0be.localized, systemImage: "slider.horizontal.3") { showAppliedEffects() }
-                        .font(.system(size: 12, weight: .semibold)).buttonStyle(.bordered).tint(AppTheme.accent)
-
-                }
-                Text(AppString.tappingAnotherEffectChangesOnlyTheSelectedEffect.localized)
-                    .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
-            } else {
-                Text(AppString.tapASampleToApplyItDirectlyToTheVideoBeingEdited.localized)
-                    .font(.system(size: EditorPlatformUI.label(11))).foregroundStyle(AppTheme.secondaryText)
-            }
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(AppTheme.surface)
+                Text(FrameLocalization.text(entry.title))
+                    .font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .medium))
+                    .lineLimit(2).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                    .frame(maxWidth: .infinity, minHeight: 30)
+            }.padding(3).modifier(EditorCatalogCardChrome(selected: selected))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(Text(FrameLocalization.text(entry.title)))
+            .accessibilityHint(FrameLocalization.text(entry.detail) + " " + AppString.tapToApplyToTheEditedVideo.localized)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .editorPointerHelp(entry.title, description: nil)
     }
 
     @ViewBuilder
@@ -595,6 +566,9 @@ extension EditorView {
                     effectSearchFocused = false
                     effectAppliedTab = false
                 }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+            }
+            if let entry = VideoEffectCatalog.byID[effect.kind] {
+                Text(FrameLocalization.text(entry.detail)).font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
             fxSlider(AppString.intensity.rawValue, id: effect.id, parameter: .intensity, value: effect.intensity, range: 0...1)
             if effectDraft?.compoundGroup == nil {
