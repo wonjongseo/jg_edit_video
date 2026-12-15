@@ -221,7 +221,7 @@ struct ExportSheet: View {
             VStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 17, weight: .medium)).accessibilityHidden(true)
                 Text(FrameLocalization.text(mode.title)).font(.caption.weight(.semibold))
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }.foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
                 .padding(.horizontal, 6).padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 64)
@@ -275,6 +275,10 @@ struct ExportSheet: View {
             LabeledContent(AppString.codec.localized, value: settings.codec.title)
             LabeledContent(AppString.dynamicRange.localized, value: FrameLocalization.text(settings.color.title))
             if let plan {
+                if plan.transfer != .none {
+                    Label(FrameLocalization.text(plan.transfer == .copyMP4 ? AppString.copyOriginalNoReEncoding.rawValue : AppString.keepSourceStreamsNoReEncoding.rawValue), systemImage: "checkmark.circle")
+                        .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.accent)
+                }
                 ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis).bitrateWarnings(plan)
                 if let source = plan.sourceBytes, source > 0, Double(plan.estimatedBytes) / Double(source) - 1 > 0.01 {
                     Text(AppString.outputSettingsMayProduceALargerFileThanTheOriginalChooseSave_6fb7fd.localized)
