@@ -1,5 +1,9 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## 2026-12-15 — Apple 내보내기 실제 미리보기 및 설정 행 (EXPORT-001, QA-23j)
+
+- EXPORT-001 / QA-23j: Apple 공통 720p SDR 실제 합성 검토 재생 및 설정 행/메뉴/HDR 스위치/압축 카드. 기존 출력·저장·광고 의미/7개 언어 유지. iPhone/iPad 최적화 SDK 회귀 등록, Mac/실기기/레이아웃 미검증. Android 기존 보류.
+
 ## 2026-12-15 — Apple 내보내기 작업 공간 개선 (EXPORT-001, QA-23i)
 
 - EXPORT-001 / QA-23i: iPhone/iPad/Mac Catalyst 공통 내보내기 설정·진행·완료 UI 개선, 기존 테마/7개 언어 및 엔진/저장/광고 의미 유지. iOS 사진 저장 우선, Mac 파일 저장 유지. Android 기존 보류. 실제 Apple SDK/기기 및 시각 검증 필요.
