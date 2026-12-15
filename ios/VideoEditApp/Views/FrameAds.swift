@@ -314,10 +314,12 @@ struct FrameHomeNativeSlot: View {
         #if !targetEnvironment(macCatalyst)
         if ads.ready, let mode = FrameAdConfiguration.mode {
             FrameNativeAdSurface(mode: mode, suspended: suspended, loaded: $loaded)
-                .frame(height: loaded && !suspended ? 250 : 0)
+                .frame(height: loaded ? 250 : 0)
                 .clipped()
+                .contentShape(Rectangle())
+                .allowsHitTesting(loaded && !suspended)
                 .accessibilityHidden(!loaded || suspended)
-                .padding(.vertical, loaded && !suspended ? 10 : 0)
+                .padding(.vertical, loaded ? 10 : 0)
         }
         #else
         EmptyView()
@@ -452,6 +454,11 @@ private struct FrameNativeAdSurface: UIViewControllerRepresentable {
             super.init(nibName: nil, bundle: nil)
         }
         required init?(coder: NSCoder) { return nil }
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.clipsToBounds = true
+            view.isUserInteractionEnabled = false
+        }
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             requestIfVisible()
@@ -459,6 +466,7 @@ private struct FrameNativeAdSurface: UIViewControllerRepresentable {
         func update(suspended: Bool) {
             self.suspended = suspended
             adView?.isHidden = suspended
+            viewIfLoaded?.isUserInteractionEnabled = !suspended && adView != nil
             requestIfVisible()
         }
         private func requestIfVisible() {
@@ -512,9 +520,10 @@ private struct FrameNativeAdSurface: UIViewControllerRepresentable {
             NSLayoutConstraint.activate([ad.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                                          ad.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                                          ad.topAnchor.constraint(equalTo: view.topAnchor),
-                                         ad.heightAnchor.constraint(equalToConstant: 250)])
+                                         ad.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
             ad.isHidden = suspended
             adView = ad
+            view.isUserInteractionEnabled = !suspended
             updateLoaded(true)
         }
     }
