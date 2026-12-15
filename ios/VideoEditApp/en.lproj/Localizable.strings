@@ -3359,3 +3359,9 @@
 
 "ui.catalog_expand_list" = "Expand list";
 "ui.catalog_restore_preview" = "Restore preview size";
+
+"editor.mac.layout.title" = "Mac editor layout";
+"editor.mac.layout.automatic" = "Automatic";
+"editor.mac.layout.desktop" = "Desktop";
+"editor.mac.layout.horizontal" = "Horizontal tools";
+"editor.mac.layout.hint" = "Automatic adapts to the window size. Desktop uses the shared layout in narrow windows.";
