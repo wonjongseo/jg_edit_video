@@ -416,7 +416,7 @@ struct HomeView: View {
                 homeStudioAction(AppString.template, icon: "rectangle.split.2x2", primary: false)
             }.buttonStyle(.plain).accessibilityIdentifier("home.templates")
                 .editorPointerHelp(AppString.template.rawValue)
-        }.disabled(importing || syncOpenTask != nil || library.indexLoadFailed || creationStep != nil)
+        }
     }
 
     private func homeStudioAction(_ title: AppString, icon: String, primary: Bool) -> some View {
@@ -741,6 +741,7 @@ struct HomeView: View {
                     }.buttonStyle(.bordered)
                     Spacer(minLength: 0)
                 }.padding(20).navigationTitle(AppString.importMedia.localized)
+                    .toolbar(.visible, for: .navigationBar)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(AppString.cancel.localized) { finishCreationRoute() }
@@ -777,6 +778,9 @@ struct HomeView: View {
         homeCreationLog.notice("FRAME_HOME_CREATE tap count=\(library.projects.count, privacy: .public)")
         guard !importing, syncOpenTask == nil, !library.indexLoadFailed, creationStep == nil else {
             homeCreationLog.error("FRAME_HOME_CREATE blocked importing=\(importing, privacy: .public) sync=\(syncOpenTask != nil, privacy: .public) index=\(library.indexLoadFailed, privacy: .public) route=\(creationStep != nil, privacy: .public)")
+            if library.indexLoadFailed { errorMessage = AppString.couldNotReadProjectsNewProjectSavingIsDisabledToProtectExist_2f2d9d.localized }
+            else if importing { errorMessage = AppString.importingMedia.localized }
+            else if syncOpenTask != nil { errorMessage = AppString.syncInProgress.localized }
             return
         }
         // 홈에서 버튼을 실제로 누른 경우 남은 편집 목적지 값이 새 화면을 막지 않도록 정리합니다.
@@ -2137,6 +2141,7 @@ struct MediaSelectionView: View {
             pickerContent
             .navigationTitle(activeLayout == nil ? AppString.selectMedia.localized : AppString.videoLayout.localized)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(onClose == nil ? .automatic : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { closeSelection() } }
                 if !EditorPlatformUI.isDesktop && onFilesSelect != nil {
