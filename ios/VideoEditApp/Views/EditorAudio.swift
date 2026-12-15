@@ -136,9 +136,10 @@ extension EditorView {
     @ViewBuilder
     func audioEditorLayout(size: CGSize) -> some View {
         let landscape = EditorAdaptiveLayout.isLandscape(size)
-        EditorResizableSplit(size: size, storedFraction: sharedDetailFraction(landscape: landscape),
+        let page: String? = isAudioCatalogPage ? "audio:" + audioBrowsePage : nil
+        EditorResizableSplit(size: size, storedFraction: catalogSplitFraction(page, landscape: landscape),
             defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.audioEditorPanelSize.rawValue,
-            save: { saveSharedDetailFraction($0, landscape: landscape) },
+            save: { saveCatalogSplit($0, page: page, landscape: landscape) },
             preview: AnyView(audioVideoPreview), panel: AnyView(audioModePanel))
     }
 
@@ -275,57 +276,83 @@ extension EditorView {
         audioRecent = ([id] + audioIDs(audioRecent).filter { $0 != id }).prefix(30).joined(separator: "|")
     }
 
-    var audioCollection: some View {
+    var audioCollection: AnyView { makeAudioCollection() }
+
+    @inline(never)
+    private func makeAudioCollection() -> AnyView {
         let kind: AudioCatalogEntry.Kind? = audioTab == .music ? .music : audioTab == .effects ? .effect : nil
         let categories = [AppString.all.rawValue] + (audioTab == .music ? AudioCatalog.musicCategories.map { $0.0 } :
                                      audioTab == .effects ? AudioCatalog.soundCategories.map { $0.0 } : [])
         let ids: [String]? = audioTab == .favorites ? audioIDs(browseMemory.audioFavoritesScope == AppString.favorites.rawValue ? audioFavorites : audioRecent) : nil
         let entries = AudioCatalog.filtered(kind: kind, category: audioCategory, search: audioSearch, ids: ids)
         let key = EditorBrowseKey(page: "audio:" + audioBrowsePage, category: audioCategory, search: audioSearch)
-        return ScrollView(.vertical) {
-            LazyVStack(alignment: .leading, spacing: 9) {
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(AppTheme.secondaryText)
-                        TextField(AppString.searchTitleOrMood.localized, text: audioSearchBinding(for: audioBrowsePage)).font(.system(size: 13))
-                            .focused($audioSearchFocused).submitLabel(.search)
-                        if !audioSearch.isEmpty {
-                            Button { audioSearch = "" } label: { Image(systemName: "xmark.circle.fill").frame(width:44,height:44) }
-                                .accessibilityLabel(AppString.clearAudioSearch.localized)
-                        }
-                    }.padding(10).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
-                    if audioTab == .favorites {
-                        HStack(spacing: 6) {
-                            textSegment(AppString.favorites.rawValue, selected: browseMemory.audioFavoritesScope == AppString.favorites.rawValue) { browseMemory.audioFavoritesScope = AppString.favorites.rawValue }
-                            textSegment(AppString.recentlyUsed.rawValue, selected: browseMemory.audioFavoritesScope == AppString.recentlyUsed.rawValue) { browseMemory.audioFavoritesScope = AppString.recentlyUsed.rawValue }
-                        }
-                    } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(categories, id: \.self) { category in
-                                    EditorCatalogCategory(title:AudioCatalog.categoryTitle(category, language:editorLocale.identifier),selected:audioCategory==category){audioCategory=category}.id(category)
-                                }
-                            }.scrollTargetLayout()
-                        }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "audio.categories:" + audioBrowsePage), anchor: .leading)
+        let header = audioCatalogHeader(categories: categories)
+        return AnyView(VStack(spacing: 0) {
+            header
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: EditorCatalogMetrics.gap) {
+                    if entries.isEmpty {
+                        EditorCatalogEmptyState(title: audioTab == .favorites && audioSearch.isEmpty ? .noSavedAudioYet : .noResults,
+                            icon: audioTab == .favorites && audioSearch.isEmpty ? "star" : "magnifyingglass",
+                            clear: { audioSearch = "" }, canClear: !audioSearch.isEmpty)
                     }
-                    HStack {
-                        Text(AppString.valueItems_9d715b.format( Int64(entries.count))).font(.system(size: 11, weight: .medium))
-                        Spacer()
-                        Text(AppString.builtInOfflineAudio.localized).font(.system(size: 10))
-                    }.foregroundStyle(AppTheme.secondaryText)
-                }.id("audio.header")
-                if entries.isEmpty {
-                    EditorCatalogEmptyState(title:audioTab == .favorites && audioSearch.isEmpty ? .noSavedAudioYet : .noResults,
-                        icon:audioTab == .favorites && audioSearch.isEmpty ? "star" : "magnifyingglass",
-                        clear:{audioSearch=""},canClear:!audioSearch.isEmpty)
+                    ForEach(entries) { entry in audioCatalogTile(entry).id(entry.id) }
+                }.padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 4)
+                    .background(EditorAudioCatalogScrollBridge(memory: browseMemory, key: key))
+            }.frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively).clipped()
+                .accessibilityIdentifier("editor.audio.catalog")
+        })
+    }
+
+    @inline(never)
+    private func audioCatalogCategories(_ categories: [String]) -> AnyView {
+        if audioTab == .favorites {
+            return AnyView(ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    EditorCatalogCategory(title: AppString.favorites.localized, selected: browseMemory.audioFavoritesScope == AppString.favorites.rawValue) {
+                        browseMemory.audioFavoritesScope = AppString.favorites.rawValue
+                    }
+                    EditorCatalogCategory(title: AppString.recentlyUsed.localized, selected: browseMemory.audioFavoritesScope == AppString.recentlyUsed.rawValue) {
+                        browseMemory.audioFavoritesScope = AppString.recentlyUsed.rawValue
+                    }
                 }
-                ForEach(entries) { entry in audioCatalogTile(entry).id(entry.id) }
-            }.padding(12)
-                // 항목 ID 정렬 대신 실제 세로 좌표를 기억합니다. 검색 입력 뷰의 identity는 유지합니다.
-                .background(EditorAudioCatalogScrollBridge(memory: browseMemory, key: key))
+            })
         }
-        .frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively)
-        .accessibilityIdentifier("editor.audio.catalog")
+        return AnyView(ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                ForEach(categories, id: \.self) { category in
+                    EditorCatalogCategory(title: AudioCatalog.categoryTitle(category, language: editorLocale.identifier), selected: audioCategory == category) {
+                        audioCategory = category
+                    }.id(category)
+                }
+            }.scrollTargetLayout()
+        }.editorBrowsePosition($browseMemory, key: EditorBrowseKey(page: "audio.categories:" + audioBrowsePage), anchor: .leading))
+    }
+
+    @inline(never)
+    private func audioCatalogHeader(categories: [String]) -> AnyView {
+        let page = audioBrowsePage
+        let searching = browseMemory.audioFilter(for: page).searchVisible
+        return AnyView(EditorCatalogBar(searching: searching, categories: audioCatalogCategories(categories),
+            searchField: AnyView(HStack(spacing: 6) {
+                TextField(AppString.searchTitleOrMood.localized, text: audioSearchBinding(for: page))
+                    .font(.subheadline).focused($audioSearchFocused).submitLabel(.search)
+                    .onSubmit { audioSearchFocused = false }
+                if !audioSearch.isEmpty {
+                    Button { audioSearch = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel(AppString.clearAudioSearch.localized)
+                }
+            }.padding(.leading, 10).frame(minHeight: 44)
+                .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 9))),
+            searchAction: {
+                var filter = browseMemory.audioFilter(for: page)
+                filter.searchVisible.toggle()
+                if !filter.searchVisible { filter.query = "" }
+                browseMemory.audio[page] = filter
+                audioSearchFocused = filter.searchVisible
+            }, searchTitle: AppString.search.rawValue, expanded: catalogExpanded("audio:" + page),
+            expandAction: { toggleCatalogExpansion("audio:" + page) }))
     }
 
     func audioCatalogTile(_ entry: AudioCatalogEntry) -> some View {
@@ -336,7 +363,7 @@ extension EditorView {
         let duration = entry.kind == .music ? entry.duration.timeLabel : AppString.valueS_ea3f2f.format( entry.duration)
         let title = entry.displayTitle(language: editorLocale.identifier)
         let subtitle = entry.displayCategory(language: editorLocale.identifier) + " · " + tempo + duration
-        return HStack(spacing: 9) {
+        return HStack(spacing: 6) {
             Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; playAudioAudition(entry) } label: {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12).fill(AppTheme.accent.opacity(active ? 0.23 : 0.12))
@@ -355,20 +382,16 @@ extension EditorView {
                     .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Button { toggleAudioFavorite(entry.id) } label: {
-                Image(systemName: favorite ? "star.fill" : "star").font(.system(size: 15))
-                    .foregroundStyle(favorite ? Color.yellow : AppTheme.secondaryText).frame(width: 40, height: 44)
-            }.buttonStyle(.plain).accessibilityLabel(favorite ? AppString.removeFromFavorites.localized : AppString.addToFavorites.localized)
+            EditorCatalogFavoriteButton(favorite: favorite) { toggleAudioFavorite(entry.id) }
             Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; audioSearchFocused = false; insertAudioAsset(entry) } label: {
-                Text(AppString.add.localized).font(.system(size: 12, weight: .bold))
-                    .frame(width: 48, height: 34).foregroundStyle(AppTheme.accentForeground)
-                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 10))
-                    .frame(width: 52, height: 44)
+                Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
+                    .frame(width: 32, height: 32).foregroundStyle(AppTheme.accentForeground)
+                    .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 8))
+                    .frame(width: 44, height: 44)
             }.buttonStyle(.plain).disabled(audioBusy || recorder != nil || project.duration <= 0)
                 .accessibilityLabel(AppString.addValueToTimeline.format( title))
-        }.frame(height: 44).padding(8)
-            .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? AppTheme.accent : Color.clear, lineWidth: 1))
+        }.frame(minHeight: 44).padding(.horizontal, 5).padding(.vertical, 3)
+            .modifier(EditorCatalogCardChrome(selected: selected))
     }
 
     func stopAudioAudition() {
