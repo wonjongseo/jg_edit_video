@@ -1077,6 +1077,58 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertEqual(library.projects.first(where: { $0.id == project.id })?.canvasOverlays, [item])
     }
 
+    // 실제 홈의 생성 화면 마운트를 검증합니다. 물리 탭 전달은 별도 UI/기기 검증 대상입니다.
+    @MainActor
+    func testHomeCreationRouteMountWithThreeExistingProjects() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let defaults = UserDefaults.standard
+        let keys = [ProjectTemplateChoice.defaultKey, TutorialPreferences.introSeen, ProjectBackupCoordinator.autoKey]
+        let previousValues = keys.map { defaults.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, previousValues) {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+        }
+        defaults.set(ProjectTemplateChoice.askID, forKey: ProjectTemplateChoice.defaultKey)
+        defaults.set(true, forKey: TutorialPreferences.introSeen)
+        defaults.set(false, forKey: ProjectBackupCoordinator.autoKey)
+        let library = ProjectLibrary(documentsDirectory: folder)
+        let backup = ProjectBackupCoordinator()
+        let sync = ProjectSyncCoordinator(directory: folder)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "EffectSample", withExtension: "mp4"))
+        for duration in [882.0, 19.0, 118.0] {
+            let project = EditProject(name: "Home route QA", clips: [EditClip(fileName: "qa.mp4", sourceDuration: duration, end: duration)])
+            let destination = library.projectFile("qa.mp4", projectID: project.id)
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: sample, to: destination)
+            XCTAssertTrue(library.save(project))
+        }
+        let ids = Set(library.projects.map(\.id))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: { $0.isKeyWindow })
+        for _ in 0..<2 {
+            let window = UIWindow(windowScene: scene)
+            let host = UIHostingController(rootView: AnyView(Color.clear))
+            window.rootViewController = host; window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+            var appeared: HomeCreationStep?
+            host.rootView = AnyView(HomeView(runtimeStartCreation: true, runtimeCreationAppearance: { appeared = $0 })
+                .environmentObject(library).environmentObject(backup).environmentObject(sync))
+            for _ in 0..<80 {
+                host.view.setNeedsLayout(); host.view.layoutIfNeeded()
+                if appeared != nil { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(appeared, .template)
+            XCTAssertTrue(host.view.window === window)
+            XCTAssertEqual(Set(library.projects.map(\.id)), ids)
+            host.rootView = AnyView(Color.clear)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     // QA-23j: 내보내기 전용 실제 합성 및 취소/재준비 검증.
     @MainActor
     func testExportPlaybackSessionPreparationAndCancellation() async throws {
