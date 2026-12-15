@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-15 — 홈 신규 프로젝트 생성·가져오기 안정화
+
+- 기준 main `d6fd596`; 원격 소스 조건 29개 확인, 신규 정적 스크립트 추가. 3개 프로젝트 길이 메타데이터 fixture와 4번째 생성·인덱스 실패 후 재시도·기존 파일 보존, 공간 오류 번역 XCTest 2개 CI 등록. 실제 14:42 파일 및 사용자 기기의 재현/원인 확정은 미검증. Google Sheets 홈 F3:I3, 미디어 F5:I5/F7:I7, 광고 F2:I2 갱신 및 검증 규칙·WRAP 재조회; 시각 렌더 미검증. Apple SDK/전체 CI 미완료; Android 변경 없음.
+
 ## 2026-12-15 — Apple 내보내기 실제 미리보기 및 설정 행 (EXPORT-001, QA-23j)
 
 - 기준 main `b46a2c0`, 작업 `feat/apple-export-preview-layout`. 원격 소스 조건 64개 검사 통과, AppString 참조 77개 선언 확인 및 render/cancel/save/ad gate 함수 원문 동일성 확인. QA-23i/23j 정적 스크립트와 QA-92 실행 계약 갱신, 실제 영상 합성 미리보기 준비/취소/재준비·원본 불변 XCTest 및 최적화 iPhone/iPad CI 2개 등록. Google Sheets `25 내보내기·저장` F2:I2/F5:I5/F6:I6 갱신·재조회(검증 규칙과 WRAP 유지, 시각 렌더 미검증). 현재 전체 CI 및 SDK/실기기 재생/출력/색상/성능 검증 완료 전. 기존 main 다국어·모자이크·오디오 합성 관련 CI 실패는 별도 범위이며 이 작업에서 수정하지 않음. Android 변경 없음.
