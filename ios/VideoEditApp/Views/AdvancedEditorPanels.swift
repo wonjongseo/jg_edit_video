@@ -664,6 +664,7 @@ struct EditingTemplatesPanel: View {
     let project: EditProject?
     let sourceClipID: UUID?
     let complete: (TemplateSelection) -> Void
+    private let onClose: (() -> Void)?
     private let sharedBrowseMemory: Binding<EditorBrowseMemory>?
     @State private var localBrowseMemory = EditorBrowseMemory()
     @Environment(\.dismiss) private var dismiss
@@ -685,9 +686,11 @@ struct EditingTemplatesPanel: View {
     init(mode: TemplatePanelMode, initialID: String = ProjectTemplateChoice.basicID,
          initialAddTitle: Bool = false, project: EditProject? = nil, sourceClipID: UUID? = nil,
          browseMemory: Binding<EditorBrowseMemory>? = nil,
+         onClose: (() -> Void)? = nil,
          complete: @escaping (TemplateSelection) -> Void) {
         self.mode = mode; self.project = project; self.sourceClipID = sourceClipID; self.complete = complete
         sharedBrowseMemory = browseMemory
+        self.onClose = onClose
         _selectedID = State(initialValue: initialID)
         _addTitle = State(initialValue: initialAddTitle)
     }
@@ -776,7 +779,9 @@ struct EditingTemplatesPanel: View {
                 .navigationTitle(FrameLocalization.text(heading)).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        EditorHeaderActionButton(.cancel, label: AppString.closeTemplates.rawValue) { dismiss() }
+                        EditorHeaderActionButton(.cancel, label: AppString.closeTemplates.rawValue) {
+                            if let onClose { onClose() } else { dismiss() }
+                        }
                     }
                     if mode == .editor || mode == .defaults {
                         ToolbarItem(placement: .confirmationAction) {
