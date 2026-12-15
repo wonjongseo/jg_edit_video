@@ -267,7 +267,7 @@ struct ExportSheet: View {
                     Label(FrameLocalization.text(plan.transfer == .copyMP4 ? AppString.copyOriginalNoReEncoding.rawValue : AppString.keepSourceStreamsNoReEncoding.rawValue), systemImage: "checkmark.circle")
                         .font(.caption.weight(.semibold)).foregroundStyle(AppTheme.accent)
                 }
-                ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis).bitrateWarnings(plan)
+                ExportEncodingControls(settings: $settings, plan: plan, analysis: analysis).bitrateWarnings(plan, includeRecommendation: false)
                 if let source = plan.sourceBytes, source > 0, Double(plan.estimatedBytes) / Double(source) - 1 > 0.01 {
                     Text(AppString.outputSettingsMayProduceALargerFileThanTheOriginalChooseSave_6fb7fd.localized)
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
@@ -511,6 +511,9 @@ struct ExportSheet: View {
                     .frame(width: 24).accessibilityHidden(true)
                 Text(verbatim: "HDR").font(.subheadline.weight(.medium))
                 Spacer(minLength: 4)
+                Text(verbatim: settings.color.isHDR ? FrameLocalization.text(settings.color.title) : "SDR")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    .multilineTextAlignment(.trailing)
                 Toggle(isOn: Binding(get: { settings.color.isHDR }, set: { enabled in
                     if enabled {
                         settings.codec = .hevc
@@ -520,10 +523,10 @@ struct ExportSheet: View {
                         settings.color = .sdr
                     }
                 })) {
-                    Text(verbatim: settings.color.isHDR ? FrameLocalization.text(settings.color.title) : "SDR")
-                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
-                }.tint(AppTheme.accent).fixedSize(horizontal: true, vertical: false)
+                    Text(verbatim: "HDR")
+                }.labelsHidden().tint(AppTheme.accent)
                     .accessibilityLabel(Text(verbatim: "HDR"))
+                    .accessibilityValue(Text(verbatim: FrameLocalization.text(settings.color.title)))
             }.padding(.horizontal, 12).frame(minHeight: 52)
                 .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
             if let plan, plan.expandsResolution {
@@ -632,6 +635,7 @@ private final class ExportPlaybackSession: ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var failure: String?
     @Published private(set) var duration: Double = 0
+    @Published private(set) var poster: UIImage?
     private var preparation: Task<Void, Never>?
     private var generation = UUID()
 
@@ -671,6 +675,15 @@ private final class ExportPlaybackSession: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard self.generation == request else { return }
+                // 정지 상태에서도 첫 합성 프레임을 표시하며 원본 커버로 대체하지 않습니다.
+                if let image = try? await EditorPausedFrameRenderer.shared.frame(
+                    asset: item.asset, videoComposition: result.videoComposition, time: 0) {
+                    try Task.checkCancellation()
+                    guard self.generation == request else { return }
+                    self.poster = UIImage(cgImage: image)
+                }
+                try Task.checkCancellation()
+                guard self.generation == request else { return }
                 self.duration = duration
                 self.ready = true
                 self.loading = false
@@ -692,12 +705,15 @@ private final class ExportPlaybackSession: ObservableObject {
         ready = false
         loading = false
         duration = 0
+        poster = nil
         failure = nil
     }
 
     func drain() async {
         await preparation?.value
         preparation = nil
+        await EditorPausedFrameRenderer.shared.releaseCaches()
+        FrameRenderPipeline.clearCaches()
     }
 
     func playbackFailed(_ notification: Notification) {
@@ -716,12 +732,16 @@ private struct ExportPlaybackPreview: View {
     @State private var resumeAfterSeek = false
     @State private var seekID = UUID()
     @State private var seeking = false
+    @State private var showPoster = true
 
     var body: some View {
         ZStack {
             Color.black
             if session.ready {
                 EditorPlayerView(player: session.player).allowsHitTesting(false)
+                if showPoster, let poster = session.poster {
+                    Image(uiImage: poster).resizable().scaledToFit().allowsHitTesting(false).accessibilityHidden(true)
+                }
                 Button {
                     if playing {
                         session.player.pause()
@@ -729,6 +749,7 @@ private struct ExportPlaybackPreview: View {
                     } else if position >= session.duration - 0.04 {
                         seek(0, resume: true)
                     } else {
+                        showPoster = false
                         session.player.play()
                         playing = true
                     }
@@ -765,7 +786,7 @@ private struct ExportPlaybackPreview: View {
             } else if let failure = session.failure {
                 VStack(spacing: 8) {
                     Text(AppString.compositionErrorOccurredDuringVideoPlayback.localized).font(.caption.weight(.semibold))
-                    Text(verbatim: failure).font(.caption2).lineLimit(3)
+                    Text(FrameLocalization.text(failure)).font(.caption2).lineLimit(3)
                     Button(AppString.retry.localized, action: retry).buttonStyle(.bordered)
                 }.foregroundStyle(.white).multilineTextAlignment(.center).padding(12)
             } else {
@@ -785,7 +806,7 @@ private struct ExportPlaybackPreview: View {
                 session.playbackFailed(notification)
             }
             .onChange(of: session.ready) { _, ready in
-                if !ready { seekID = UUID(); seeking = false; dragging = false; playing = false; position = 0; resumeAfterSeek = false }
+                if !ready { seekID = UUID(); seeking = false; dragging = false; playing = false; position = 0; resumeAfterSeek = false; showPoster = true }
             }
     }
 
@@ -794,6 +815,7 @@ private struct ExportPlaybackPreview: View {
         let id = UUID()
         seekID = id
         seeking = true
+        showPoster = false
         resumeAfterSeek = resume
         session.player.pause()
         item.cancelPendingSeeks()
@@ -935,10 +957,12 @@ private struct ExportEncodingControls: View {
             .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    @ViewBuilder fileprivate func bitrateWarnings(_ plan: ExportPlan) -> some View {
+    @ViewBuilder fileprivate func bitrateWarnings(_ plan: ExportPlan, includeRecommendation: Bool = true) -> some View {
         if let recommended = plan.recommendedVideoBitrate {
-            LabeledContent(AppString.balancedRecommendedVideoBitrate.localized, value: (Double(recommended) / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
-                .font(.caption)
+            if includeRecommendation {
+                LabeledContent(AppString.balancedRecommendedVideoBitrate.localized, value: (Double(recommended) / 1_000_000).formatted(.number.precision(.fractionLength(0...3)).locale(FrameLocalization.currentLocale)) + " Mbps")
+                    .font(.caption)
+            }
             if Double(plan.videoBitrate) < Double(recommended) * 0.8 {
                 Text(AppString.theBitrateIsBelowTheBalancedRecommendationImageQualityMayBeReduced.localized)
                     .font(.caption).foregroundStyle(.orange)
