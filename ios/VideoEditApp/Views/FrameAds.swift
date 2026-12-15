@@ -520,7 +520,7 @@ private struct FrameNativeAdSurface: UIViewControllerRepresentable {
             NSLayoutConstraint.activate([ad.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                                          ad.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                                          ad.topAnchor.constraint(equalTo: view.topAnchor),
-                                         ad.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
+                                         ad.heightAnchor.constraint(equalToConstant: 250)])
             ad.isHidden = suspended
             adView = ad
             view.isUserInteractionEnabled = !suspended
