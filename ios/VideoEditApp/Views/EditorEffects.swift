@@ -463,7 +463,7 @@ extension EditorView {
                 if browseMemory.effect.searchVisible { resetEffectSearch() }
                 else { browseMemory.effect.searchVisible = true; effectSearchFocused = true }
             }, searchTitle: AppString.searchEffects.rawValue, expanded: catalogExpanded("effect"),
-            expandAction: { toggleCatalogExpansion("effect") })
+            expandAction: { toggleCatalogExpansion("effect") }, runtimeAppearance: catalogRuntimeAppearance)
     }
 
     func effectRow(_ entry: VideoEffectCatalog.Entry, viewportHeight: CGFloat) -> some View {
