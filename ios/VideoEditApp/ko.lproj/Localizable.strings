@@ -3356,3 +3356,6 @@
 "editor.mac.tooltip.duplicate" = "선택 항목을 복제합니다.";
 "editor.mac.tooltip.delete" = "선택 항목을 삭제합니다.";
 "editor.mac.tooltip.space" = "스페이스";
+
+"ui.catalog_expand_list" = "목록 확대";
+"ui.catalog_restore_preview" = "미리보기 크기 복원";
