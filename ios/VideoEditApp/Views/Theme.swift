@@ -1485,13 +1485,15 @@ struct EditorCatalogIconButton: View {
 
 struct EditorCatalogFavoriteButton: View {
     let favorite: Bool
+    var corner = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: favorite ? "star.fill" : "star")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(favorite ? AppTheme.accent : AppTheme.secondaryText)
-                .frame(width: 44, height: 44, alignment: .center)
+                .padding(corner ? 5 : 0)
+                .frame(width: 44, height: 44, alignment: corner ? .topTrailing : .center)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(favorite ? AppString.removeFromFavorites.localized : AppString.addToFavorites.localized)
