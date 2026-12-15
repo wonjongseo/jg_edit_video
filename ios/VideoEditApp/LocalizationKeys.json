@@ -13046,5 +13046,25 @@
   "미리보기 크기 복원": {
     "key": "ui.catalog_restore_preview",
     "member": "catalogRestorePreview"
+  },
+  "editor.mac.layout.title": {
+    "key": "editor.mac.layout.title",
+    "member": "macWorkspaceLayout"
+  },
+  "editor.mac.layout.automatic": {
+    "key": "editor.mac.layout.automatic",
+    "member": "macWorkspaceAutomatic"
+  },
+  "editor.mac.layout.desktop": {
+    "key": "editor.mac.layout.desktop",
+    "member": "macWorkspaceDesktop"
+  },
+  "editor.mac.layout.horizontal": {
+    "key": "editor.mac.layout.horizontal",
+    "member": "macWorkspaceHorizontal"
+  },
+  "editor.mac.layout.hint": {
+    "key": "editor.mac.layout.hint",
+    "member": "macWorkspaceLayoutHint"
   }
 }
