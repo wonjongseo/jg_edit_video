@@ -1533,9 +1533,10 @@ struct EditorCatalogBar: View {
 
 struct EditorCatalogCardChrome: ViewModifier {
     let selected: Bool
+    var flat = false
     @State private var hovering = false
     func body(content: Content) -> some View {
-        content.background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.elevated,
+        content.background(selected ? AppTheme.accent.opacity(0.12) : (flat ? Color.clear : AppTheme.elevated),
                            in: RoundedRectangle(cornerRadius: 9))
             .overlay {
                 RoundedRectangle(cornerRadius: 9).strokeBorder(
