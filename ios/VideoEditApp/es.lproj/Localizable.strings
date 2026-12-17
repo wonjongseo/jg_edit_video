@@ -3365,3 +3365,5 @@
 "editor.mac.layout.desktop" = "Escritorio";
 "editor.mac.layout.horizontal" = "Herramientas horizontales";
 "editor.mac.layout.hint" = "Automático adapta el diseño al tamaño de la ventana. Escritorio usa el diseño compartido en ventanas estrechas.";
+"export.color.hdr" = "HDR";
+"export.color.sdr" = "SDR";
