@@ -12,7 +12,8 @@ import Vision
 
 // 스티커 편집 패널의 크기는 화면 크기에 비례하고, 작은 화면에서는 양쪽의 최소 공간을 우선합니다.
 enum StickerPanelLayout {
-    static func fraction(_ stored: Double, available: CGFloat, landscape: Bool, translation: CGFloat = 0) -> CGFloat {
+    static func fraction(_ stored: Double, available: CGFloat, landscape: Bool, translation: CGFloat = 0,
+                         catalogPriority: Bool = false) -> CGFloat {
         let fallback = landscape ? 0.55 : 0.65
         let defaultValue = CGFloat(fallback)
         let safe = stored.isFinite ? CGFloat(stored) : defaultValue
@@ -20,7 +21,8 @@ enum StickerPanelLayout {
         let minimumPanel: CGFloat = landscape ? 280 : 220
         let minimumPreview: CGFloat = landscape ? 160 : 125
         let minimum = min(defaultValue, max(0.4, minimumPanel / available))
-        let maximum = max(minimum, min(landscape ? 0.75 : 0.8, 1 - minimumPreview / available))
+        let upperLimit: CGFloat = catalogPriority ? 0.88 : (landscape ? 0.75 : 0.8)
+        let maximum = max(minimum, min(upperLimit, 1 - minimumPreview / available))
         let base = min(maximum, max(minimum, safe))
         let movement = translation.isFinite ? translation / available : 0
         return min(maximum, max(minimum, base - movement))
@@ -487,6 +489,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     @Environment(\.locale) private var frameDisplayLocale
     let size: CGSize
     let landscapeOverride: Bool?
+    let catalogPriority: Bool
     let storedFraction: Double
     let defaultFraction: Double
     let label: String
@@ -497,9 +500,11 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     @GestureState private var translation: CGFloat? = nil
 
     init(size: CGSize, storedFraction: Double, defaultFraction: Double, label: String,
-         save: @escaping (CGFloat) -> Void, preview: Preview, panel: Panel, landscapeOverride: Bool? = nil) {
+         save: @escaping (CGFloat) -> Void, preview: Preview, panel: Panel, landscapeOverride: Bool? = nil,
+         catalogPriority: Bool = false) {
         self.size = size
         self.landscapeOverride = landscapeOverride
+        self.catalogPriority = catalogPriority
         self.storedFraction = storedFraction
         self.defaultFraction = defaultFraction
         self.label = label
@@ -513,7 +518,7 @@ struct EditorResizableSplit<Preview: View, Panel: View>: View {
     private var resizing: Bool { translation != nil }
     private func fraction(_ movement: CGFloat = 0) -> CGFloat {
         StickerPanelLayout.fraction(storedFraction.isFinite ? storedFraction : defaultFraction,
-                                    available: available, landscape: landscape, translation: movement)
+                                    available: available, landscape: landscape, translation: movement, catalogPriority: catalogPriority)
     }
     private func commit(_ value: CGFloat) {
         var transaction = Transaction(animation: nil)
