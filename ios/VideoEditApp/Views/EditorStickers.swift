@@ -311,14 +311,14 @@ extension EditorView {
                         ForEach(entries) { entry in
                             stickerCollectionTile(entry, tileWidth: tileWidth).id(entry.id)
                         }
-                    }.scrollTargetLayout().frame(width: width)
+                    }.frame(width: width)
                         .padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 4)
+                        .background(EditorAudioCatalogScrollBridge(memory: browseMemory, key: key))
                     if entries.isEmpty {
                         EditorCatalogEmptyState(title: browseMemory.sticker.category == AppString.favorites.rawValue && browseMemory.sticker.query.isEmpty ? .tapTheStarToAddFavorites : .noStickersToDisplay,
                             clear: { browseMemory.sticker.query = "" }, canClear: !browseMemory.sticker.query.isEmpty)
                     }
-                }.editorBrowsePosition($browseMemory, key: key, validIDs: entries.map(\.id))
-                    .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                }.frame(width: geometry.size.width, height: geometry.size.height).clipped()
                     .scrollDismissesKeyboard(.interactively)
                     .accessibilityIdentifier("editor.sticker.catalog")
             }
