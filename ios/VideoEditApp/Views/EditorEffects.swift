@@ -64,8 +64,8 @@ extension EditorView {
         effectDraft = draft
         effectSelectedID = browseMemory.appliedEffectSelection[clip.id].flatMap { id in draft.effect(id) == nil ? nil : id } ?? draft.effects.first?.id
         effectSearchFocused = false
-        effectAppliedTab = !draft.effects.isEmpty && (browseMemory.effectAppliedTabs[clip.id] ?? true)
-        effectBrowseID = effectAppliedTab ? nil : effectSelectedID
+        effectAppliedTab = !draft.effects.isEmpty && (browseMemory.effectAppliedTabs[clip.id] ?? false)
+        effectBrowseID = nil
         let start = clipStart(original)
         if playhead < start || playhead >= start + draft.duration {
             playhead = start + min(0.1, draft.duration / 2)
@@ -145,15 +145,17 @@ extension EditorView {
     func chooseEffect(_ kind: String) {
         guard var draft = effectDraft else { return }
         effectSearchFocused = false
-        if let browsing = effectBrowseID, draft.effect(browsing)?.kind == kind {
-            moveEffectPreviewIntoRange()
-            seek(to: playhead)
-            return
+        let previousSelection = effectSelectedID
+        if let replacing = effectBrowseID, draft.effect(replacing) != nil {
+            effectSelectedID = draft.choose(kind, replacing: replacing)
+            effectBrowseID = nil
+            effectAppliedTab = true
+        } else {
+            effectBrowseID = nil
+            let added = draft.toggleCatalogEffect(kind)
+            effectSelectedID = added ?? previousSelection.flatMap { draft.effect($0)?.id } ?? draft.effects.last?.id
         }
-        let id = draft.choose(kind, replacing: effectBrowseID)
         effectDraft = draft
-        effectBrowseID = id
-        effectSelectedID = id
         UISelectionFeedbackGenerator().selectionChanged()
         moveEffectPreviewIntoRange()
         scheduleEffectPreview(immediate: true)
@@ -165,25 +167,23 @@ extension EditorView {
             effectSelectedID = effectBrowseID.flatMap { draft.effect($0)?.id }
                 ?? effectSelectedID.flatMap { draft.effect($0)?.id } ?? draft.effects.first?.id
         }
+        effectBrowseID = nil
         effectAppliedTab = true
     }
 
     func returnToEffectBrowser() {
-        // 조절 중이던 효과를 그대로 선택합니다. 새 효과 추가는 + 버튼만 담당합니다.
-        effectBrowseID = EditorBrowseMemory.validEffectSelection(selected: effectSelectedID, browsing: effectBrowseID,
+        // 일반 탐색 진입은 기존 효과 교체 모드를 해제합니다.
+        effectSelectedID = EditorBrowseMemory.validEffectSelection(selected: effectSelectedID, browsing: effectBrowseID,
                                                                  available: effectDraft?.effects.map(\.id) ?? [])
-        effectSelectedID = effectBrowseID
+        effectBrowseID = nil
         effectSearchFocused = false
         effectAppliedTab = false
     }
 
     func beginAdditionalEffect() {
-        guard let draft = effectDraft, draft.compoundGroup == nil || draft.effects.isEmpty else { return }
+        guard effectDraft != nil else { return }
         pausePlayback()
-        effectSearchFocused = false
-        effectBrowseID = nil
-        effectSelectedID = nil
-        effectAppliedTab = false
+        returnToEffectBrowser()
     }
 
     func selectAppliedEffect(_ id: UUID) {
@@ -298,10 +298,10 @@ extension EditorView {
                 .disabled(!wantsPlayback && (effectDraft?.effects.isEmpty != false || effectRefreshTask != nil
                     || previewLoading || previewError != nil || player.currentItem == nil))
                 .accessibilityIdentifier("editor.effects.preview")
-            if let draft = effectDraft, draft.compoundGroup == nil || draft.effects.isEmpty {
+            if effectAppliedTab {
                 Divider().frame(height: 24)
                 Button { beginAdditionalEffect() } label: {
-                    Label(AppString.addEffect.localized, systemImage: "plus")
+                    Label(AppString.findEffects.localized, systemImage: "sparkles")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(AppTheme.accent)
@@ -336,7 +336,7 @@ extension EditorView {
             fxTabButton(AppString.findEffects.rawValue, icon: "sparkles", active: !effectAppliedTab) {
                 if effectAppliedTab { returnToEffectBrowser() }
             }.tutorialHighlight(tutorialTip == .effects)
-            fxTabButton(AppString.appliedEffectsValue.format(String(effectDraft?.effects.count ?? 0)), icon: "square.stack", active: effectAppliedTab) {
+            fxTabButton(AppString.appliedEffectsValue.format("(\(effectDraft?.effects.count ?? 0))"), icon: "square.stack", active: effectAppliedTab) {
                 showAppliedEffects()
             }
         }.padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 3))
@@ -365,10 +365,10 @@ extension EditorView {
             GeometryReader { viewport in
                 let width = max(1, viewport.size.width - 2 * EditorCatalogMetrics.inset)
                 ScrollView {
-                    LazyVGrid(columns: EditorCatalogMetrics.columns(width: width), spacing: EditorCatalogMetrics.gap) {
+                    LazyVStack(spacing: EditorCatalogMetrics.gap) {
                         ForEach(kinds, id: \.self) { kind in
                             if let entry = VideoEffectCatalog.byID[kind] {
-                                effectRow(entry, viewportHeight: viewport.size.height).id(kind)
+                                effectRow(entry, viewportHeight: viewport.size.height, rowWidth: width).id(kind)
                                     .tutorialHighlight(tutorialTip == .effects && kind == kinds.first, priority: 10)
                             }
                         }
@@ -406,17 +406,25 @@ extension EditorView {
                 Image(systemName: "ellipsis.circle").font(.system(size: 20))
                     .foregroundStyle(AppTheme.accent).frame(width: 44, height: 44)
             }.accessibilityLabel(AppString.effectSettings.localized)
-            if !effectAppliedTab {
+            if let replacing = effectBrowseID, let entry = effectDraft?.effect(replacing), !effectAppliedTab {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(AppString.changeType.localized).font(.caption.weight(.semibold))
+                    Text(verbatim: effectTitle(entry.kind)).font(.caption2).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Button(AppString.cancel.localized) { showAppliedEffects() }
+                    .font(.caption.weight(.semibold)).frame(minHeight: 44)
+            } else if !effectAppliedTab {
                 Button { showAppliedEffects() } label: {
-                    Label(AppString.appliedEffectsValue.format(String(effectDraft?.effects.count ?? 0)), systemImage: "square.stack")
+                    Label(AppString.appliedEffectsValue.format("(\(effectDraft?.effects.count ?? 0))"), systemImage: "square.stack")
                         .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         .frame(minHeight: 44)
                 }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             }
             Spacer(minLength: 0)
-            if let draft = effectDraft, draft.compoundGroup == nil || draft.effects.isEmpty {
+            if effectAppliedTab {
                 Button { beginAdditionalEffect() } label: {
-                    Label(AppString.addEffect.localized, systemImage: "plus")
+                    Label(AppString.findEffects.localized, systemImage: "sparkles")
                         .font(.caption.weight(.semibold)).lineLimit(1).padding(.horizontal, 8).frame(minHeight: 44)
                 }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
                     .accessibilityIdentifier("editor.effects.add")
@@ -464,29 +472,36 @@ extension EditorView {
             expandAction: { toggleCatalogExpansion("effect") }, runtimeAppearance: catalogRuntimeAppearance)
     }
 
-    func effectRow(_ entry: VideoEffectCatalog.Entry, viewportHeight: CGFloat) -> some View {
-        let selected = effectBrowseID.flatMap { effectDraft?.effect($0)?.kind } == entry.id
+    func effectRow(_ entry: VideoEffectCatalog.Entry, viewportHeight: CGFloat, rowWidth: CGFloat) -> some View {
+        let selected = effectDraft?.effects.contains(where: { $0.kind == entry.id }) == true
+        let focused = effectSelectedID.flatMap { effectDraft?.effect($0)?.kind } == entry.id
+        let replacing = effectBrowseID != nil
+        let previewWidth = min(240, max(1, rowWidth * 0.44))
         return Button { chooseEffect(entry.id) } label: {
-            VStack(spacing: 2) {
+            HStack(spacing: 10) {
                 EffectSampleThumbnail(entry: entry, viewportHeight: viewportHeight,
-                    autoplay: fxSampleAutoplay && selected,
+                    autoplay: fxSampleAutoplay && selected && focused,
                     renderAllowed: !wantsPlayback && !previewLoading && previewStillTask == nil && scenePhase == .active && !showFullPreview,
                     tint: fxTint(entry.id), catalogTile: true)
-                    .overlay(alignment: .topTrailing) {
-                        if selected {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
-                                .padding(4).accessibilityHidden(true)
-                        }
-                    }
-                Text(FrameLocalization.text(entry.title))
-                    .font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .medium))
-                    .lineLimit(2).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                    .frame(maxWidth: .infinity, minHeight: 28)
-            }.padding(3).modifier(EditorCatalogCardChrome(selected: selected))
+                    .frame(width: previewWidth)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(FrameLocalization.text(entry.title))
+                        .font(.system(size: EditorPlatformUI.label(13), weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
+                        .lineLimit(2)
+                    Text(FrameLocalization.text(entry.detail))
+                        .font(.caption2).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: replacing ? "arrow.triangle.2.circlepath" : (selected ? "checkmark.circle.fill" : "circle"))
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(selected ? AppTheme.accent : AppTheme.secondaryText)
+                    .accessibilityHidden(true)
+            }.padding(6).frame(maxWidth: .infinity, minHeight: 44)
+                .modifier(EditorCatalogCardChrome(selected: selected))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(Text(FrameLocalization.text(entry.title)))
-            .accessibilityHint(FrameLocalization.text(entry.detail) + " " + AppString.tapToApplyToTheEditedVideo.localized)
+            .accessibilityHint(replacing ? AppString.changeType.localized : (selected ? AppString.removeValueEffect.format(FrameLocalization.text(entry.title)) : AppString.tapToApplyToTheEditedVideo.localized))
             .accessibilityAddTraits(selected ? .isSelected : [])
             .editorPointerHelp(entry.title, description: nil)
     }
