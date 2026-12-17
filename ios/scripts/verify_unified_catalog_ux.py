@@ -17,7 +17,7 @@ workflow = (ios.parent / ".github/workflows/apple-localization.yml").read_text(e
 tests = (ios / "VideoEditAppTests/EditorPerformanceTests.swift").read_text(encoding="utf-8")
 for source in (color, effect, sticker, audio):
     assert "EditorCatalogBar(" in source
-    assert "EditorCatalogCardChrome(selected: selected)" in source
+    assert "EditorCatalogCardChrome(selected: selected" in source
     assert "toggleCatalogExpansion(" in source or "toggleCatalogExpansion(" in effect
 for source in (color, effect, sticker):
     assert "LazyVGrid" in source
@@ -39,6 +39,16 @@ assert "LazyVStack(alignment: .leading" in audio and "EditorAudioCatalogScrollBr
 assert "playAudioAudition(entry)" in audio and "insertAudioAsset(entry)" in audio
 assert "toggleAudioFavorite(entry.id)" in audio and "stopAudioAudition()" in audio
 assert "expandedCatalogPages: Set<String>" in editor
+assert "catalogPanelFractions: [String: Double]" in editor
+assert "landscape ? 0.66 : 0.74" in theme
+assert 'page + (landscape ? ".side" : ".stack")' in theme
+assert "catalogPriority ? 0.88" in components
+for source in (effect, sticker, audio):
+    assert "catalogPriority: page != nil" in source
+    assert "defaultFraction: catalogDefaultFraction(page" in source
+assert "if effectAppliedTab { tabs }" in effect
+assert "stickerCollectionTools" in sticker and "stickerTab != .collection" in sticker
+assert "flat: true" in audio
 assert "catalogSplitFraction" in theme and "saveSharedDetailFraction(value, landscape: landscape)" in theme
 assert "landscapeOverride ?? EditorAdaptiveLayout.isLandscape(size)" in components
 assert "macWorkspaceLayout.usesDesktop" in layout and "macWorkspaceLayoutMenu()" in editor
