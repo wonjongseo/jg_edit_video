@@ -251,9 +251,9 @@ extension EditorView {
         let landscape = catalogLandscape(size: size)
         let page: String? = colorDraft != nil ? (colorTab == .filters ? "color" : nil) : (effectAppliedTab ? nil : "effect")
         EditorResizableSplit(size: size, storedFraction: catalogSplitFraction(page, landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: colorDraft != nil ? AppString.filterPanelSize.rawValue : AppString.effectEditorPanelSize.rawValue,
+            defaultFraction: catalogDefaultFraction(page, landscape: landscape), label: colorDraft != nil ? AppString.filterPanelSize.rawValue : AppString.effectEditorPanelSize.rawValue,
             save: { saveCatalogSplit($0, page: page, landscape: landscape) },
-            preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel), landscapeOverride: landscape)
+            preview: AnyView(effectVideoPreview), panel: AnyView(visualEditorPanel), landscapeOverride: landscape, catalogPriority: page != nil)
     }
 
     var visualEditorPanel: AnyView { makeVisualEditorPanel() }
@@ -320,7 +320,7 @@ extension EditorView {
         let content = effectAppliedTab ? effectAppliedPanel() : effectCatalogGrid()
         return AnyView(VStack(spacing: 0) {
             header
-            tabs
+            if effectAppliedTab { tabs }
             content
             effectCatalogFooter
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -406,14 +406,12 @@ extension EditorView {
                 Image(systemName: "ellipsis.circle").font(.system(size: 20))
                     .foregroundStyle(AppTheme.accent).frame(width: 44, height: 44)
             }.accessibilityLabel(AppString.effectSettings.localized)
-            if let id = effectBrowseID ?? effectSelectedID, let entry = effectDraft?.effect(id) {
-                Text(verbatim: effectTitle(entry.kind)).font(.caption.weight(.semibold)).lineLimit(1)
-                if !effectAppliedTab {
-                    Button { showAppliedEffects() } label: {
-                        Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                    }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
-                        .accessibilityLabel(AppString.adjust_bdb0be.localized)
-                }
+            if !effectAppliedTab {
+                Button { showAppliedEffects() } label: {
+                    Label(AppString.appliedEffectsValue.format(String(effectDraft?.effects.count ?? 0)), systemImage: "square.stack")
+                        .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(minHeight: 44)
+                }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             }
             Spacer(minLength: 0)
             if let draft = effectDraft, draft.compoundGroup == nil || draft.effects.isEmpty {
@@ -469,7 +467,7 @@ extension EditorView {
     func effectRow(_ entry: VideoEffectCatalog.Entry, viewportHeight: CGFloat) -> some View {
         let selected = effectBrowseID.flatMap { effectDraft?.effect($0)?.kind } == entry.id
         return Button { chooseEffect(entry.id) } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 EffectSampleThumbnail(entry: entry, viewportHeight: viewportHeight,
                     autoplay: fxSampleAutoplay && selected,
                     renderAllowed: !wantsPlayback && !previewLoading && previewStillTask == nil && scenePhase == .active && !showFullPreview,
@@ -483,7 +481,7 @@ extension EditorView {
                 Text(FrameLocalization.text(entry.title))
                     .font(.system(size: EditorPlatformUI.label(11), weight: selected ? .semibold : .medium))
                     .lineLimit(2).foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
-                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .frame(maxWidth: .infinity, minHeight: 28)
             }.padding(3).modifier(EditorCatalogCardChrome(selected: selected))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
