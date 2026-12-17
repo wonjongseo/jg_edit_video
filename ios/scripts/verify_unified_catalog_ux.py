@@ -43,6 +43,10 @@ assert "catalogPanelFractions: [String: Double]" in editor
 assert "landscape ? 0.66 : 0.74" in theme
 assert 'page + (landscape ? ".side" : ".stack")' in theme
 assert "catalogPriority ? 0.88" in components
+assert "maximum: sticker ? 12 : 2" in theme
+assert "EditorCatalogMetrics.columns(width: width)" in color
+assert "EditorCatalogMetrics.columns(width: width)" in effect
+assert "EditorCatalogMetrics.columns(width: width, sticker: true)" in sticker
 for source in (effect, sticker, audio):
     assert "catalogPriority: page != nil" in source
     assert "defaultFraction: catalogDefaultFraction(page" in source
