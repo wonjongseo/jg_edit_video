@@ -3365,3 +3365,5 @@
 "editor.mac.layout.desktop" = "Bureau";
 "editor.mac.layout.horizontal" = "Outils horizontaux";
 "editor.mac.layout.hint" = "Automatique adapte la disposition à la taille de la fenêtre. Bureau utilise la disposition commune dans les fenêtres étroites.";
+"export.color.hdr" = "HDR";
+"export.color.sdr" = "SDR";
