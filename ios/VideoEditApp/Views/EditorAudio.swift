@@ -138,9 +138,9 @@ extension EditorView {
         let landscape = isAudioCatalogPage ? catalogLandscape(size: size) : EditorAdaptiveLayout.isLandscape(size)
         let page: String? = isAudioCatalogPage ? "audio:" + audioBrowsePage : nil
         EditorResizableSplit(size: size, storedFraction: catalogSplitFraction(page, landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.audioEditorPanelSize.rawValue,
+            defaultFraction: catalogDefaultFraction(page, landscape: landscape), label: AppString.audioEditorPanelSize.rawValue,
             save: { saveCatalogSplit($0, page: page, landscape: landscape) },
-            preview: AnyView(audioVideoPreview), panel: AnyView(audioModePanel), landscapeOverride: landscape)
+            preview: AnyView(audioVideoPreview), panel: AnyView(audioModePanel), landscapeOverride: landscape, catalogPriority: page != nil)
     }
 
     var isAudioCatalogPage: Bool {
@@ -290,13 +290,18 @@ extension EditorView {
         return AnyView(VStack(spacing: 0) {
             header
             ScrollView(.vertical) {
-                LazyVStack(alignment: .leading, spacing: EditorCatalogMetrics.gap) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if entries.isEmpty {
                         EditorCatalogEmptyState(title: audioTab == .favorites && audioSearch.isEmpty ? .noSavedAudioYet : .noResults,
                             icon: audioTab == .favorites && audioSearch.isEmpty ? "star" : "magnifyingglass",
                             clear: { audioSearch = "" }, canClear: !audioSearch.isEmpty)
                     }
-                    ForEach(entries) { entry in audioCatalogTile(entry).id(entry.id) }
+                    ForEach(entries) { entry in
+                        VStack(spacing: 0) {
+                            audioCatalogTile(entry)
+                            Rectangle().fill(AppTheme.line).frame(height: 1)
+                        }.id(entry.id)
+                    }
                 }.padding(.horizontal, EditorCatalogMetrics.inset).padding(.vertical, 4)
                     .background(EditorAudioCatalogScrollBridge(memory: browseMemory, key: key))
             }.frame(maxHeight: .infinity).scrollDismissesKeyboard(.interactively).clipped()
@@ -359,14 +364,13 @@ extension EditorView {
         let active = auditionEntry?.id == entry.id
         let selected = active || browseMemory.audioSelection[audioBrowsePage] == entry.id
         let favorite = audioIDs(audioFavorites).contains(entry.id)
-        let tempo = entry.bpm.map { "\(Int($0)) BPM · " } ?? ""
         let duration = entry.kind == .music ? entry.duration.timeLabel : AppString.valueS_ea3f2f.format( entry.duration)
         let title = entry.displayTitle(language: editorLocale.identifier)
-        let subtitle = entry.displayCategory(language: editorLocale.identifier) + " · " + tempo + duration
+        let subtitle = duration
         return HStack(spacing: 6) {
             Button { browseMemory.audioSelection[audioBrowsePage] = entry.id; playAudioAudition(entry) } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12).fill(AppTheme.accent.opacity(active ? 0.23 : 0.12))
+                    RoundedRectangle(cornerRadius: 8).fill(AppTheme.accent.opacity(active ? 0.20 : 0.08))
                     if audioAssetLoading == entry.id {
                         ProgressView().tint(AppTheme.accent)
                     } else {
@@ -390,8 +394,8 @@ extension EditorView {
                     .frame(width: 44, height: 44)
             }.buttonStyle(.plain).disabled(audioBusy || recorder != nil || project.duration <= 0)
                 .accessibilityLabel(AppString.addValueToTimeline.format( title))
-        }.frame(minHeight: 44).padding(.horizontal, 5).padding(.vertical, 3)
-            .modifier(EditorCatalogCardChrome(selected: selected))
+        }.frame(minHeight: 44).padding(.horizontal, 3).padding(.vertical, 2)
+            .modifier(EditorCatalogCardChrome(selected: selected, flat: true))
     }
 
     func stopAudioAudition() {
