@@ -13066,5 +13066,13 @@
   "editor.mac.layout.hint": {
     "key": "editor.mac.layout.hint",
     "member": "macWorkspaceLayoutHint"
+  },
+  "HDR": {
+    "key": "export.color.hdr",
+    "member": "exportHDR"
+  },
+  "SDR": {
+    "key": "export.color.sdr",
+    "member": "exportSDR"
   }
 }

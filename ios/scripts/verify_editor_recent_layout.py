@@ -21,12 +21,16 @@ for name, marker in [
     ("EditorStickers.swift", "if final != stickerModeOriginal, let selected"),
     ("EditorVideoEditing.swift", "rememberRecent(preset.rawValue, scope: .clipAnimation)"),
     ("EditorMotion.swift", "if save, edited"),
-    ("HomeView.swift", "rememberCreatedTemplate(project)"),
 ]:
     assert marker in read("Views/" + name), (name, marker)
 assert "safeAutomaticWidth ? 0.9 : 1" in read("Views/Theme.swift")
 assert "min(maxHeight, max(1, minimumHeight, height))" in read("Views/Theme.swift")
 home = read("Views/HomeView.swift")
+creation = home.split("private func finishCreationRoute()", 1)[1]
+assert "guard let media else" in creation
+assert "if let id = project.recentTemplateID ?? template?.id" in creation
+assert creation.index("connectCreated(project)") < creation.index("EditorRecentUsage.remember(id, scope: .template)")
+assert "EditorRecentUsage.remember(id, scope: .template)" in creation
 assert ".task(id: thumbnailRequest)" in home
 assert "start = clip.physicalSampleTime(clip.start)" in home
 assert "actual >= start - frameDuration - Self.epsilon && actual < end" in home
@@ -39,8 +43,15 @@ assert "testProjectThumbnailSampleWindowNeverUsesDeletedIntro" in tests
 assert "testProjectThumbnailDecodesTrimmedVideoAndStillCarrier" in tests
 sheet = read("Views/ExportSheet.swift")
 geometry = sheet.split("private var geometryControls", 1)[1].split("@MainActor", 1)[0]
-assert "LazyVGrid" in geometry and "count: 3" in geometry
+# Approved export settings are vertically stacked menus, not the old three-column grid.
+assert "VStack(alignment: .leading" in geometry
+for setting in ("resolution", "frameRate", "codec"):
+    assert f"exportSettingRow(AppString.{setting}" in geometry
 assert "ScrollView(.horizontal" not in geometry and "ExportQuality.allCases" in geometry
+assert "ForEach([24, 25, 30, 50, 60]" in geometry
+assert "ExportVideoCodec.allCases" in geometry
+assert "settings.codec = .hevc" in geometry and "settings.color = .sdr" in geometry
+assert "accessibilityLabel(Text(verbatim: AppString.exportHDR.localized))" in geometry
 print("QA-27a static wiring checks passed; XCTest, frame accuracy and Apple UI require Xcode/device.")
 
 # QA-02a: 동일 프로젝트 ID에서도 이름/표시 데이터가 갱신되며 썸네일 작업 ID는 유지됩니다.
@@ -70,5 +81,6 @@ assert 'homeListLayout || homeDynamicType.isAccessibilitySize' in home
 assert 'LazyVGrid(columns: usesListLayout ? [GridItem(.flexible())]' in home
 assert 'homeStudioAction(AppString.template' in home and 'home.projectLayout' in home
 assert 'TextField(AppString.searchProjects.localized, text: $searchText)' in home
-assert 'importing || syncOpenTask != nil || library.indexLoadFailed' in home
+assert "guard !importing, syncOpenTask == nil, !library.indexLoadFailed, creationStep == nil else" in home
+assert "private func startNewProject() { beginCreation(forceTemplate: false) }" in home
 print("QA-38/94 static approved FRAME home, recent shortcut, grid/list and import/sync guard check passed.")

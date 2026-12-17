@@ -511,9 +511,9 @@ struct ExportSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: "sun.max").font(.system(size: 19)).foregroundStyle(AppTheme.accent)
                     .frame(width: 24).accessibilityHidden(true)
-                Text(verbatim: "HDR").font(.subheadline.weight(.medium))
+                Text(verbatim: AppString.exportHDR.localized).font(.subheadline.weight(.medium))
                 Spacer(minLength: 4)
-                Text(verbatim: settings.color.isHDR ? FrameLocalization.text(settings.color.title) : "SDR")
+                Text(verbatim: settings.color.isHDR ? FrameLocalization.text(settings.color.title) : AppString.exportSDR.localized)
                     .font(.caption).foregroundStyle(AppTheme.secondaryText)
                     .multilineTextAlignment(.trailing)
                 Toggle(isOn: Binding(get: { settings.color.isHDR }, set: { enabled in
@@ -525,9 +525,9 @@ struct ExportSheet: View {
                         settings.color = .sdr
                     }
                 })) {
-                    Text(verbatim: "HDR")
+                    Text(verbatim: AppString.exportHDR.localized)
                 }.labelsHidden().tint(AppTheme.accent)
-                    .accessibilityLabel(Text(verbatim: "HDR"))
+                    .accessibilityLabel(Text(verbatim: AppString.exportHDR.localized))
                     .accessibilityValue(Text(verbatim: FrameLocalization.text(settings.color.title)))
             }.padding(.horizontal, 12).frame(minHeight: 52)
                 .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))

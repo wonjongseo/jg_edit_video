@@ -73,6 +73,17 @@ class LocalizationContractTests(unittest.TestCase):
             'let view = Text("새 미등록 회귀 문구")\n', encoding='utf-8')
         self.assert_rejected('NEW untranslated candidate')
 
+    def test_export_color_labels_registered(self):
+        for folder in (self.root / 'VideoEditApp').glob('*.lproj'):
+            entries = (folder / 'Localizable.strings').read_text(encoding='utf-8')
+            self.assertIn('"export.color.hdr" = "HDR";', entries)
+            self.assertIn('"export.color.sdr" = "SDR";', entries)
+
+    def test_unregistered_english_ui_literal_rejected(self):
+        (self.root / 'VideoEditApp/RegressionFixture.swift').write_text(
+            'let view = Text("Unregistered export warning")\n', encoding='utf-8')
+        self.assert_rejected('NEW untranslated candidate')
+
     def test_neutral_numeric_interpolation_accepted(self):
         (self.root / 'VideoEditApp/RegressionFixture.swift').write_text(
             r'let view = Text("\(width) × \(height)")' + '\n', encoding='utf-8')

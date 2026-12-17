@@ -251,7 +251,7 @@ struct HomeView: View {
                         .id(step)
                         .zIndex(2)
                         .onAppear {
-                            homeCreationLog.notice("FRAME_HOME_CREATE visible step=\(step.rawValue, privacy: .public)")
+                            homeCreationLog.notice("FRAME_HOME_CREATE visible step=\(step.rawValue, privacy: .public)") // l10n-ignore: OSLog diagnostic only, not displayed in UI
                             runtimeCreationAppearance?(step)
                         }
                 }
@@ -775,9 +775,9 @@ struct HomeView: View {
     private func startNewProject() { beginCreation(forceTemplate: false) }
 
     private func beginCreation(forceTemplate: Bool) {
-        homeCreationLog.notice("FRAME_HOME_CREATE tap count=\(library.projects.count, privacy: .public)")
+        homeCreationLog.notice("FRAME_HOME_CREATE tap count=\(library.projects.count, privacy: .public)") // l10n-ignore: OSLog diagnostic only, not displayed in UI
         guard !importing, syncOpenTask == nil, !library.indexLoadFailed, creationStep == nil else {
-            homeCreationLog.error("FRAME_HOME_CREATE blocked importing=\(importing, privacy: .public) sync=\(syncOpenTask != nil, privacy: .public) index=\(library.indexLoadFailed, privacy: .public) route=\(creationStep != nil, privacy: .public)")
+            homeCreationLog.error("FRAME_HOME_CREATE blocked importing=\(importing, privacy: .public) sync=\(syncOpenTask != nil, privacy: .public) index=\(library.indexLoadFailed, privacy: .public) route=\(creationStep != nil, privacy: .public)") // l10n-ignore: OSLog diagnostic only, not displayed in UI
             if library.indexLoadFailed { errorMessage = AppString.couldNotReadProjectsNewProjectSavingIsDisabledToProtectExist_2f2d9d.localized }
             else if importing { errorMessage = AppString.importingMedia.localized }
             else if syncOpenTask != nil { errorMessage = AppString.syncInProgress.localized }
@@ -793,7 +793,7 @@ struct HomeView: View {
         } else {
             creationStep = .template
         }
-        homeCreationLog.notice("FRAME_HOME_CREATE route=\(creationStep?.rawValue ?? "none", privacy: .public)")
+        homeCreationLog.notice("FRAME_HOME_CREATE route=\(creationStep?.rawValue ?? "none", privacy: .public)") // l10n-ignore: OSLog diagnostic only, not displayed in UI
         backup.suspendAutomatic()
     }
 
@@ -806,7 +806,7 @@ struct HomeView: View {
 
     private func finishCreationRoute() {
         guard creationStep != nil else { return }
-        homeCreationLog.notice("FRAME_HOME_CREATE close selected=\(creationMedia != nil, privacy: .public)")
+        homeCreationLog.notice("FRAME_HOME_CREATE close selected=\(creationMedia != nil, privacy: .public)") // l10n-ignore: OSLog diagnostic only, not displayed in UI
         let media = creationMedia
         let template = pendingTemplate
         let intro = pendingIntro
@@ -822,7 +822,7 @@ struct HomeView: View {
         importing = true
         creationStep = nil
         creationTask = Task { @MainActor in
-            homeCreationLog.notice("FRAME_HOME_CREATE import start")
+            homeCreationLog.notice("FRAME_HOME_CREATE import start") // l10n-ignore: OSLog diagnostic only, not displayed in UI
             defer {
                 if case .files(_, let scoped) = media { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
                 importing = false; creationTask = nil
@@ -836,7 +836,7 @@ struct HomeView: View {
                     project = try await library.createProject(fromAssets: assets, template: template, addTitle: intro)
                 }
                 // 이미 저장된 프로젝트는 취소가 늦게 도착해도 목록에 보존합니다.
-                homeCreationLog.notice("FRAME_HOME_CREATE saved count=\(library.projects.count, privacy: .public)")
+                homeCreationLog.notice("FRAME_HOME_CREATE saved count=\(library.projects.count, privacy: .public)") // l10n-ignore: OSLog diagnostic only, not displayed in UI
                 connectCreated(project)
                 searchText = ""
                 if !Task.isCancelled { activeProject = project }
@@ -846,7 +846,7 @@ struct HomeView: View {
             } catch is CancellationError {
                 // 사용자가 취소한 경우 정상 복귀합니다.
             } catch {
-                homeCreationLog.error("FRAME_HOME_CREATE import failed code=\((error as NSError).code, privacy: .public)")
+                homeCreationLog.error("FRAME_HOME_CREATE import failed code=\((error as NSError).code, privacy: .public)") // l10n-ignore: OSLog diagnostic only, not displayed in UI
                 errorMessage = ProjectLibrary.importFailureDescription(error)
             }
         }

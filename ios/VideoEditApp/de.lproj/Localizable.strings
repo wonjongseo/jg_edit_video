@@ -3365,3 +3365,5 @@
 "editor.mac.layout.desktop" = "Desktop";
 "editor.mac.layout.horizontal" = "Horizontale Werkzeuge";
 "editor.mac.layout.hint" = "Automatisch passt das Layout an die Fenstergröße an. Desktop wechselt bei schmalen Fenstern zum gemeinsamen Layout.";
+"export.color.hdr" = "HDR";
+"export.color.sdr" = "SDR";

@@ -3365,3 +3365,5 @@
 "editor.mac.layout.desktop" = "デスクトップ";
 "editor.mac.layout.horizontal" = "横並びツールメニュー";
 "editor.mac.layout.hint" = "自動はウインドウサイズに合わせて配置します。デスクトップは狭いウインドウで共通レイアウトに切り替わります。";
+"export.color.hdr" = "HDR";
+"export.color.sdr" = "SDR";

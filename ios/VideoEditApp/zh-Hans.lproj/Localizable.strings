@@ -3365,3 +3365,5 @@
 "editor.mac.layout.desktop" = "桌面布局";
 "editor.mac.layout.horizontal" = "横向工具菜单";
 "editor.mac.layout.hint" = "自动根据窗口大小调整布局。桌面布局在狭窄窗口中切换为通用布局。";
+"export.color.hdr" = "HDR";
+"export.color.sdr" = "SDR";

@@ -2029,7 +2029,7 @@ extension EditorView {
         if case .navigation = standardToolRoute, !hasContextualInspectorActions, !compoundSelecting {
             return AnyView(VStack(alignment: .leading, spacing: 10) {
                 Text(AppString.editVideo.localized).font(.headline)
-                if let description = selectedItemDescription { Text(description).foregroundStyle(AppTheme.secondaryText) }
+                if let description = selectedItemDescription { Text(verbatim: description).foregroundStyle(AppTheme.secondaryText) }
                 if selectedClip != nil {
                     Button(AppString.editVideo.localized) { chooseTool(.trim) }.buttonStyle(.bordered)
                         .disabled(!macCanEditTimeline)
