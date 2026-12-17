@@ -1172,9 +1172,12 @@ final class EditorPerformanceTests: XCTestCase {
 
     @MainActor
     func testUnifiedCatalogAdaptiveColumnsAndExpansionRuntime() async throws {
-        XCTAssertEqual(EditorCatalogMetrics.columns(width: 370, desktop: false).count, 4)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 370, desktop: false).count, 2)
         XCTAssertEqual(EditorCatalogMetrics.columns(width: 370, sticker: true, desktop: false).count, 4)
-        XCTAssertEqual(EditorCatalogMetrics.columns(width: 900, desktop: true).count, 9)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 900, desktop: true).count, 2)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 280, desktop: false).count, 2)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 1200, desktop: true).count, 2)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 150, desktop: true).count, 1)
         XCTAssertEqual(EditorCatalogMetrics.columns(width: 1200, sticker: true, desktop: true).count, 12)
         XCTAssertEqual(EditorCatalogMetrics.columnCount(width: .nan, minimum: 94, maximum: 10), 1)
         XCTAssertEqual(EditorCatalogMetrics.columnCount(width: 40, minimum: 94, maximum: 10), 1)

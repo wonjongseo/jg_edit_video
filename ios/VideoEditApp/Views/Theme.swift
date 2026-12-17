@@ -1461,8 +1461,9 @@ enum EditorCatalogMetrics {
         return Int(min(CGFloat(max(1, maximum)), max(1, floor((width + gap) / (minimum + gap)))))
     }
     static func columns(width: CGFloat, sticker: Bool = false, desktop: Bool = EditorPlatformUI.isDesktop) -> [GridItem] {
-        let minimum: CGFloat = sticker ? (desktop ? 90 : 76) : (desktop ? 94 : 86)
-        let count = columnCount(width: width, minimum: minimum, maximum: sticker ? 12 : 10)
+        // 필터와 영상 효과는 미리보기 가독성을 위해 2열, 스티커는 기존 적응형 그리드를 유지합니다.
+        let minimum: CGFloat = sticker ? (desktop ? 90 : 76) : 76
+        let count = columnCount(width: width, minimum: minimum, maximum: sticker ? 12 : 2)
         return Array(repeating: GridItem(.flexible(minimum: 1), spacing: gap), count: count)
     }
 }
