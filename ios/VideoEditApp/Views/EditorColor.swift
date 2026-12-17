@@ -587,7 +587,7 @@ extension EditorView {
         var grade = ClipColorGrade(); grade.tintFilter = id
         let thumbnailGrade = grade
         return Button { chooseColorFilter(id) } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 ColorFilterThumbnail(key: "builtin:" + (id ?? "original"), grade: thumbnailGrade, lutURL: nil, source: colorSource)
                     .aspectRatio(16.0 / 10.0, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 6))

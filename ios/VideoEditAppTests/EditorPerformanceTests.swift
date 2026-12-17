@@ -1172,12 +1172,18 @@ final class EditorPerformanceTests: XCTestCase {
 
     @MainActor
     func testUnifiedCatalogAdaptiveColumnsAndExpansionRuntime() async throws {
-        XCTAssertEqual(EditorCatalogMetrics.columns(width: 370, desktop: false).count, 3)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 370, desktop: false).count, 4)
         XCTAssertEqual(EditorCatalogMetrics.columns(width: 370, sticker: true, desktop: false).count, 4)
-        XCTAssertEqual(EditorCatalogMetrics.columns(width: 900, desktop: true).count, 8)
+        XCTAssertEqual(EditorCatalogMetrics.columns(width: 900, desktop: true).count, 9)
         XCTAssertEqual(EditorCatalogMetrics.columns(width: 1200, sticker: true, desktop: true).count, 12)
         XCTAssertEqual(EditorCatalogMetrics.columnCount(width: .nan, minimum: 94, maximum: 10), 1)
         XCTAssertEqual(EditorCatalogMetrics.columnCount(width: 40, minimum: 94, maximum: 10), 1)
+        XCTAssertEqual(EditorCatalogMetrics.defaultPanelFraction(landscape: false), 0.74)
+        XCTAssertEqual(EditorCatalogMetrics.defaultPanelFraction(landscape: true), 0.66)
+        XCTAssertEqual(StickerPanelLayout.fraction(0.88, available: 1500, landscape: true, catalogPriority: true), 0.88, accuracy: 0.001)
+        XCTAssertEqual(StickerPanelLayout.fraction(0.88, available: 1500, landscape: false, catalogPriority: true), 0.88, accuracy: 0.001)
+        XCTAssertEqual(StickerPanelLayout.fraction(0.88, available: 1500, landscape: true), 0.75, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(StickerPanelLayout.fraction(0.88, available: 500, landscape: false, catalogPriority: true), 0.75)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let library = ProjectLibrary(documentsDirectory: folder)

@@ -1455,12 +1455,13 @@ struct EditorCatalogCategory: View {
 enum EditorCatalogMetrics {
     static let gap: CGFloat = 6
     static let inset: CGFloat = 10
+    static func defaultPanelFraction(landscape: Bool) -> Double { landscape ? 0.66 : 0.74 }
     static func columnCount(width: CGFloat, minimum: CGFloat, maximum: Int) -> Int {
         guard width.isFinite, minimum.isFinite, minimum > 0, width > 0 else { return 1 }
         return Int(min(CGFloat(max(1, maximum)), max(1, floor((width + gap) / (minimum + gap)))))
     }
     static func columns(width: CGFloat, sticker: Bool = false, desktop: Bool = EditorPlatformUI.isDesktop) -> [GridItem] {
-        let minimum: CGFloat = sticker ? (desktop ? 90 : 76) : (desktop ? 106 : 94)
+        let minimum: CGFloat = sticker ? (desktop ? 90 : 76) : (desktop ? 94 : 86)
         let count = columnCount(width: width, minimum: minimum, maximum: sticker ? 12 : 10)
         return Array(repeating: GridItem(.flexible(minimum: 1), spacing: gap), count: count)
     }
@@ -1532,9 +1533,10 @@ struct EditorCatalogBar: View {
 
 struct EditorCatalogCardChrome: ViewModifier {
     let selected: Bool
+    var flat = false
     @State private var hovering = false
     func body(content: Content) -> some View {
-        content.background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.elevated,
+        content.background(selected ? AppTheme.accent.opacity(0.12) : (flat ? Color.clear : AppTheme.elevated),
                            in: RoundedRectangle(cornerRadius: 9))
             .overlay {
                 RoundedRectangle(cornerRadius: 9).strokeBorder(
@@ -1558,12 +1560,25 @@ extension EditorView {
         if expandedCatalogPages.contains(page) { expandedCatalogPages.remove(page) }
         else { expandedCatalogPages.insert(page) }
     }
+    func catalogDefaultFraction(_ page: String?, landscape: Bool) -> Double {
+        page == nil ? sharedDetailDefault(landscape: landscape) : EditorCatalogMetrics.defaultPanelFraction(landscape: landscape)
+    }
+    private func catalogFractionKey(_ page: String, landscape: Bool) -> String {
+        page + (landscape ? ".side" : ".stack")
+    }
     func catalogSplitFraction(_ page: String?, landscape: Bool) -> Double {
-        if let page, catalogExpanded(page) { return 0.88 }
-        return sharedDetailFraction(landscape: landscape)
+        guard let page else { return sharedDetailFraction(landscape: landscape) }
+        if catalogExpanded(page) { return 0.88 }
+        return catalogPanelFractions[catalogFractionKey(page, landscape: landscape)]
+            ?? catalogDefaultFraction(page, landscape: landscape)
     }
     func saveCatalogSplit(_ value: CGFloat, page: String?, landscape: Bool) {
-        if let page { expandedCatalogPages.remove(page) }
-        saveSharedDetailFraction(value, landscape: landscape)
+        guard value.isFinite else { return }
+        if let page {
+            expandedCatalogPages.remove(page)
+            catalogPanelFractions[catalogFractionKey(page, landscape: landscape)] = Double(value)
+        } else {
+            saveSharedDetailFraction(value, landscape: landscape)
+        }
     }
 }
