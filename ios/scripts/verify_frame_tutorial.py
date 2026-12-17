@@ -124,7 +124,10 @@ for name in ("EditorSpeedPanel", "AdvancedEditorPanels", "EditorAudio", "EditorC
     assert ".tutorialHighlight(" in (views / (name + ".swift")).read_text(), name
 for surface in ("caption", "export", "curve", "p1Options"):
     assert "tutorialGuideOverlay(anchors, surface: ." + surface + ")" in editor
-assert "onTutorialExportStart(); exportTask" in export
+footer = export.split("private var exportStartFooter:", 1)[1].split("private var exportEncodingSummary:", 1)[0]
+assert footer.index("guard !controlsLocked, plan != nil") < footer.index("onTutorialExportStart()") < footer.index("exportPreview.stop()") < footer.index("exportTask = Task")
+assert footer.index("await exportPreview.drain()") < footer.index("await render()")
+assert "if !Task.isCancelled" in footer and export.count("onTutorialExportStart()") == 1
 assert "testTutorialTipRouteAndVisibleTargetRegression" in (ios / "VideoEditAppTests/EditorPerformanceTests.swift").read_text()
 
 # Android: 실제 동작과 저장소를 분리하고 늦은 편집 콜백은 원래 프로젝트에만 전달한다.
