@@ -21,6 +21,8 @@ struct AppString: Hashable, Sendable {
 }
 
 extension AppString {
+    static let exportHDR = AppString("export.color.hdr")
+    static let exportSDR = AppString("export.color.sdr")
     static let aB = AppString("ui.a_b")
     static let aBFramingIsRetainedBeforeAndAfterSectionsWithNoExistingKeys = AppString("ui.a_b_framing_is_retained_before_and_after_sections_with_no_existing_keys")
     static let aBlankNameRestoresTheDefault = AppString("ui.a_blank_name_restores_the_default")
