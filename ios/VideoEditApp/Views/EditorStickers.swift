@@ -170,9 +170,9 @@ extension EditorView {
         let landscape = catalogLandscape(size: size)
         let page: String? = stickerTab == .collection && stickerDraft?.drawing == nil ? "sticker" : nil
         return EditorResizableSplit(size: size, storedFraction: catalogSplitFraction(page, landscape: landscape),
-            defaultFraction: sharedDetailDefault(landscape: landscape), label: AppString.stickerEditorPanelSize.rawValue,
+            defaultFraction: catalogDefaultFraction(page, landscape: landscape), label: AppString.stickerEditorPanelSize.rawValue,
             save: { saveCatalogSplit($0, page: page, landscape: landscape) },
-            preview: AnyView(effectVideoPreview), panel: AnyView(stickerModePanel()), landscapeOverride: landscape)
+            preview: AnyView(effectVideoPreview), panel: AnyView(stickerModePanel()), landscapeOverride: landscape, catalogPriority: page != nil)
     }
 
     func stickerPanelFraction(landscape: Bool, available: CGFloat, translation: CGFloat = 0) -> CGFloat {
@@ -191,14 +191,20 @@ extension EditorView {
 
     func stickerModePanel() -> some View {
         VStack(spacing: 0) {
-            EditorWorkspaceHeader(title: stickerTab == .collection ? AppString.editSticker.rawValue : (stickerDraft?.drawing != nil && stickerTab == .stickerAdjust ? AppString.transform.rawValue : stickerTab.displayKey), subtitle: stickerDraft?.drawing == nil ? AppString.sticker.rawValue : AppString.freehandDrawing.rawValue) {
+            EditorWorkspaceHeader(title: stickerTab == .collection ? AppString.editSticker.rawValue : (stickerDraft?.drawing != nil && stickerTab == .stickerAdjust ? AppString.transform.rawValue : stickerTab.displayKey), subtitle: stickerTab == .collection ? nil : (stickerDraft?.drawing == nil ? AppString.sticker.rawValue : AppString.freehandDrawing.rawValue),
+                sideWidth: stickerTab == .collection ? 88 : 44) {
                 EditorHeaderActionButton(.cancel, label: AppString.cancelStickerEditing.rawValue) { finishStickerMode(save: false) }
             } trailing: {
-                EditorHeaderActionButton(.confirm, label: AppString.finishStickerEditing.rawValue) { finishStickerMode(save: true) }
-                    .disabled(stickerDraft == nil)
+                HStack(spacing: 0) {
+                    if stickerTab == .collection {
+                        stickerCollectionTools
+                    }
+                    EditorHeaderActionButton(.confirm, label: AppString.finishStickerEditing.rawValue) { finishStickerMode(save: true) }
+                        .disabled(stickerDraft == nil)
+                }
             }
             Divider()
-            if stickerDraft?.drawing == nil {
+            if stickerDraft?.drawing == nil && stickerTab != .collection {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: EditorInlinePanelMetrics.buttonSpacing) {
                     ForEach([(EditorPanelTab.collection, "square.grid.2x2"),
@@ -261,12 +267,41 @@ extension EditorView {
         } message: { Text(AppString.value6DigitHexColorCodeEGFf6347.localized) }
     }
 
+    private var stickerCollectionTools: some View {
+        Menu {
+            if stickerDraft != nil {
+                Button { openStickerCollectionTool(.stickerAdjust) } label: {
+                    Label(FrameLocalization.text(EditorPanelTab.stickerAdjust.displayKey), systemImage: "slider.horizontal.3")
+                }
+                Button { openStickerCollectionTool(.color) } label: {
+                    Label(FrameLocalization.text(EditorPanelTab.color.displayKey), systemImage: "paintpalette")
+                }
+                Button { openStickerCollectionTool(.animation) } label: {
+                    Label(FrameLocalization.text(EditorPanelTab.animation.displayKey), systemImage: "sparkles")
+                }
+            }
+            Button { openStickerCollectionTool(.importText) } label: {
+                Label(FrameLocalization.text(EditorPanelTab.importText.displayKey), systemImage: "square.and.arrow.down")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.system(size: 20))
+                .foregroundStyle(AppTheme.accent).frame(width: 44, height: 44)
+        }.accessibilityLabel(Text(FrameLocalization.text(AppString.editSticker.rawValue)))
+    }
+
+    private func openStickerCollectionTool(_ tab: EditorPanelTab) {
+        stickerSearchFocused = false
+        stickerTab = tab
+        restartOverlayAnimationPreview()
+    }
+
     var stickerCollection: some View {
         let entries = StickerCatalog.filtered(category: browseMemory.sticker.category, search: browseMemory.sticker.query,
             recent: stickerIDs(stickerRecent), favorites: stickerIDs(stickerFavorites))
         let key = EditorBrowseKey(page: "sticker.list", category: browseMemory.sticker.category, search: browseMemory.sticker.query)
         return VStack(spacing: 0) {
             stickerCollectionHeader(count: entries.count)
+                .tutorialHighlight(tutorialTip == .stickers)
             GeometryReader { geometry in
                 let width = max(1, geometry.size.width - 2 * EditorCatalogMetrics.inset)
                 let columns = EditorCatalogMetrics.columns(width: width, sticker: true)
