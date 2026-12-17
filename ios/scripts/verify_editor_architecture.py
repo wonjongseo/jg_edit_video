@@ -285,7 +285,15 @@ assert "focused && keyboardVisible && !isDesktop" in theme
 assert "textUsesSoftwareKeyboardLayout" in text_ui and "keyboardWillShowNotification" in editor
 assert "EditorPlatformUI.control(64, 80)" in components and "EditorPlatformUI.control(44, 52)" in components
 assert "EditorToolbarMetrics.rowHeight" in workspace and "EditorToolbarMetrics.rowHeight" in video and "EditorToolbarMetrics.rowHeight" in layers
-assert samples.count("EditorPlatformUI.sample(112)") == 2 and samples.count("EditorPlatformUI.sample(124)") == 2
+# Transition keeps its two fixed preview frames; effect catalog rows use the
+# available width, while the standalone thumbnail retains the platform metrics.
+assert samples.count("EditorPlatformUI.sample(112)") == 2
+assert samples.count("EditorPlatformUI.sample(63)") == 2
+assert ".frame(width: catalogTile ? nil : EditorPlatformUI.sample(124), height: catalogTile ? nil : EditorPlatformUI.sample(70))" in samples
+assert ".aspectRatio(16.0 / 9, contentMode: .fit)" in samples
+effect_catalog = (views / "EditorEffects.swift").read_text()
+assert "catalogTile: true" in effect_catalog and ".frame(width: previewWidth)" in effect_catalog
+assert "let previewWidth = min(240, max(1, rowWidth * 0.44))" in effect_catalog
 assert "testPhotoDurationMainAndPIPHaveIndependentLogicalLengths" in test_src
 assert "testImportedPhotoExtendedCompositionAndReopen" in test_src
 assert "testDesktopControlsAndPhysicalKeyboardPolicy" in test_src
