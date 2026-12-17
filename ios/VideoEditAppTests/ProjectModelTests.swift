@@ -7962,6 +7962,40 @@ final class ProjectModelTests: XCTestCase {
     }
 
     func testReturningToEffectBrowserReplacesInsteadOfDuplicating() {
+        // 일반 목록 토글과 명시적인 종류 변경을 별도로 검증합니다.
+        let source = EditClip(fileName: "toggle.mov", sourceDuration: 8, end: 8)
+        var toggled = VideoEffectDraft(clip: source)
+        guard let blur = toggled.toggleCatalogEffect("blur") else {
+            return XCTFail("Expected blur to be added")
+        }
+        toggled.set(.intensity, value: 0.65, id: blur)
+        toggled.set(.start, value: 2, id: blur)
+        guard let glow = toggled.toggleCatalogEffect("glow") else {
+            return XCTFail("Expected glow to be added")
+        }
+        XCTAssertEqual(toggled.effects.map(\.kind), ["blur", "glow"])
+        XCTAssertEqual(toggled.effect(blur)?.intensity, 0.65)
+        XCTAssertEqual(toggled.effect(blur)?.start, 2)
+        XCTAssertNil(toggled.toggleCatalogEffect("glow"))
+        XCTAssertNil(toggled.effect(glow))
+        XCTAssertEqual(toggled.effects.map(\.id), [blur])
+        XCTAssertEqual(toggled.renderedClip().allEffects.map(\.kind), ["blur"])
+        XCTAssertTrue(source.allEffects.isEmpty)
+        XCTAssertNil(toggled.toggleCatalogEffect("blur"))
+        XCTAssertTrue(toggled.effects.isEmpty)
+        XCTAssertFalse(toggled.hasChanges)
+        // 예전 프로젝트의 동일 종류 효과도 목록에서 일관되게 해제됩니다.
+        _ = toggled.choose("shake")
+        _ = toggled.choose("shake")
+        XCTAssertNil(toggled.toggleCatalogEffect("shake"))
+        XCTAssertTrue(toggled.effects.isEmpty)
+        var group = VideoEffectDraft(clip: source, compoundGroup: UUID(), compoundDuration: 8)
+        _ = group.toggleCatalogEffect("blur")
+        _ = group.toggleCatalogEffect("glow")
+        XCTAssertEqual(group.effects.map(\.kind), ["glow"])
+        XCTAssertNil(group.toggleCatalogEffect("glow"))
+        XCTAssertTrue(group.effects.isEmpty)
+
         let clip = EditClip(fileName: "video.mov", sourceDuration: 10, end: 10)
         var draft = VideoEffectDraft(clip: clip)
         let first = draft.choose("blur")

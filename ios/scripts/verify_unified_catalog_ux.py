@@ -19,14 +19,17 @@ for source in (color, effect, sticker, audio):
     assert "EditorCatalogBar(" in source
     assert "EditorCatalogCardChrome(selected: selected" in source
     assert "toggleCatalogExpansion(" in source or "toggleCatalogExpansion(" in effect
-for source in (color, effect, sticker):
+for source in (color, sticker):
     assert "LazyVGrid" in source
     assert "EditorCatalogMetrics.columns(width: width" in source
+for source in (color, effect, sticker):
     assert "EditorCatalogEmptyState" in source
+assert "LazyVStack(spacing: EditorCatalogMetrics.gap)" in effect
+assert "LazyVGrid" not in effect
 assert "colorCatalogFooter" in color and "colorStrengthControl" in color
 assert "changeColorScope(all: true)" in color and "colorScopeSheet = true" in color
 assert "colorSelectedPanel()" in color and "makeColorAdjustmentContent()" in color
-assert "autoplay: fxSampleAutoplay && selected" in effect and "catalogTile: true" in effect
+assert "autoplay: fxSampleAutoplay && selected && focused" in effect and "catalogTile: true" in effect
 assert "catalogTile ? nil : EditorPlatformUI.sample(124)" in sample
 assert "chooseEffect(entry.id)" in effect and "beginAdditionalEffect()" in effect
 assert "showAppliedEffects()" in effect and "returnToEffectBrowser()" in effect
@@ -45,7 +48,16 @@ assert 'page + (landscape ? ".side" : ".stack")' in theme
 assert "catalogPriority ? 0.88" in components
 assert "maximum: sticker ? 12 : 2" in theme
 assert "EditorCatalogMetrics.columns(width: width)" in color
-assert "EditorCatalogMetrics.columns(width: width)" in effect
+assert "draft.toggleCatalogEffect(kind)" in effect
+assert "draft.choose(kind, replacing: replacing)" in effect
+assert "effectDraft?.effects.contains(where: { $0.kind == entry.id })" in effect
+assert 'Label(AppString.addEffect.localized' not in effect
+assert 'checkmark.circle.fill' in effect
+assert "effectBrowseID = nil" in effect
+model = (app / "Models/VideoEffectDraft.swift").read_text(encoding="utf-8")
+assert "mutating func toggleCatalogEffect" in model
+assert "effects.removeAll { $0.kind == kind }" in model
+assert "return choose(kind)" in model
 assert "EditorCatalogMetrics.columns(width: width, sticker: true)" in sticker
 for source in (effect, sticker, audio):
     assert "catalogPriority: page != nil" in source
