@@ -57,6 +57,17 @@ struct VideoEffectDraft: Equatable {
         return effect.id
     }
 
+    // 일반 탐색은 효과 종류 단위로 토글합니다. 기존 중복 인스턴스는 상세에서 개별 편집 가능합니다.
+    @discardableResult
+    mutating func toggleCatalogEffect(_ kind: String) -> UUID? {
+        if effects.contains(where: { $0.kind == kind }) {
+            effects.removeAll { $0.kind == kind }
+            return nil
+        }
+        // 병합 클립은 기존 choose의 단일 효과 제한을 유지합니다.
+        return choose(kind)
+    }
+
     mutating func set(_ parameter: Parameter, value: Double, id: UUID) {
         guard value.isFinite, let index = effects.firstIndex(where: { $0.id == id }),
               var entry = effect(id) else { return }
