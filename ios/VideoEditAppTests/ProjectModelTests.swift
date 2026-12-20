@@ -4241,6 +4241,8 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(audibleTrackCount(muted), 0)
         let mutedAudio = try await CompositionBuilder.makeAudioOnly(project: project, library: library)
         XCTAssertTrue(mutedAudio.audibleRanges.isEmpty)
+        XCTAssertEqual(mutedAudio.composition.duration.seconds, mutedAudio.duration.seconds, accuracy: 0.002)
+        XCTAssertEqual(mutedAudio.duration.seconds, direct.composition.duration.seconds, accuracy: 0.002)
 
 
         cue.muted = nil
@@ -10629,6 +10631,10 @@ extension ProjectModelTests {
         var exit=try XCTUnwrap(MosaicExitMotion.infer(previous:previous,current:edge,previousTime:0,time:0.066))
         XCTAssertEqual(exit.edge,.right)
         XCTAssertTrue(exit.valid)
+        XCTAssertTrue(exit.supportsLoss(from:edge,at:0.133))
+        XCTAssertFalse(exit.supportsLoss(from:previous,at:0.133))
+        XCTAssertFalse(exit.supportsLoss(from:edge,at:0.30))
+        XCTAssertFalse(exit.supportsLoss(from:edge,at:0.02))
         if case .visible(let region)=exit.noMatch(at:0.133) {
             XCTAssertEqual(region.maxX,1,accuracy:0.000001)
             XCTAssertLessThan(region.width,edge.width)
