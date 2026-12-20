@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-20 — 캠코더 VHS 영상 효과
+
+- 기준 main 0940ebb, 작업 브랜치 feat/camcorder-vhs-effect. 정적 계약, 카탈로그 121종, 7개 언어, 기존 효과 ID/기본 스택 유지, 새 설정 JSON 왕복/분할/병합 및 픽셀 비교 XCTest 추가. GitHub Actions 실제 완료 결과, 기기 화면/성능/출력 실측 및 별도 Google Sheets 갱신은 미확인.
+
 ## 2026-12-20 — 모자이크 상태 및 검토 UI 개선
 
 - 기준 main `9c6b805`, 작업 `fix/mosaic-workspace-status-ux`. 원격 소스 앵커 및 7개 언어 키/상태 정책/기존 확인·저장/분석 함수 보존 검사, 16개 상태 조합 XCTest 및 기존 런타임 회귀/정적 검사 등록. Apple SDK·실기기·시각 검증 및 QA 시트 반영 여부는 별도 확인. Android 변경 없음.
