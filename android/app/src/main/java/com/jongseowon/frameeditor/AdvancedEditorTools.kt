@@ -197,9 +197,11 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.PROXY -> "프록시"
                         AndroidToolbarTool.CAPTIONS -> "자동 자막"
                         AndroidToolbarTool.TRANSLATION -> "번역"
+                        AndroidToolbarTool.CANVAS -> "비율"
+                        AndroidToolbarTool.FIT_SIZE -> "크기"
                         else -> return@forEach
                     }
-                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP)
+                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS)
                     TextButton(modifier = highlight, enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
@@ -218,6 +220,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
                             AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AppliedToolText(name, selected?.isToolApplied(name) == true)
+                            AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> Text(stringResource(entry.titleRes),fontSize=12.sp)
                             else -> Text(name, fontSize = 12.sp)
                         }
                     }
@@ -291,7 +294,21 @@ internal fun AdvancedEditorTools(
                 }) { Text("확인") }
             },dismissButton = { TextButton(onClick = { tool = null }) { Text("취소") } })
         }
-        "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "비율" -> {
+            var ratio by remember(project.id) { mutableStateOf(project.canvasRatio) }
+            AlertDialog(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_canvas))},text={
+                Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    ProjectCanvasRatios.choices.keys.chunked(3).forEach { choices ->
+                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            choices.forEach { id -> FilterChip(selected=id==ratio,onClick={ratio=id},
+                                label={Text(if(id=="source")stringResource(R.string.parity_original) else id)}) }
+                        }
+                    }
+                }
+            },confirmButton={TextButton(onClick={commit(project.copy(canvasRatio=ratio));tool=null}){Text(stringResource(R.string.parity_apply))}},
+                dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
+        }
+        "크기", "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
                 commit(project.applyVideoEffects(clip, appearance, all)); tool = null
             })
@@ -320,6 +337,10 @@ internal fun AdvancedEditorTools(
                             Text(if (recorder != null) "녹음 정지" else "녹음")
                         }
                     }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(enabled=recorder==null,onClick={tool="내장 음원"}) { Text(stringResource(R.string.parity_audio_library)) }
+                        TextButton(enabled=recorder==null,onClick={tool="음성 생성"}) { Text(stringResource(R.string.parity_voice_generate)) }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState())) { project.audio.forEach { item ->
                         FilterChip(selected = item.id == layer?.id, onClick = { audioId = item.id }, label = { Text("오디오 ${project.audio.indexOf(item) + 1}") })
                     } }
@@ -328,6 +349,17 @@ internal fun AdvancedEditorTools(
                         RangeControl("볼륨", a.volume, 0f..2f) { draft = a.copy(volume = it) }
                         RangeControl("페이드 인", a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }
                         RangeControl("페이드 아웃", a.fadeOut.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeOut = it.toDouble()) }
+                        val sourceAtCursor=a.sourceStart+(playhead.toDouble()-a.start).coerceIn(0.0,a.duration)
+                        val atKey=a.gainKeys.firstOrNull { kotlin.math.abs(it.sourceTime-sourceAtCursor)<.001 }
+                        Text(stringResource(R.string.parity_audio_keys,a.gainKeys.count { it.sourceTime in a.sourceStart..a.sourceEnd }))
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            TextButton(onClick={
+                                draft=if(atKey!=null)a.copy(gainKeys=a.gainKeys.filterNot { it==atKey })
+                                    else a.withGainKey(sourceAtCursor,a.gainEvaluator().gainAt(sourceAtCursor))
+                            }){Text(stringResource(if(atKey!=null)R.string.parity_key_remove else R.string.parity_key_add))}
+                            if(a.gainKeys.isNotEmpty())TextButton(onClick={draft=a.copy(gainKeys=emptyList())}){Text(stringResource(R.string.parity_key_clear))}
+                        }
+                        if(atKey!=null)RangeControl(stringResource(R.string.parity_key_gain),atKey.gain,0f..2f,percent=true){draft=a.withGainKey(atKey.sourceTime,it)}
                         AudioWaveform(repository.assetFile(project, a.fileName), a.sourceStart, a.sourceEnd)
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = {
@@ -357,6 +389,16 @@ internal fun AdvancedEditorTools(
                 tool = null
             }) { Text("확인") } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text("닫기") } })
         }
+        "내장 음원" -> SharedAudioLibraryDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={ layer ->
+            if(latest.value==project) {
+                commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
+            } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
+        })
+        "음성 생성" -> VoiceGenerationDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={layer ->
+            if(latest.value==project) {
+                commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
+            } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
+        })
         "PIP" -> {
             val layer = project.videoLayers.firstOrNull { it.id == videoId } ?: project.videoLayers.lastOrNull()
             var draft by remember(layer) { mutableStateOf(layer) }
@@ -483,7 +525,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         if (mode == "키프레임" || mode == "Pan & Zoom") anchorAspects = withContext(Dispatchers.IO) {
             runCatching {
                 val canvas = repository.canvasSize(project,720)
-                val source = repository.canvasSize(project.copy(clips=listOf(clip)),720)
+                val source = repository.canvasSize(project.copy(clips=listOf(clip),canvasRatio="source"),720)
                 (canvas.width.toFloat()/canvas.height) to (source.width.toFloat()/source.height)
             }.getOrNull()
         }
@@ -565,6 +607,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 playing = !playing
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(onClick = { draft = when (mode) {
+                    "크기" -> draft.copy(fillCanvas=false)
                     "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
@@ -574,6 +617,11 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     else -> draft
                 }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text("초기화") } }
             when (mode) {
+                "크기" -> {
+                    ChoiceRow(listOf("fit" to stringResource(R.string.parity_fit),"fill" to stringResource(R.string.parity_fill)),if(draft.fillCanvas)"fill" else "fit") {
+                        draft=draft.copy(fillCanvas=it=="fill")
+                    }
+                }
                 "효과" -> {
                     AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
@@ -888,7 +936,7 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
             busy = true
             val full = clip.copy(start = 0.0, end = clip.sourceDuration, speed = 1.0, appearance = ClipAppearance())
             val model = project.copy(clips = listOf(full), overlays = emptyList(), audio = emptyList(), videoLayers = emptyList(),
-                exportOptions = ExportOptions(540, 0, 3), proxySources = emptySet())
+                exportOptions = ExportOptions(540, 0, 3), proxySources = emptySet(), canvasRatio = "source")
             runCatching {
                 renderer.export(model, temporary, { progress = it }) { result ->
                     busy = false

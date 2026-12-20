@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_keys">Fotogramas clave de volumen: %1$d</string>
+    <string name="parity_key_remove">Eliminar clave</string>
+    <string name="parity_key_add">Añadir clave</string>
+    <string name="parity_key_clear">Borrar claves</string>
+    <string name="parity_key_gain">Volumen de clave</string>
+    <string name="parity_srt_export">Exportar SRT</string>
+    <string name="parity_srt_saved">SRT guardado</string>
+    <string name="parity_srt_error">No se pudo guardar SRT</string>
+</resources>

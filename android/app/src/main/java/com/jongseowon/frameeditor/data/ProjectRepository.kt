@@ -8,6 +8,7 @@ import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.ProjectSnapshot
+import com.jongseowon.frameeditor.model.ProjectCanvasRatios
 import com.jongseowon.frameeditor.model.TextKeyframe
 import com.jongseowon.frameeditor.model.TextPose
 import org.json.JSONArray
@@ -32,6 +33,10 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     private val ratioCache = android.util.LruCache<String, Double>(32)
     fun canvasSize(project: EditProject, shortSide: Int): androidx.media3.common.util.Size {
+        ProjectCanvasRatios.choices[project.canvasRatio]?.let { ratio ->
+            val (w,h)=ProjectCanvasRatios.dimensions(shortSide,ratio)
+            return androidx.media3.common.util.Size(w,h)
+        }
         val first = mediaFile(project, project.clips.first())
         val key = "${first.absolutePath}|${first.lastModified()}"
         val ratio = ratioCache.get(key) ?: run {
@@ -117,6 +122,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             snapshot.audio?.let { put("audio", EditorFeatureCodec.audio(it)) }
             snapshot.videoLayers?.let { put("videoLayers", EditorFeatureCodec.videos(it, ::encodeClip)) }
             snapshot.exportOptions?.let { put("exportOptions", EditorFeatureCodec.export(it)) }
+            snapshot.canvasRatio?.let { put("canvasRatio",it) }
         }) }
     }
 
@@ -128,7 +134,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             ProjectSnapshot((0 until clips.length()).map { decodeClip(clips.getJSONObject(it)) }, overlays,
                 (value as? JSONObject)?.optJSONArray("audio")?.let(EditorFeatureCodec::audio),
                 (value as? JSONObject)?.optJSONArray("videoLayers")?.let { EditorFeatureCodec.videos(it, ::decodeClip) },
-                (value as? JSONObject)?.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export))
+                (value as? JSONObject)?.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export),
+                (value as? JSONObject)?.takeIf { it.has("canvasRatio") }?.optString("canvasRatio")?.let(ProjectCanvasRatios::normalized))
         }
     } ?: emptyList()
 
@@ -219,6 +226,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("videoLayers", EditorFeatureCodec.videos(project.videoLayers, ::encodeClip))
         put("exportOptions", EditorFeatureCodec.export(project.exportOptions))
         put("proxySources", JSONArray(project.proxySources.toList()))
+        put("canvasRatio",project.canvasRatio)
     }
 
     private fun encodeClip(clip: EditClip) = JSONObject().apply {
@@ -269,6 +277,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             json.optJSONArray("audio")?.let(EditorFeatureCodec::audio) ?: emptyList(),
             json.optJSONArray("videoLayers")?.let { EditorFeatureCodec.videos(it, ::decodeClip) } ?: emptyList(),
             json.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export) ?: com.jongseowon.frameeditor.model.ExportOptions(),
-            json.optJSONArray("proxySources")?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() } ?: emptySet())
+            json.optJSONArray("proxySources")?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() } ?: emptySet(),
+            ProjectCanvasRatios.normalized(json.optString("canvasRatio","source")))
     }
 }

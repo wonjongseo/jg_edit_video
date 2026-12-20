@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_keys">音量キーフレーム %1$d 個</string>
+    <string name="parity_key_remove">キーを削除</string>
+    <string name="parity_key_add">キーを追加</string>
+    <string name="parity_key_clear">すべてのキーを削除</string>
+    <string name="parity_key_gain">キー音量</string>
+    <string name="parity_srt_export">SRT を書き出す</string>
+    <string name="parity_srt_saved">SRT 保存完了</string>
+    <string name="parity_srt_error">SRT 保存失敗</string>
+</resources>

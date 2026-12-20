@@ -15,6 +15,7 @@ internal object EditorFeatureCodec {
         put("pose", pose(value.pose))
         put("keys", JSONArray().apply { value.keys.forEach { put(JSONObject().put("time", it.sourceTime).put("pose", pose(it.pose)).put("easing",it.easing)) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
+        put("fillCanvas",value.fillCanvas)
         put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
         put("blur", value.blur); put("mosaic", value.mosaic); put("mirror", value.mirror); put("mask", value.mask)
         put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds); put("animationLoop", value.animationLoop)
@@ -43,6 +44,7 @@ internal object EditorFeatureCodec {
             transition = json.optString("transition", "none"), transitionSeconds = json.optDouble("transitionSeconds", 0.5),
             volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0),
             animationLoop = json.optString("animationLoop","none"),
+            fillCanvas = json.optBoolean("fillCanvas"),
             videoEffects = json.optJSONArray("videoEffects")?.objects()?.mapNotNull { e ->
                 val start = e.optDouble("start")
                 val end = e.optDouble("end")
@@ -60,12 +62,17 @@ internal object EditorFeatureCodec {
     fun audio(items: List<AudioLayer>) = JSONArray().apply { items.forEach { item ->
         put(JSONObject().put("id", item.id).put("fileName", item.fileName).put("name", item.name)
             .put("sourceDuration", item.sourceDuration).put("sourceStart", item.sourceStart).put("sourceEnd", item.sourceEnd)
-            .put("start", item.start).put("volume", item.volume).put("fadeIn", item.fadeIn).put("fadeOut", item.fadeOut))
+            .put("start", item.start).put("volume", item.volume).put("fadeIn", item.fadeIn).put("fadeOut", item.fadeOut)
+            .put("gainKeys",JSONArray().apply { item.gainKeys.forEach { key -> put(JSONObject().put("time",key.sourceTime).put("gain",key.gain)) } }))
     } }
     fun audio(json: JSONArray) = json.objects().map {
         AudioLayer(it.getString("id"), it.getString("fileName"), it.getString("name"), it.getDouble("sourceDuration"),
             it.optDouble("sourceStart", 0.0), it.optDouble("sourceEnd", it.getDouble("sourceDuration")),
-            it.optDouble("start", 0.0), it.optDouble("volume", 1.0).toFloat(), it.optDouble("fadeIn", 0.0), it.optDouble("fadeOut", 0.0))
+            it.optDouble("start", 0.0), it.optDouble("volume", 1.0).toFloat(), it.optDouble("fadeIn", 0.0), it.optDouble("fadeOut", 0.0),
+            gainKeys=it.optJSONArray("gainKeys")?.objects()?.mapNotNull { key ->
+                val time=key.optDouble("time");val gain=key.optDouble("gain")
+                if(time.isFinite()&&gain.isFinite())AudioGainKey(time,gain.coerceIn(0.0,2.0).toFloat()) else null
+            } ?: emptyList())
     }
     fun videos(items: List<VideoLayer>, encodeClip: (EditClip) -> JSONObject) = JSONArray().apply {
         items.forEach { item -> put(JSONObject().put("id", item.id).put("clip", encodeClip(item.clip)).put("start", item.start)

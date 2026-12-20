@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_keys">Lautstärke-Keyframes: %1$d</string>
+    <string name="parity_key_remove">Key entfernen</string>
+    <string name="parity_key_add">Key hinzufügen</string>
+    <string name="parity_key_clear">Keys löschen</string>
+    <string name="parity_key_gain">Key-Lautstärke</string>
+    <string name="parity_srt_export">SRT exportieren</string>
+    <string name="parity_srt_saved">SRT gespeichert</string>
+    <string name="parity_srt_error">SRT konnte nicht gespeichert werden</string>
+</resources>

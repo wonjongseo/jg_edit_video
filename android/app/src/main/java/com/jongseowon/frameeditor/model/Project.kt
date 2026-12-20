@@ -49,6 +49,7 @@ data class EditProject(
     val videoLayers: List<VideoLayer> = emptyList(),
     val exportOptions: ExportOptions = ExportOptions(),
     val proxySources: Set<String> = emptySet(),
+    val canvasRatio: String = "source",
 ) {
     val duration: Double get() = clips.sumOf(EditClip::duration)
 }
@@ -80,10 +81,10 @@ class MainClipIndex(val clips: List<EditClip>) {
     }
 }
 
-data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null) {
+data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null, val canvasRatio: String? = null) {
     // 기존 clips 배열 이력은 오늘의 텍스트를 삭제하지 않습니다.
-    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions)
-    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions) }
+    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions, canvasRatio = canvasRatio ?: project.canvasRatio)
+    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions, project.canvasRatio) }
 }
 
 data class TextPose(val x: Float, val y: Float, val scale: Float = 1f, val rotation: Float = 0f, val opacity: Float = 1f)
@@ -162,4 +163,15 @@ fun TextOverlay.animationPose(time: Double, suppress: Boolean = false): TextAnim
         }
     }
     return TextAnimationPose(alpha, scale, dx, dy)
+}
+
+object ProjectCanvasRatios {
+    val choices=linkedMapOf("source" to null, "16:9" to 16.0/9, "9:16" to 9.0/16, "1:1" to 1.0,
+        "4:3" to 4.0/3, "3:4" to 3.0/4, "4:5" to 4.0/5, "5:4" to 5.0/4, "2.35:1" to 2.35)
+    fun normalized(id:String)=id.takeIf { it in choices } ?: "source"
+    fun dimensions(shortSide:Int, ratio:Double):Pair<Int,Int>{
+        val r=ratio.takeIf { it.isFinite()&&it>0 }?.coerceIn(.25,4.0)?:16.0/9
+        fun even(n:Double)=((n/2).toInt().coerceAtLeast(1)*2).coerceAtMost(7680)
+        return if(r>=1)even(shortSide*r) to even(shortSide.toDouble()) else even(shortSide.toDouble()) to even(shortSide/r)
+    }
 }

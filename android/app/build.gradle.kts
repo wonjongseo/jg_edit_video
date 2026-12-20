@@ -4,7 +4,20 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// One source of truth for the licensed audio assets: no duplicate binary files in Git.
+val sharedAudioDir = layout.buildDirectory.dir("generated/frameAudio")
+val syncFrameAudio by tasks.registering(Sync::class) {
+    from(rootProject.file("../ios/VideoEditApp/BuiltInMusic")) { into("music"); include("catalog.json", "full_m4a/*.m4a", "*.md") }
+    from(rootProject.file("../ios/VideoEditApp/BuiltInSounds")) { into("effects"); include("catalog.json", "full_m4a/*.m4a", "*.md") }
+    into(sharedAudioDir)
+    doFirst {
+        require(rootProject.file("../ios/VideoEditApp/BuiltInMusic/catalog.json").isFile)
+        require(rootProject.file("../ios/VideoEditApp/BuiltInSounds/catalog.json").isFile)
+    }
+}
 android {
+    sourceSets.getByName("main").assets.srcDir(sharedAudioDir)
+    androidResources { noCompress += "m4a" }
     namespace = "com.jongseowon.frameeditor"
     compileSdk = 36
 
@@ -25,6 +38,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+tasks.named("preBuild").configure { dependsOn(syncFrameAudio) }
 
 kotlin {
     compilerOptions {

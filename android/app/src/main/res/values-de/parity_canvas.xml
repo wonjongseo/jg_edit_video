@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_canvas">Seitenverhältnis</string>
+    <string name="parity_size">Größe</string>
+    <string name="parity_original">Original</string>
+    <string name="parity_apply">Anwenden</string>
+    <string name="parity_fit">Einpassen</string>
+    <string name="parity_fill">Ausfüllen</string>
+</resources>

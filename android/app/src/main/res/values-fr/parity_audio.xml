@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_library">Bibliothèque audio</string>
+    <string name="parity_voice_generate">Générer une voix</string>
+    <string name="parity_music">Musique</string>
+    <string name="parity_sounds">Effets sonores</string>
+    <string name="parity_favorites">Favoris</string>
+    <string name="parity_audio_search">Rechercher un son</string>
+    <string name="parity_audio_error">Impossible d’ouvrir ou d’ajouter le son.</string>
+    <string name="parity_stop">Arrêter</string>
+    <string name="parity_preview">Aperçu</string>
+    <string name="parity_add">Ajouter</string>
+    <string name="parity_close">Fermer</string>
+    <string name="parity_voice_text">Texte à lire</string>
+    <string name="parity_voice_offline">Seules les voix hors ligne installées sont utilisées.</string>
+    <string name="parity_voice_error">Échec de génération. Vérifiez la voix hors ligne installée.</string>
+</resources>

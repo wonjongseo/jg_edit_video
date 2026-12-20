@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_library">内置音频</string>
+    <string name="parity_voice_generate">生成语音</string>
+    <string name="parity_music">音乐</string>
+    <string name="parity_sounds">音效</string>
+    <string name="parity_favorites">收藏</string>
+    <string name="parity_audio_search">搜索音频</string>
+    <string name="parity_audio_error">无法打开或添加音频。</string>
+    <string name="parity_stop">停止</string>
+    <string name="parity_preview">预览</string>
+    <string name="parity_add">添加</string>
+    <string name="parity_close">关闭</string>
+    <string name="parity_voice_text">朗读文本</string>
+    <string name="parity_voice_offline">仅使用已安装的离线语音。</string>
+    <string name="parity_voice_error">语音生成失败。请检查是否已安装对应语言的离线语音。</string>
+</resources>

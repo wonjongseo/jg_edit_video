@@ -74,7 +74,7 @@ internal class AnalogVideoEffect(private val effect: AndroidClipEffect, private 
                     val amount = if (effect.activeAt(source)) effect.amount else 0f
                     program.use()
                     program.setSamplerTexIdUniform("uTex", inputTexId, 0)
-                    program.setFloatsUniform("uParams", floatArrayOf(AndroidVideoEffects.ids.indexOf(effect.kind).toFloat(),
+                    program.setFloatsUniform("uParams", floatArrayOf(AndroidVideoEffects.analogIds.indexOf(effect.kind).toFloat(),
                         amount, (effect.effectTime(source, speed) % 3600.0).toFloat(), effect.camcorder?.noiseAmount ?: .65f))
                     program.bindAttributesAndUniforms()
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)

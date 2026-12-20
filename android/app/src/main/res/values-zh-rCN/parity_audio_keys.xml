@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_keys">音量关键帧 %1$d 个</string>
+    <string name="parity_key_remove">删除关键帧</string>
+    <string name="parity_key_add">添加关键帧</string>
+    <string name="parity_key_clear">清除关键帧</string>
+    <string name="parity_key_gain">关键帧音量</string>
+    <string name="parity_srt_export">导出 SRT</string>
+    <string name="parity_srt_saved">SRT 已保存</string>
+    <string name="parity_srt_error">无法保存 SRT</string>
+</resources>

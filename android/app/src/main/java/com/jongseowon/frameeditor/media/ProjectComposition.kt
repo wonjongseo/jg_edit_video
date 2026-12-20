@@ -102,7 +102,7 @@ object ProjectComposition {
                 animationIn = if (i > 0 && appearance.animationIn == "fade") "none" else appearance.animationIn,
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
-            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize))
+            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas))
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))
@@ -183,7 +183,7 @@ object ProjectComposition {
                 if (layer.start - cursor > .000001) builder.addGap((layer.start - cursor).us())
                 val source = media(file, layer.sourceStart, layer.sourceStart + length)
                 builder.addItem(EditedMediaItem.Builder(source).setDurationUs(layer.sourceDuration.us())
-                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length)), emptyList())).build())
+                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart)), emptyList())).build())
                 cursor = layer.start + length
             }
             val tail = duration - cursor
@@ -216,7 +216,8 @@ object ProjectComposition {
         // The same ordered stack is used in CompositionPlayer and Transformer.
         for (entry in a.videoEffects) {
             if (entry.kind !in AndroidVideoEffects.ids || entry.sourceEnd <= clip.start || entry.sourceStart >= clip.end) continue
-            effects.add(AnalogVideoEffect(entry, clip.start, clip.speed))
+            if (entry.kind in AndroidVideoEffects.analogIds) effects.add(AnalogVideoEffect(entry, clip.start, clip.speed))
+            else effects.add(CatalogVideoEffect(entry, clip.start, clip.speed))
             if (entry.kind == "camcorder_vhs" || entry.kind == "viewfinder") {
                 effects.add(OverlayEffect(listOf(CamcorderHudOverlay(entry, clip.start, clip.speed))))
             }
@@ -263,7 +264,8 @@ object ProjectComposition {
 /** 원본을 변경하지 않는 PCM16 볼륨과 페이드. */
 @UnstableApi
 private class VolumeEnvelope(private val volume: Float, private val fadeIn: Double, private val fadeOut: Double,
-                             private val duration: Double) : BaseAudioProcessor() {
+                             private val duration: Double, private val gainKeys: AudioGainEvaluator? = null,
+                             private val sourceStart: Double = 0.0) : BaseAudioProcessor() {
     private var frames = 0L
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
@@ -280,7 +282,7 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
             val t = frames.toDouble() / inputAudioFormat.sampleRate
             val incoming = if (fadeIn > 0) (t / fadeIn).coerceIn(0.0, 1.0) else 1.0
             val outgoing = if (fadeOut > 0) ((duration - t) / fadeOut).coerceIn(0.0, 1.0) else 1.0
-            val gain = volume.coerceIn(0f, 2f) * minOf(incoming, outgoing)
+            val gain = (gainKeys?.gainAt(sourceStart+t) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
             repeat(channels) { output.putShort((inputBuffer.short * gain).roundToInt().coerceIn(-32768, 32767).toShort()) }
             frames++
         }

@@ -41,7 +41,8 @@ data class AndroidCamcorderSettings(
 
 object AndroidVideoEffects {
     // Only list effects implemented by the shared Media3 renderer.
-    val ids = listOf("camcorder_vhs", "vhs", "retro", "rgb_split", "rgb_wave", "scanlines", "glitch", "signal_shift", "viewfinder")
+    val analogIds = listOf("camcorder_vhs", "vhs", "retro", "rgb_split", "rgb_wave", "scanlines", "glitch", "signal_shift", "viewfinder")
+    val ids = AndroidEffectCatalog.entries.map { it.id }
     fun toggle(stack: List<AndroidClipEffect>, kind: String, start: Double, end: Double): List<AndroidClipEffect> {
         if (kind !in ids || !start.isFinite() || !end.isFinite() || end <= start) return stack
         if (stack.any { it.kind == kind }) return stack.filterNot { it.kind == kind }

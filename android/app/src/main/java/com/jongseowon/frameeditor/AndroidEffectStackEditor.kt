@@ -18,27 +18,49 @@ import java.time.Instant
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AndroidEffectStackEditor(clip: EditClip, stack: List<AndroidClipEffect>, change: (List<AndroidClipEffect>) -> Unit) {
-    val labels = listOf(R.string.parity_camcorder, R.string.parity_vhs, R.string.parity_retro,
-        R.string.parity_rgb_split, R.string.parity_rgb_wave, R.string.parity_scanlines,
-        R.string.parity_glitch, R.string.parity_signal, R.string.parity_viewfinder)
     val context = LocalContext.current
+    val resources = context.resources
+    fun label(kind: String): String {
+        val id = resources.getIdentifier("effect_title_"+kind,"string",context.packageName)
+        return if(id!=0) resources.getString(id) else kind
+    }
+    fun categoryLabel(kind: String): String {
+        val id=resources.getIdentifier("effect_category_"+kind,"string",context.packageName)
+        return if(id!=0) resources.getString(id) else kind
+    }
+    var category by remember(clip.id) { mutableStateOf("film") }
+    var query by remember(clip.id) { mutableStateOf("") }
     var selected by remember(clip.id) { mutableStateOf<String?>(null) }
     val active = stack.firstOrNull { it.id == selected } ?: stack.lastOrNull()
     Text(stringResource(R.string.parity_effects), style=MaterialTheme.typography.titleSmall)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        AndroidVideoEffects.ids.forEachIndexed { i, kind ->
-            FilterChip(selected=stack.any { it.kind == kind }, onClick={
-                val next=AndroidVideoEffects.toggle(stack,kind,clip.start,clip.end)
-                selected=next.lastOrNull { it.kind == kind }?.id
-                change(next)
-            }, label={ Text(stringResource(labels[i])) })
+    OutlinedTextField(value=query,onValueChange={query=it},singleLine=true,
+        label={Text(stringResource(R.string.effect_search))},modifier=Modifier.fillMaxWidth())
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        AndroidEffectCatalog.categories.forEach { item ->
+            FilterChip(selected=category==item,onClick={category=item},label={Text(categoryLabel(item))})
+        }
+    }
+    val visible=AndroidEffectCatalog.entries.filter {
+        if(query.isBlank()) it.category==category else label(it.id).contains(query,true)||it.id.contains(query,true)
+    }
+    visible.forEach { entry ->
+        val kind=entry.id
+        OutlinedCard(onClick={
+            val next=AndroidVideoEffects.toggle(stack,kind,clip.start,clip.end)
+            selected=next.lastOrNull { it.kind==kind }?.id
+            change(next)
+        },modifier=Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(label(kind),Modifier.weight(1f))
+                Text(if(stack.any { it.kind==kind }) "✓" else "+",color=MaterialTheme.colorScheme.primary)
+            }
         }
     }
     Text(stringResource(R.string.parity_applied,stack.size))
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         stack.forEach { entry ->
             val index=AndroidVideoEffects.ids.indexOf(entry.kind)
-            if(index>=0) FilterChip(selected=active?.id==entry.id,onClick={selected=entry.id},label={Text(stringResource(labels[index]))})
+            if(index>=0) FilterChip(selected=active?.id==entry.id,onClick={selected=entry.id},label={Text(label(entry.kind))})
         }
     }
     if (active != null) {

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_canvas">画面比率</string>
+    <string name="parity_size">サイズ</string>
+    <string name="parity_original">オリジナル</string>
+    <string name="parity_apply">適用</string>
+    <string name="parity_fit">全体を表示</string>
+    <string name="parity_fill">画面いっぱい</string>
+</resources>
