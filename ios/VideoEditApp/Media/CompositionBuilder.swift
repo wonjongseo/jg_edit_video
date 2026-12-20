@@ -672,8 +672,23 @@ enum CompositionBuilder {
             composition: composition, cursor: cursor, videoAudio: inputs, preparationProgress: preparationProgress)
         // 연속된 마지막 무음 구간도 프로젝트 절대 시간의 일부입니다.
         if composition.duration < cursor {
-            let start = composition.duration
-            composition.insertEmptyTimeRange(CMTimeRange(start: start, end: cursor))
+            // composition-level insertion may discard trailing empty edits when there is no
+            // video track. Preserve the project clock explicitly on the longest audio track.
+            let tracks = composition.tracks(withMediaType: .audio)
+            let clockTrack: AVMutableCompositionTrack
+            if let existing = tracks.max(by: { $0.timeRange.end < $1.timeRange.end }) {
+                clockTrack = existing
+            } else {
+                guard let empty = composition.addMutableTrack(withMediaType: .audio,
+                    preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ExportError.exportFailed }
+                clockTrack = empty
+            }
+            let segments = clockTrack.segments ?? []
+            let end = segments.last?.timeMapping.target.end ?? .zero
+            if end < cursor {
+                clockTrack.segments = segments + [AVCompositionTrackSegment(
+                    timeRange: CMTimeRange(start: end, end: cursor))]
+            }
         }
         let audibleRanges = composition.tracks(withMediaType: .audio).flatMap { track in
             track.segments.compactMap { segment -> Range<Double>? in
