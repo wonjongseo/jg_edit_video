@@ -90,7 +90,7 @@ assert "toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
 assert "detectDragGestures" in android_order and "change.consume()" in android_order
 assert "draft.replacing(active, null)" in android_order
 android_defaults = {
-    "GLOBAL": "EDIT SPEED ADD EFFECTS VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE AUDIO STICKER PIP SMART PROXY CAPTIONS TRANSLATION",
+    "GLOBAL": "EDIT SPEED ADD EFFECTS VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE AUDIO STICKER PIP SMART PROXY CAPTIONS TRANSLATION CANVAS FIT_SIZE",
     "VIDEO": "TRIM_START SPLIT TRIM_END DUPLICATE DELETE",
     "TEXT": "INPUT STYLE COLOR FONT ALIGNMENT ANIMATION KEYFRAMES TIME",
     "STICKER": "ADJUST ANIMATION KEYFRAMES TIME",
@@ -103,6 +103,17 @@ refs = set(re.findall(r"R.string.(tool_order_\w+)", android_order + main))
 for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
     keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "tool_order.xml").getroot()}
     assert refs == keys.keys() and all(keys.values()), locale
+
+# New canvas tools must be localized and routed, not merely present in the order.
+assert "CANVAS(R.string.parity_canvas)" in android_order
+assert "FIT_SIZE(R.string.parity_size)" in android_order
+assert 'AndroidToolbarTool.CANVAS -> "비율"' in advanced
+assert 'AndroidToolbarTool.FIT_SIZE -> "크기"' in advanced
+assert 'commit(project.copy(canvasRatio=ratio))' in advanced
+assert 'draft=draft.copy(fillCanvas=it=="fill")' in advanced
+for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
+    keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "parity_canvas.xml").getroot()}
+    assert all(keys.get(key) for key in ("parity_canvas", "parity_size", "parity_original", "parity_apply", "parity_fit", "parity_fill")), locale
 
 # 참조 정규화 모델: 저장 순서는 보존, 삭제/중복 제외, 신규 항목은 마지막에 추가.
 # 실제 플랫폼 구현의 단위 테스트는 SDK 환경에서 별도 실행한다.
