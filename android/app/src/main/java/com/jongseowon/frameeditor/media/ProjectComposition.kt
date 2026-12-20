@@ -216,7 +216,8 @@ object ProjectComposition {
         // The same ordered stack is used in CompositionPlayer and Transformer.
         for (entry in a.videoEffects) {
             if (entry.kind !in AndroidVideoEffects.ids || entry.sourceEnd <= clip.start || entry.sourceStart >= clip.end) continue
-            effects.add(AnalogVideoEffect(entry, clip.start, clip.speed))
+            if (entry.kind in AndroidVideoEffects.analogIds) effects.add(AnalogVideoEffect(entry, clip.start, clip.speed))
+            else effects.add(CatalogVideoEffect(entry, clip.start, clip.speed))
             if (entry.kind == "camcorder_vhs" || entry.kind == "viewfinder") {
                 effects.add(OverlayEffect(listOf(CamcorderHudOverlay(entry, clip.start, clip.speed))))
             }
