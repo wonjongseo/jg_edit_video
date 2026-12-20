@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_srt_import">导入 SRT</string>
+    <string name="parity_srt_import_count">已导入 %1$d 条字幕。</string>
+    <string name="parity_srt_import_error">无法读取 SRT。</string>
+</resources>

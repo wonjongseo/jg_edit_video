@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_srt_import">SRT を読み込む</string>
+    <string name="parity_srt_import_count">字幕を %1$d 件読み込みました。</string>
+    <string name="parity_srt_import_error">SRT を読み込めませんでした。</string>
+</resources>

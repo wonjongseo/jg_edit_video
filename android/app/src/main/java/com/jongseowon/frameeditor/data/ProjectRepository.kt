@@ -3,6 +3,7 @@ package com.jongseowon.frameeditor.data
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.AtomicFile
 import com.jongseowon.frameeditor.model.AudioLayer
 import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
@@ -24,10 +25,17 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     data class History(val undo: List<ProjectSnapshot>, val redo: List<ProjectSnapshot>)
 
-    fun projects(): List<EditProject> = runCatching {
-        val array = JSONArray(index.readText())
-        (0 until array.length()).map { decode(array.getJSONObject(it)) }.sortedByDescending { it.modifiedAt }
-    }.getOrDefault(emptyList())
+    // Never treat an unreadable existing index as an empty library when writing.
+    private fun readIndex(): JSONArray {
+        val atomic = AtomicFile(index)
+        if (!index.exists() && !File(index.path + ".bak").exists() && !File(index.path + ".new").exists()) return JSONArray()
+        return JSONArray(String(atomic.readFully(), Charsets.UTF_8))
+    }
+
+    @Synchronized fun projects(): List<EditProject> {
+        val array = readIndex()
+        return (0 until array.length()).map { decode(array.getJSONObject(it)) }.sortedByDescending { it.modifiedAt }
+    }
 
     fun mediaFile(project: EditProject, clip: EditClip) = assetFile(project, clip.fileName)
 
@@ -110,9 +118,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     fun saveHistory(projectId: String, undo: List<ProjectSnapshot>, redo: List<ProjectSnapshot>) {
         val json = JSONObject().apply { put("undo", snapshots(undo.takeLast(50))); put("redo", snapshots(redo.takeLast(50))) }
         val destination = File(root, "history_$projectId.json")
-        val temporary = File(root, "history_$projectId.tmp")
-        temporary.writeText(json.toString())
-        check(temporary.renameTo(destination) || temporary.copyTo(destination, overwrite = true).exists())
+        writeAtomic(destination, json.toString())
     }
 
     private fun snapshots(values: List<ProjectSnapshot>) = JSONArray().apply {
@@ -182,10 +188,13 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     }
 
     @Synchronized fun save(project: EditProject) {
-        val current = projects().filterNot { it.id == project.id }
+        val current = readIndex()
         val updated = project.copy(modifiedAt = Instant.now().toString())
-        val array = JSONArray().apply {
-            (listOf(updated) + current).forEach { put(encode(it)) }
+        val array = JSONArray().put(encode(updated))
+        for (i in 0 until current.length()) {
+            val entry = current.getJSONObject(i)
+            // Preserve unrelated raw objects, including fields from newer app versions.
+            if (entry.getString("id") != project.id) array.put(entry)
         }
         persist(array)
     }
@@ -194,24 +203,45 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         val newId = UUID.randomUUID().toString().uppercase()
         val source = File(root, project.id)
         val destination = File(root, newId)
-        source.copyRecursively(destination, overwrite = false)
-        val now = Instant.now().toString()
-        return project.copy(id = newId, name = "${project.name} 복사본", createdAt = now, modifiedAt = now).also(::save)
+        try {
+            check(source.copyRecursively(destination, overwrite = false))
+            val now = Instant.now().toString()
+            return project.copy(id = newId, name = "${project.name} 복사본", createdAt = now, modifiedAt = now).also(::save)
+        } catch (e: Throwable) {
+            destination.deleteRecursively()
+            throw e
+        }
     }
 
-    fun delete(project: EditProject) {
-        File(root, project.id).deleteRecursively()
-        val updated = projects().filterNot { it.id == project.id }
-        val array = JSONArray().apply { updated.forEach { put(encode(it)) } }
+    @Synchronized fun delete(project: EditProject) {
+        val current = readIndex()
+        val array = JSONArray()
+        for (i in 0 until current.length()) {
+            val entry = current.getJSONObject(i)
+            if (entry.getString("id") != project.id) array.put(entry)
+        }
+        // Publish metadata first; a failed index write must not destroy media.
         persist(array)
+        File(root, project.id).deleteRecursively()
+        File(root, "history_${project.id}.json").delete()
     }
 
     fun rename(project: EditProject, name: String) = save(project.copy(name = name.trim().ifBlank { "새 프로젝트" }))
 
+    private fun writeAtomic(destination: File, content: String) {
+        val atomic = AtomicFile(destination)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(content.toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(stream)
+        } catch (e: Throwable) {
+            atomic.failWrite(stream)
+            throw e
+        }
+    }
+
     private fun persist(array: JSONArray) {
-        val temporary = File(index.parentFile, "projects.json.tmp")
-        temporary.writeText(array.toString())
-        check(temporary.renameTo(index) || temporary.copyTo(index, overwrite = true).exists())
+        writeAtomic(index, array.toString())
     }
 
     private fun extension(context: Context, uri: Uri): String =

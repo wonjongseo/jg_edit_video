@@ -50,6 +50,25 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
             }catch(e:CancellationException){throw e}catch(_:Exception){false}
         }
     }
+    val srtImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null&&!busy) {
+            job=scope.launch {
+                try {
+                    result=withContext(Dispatchers.IO) {
+                        val text=context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                            val buffer=CharArray(8192);val content=StringBuilder()
+                            while(true) { val n=reader.read(buffer);if(n<0)break;require(content.length+n<=4_000_000);content.append(buffer,0,n) }
+                            content.toString()
+                        } ?: error("Cannot open SRT")
+                        SubtitleSrt.decode(text,project.duration).also { require(it.isNotEmpty()) }
+                    }
+                    status=context.getString(R.string.parity_srt_import_count,result.size)
+                } catch(e:CancellationException){throw e}
+                catch(_:Exception){status=context.getString(R.string.parity_srt_import_error)}
+                finally{job=null}
+            }
+        }
+    }
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
@@ -65,6 +84,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
     AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text("자동 자막") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("영상의 원본 음성 또는 전체 오디오 믹스를 기기 내에서 인식합니다. 최초 한 번 음성 언어에 맞는 무료 Vosk 모바일 모델 ZIP을 설치해 주세요.", fontSize = 12.sp)
+            TextButton(enabled=!busy,onClick={srtImport.launch(arrayOf("*/*"))}) { Text(stringResource(R.string.parity_srt_import)) }
             TextButton(enabled=!busy&&project.overlays.any { !it.sticker && it.text.isNotBlank() },onClick={srtPicker.launch("FRAME.srt")}) {
                 Text(stringResource(R.string.parity_srt_export))
             }
