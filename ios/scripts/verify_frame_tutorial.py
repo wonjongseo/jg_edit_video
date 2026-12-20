@@ -43,7 +43,15 @@ assert "advanceTutorialAfterScrub(target)" in playback and timeline.count("advan
 assert ".overlayPreferenceValue(TutorialTargetPreference.self)" in editor
 assert "TutorialGuideOverlay" in editor and "TutorialGestureDemonstration" in swift
 assert "transformAnchorPreference(key: TutorialTargetPreference.self" in theme
-assert "FillStyle(eoFill: true)" in swift and ".accessibilityHidden(true)" in swift
+assert "FillStyle(eoFill: true)" not in swift and ".accessibilityHidden(true)" in swift
+assert "TutorialFeatureDemo" in swift and "LazyVGrid" in swift
+assert "TutorialLesson.allCases.first" in swift and "ProgressView(value: Double(completedCount)" in swift
+assert "practiceLessons" in swift and "TutorialFeaturePage(topic: topic, completed: completed" in swift
+assert "compact: !practicing" in swift and "practicing && !completed" in swift
+assert "tutorialHelpTopic" in editor and "tutorialRoute.helpTopic" in editor
+assert "stepFraction: practice.map" in editor
+assert 'Image(systemName: "cursorarrow")' in swift
+assert "accessibilityReduceMotion" in swift and ".task(id: playing && !reduceMotion)" in swift
 assert "advanceTutorialGesture(.zoom" in timeline and "advanceTutorialGesture(.reorder" in persist
 assert "advanceTutorialGesture(.ungroup" in video and "advanceTutorialGesture(.mosaicReview" in video
 assert "case .mosaic: return [.mosaic, .mosaicReview]" in swift
