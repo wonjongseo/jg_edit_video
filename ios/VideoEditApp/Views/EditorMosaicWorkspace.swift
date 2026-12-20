@@ -406,6 +406,7 @@ struct MosaicReviewCard<Actions: View>: View {
             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
             .accessibilityAddTraits(selected ? .isSelected : [])
             HStack(spacing: EditorActionLayout.spacing, content: actions)
+                .frame(height: EditorActionLayout.tileHeight)
         }
         .padding(8)
         // 스크롤 컨테이너의 남는 세로 공간을 카드가 흡수하지 않도록 내용 높이를 유지합니다.
