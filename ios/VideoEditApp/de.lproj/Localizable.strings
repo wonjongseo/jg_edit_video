@@ -3367,3 +3367,8 @@
 "editor.mac.layout.hint" = "Automatisch passt das Layout an die Fenstergröße an. Desktop wechselt bei schmalen Fenstern zum gemeinsamen Layout.";
 "export.color.hdr" = "HDR";
 "export.color.sdr" = "SDR";
+
+"editor.mosaic.analysis_complete" = "Analyse abgeschlossen";
+"editor.mosaic.review_required" = "Überprüfung erforderlich";
+"editor.mosaic.review_scope" = "Prüfbereich";
+"editor.mosaic.review_position" = "Prüfabschnitt %lld / %lld";

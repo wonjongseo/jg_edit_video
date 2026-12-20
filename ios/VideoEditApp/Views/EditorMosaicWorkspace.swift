@@ -421,6 +421,77 @@ struct MosaicReviewCard<Actions: View>: View {
     }
 }
 
+// 표시 상태만 결정합니다. 분석·저장 가능 여부는 기존 ApplyPolicy가 계속 소유합니다.
+enum MosaicAnalysisSummaryState: Equatable {
+    case idle, pending, needsReview, complete
+
+    static func resolve(hasTargets: Bool, dirty: Bool, hasGaps: Bool, needsAnalysis: Bool) -> Self {
+        if dirty { return .pending }
+        if hasGaps { return .needsReview }
+        if !hasTargets { return .idle }
+        return needsAnalysis ? .pending : .complete
+    }
+}
+
+struct MosaicAnalysisSummaryCard: View {
+    let status: MosaicAnalysisSummaryState
+    let targetCount: Int
+    let scope: String
+    let gapSummary: String
+
+    private var title: AppString {
+        switch status {
+        case .idle: return .analysisResults
+        case .pending: return .startAnalysis
+        case .needsReview: return .mosaicReviewRequired
+        case .complete: return .mosaicAnalysisComplete
+        }
+    }
+    private var symbol: String {
+        switch status {
+        case .idle: return "scope"
+        case .pending: return "clock.arrow.circlepath"
+        case .needsReview: return "exclamationmark.shield"
+        case .complete: return "checkmark.circle"
+        }
+    }
+    private var tint: Color { status == .needsReview || status == .pending ? .orange : AppTheme.accent }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title.localized, systemImage: symbol)
+                .font(.headline).foregroundStyle(tint)
+                .accessibilityAddTraits(.isHeader)
+            if status == .needsReview || (status == .pending && !gapSummary.isEmpty) {
+                Text(verbatim: gapSummary)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(tint)
+            }
+            Divider()
+            HStack {
+                Text(AppString.mosaicTargets.format(Int64(targetCount)))
+                    .font(.subheadline.weight(.medium))
+                Spacer(minLength: 0)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(AppString.mosaicReviewScope.localized)
+                    .foregroundStyle(AppTheme.secondaryText)
+                Spacer(minLength: 4)
+                Text(verbatim: scope).monospacedDigit()
+            }.font(.caption)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(status == .needsReview ? Color.orange.opacity(0.45) : AppTheme.line, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("editor.mosaic.analysisSummary")
+    }
+}
+
 private struct MosaicReviewRowID:Hashable { let span:MosaicTimeSpan }
 
 enum MosaicReviewTimeLabel {
@@ -497,6 +568,7 @@ struct MosaicWorkspace:View {
     @State private var confirmAuto=false
     @State private var gapToClear:MosaicGapReview?
     @State private var reviewSelection:MosaicGapReview?
+    @State private var reviewFocus:MosaicTimeSpan?
     @State private var reviewScrollRequest:UUID?
     @State private var reviewReturnSpan:MosaicTimeSpan?
     @State private var loader:MosaicFramePreview
@@ -560,6 +632,11 @@ struct MosaicWorkspace:View {
             automaticResult:state.set.automatic && state.set.tracks.allSatisfy{$0.automatic},
             hasManualWork:!analysisTargets.isEmpty,canAnalyze:canAnalyze,
             hasChanges:state != initialState,dirty:!state.dirty.isEmpty,gaps:cachedGaps)
+    }
+    private var summaryStatus: MosaicAnalysisSummaryState {
+        MosaicAnalysisSummaryState.resolve(hasTargets: state.set.hasTargets,
+            dirty: !state.dirty.isEmpty, hasGaps: !cachedGaps.isEmpty,
+            needsAnalysis: confirmation == .automatic || confirmation == .manual)
     }
     private var actualTime:Double{min(draft.clip.end-0.0000001,max(draft.clip.start,(frameValid ? answer?.actual : nil) ?? time))}
     private var busy:Bool{task != nil}
@@ -708,6 +785,10 @@ struct MosaicWorkspace:View {
                 }
                 .task(id:reviewScrollRequest) {
                     guard let request=reviewScrollRequest,!busy,correction==nil,correctionLoading==nil,!cachedGaps.isEmpty else{return}
+                    // 보정에서 돌아온 구간을 먼저 표시한 뒤 실제 원본 검토 선택과 구분합니다.
+                    if let previous=reviewReturnSpan {
+                        reviewFocus=cachedGaps.first(where:{$0.intersects(previous)})
+                    }
                     // 진행 표시가 검토 목록으로 교체되고 레이아웃이 갱신된 뒤 한 번만 이동합니다.
                     try? await Task.sleep(for:.milliseconds(80))
                     guard !Task.isCancelled,reviewScrollRequest==request,!busy,correction==nil,correctionLoading==nil,!cachedGaps.isEmpty else{return}
@@ -888,7 +969,9 @@ struct MosaicWorkspace:View {
         return AnyView(VStack(alignment:.leading,spacing:12){
             if busy {progressControls}
             else {
-                if !state.dirty.isEmpty{Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)}
+                if workspaceStep == .target && !state.dirty.isEmpty {
+                    Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)
+                }
                 if !original,answer?.original == false,answer?.coverage.uncertain == true {
                     Label(AppString.mosaicUncertainPreview.localized,systemImage:"exclamationmark.shield")
                         .font(.caption).foregroundStyle(.orange)
@@ -903,32 +986,61 @@ struct MosaicWorkspace:View {
                     Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized)
                         .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                     targetControls()
-                    DisclosureGroup(AppString.p1MosaicSettings.localized) { appearanceControls() }
+                    appearanceControls()
                     directCorrectionEntry()
                     Button { workspaceStep = .analysis } label: {
                         Label(AppString.uxAnalysis.localized,systemImage:"chevron.right").frame(maxWidth:.infinity,minHeight:44)
                     }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
                 case .analysis:
-                    Text(AppString.mosaicTargets.format(Int64(state.set.tracks.count))).font(.headline)
-                    Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
-                    Button {
-                        switch confirmation {
-                        case .apply: workspaceStep = .review
-                        default: confirmChanges()
+                    analysisSummary()
+                    if summaryStatus == .complete || summaryStatus == .needsReview {
+                        Button { workspaceStep = .review } label: {
+                            Label(AppString.review.localized,systemImage:"chevron.right")
+                                .frame(maxWidth:.infinity,minHeight:44)
+                        }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                        if summaryStatus == .complete { appearanceControls() }
+                        if summaryStatus == .needsReview {
+                            Button(AppString.startAnalysis.localized){confirmChanges()}
+                                .buttonStyle(.bordered)
                         }
-                    } label: {
-                        Label((confirmation == .apply ? AppString.review : AppString.startAnalysis).localized,systemImage:"scope").frame(maxWidth:.infinity,minHeight:44)
-                    }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
-                    Button(AppString.review.localized) { workspaceStep = .review }.buttonStyle(.bordered)
+                    } else {
+                        Text((autoMode ? AppString.mosaicAutoHint:AppString.mosaicManualHint).localized)
+                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        Button {
+                            switch confirmation {
+                            case .apply: workspaceStep = .review
+                            default: confirmChanges()
+                            }
+                        } label: {
+                            Label((confirmation == .apply ? AppString.review : AppString.startAnalysis).localized,systemImage:"scope")
+                                .frame(maxWidth:.infinity,minHeight:44)
+                        }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                    }
                 case .review:
-                    directCorrectionEntry()
                     reviewControls().id("editor.mosaic.reviewSection")
+                    if summaryStatus == .complete { appearanceControls() }
+                    directCorrectionEntry()
                 }
             }
             if let error,cachedGaps.isEmpty || error != AppString.mosaicAnalysisNeedsReview.localized {
                 Text(verbatim:error).font(.footnote).foregroundStyle(.orange)
             }
         }.frame(maxWidth:.infinity,alignment:.leading))
+    }
+
+    @inline(never) private func analysisSummary()->AnyView {
+        let duration=cachedGaps.reduce(0.0){$0+max(0,$1.end-$1.start)}
+        return AnyView(VStack(alignment:.leading,spacing:8){
+            MosaicAnalysisSummaryCard(status:summaryStatus,targetCount:state.set.tracks.count,
+                scope:MosaicReviewTimeLabel.timestamp(0)+" – "+MosaicReviewTimeLabel.timestamp(draft.clip.end-draft.clip.start),
+                gapSummary:cachedGaps.isEmpty ? "" : AppString.mosaicGapSummary.format(Int64(cachedGaps.count),MosaicReviewTimeLabel.timestamp(duration)))
+            if summaryStatus == .pending {
+                Text(AppString.mosaicPending.localized).font(.caption).foregroundStyle(.orange)
+            }
+            if summaryStatus == .complete || summaryStatus == .needsReview {
+                Text(AppString.p1ReviewMosaic.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+        })
     }
 
     private func directCorrectionEntry()->some View {
@@ -944,8 +1056,14 @@ struct MosaicWorkspace:View {
     }
     private var progressControls:some View {
         VStack(alignment:.leading,spacing:8){
+            Label(AppString.uxAnalysis.localized,systemImage:"waveform.path")
+                .font(.headline).foregroundStyle(AppTheme.accent)
             if let progress{
-                ProgressView(value:progress.fraction)
+                HStack {
+                    ProgressView(value:progress.fraction).tint(AppTheme.accent)
+                    Text(verbatim:progress.fraction.formatted(.percent.precision(.fractionLength(0))))
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(AppTheme.accent)
+                }
                 let phase:AppString = {
                     switch progress.phase{case .resuming:return .p1MosaicResume;case .analyzing:return .p1MosaicAnalyzing
                     case .retrying:return .p1MosaicRetrying;case .finishing:return .p1MosaicFinishing}
@@ -955,8 +1073,10 @@ struct MosaicWorkspace:View {
                 else{Text(AppString.p1MosaicElapsed.format(progress.elapsed.timeLabel)).font(.caption)}
             }else{ProgressView()}
             Text(AppString.p1MosaicResumeHint.localized).font(.caption)
-            Button(AppString.cancel.localized){cancelAnalysis()}.buttonStyle(.bordered)
-        }
+            Button(AppString.cancel.localized){cancelAnalysis()}
+                .buttonStyle(.bordered).frame(maxWidth:.infinity,alignment:.trailing)
+        }.padding(12)
+            .background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:10))
     }
     @inline(never) private func targetControls()->AnyView {
         AnyView(VStack(alignment:.leading,spacing:8){
@@ -1070,13 +1190,15 @@ struct MosaicWorkspace:View {
     }
     @inline(never) private func reviewControls()->AnyView {
         let gaps=cachedGaps.filter{$0.end>=draft.clip.start && $0.start<=draft.clip.end}
-        return AnyView(VStack(alignment:.leading,spacing:6){
-            Text(AppString.p1ReviewGaps.localized).font(.subheadline.weight(.semibold))
-            Text(AppString.p1ReviewMosaic.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
+        let focusIndex=reviewFocus.flatMap{gaps.firstIndex(of:$0)} ?? 0
+        return AnyView(VStack(alignment:.leading,spacing:10){
+            analysisSummary()
             if !gaps.isEmpty {
-                Text(AppString.mosaicAnalysisNeedsReview.localized).font(.caption).foregroundStyle(.orange)
-                Text(AppString.mosaicGapSummary.format(Int64(gaps.count),gaps.reduce(0.0){$0+max(0,$1.end-$1.start)}.timeLabel))
-                    .font(.caption).foregroundStyle(.orange)
+                DisclosureGroup(AppString.p1ReviewGaps.localized) {
+                    Text(AppString.mosaicAnalysisNeedsReview.localized)
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                        .fixedSize(horizontal:false,vertical:true)
+                }.font(.caption).foregroundStyle(.orange)
             }
             if let reviewed=state.set.reviewedGaps,!reviewed.isEmpty {
                 HStack(spacing:8){
@@ -1097,17 +1219,39 @@ struct MosaicWorkspace:View {
                 let x=(time-draft.clip.start)/length*size.width
                 ctx.fill(Path(CGRect(x:x,y:0,width:2,height:size.height)),with:.color(AppTheme.accent))
             }.frame(height:16).background(AppTheme.elevated)
-            if gaps.isEmpty{Text(AppString.p1NoGaps.localized).font(.caption)}
-            else {
-                let index = reviewSelection.flatMap { selection in gaps.firstIndex(of: selection.span) }
-                HStack(spacing: 8) {
-                    Button { navigateReview(.init(span:gaps[max(0,(index ?? 1)-1)],target:nil)) } label: {
-                        Label(AppString.uxPreviousRange.localized,systemImage:"chevron.left").frame(maxWidth:.infinity,minHeight:44)
-                    }.buttonStyle(.bordered).disabled(index == 0)
-                    Button { navigateReview(.init(span:gaps[min(gaps.count-1,(index ?? -1)+1)],target:nil)) } label: {
-                        Label(AppString.uxNextRange.localized,systemImage:"chevron.right").frame(maxWidth:.infinity,minHeight:44)
-                    }.buttonStyle(.bordered).disabled(index == gaps.count-1)
+            if gaps.isEmpty {
+                if summaryStatus == .complete {
+                    Text(AppString.p1NoGaps.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
+            } else {
+                HStack(spacing:8) {
+                    Button { navigateReview(.init(span:gaps[max(0,focusIndex-1)],target:nil)) } label: {
+                        Image(systemName:"chevron.left").frame(width:44,height:44)
+                    }.buttonStyle(.plain).disabled(focusIndex == 0)
+                        .accessibilityLabel(AppString.uxPreviousRange.localized)
+                        .editorPointerHelp(AppString.uxPreviousRange.rawValue)
+                    Menu {
+                        ForEach(Array(gaps.enumerated()),id:\.offset){index,gap in
+                            Button { navigateReview(.init(span:gap,target:nil)) } label: {
+                                if index == focusIndex {
+                                    Label(reviewTimeLabel(gap),systemImage:"checkmark")
+                                } else { Text(verbatim:reviewTimeLabel(gap)) }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing:6) {
+                            Text(AppString.mosaicReviewPosition.format(Int64(focusIndex+1),Int64(gaps.count)))
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                            Image(systemName:"chevron.down").font(.caption2)
+                        }.frame(maxWidth:.infinity,minHeight:44)
+                    }
+                    Button { navigateReview(.init(span:gaps[min(gaps.count-1,focusIndex+1)],target:nil)) } label: {
+                        Image(systemName:"chevron.right").frame(width:44,height:44)
+                    }.buttonStyle(.plain).disabled(focusIndex == gaps.count-1)
+                        .accessibilityLabel(AppString.uxNextRange.localized)
+                        .editorPointerHelp(AppString.uxNextRange.rawValue)
+                }.background(AppTheme.elevated,in:RoundedRectangle(cornerRadius:8))
+                .disabled(!state.dirty.isEmpty)
             }
             if !savedRepairRanges.isEmpty {
                 DisclosureGroup(AppString.mosaicFrameSavedRanges.localized){
@@ -1129,7 +1273,9 @@ struct MosaicWorkspace:View {
                 }
             }
             LazyVStack(alignment:.leading,spacing:8){
-                ForEach(Array(gaps.enumerated()),id:\.element){index,gap in
+                if gaps.indices.contains(focusIndex) {
+                    let index=focusIndex
+                    let gap=gaps[index]
                     let review=MosaicGapReview(span:gap,target:nil)
                     MosaicReviewCard(title:reviewTimeLabel(gap),selected:reviewSelection==review){
                         MosaicWorkspaceTool(title:.mosaicRetryShort,fullTitle:.mosaicRetryGap,icon:"arrow.clockwise"){retryGaps([gap])}
@@ -1568,6 +1714,7 @@ struct MosaicWorkspace:View {
     private func navigateReview(_ review:MosaicGapReview){
         let oldRequest=frameRequest
         reviewSelection=review
+        reviewFocus=review.target == nil ? review.span : cachedGaps.first(where:{$0.intersects(review.span)})
         playing=false;scrubbing=false;original=true;correcting=nil
         let gap=review.span
         time=min(draft.clip.end-0.002,max(draft.clip.start,(gap.start+gap.end)/2))
@@ -1613,6 +1760,7 @@ struct MosaicWorkspace:View {
         error=AppString.mosaicAnalysisNeedsReview.localized
         if !cachedGaps.isEmpty {
             reviewSelection=nil
+            reviewFocus=nil
             reviewScrollRequest=UUID()
         }
     }

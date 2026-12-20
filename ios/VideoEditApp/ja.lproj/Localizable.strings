@@ -3367,3 +3367,8 @@
 "editor.mac.layout.hint" = "自動はウインドウサイズに合わせて配置します。デスクトップは狭いウインドウで共通レイアウトに切り替わります。";
 "export.color.hdr" = "HDR";
 "export.color.sdr" = "SDR";
+
+"editor.mosaic.analysis_complete" = "解析完了";
+"editor.mosaic.review_required" = "確認が必要";
+"editor.mosaic.review_scope" = "確認範囲";
+"editor.mosaic.review_position" = "確認区間 %lld / %lld";

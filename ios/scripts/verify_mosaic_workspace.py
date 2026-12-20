@@ -45,7 +45,14 @@ assert 'guard writer.status == .writing' in fixture
 assert 'ScrollViewReader { proxy in' in workspace and 'ScrollView(.vertical) { controls().padding(10).id(' in workspace
 assert 'preview.frame(width:layout.previewWidth,height:layout.previewHeight)' in workspace
 assert 'transport()' in workspace and 'editor.mosaic.timeSlider' in workspace
-assert 'targetControls()' in workspace and 'DisclosureGroup(AppString.p1MosaicSettings.localized) { appearanceControls() }' in workspace
+assert 'targetControls()' in workspace and 'appearanceControls()' in workspace
+assert 'MosaicAnalysisSummaryState.resolve' in workspace
+assert 'if dirty { return .pending }' in workspace and 'if hasGaps { return .needsReview }' in workspace
+assert 'if !hasTargets { return .idle }' in workspace
+assert 'if gaps.indices.contains(focusIndex)' in workspace
+assert 'reviewFocus=review.target == nil ? review.span' in workspace
+assert 'MosaicReviewTimeLabel.timestamp(duration)' in workspace
+assert 'Text(AppString.p1ReviewMosaic.localized)' in workspace
 assert 'manualDefaults = Self(ellipse: true, padding: 0, boundedSelection: true)' in model
 assert 'let coverage=set.coverage(at:effectivePTS,pendingAnchors:pendingAnchors)' in workspace
 assert 'item.paddedBox,let footprint=item.footprint' in render
