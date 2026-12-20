@@ -573,7 +573,7 @@ struct TutorialFeaturePage: View {
 }
 
 // Lightweight, feature-specific diagrams; never enter the real editing or media pipeline.
-enum TutorialDemoKind: Equatable {
+enum TutorialDemoKind: Hashable {
     case split, timeline, speed, text, sticker, audio, layers, effects, canvas, motion, smart, preferences, export
     init(topic: TutorialTopic) {
         switch topic {
@@ -590,6 +590,16 @@ enum TutorialDemoKind: Equatable {
         case .smart: self = .smart
         case .preferences: self = .preferences
         case .export: self = .export
+        }
+    }
+    init?(step: TutorialStep) {
+        switch step {
+        case .scrub, .zoom: self = .timeline
+        case .split: self = .split
+        case .text: self = .text
+        case .speed: self = .speed
+        case .firstKey, .secondKey, .keyMotion: self = .motion
+        default: return nil
         }
     }
     var symbol: String {
@@ -616,6 +626,7 @@ private struct TutorialFeatureDemo: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var playing = true
     @State private var applied = false
+    @State private var sampleFrame: UIImage?
 
     var body: some View {
         VStack(spacing: 10) {
@@ -636,9 +647,20 @@ private struct TutorialFeatureDemo: View {
                     Image(systemName: !reduceMotion && playing ? "pause.fill" : "play.fill")
                         .frame(width: 44, height: 44)
                 }.buttonStyle(.plain)
-                    .accessibilityLabel(AppString.tutorialTitle.localized)
+                    .accessibilityLabel((!reduceMotion && playing ? AppString.stop : AppString.play).localized)
             }.font(.subheadline)
         }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+            .task {
+                // Decode one small frame from the already bundled practice asset, not a second player.
+                guard sampleFrame == nil,
+                      let url = Bundle.main.url(forResource: "EffectSample", withExtension: "mp4") else { return }
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 480, height: 270)
+                if let frame = try? await generator.image(at: .zero), !Task.isCancelled {
+                    sampleFrame = UIImage(cgImage: frame.image)
+                }
+            }
             .task(id: playing && !reduceMotion) {
                 guard playing, !reduceMotion else { return }
                 while !Task.isCancelled {
@@ -652,12 +674,18 @@ private struct TutorialFeatureDemo: View {
     private var preview: some View {
         ZStack {
             Color.black
-            Image(systemName: "photo.fill")
-                .resizable().scaledToFit().padding(22)
-                .foregroundStyle(kind == .effects && applied ? Color.orange : AppTheme.accent)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .scaleEffect(kind == .canvas && applied ? 1.22 : 1)
-                .offset(x: kind == .motion && applied ? 30 : 0)
+            Group {
+                if let sampleFrame {
+                    Image(uiImage: sampleFrame).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "photo.fill").resizable().scaledToFit()
+                        .padding(22).foregroundStyle(AppTheme.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .saturation(kind == .effects && applied ? 0.15 : 1)
+            .scaleEffect(kind == .canvas && applied ? 1.22 : 1)
+            .offset(x: kind == .motion && applied ? 30 : 0)
             if applied {
                 switch kind {
                 case .text:
@@ -687,10 +715,20 @@ private struct TutorialFeatureDemo: View {
             let split = kind == .split && applied
             let trackWidth = width * (kind == .speed && applied ? 0.5 : 1)
             ZStack(alignment: .topLeading) {
-                HStack(spacing: split ? 5 : 1) {
-                    ForEach(0..<2) { _ in
+                HStack(spacing: split ? 5 : 0) {
+                    ForEach(0..<(split ? 2 : 1), id: \.self) { _ in
                         RoundedRectangle(cornerRadius: 3).fill(AppTheme.accent.opacity(0.4))
-                            .overlay { Image(systemName: "film").font(.caption).foregroundStyle(AppTheme.primaryText) }
+                            .overlay {
+                                HStack(spacing: 1) {
+                                    ForEach(0..<(split ? 2 : 4), id: \.self) { _ in
+                                        if let sampleFrame {
+                                            Image(uiImage: sampleFrame).resizable().scaledToFit()
+                                        } else {
+                                            Image(systemName: "film").font(.caption).foregroundStyle(AppTheme.primaryText)
+                                        }
+                                    }
+                                }.clipped()
+                            }
                     }
                 }.frame(width: max(1, trackWidth), height: 26)
                 if kind == .audio && applied {
@@ -782,6 +820,8 @@ struct TutorialGuideOverlay: View {
     let highlightEnabled: Bool
     @Binding var collapsed: Bool
     var stepFraction: Double? = nil
+    var demoKind: TutorialDemoKind? = nil
+    @State private var showDemo = false
     let finish: () -> Void
 
     var body: some View {
@@ -854,13 +894,25 @@ struct TutorialGuideOverlay: View {
                     ProgressView(value: stepFraction).tint(AppTheme.accent)
                 }
                 ScrollView {
-                    HStack(alignment: .top, spacing: 8) {
-                        if practicing && !completed { TutorialGestureDemonstration(gesture: gesture).id(gesture) }
-                        Text(instruction.localized).font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 8) {
+                            if practicing && !completed { TutorialGestureDemonstration(gesture: gesture).id(gesture) }
+                            Text(instruction.localized).font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if practicing, !completed, let demoKind {
+                            Button {
+                                showDemo.toggle()
+                            } label: {
+                                Label(AppString.preview.localized, systemImage: showDemo ? "chevron.up" : "play.rectangle")
+                                    .font(.caption).frame(minHeight: 44)
+                            }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+                            if showDemo { TutorialFeatureDemo(kind: demoKind).id(demoKind) }
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .onChange(of: demoKind) { _, _ in showDemo = false }
             }
         }.padding(.horizontal, 12).padding(.bottom, collapsed ? 0 : 8)
         .accessibilityElement(children: .contain)
