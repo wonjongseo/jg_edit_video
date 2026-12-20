@@ -24,6 +24,7 @@ struct VideoEffectDraft: Equatable {
             if let style = clip.compoundAppearance, let kind = style.effect {
                 var effect = ClipEffect(kind: kind, end: compoundDuration ?? clip.duration)
                 effect.intensity = style.intensity
+                effect.camcorder = style.camcorder
                 entries = [effect]
             } else { entries = [] }
         } else { entries = clip.allEffects }
@@ -49,10 +50,14 @@ struct VideoEffectDraft: Equatable {
     mutating func choose(_ kind: String, replacing id: UUID? = nil) -> UUID {
         let id = compoundGroup == nil ? id : effects.first?.id
         if let id, let index = effects.firstIndex(where: { $0.id == id }) {
-            effects[index].kind = kind
+            if effects[index].kind != kind {
+                effects[index].kind = kind
+                effects[index].camcorder = kind == "camcorder_vhs" ? CamcorderVHSSettings() : nil
+            }
             return id
         }
-        let effect = ClipEffect(kind: kind, end: duration)
+        let effect = ClipEffect(kind: kind, end: duration,
+                                camcorder: kind == "camcorder_vhs" ? CamcorderVHSSettings() : nil)
         effects.append(effect)
         return effect.id
     }
@@ -87,6 +92,13 @@ struct VideoEffectDraft: Equatable {
         effects[index] = entry
     }
 
+    mutating func setCamcorder(_ settings: CamcorderVHSSettings, id: UUID) {
+        guard let index = effects.firstIndex(where: { $0.id == id && $0.kind == "camcorder_vhs" }) else { return }
+        var value = settings
+        value.noise = settings.noiseAmount
+        effects[index].camcorder = value
+    }
+
     mutating func remove(_ id: UUID) { effects.removeAll { $0.id == id } }
     mutating func removeAll() { effects.removeAll() }
 
@@ -110,6 +122,7 @@ struct VideoEffectDraft: Equatable {
                 }
                 style.effect = effects.first?.kind
                 style.intensity = effects.first?.intensity ?? 1
+                style.camcorder = effects.first?.kind == "camcorder_vhs" ? effects.first?.camcorder : nil
                 result.compoundAppearance = style.isEmpty ? nil : style
                 return result
             }
@@ -135,7 +148,8 @@ struct VideoEffectDraft: Equatable {
                     additional[index] = copy
                 } else if !value.allEffects.contains(where: {
                     $0.kind == copy.kind && abs($0.start-copy.start) < 0.00001 &&
-                    abs($0.end-copy.end) < 0.00001 && abs($0.intensity-copy.intensity) < 0.00001
+                    abs($0.end-copy.end) < 0.00001 && abs($0.intensity-copy.intensity) < 0.00001 &&
+                    $0.camcorder == copy.camcorder
                 }) {
                     additional.append(copy)
                 }
@@ -157,7 +171,7 @@ struct VideoEffectDraft: Equatable {
             clip.effectEnd = nil
             clip.effectIntensity = nil
             var additional = effects
-            if let primary = additional.first, primary.id == legacyPrimaryID {
+            if let primary = additional.first, primary.id == legacyPrimaryID, primary.kind != "camcorder_vhs" {
                 clip.visualEffect = primary.kind
                 clip.effectStart = primary.start
                 clip.effectEnd = primary.end
