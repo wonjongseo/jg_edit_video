@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_canvas">Format de l’image</string>
+    <string name="parity_size">Taille</string>
+    <string name="parity_original">Original</string>
+    <string name="parity_apply">Appliquer</string>
+    <string name="parity_fit">Ajuster</string>
+    <string name="parity_fill">Remplir</string>
+</resources>

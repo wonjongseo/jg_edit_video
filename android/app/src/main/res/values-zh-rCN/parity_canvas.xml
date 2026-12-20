@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_canvas">画面比例</string>
+    <string name="parity_size">大小</string>
+    <string name="parity_original">原始</string>
+    <string name="parity_apply">应用</string>
+    <string name="parity_fit">适应</string>
+    <string name="parity_fill">填充</string>
+</resources>

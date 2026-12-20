@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_canvas">Canvas ratio</string>
+    <string name="parity_size">Size</string>
+    <string name="parity_original">Original</string>
+    <string name="parity_apply">Apply</string>
+    <string name="parity_fit">Fit</string>
+    <string name="parity_fill">Fill</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_canvas">화면 비율</string>
+    <string name="parity_size">크기</string>
+    <string name="parity_original">원본</string>
+    <string name="parity_apply">적용</string>
+    <string name="parity_fit">맞춤</string>
+    <string name="parity_fill">채우기</string>
+</resources>

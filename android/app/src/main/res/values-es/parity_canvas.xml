@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_canvas">Relación de aspecto</string>
+    <string name="parity_size">Tamaño</string>
+    <string name="parity_original">Original</string>
+    <string name="parity_apply">Aplicar</string>
+    <string name="parity_fit">Ajustar</string>
+    <string name="parity_fill">Rellenar</string>
+</resources>
