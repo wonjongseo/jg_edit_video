@@ -105,7 +105,7 @@ enum FrameRenderPipeline {
             guard localTime >= effectStart, localTime < effectEnd, intensity > 0 else { continue }
             image = VideoEffectRenderer.apply(activeEffect.kind, image: image, bounds: sourceBounds,
                                               time: localTime - effectStart, duration: effectEnd - effectStart,
-                                              intensity: intensity, timelineTime: time)
+                                              intensity: intensity, timelineTime: time, camcorder: activeEffect.camcorder)
         }
         image = image.cropped(to: sourceBounds)
         let sourceTime = clip.start + local * min(10, max(0.25, clip.speed))
@@ -360,7 +360,7 @@ enum FrameRenderPipeline {
             let duration = span.duration / max(0.000001, window.upperBound-window.lowerBound)
             let time = (window.lowerBound + progress*(window.upperBound-window.lowerBound))*duration
             output = VideoEffectRenderer.apply(effect, image: output, bounds: bounds,
-                time: time, duration: duration, intensity: style.intensity, timelineTime: time)
+                time: time, duration: duration, intensity: style.intensity, timelineTime: time, camcorder: style.camcorder)
         }
         if !style.motion.isEmpty || style.baseMotion != nil {
             var pose = style.value(at: progress)
