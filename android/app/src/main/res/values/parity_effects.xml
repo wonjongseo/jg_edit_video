@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_camcorder">캠코더 VHS</string>
+    <string name="parity_vhs">VHS</string>
+    <string name="parity_retro">레트로 DV</string>
+    <string name="parity_rgb_split">RGB 분리</string>
+    <string name="parity_rgb_wave">RGB 웨이브</string>
+    <string name="parity_scanlines">스캔라인</string>
+    <string name="parity_glitch">글리치</string>
+    <string name="parity_signal">시그널 밀림</string>
+    <string name="parity_viewfinder">뷰파인더</string>
+    <string name="parity_effects">영상 효과</string>
+    <string name="parity_applied">적용된 효과 %1$d</string>
+    <string name="parity_intensity">효과 강도 %1$d%%</string>
+    <string name="parity_range">적용 구간 %1$.2f–%2$.2f초</string>
+    <string name="parity_rec">REC 표시</string>
+    <string name="parity_date">날짜 표시</string>
+    <string name="parity_time">시간 표시</string>
+    <string name="parity_noise">노이즈 강도 %1$d%%</string>
+    <string name="parity_remove">제거</string>
+    <string name="parity_quality">압축 설정</string>
+    <string name="parity_small">용량 절약</string>
+    <string name="parity_balanced">균형 (추천)</string>
+    <string name="parity_high">고화질</string>
+    <string name="parity_codec">코덱</string>
+    <string name="parity_apply_all">효과를 전체 클립에 적용</string>
+</resources>

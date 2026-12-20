@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_camcorder">ビデオカメラ VHS</string>
+    <string name="parity_vhs">VHS</string>
+    <string name="parity_retro">レトロ DV</string>
+    <string name="parity_rgb_split">RGB 分離</string>
+    <string name="parity_rgb_wave">RGB ウェーブ</string>
+    <string name="parity_scanlines">走査線</string>
+    <string name="parity_glitch">グリッチ</string>
+    <string name="parity_signal">信号ずれ</string>
+    <string name="parity_viewfinder">ビューファインダー</string>
+    <string name="parity_effects">動画エフェクト</string>
+    <string name="parity_applied">適用済み %1$d</string>
+    <string name="parity_intensity">強度 %1$d%%</string>
+    <string name="parity_range">適用範囲 %1$.2f–%2$.2f 秒</string>
+    <string name="parity_rec">REC 表示</string>
+    <string name="parity_date">日付を表示</string>
+    <string name="parity_time">時刻を表示</string>
+    <string name="parity_noise">ノイズ %1$d%%</string>
+    <string name="parity_remove">削除</string>
+    <string name="parity_quality">圧縮設定</string>
+    <string name="parity_small">容量節約</string>
+    <string name="parity_balanced">バランス（推奨）</string>
+    <string name="parity_high">高画質</string>
+    <string name="parity_codec">コーデック</string>
+    <string name="parity_apply_all">全クリップに適用</string>
+</resources>
