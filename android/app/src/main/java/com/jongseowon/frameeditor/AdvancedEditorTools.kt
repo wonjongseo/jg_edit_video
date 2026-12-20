@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -563,7 +564,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 playing = !playing
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(onClick = { draft = when (mode) {
-                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f))
+                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
                     "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
@@ -573,6 +574,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text("초기화") } }
             when (mode) {
                 "효과" -> {
+                    AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
+                    HorizontalDivider()
                     ChoiceRow(listOf("none" to "없음","mono" to "흑백","warm" to "따뜻함","cool" to "차가움","negative" to "반전"), draft.filter) { draft = draft.copy(filter = it) }
                     RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
                     RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
@@ -752,7 +755,15 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
 private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: (ExportOptions) -> Unit) {
     var options by remember { mutableStateOf(initial) }
     AlertDialog(onDismissRequest = dismiss, title = { Text("내보내기 설정") }, text = {
-        Column {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(stringResource(R.string.parity_quality))
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                listOf("small" to R.string.parity_small, "balanced" to R.string.parity_balanced, "high" to R.string.parity_high).forEach { (tier, label) ->
+                    TextButton(onClick = { options = options.qualityPreset(tier) }) { Text(stringResource(label)) }
+                }
+            }
+            Text(stringResource(R.string.parity_codec))
+            ChoiceRow(listOf("h264" to "H.264", "hevc" to "H.265 / HEVC"), options.codec) { options = options.copy(codec = it) }
             Text("해상도 (짧은 변)")
             ChoiceRow(listOf("720" to "720p","1080" to "1080p","2160" to "4K"), options.height.toString()) { options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12) }
             Text("프레임 속도 상한 (원본보다 높이지 않음)")

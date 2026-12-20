@@ -20,6 +20,14 @@ internal object EditorFeatureCodec {
         put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds); put("animationLoop", value.animationLoop)
         put("transition", value.transition); put("transitionSeconds", value.transitionSeconds)
         put("volume", value.volume); put("fadeIn", value.fadeIn); put("fadeOut", value.fadeOut)
+        put("videoEffects", JSONArray().apply { value.videoEffects.forEach { item ->
+            put(JSONObject().put("id", item.id).put("kind", item.kind).put("start", item.sourceStart)
+                .put("end", item.sourceEnd).put("intensity", item.intensity).apply {
+                    item.camcorder?.let { c -> put("camcorder", JSONObject().put("rec", c.showREC)
+                        .put("date", c.showDate).put("time", c.showTime).put("frame", c.showFrame)
+                        .put("noise", c.noiseAmount).put("timestamp", c.timestampMillis).put("zone", c.zoneId)) }
+                })
+        } })
     }
     fun appearance(json: JSONObject?): ClipAppearance {
         if (json == null) return ClipAppearance()
@@ -34,7 +42,20 @@ internal object EditorFeatureCodec {
             animationSeconds = json.optDouble("animationSeconds", 0.5),
             transition = json.optString("transition", "none"), transitionSeconds = json.optDouble("transitionSeconds", 0.5),
             volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0),
-            animationLoop = json.optString("animationLoop","none"))
+            animationLoop = json.optString("animationLoop","none"),
+            videoEffects = json.optJSONArray("videoEffects")?.objects()?.mapNotNull { e ->
+                val start = e.optDouble("start")
+                val end = e.optDouble("end")
+                if (!start.isFinite() || !end.isFinite() || end <= start) null else AndroidClipEffect(
+                    id = e.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                    kind = e.optString("kind"), sourceStart = start, sourceEnd = end,
+                    intensity = e.optDouble("intensity", 1.0).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)?.toFloat() ?: 1f,
+                    camcorder = e.optJSONObject("camcorder")?.let { c ->
+                        AndroidCamcorderSettings(c.optBoolean("rec", true), c.optBoolean("date", true),
+                            c.optBoolean("time", true), c.optBoolean("frame", true), c.optDouble("noise", .65).toFloat(),
+                            c.optLong("timestamp", AndroidCamcorderSettings.sample.timestampMillis), c.optString("zone", "UTC"))
+                    })
+            } ?: emptyList())
     }
     fun audio(items: List<AudioLayer>) = JSONArray().apply { items.forEach { item ->
         put(JSONObject().put("id", item.id).put("fileName", item.fileName).put("name", item.name)
@@ -57,7 +78,8 @@ internal object EditorFeatureCodec {
             it.optDouble("x", 0.65).toFloat(), it.optDouble("y", 0.65).toFloat(), it.optDouble("scale", 0.35).toFloat(), it.optDouble("opacity", 1.0).toFloat(),
             it.optJSONObject("layout")?.let { cell -> LayoutCell(cell.getDouble("x"), cell.getDouble("y"), cell.getDouble("width"), cell.getDouble("height"), cell.optBoolean("fill")) })
     }
-    fun export(value: ExportOptions) = JSONObject().put("height", value.height).put("fpsLimit", value.fpsLimit).put("bitrateMbps", value.bitrateMbps)
-    fun export(json: JSONObject) = ExportOptions(json.optInt("height", 1080), json.optInt("fpsLimit", 0), json.optInt("bitrateMbps", 12))
+    fun export(value: ExportOptions) = JSONObject().put("height", value.height).put("fpsLimit", value.fpsLimit).put("bitrateMbps", value.bitrateMbps).put("codec", value.codec)
+    fun export(json: JSONObject) = ExportOptions(json.optInt("height", 1080), json.optInt("fpsLimit", 0), json.optInt("bitrateMbps", 12),
+        json.optString("codec", "h264").takeIf { it == "hevc" } ?: "h264")
     private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 }

@@ -213,6 +213,14 @@ object ProjectComposition {
         if (a.contrast != 0f) effects.add(Contrast(a.contrast.coerceIn(-1f, 1f)))
         if (a.blur > 0f) effects.add(GaussianBlur(a.blur.coerceIn(.1f, 15f)))
         if (a.mosaic > 0f) effects.add(MosaicEffect(a.mosaic))
+        // The same ordered stack is used in CompositionPlayer and Transformer.
+        for (entry in a.videoEffects) {
+            if (entry.kind !in AndroidVideoEffects.ids || entry.sourceEnd <= clip.start || entry.sourceStart >= clip.end) continue
+            effects.add(AnalogVideoEffect(entry, clip.start, clip.speed))
+            if (entry.kind == "camcorder_vhs" || entry.kind == "viewfinder") {
+                effects.add(OverlayEffect(listOf(CamcorderHudOverlay(entry, clip.start, clip.speed))))
+            }
+        }
         if (a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none" || a.animationLoop != "none") {
             val motion = a.motionEvaluator()
             effects.add(MatrixTransformation { us ->

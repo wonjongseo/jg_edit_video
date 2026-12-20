@@ -50,6 +50,7 @@ data class ClipAppearance(
     val fadeIn: Double = 0.0,
     val fadeOut: Double = 0.0,
     val animationLoop: String = "none",
+    val videoEffects: List<AndroidClipEffect> = emptyList(),
 ) {
     fun poseAt(source: Double): ClipPose {
         return motionEvaluator().poseAt(source)
@@ -193,7 +194,14 @@ data class VideoLayer(
     val layout: LayoutCell? = null,
 ) { val end: Double get() = start + clip.duration }
 
-data class ExportOptions(val height: Int = 1080, val fpsLimit: Int = 0, val bitrateMbps: Int = 12)
+data class ExportOptions(val height: Int = 1080, val fpsLimit: Int = 0, val bitrateMbps: Int = 12,
+                         val codec: String = "h264") {
+    fun qualityPreset(tier: String): ExportOptions {
+        val balanced = when (height) { 2160 -> 45; 720 -> 8; else -> 12 }
+        val rate = when (tier) { "small" -> balanced * 0.55; "high" -> balanced * 1.6; else -> balanced.toDouble() }
+        return copy(bitrateMbps = rate.toInt().coerceIn(4, 80))
+    }
+}
 
 enum class SnapStrength(val radiusDp: Float) { OFF(0f), WEAK(5f), NORMAL(10f), STRONG(18f) }
 

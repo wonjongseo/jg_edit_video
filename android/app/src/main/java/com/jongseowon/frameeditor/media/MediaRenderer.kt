@@ -79,7 +79,7 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
             .setEnableFallback(false)
             .build()
         val current = Transformer.Builder(appContext)
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setVideoMimeType(if (project.exportOptions.codec == "hevc") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(encoderFactory)
             .addListener(object : Transformer.Listener {
