@@ -2097,7 +2097,8 @@ extension EditorView {
                 gesture: practice?.current?.gesture ?? (tutorialTip == .video || tutorialTip == .timeline ? .drag : .tap),
                 completed: practice?.complete == true,
                 practicing: practice != nil, highlightEnabled: tutorialHighlightEnabled, collapsed: $tutorialGuideCollapsed,
-                stepFraction: practice.map { Double($0.index) / Double(max(1, $0.lesson.steps.count)) }) {
+                stepFraction: practice.map { Double($0.index) / Double(max(1, $0.lesson.steps.count)) },
+                demoKind: practice?.current.flatMap { TutorialDemoKind(step: $0) }) {
                     if practice != nil { dismiss() }
                     else if let topic = tutorialTip {
                         TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
