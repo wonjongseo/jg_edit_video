@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_keys">음량 키프레임 %1$d개</string>
+    <string name="parity_key_remove">키 삭제</string>
+    <string name="parity_key_add">키 추가</string>
+    <string name="parity_key_clear">키 전체 삭제</string>
+    <string name="parity_key_gain">키 음량</string>
+    <string name="parity_srt_export">SRT 내보내기</string>
+    <string name="parity_srt_saved">SRT 저장 완료</string>
+    <string name="parity_srt_error">SRT 저장 실패</string>
+</resources>
