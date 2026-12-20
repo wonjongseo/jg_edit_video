@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-20 — Android 동등성 1차
+
+- Android 동등성 1차(93cdfda): 모델 테스트 4개 등록 및 Android 전용 CI APK 조립/단위 테스트 추가. 실제 CI 및 기기 검증 전. 121개 전체 효과 및 고급 기능 미완료, 실기기 출력 미확인.
+
+
 ## 2026-12-20 — 캠코더 VHS 영상 효과
 
 - 기준 main 0940ebb, 작업 브랜치 feat/camcorder-vhs-effect. 정적 계약, 카탈로그 121종, 7개 언어, 기존 효과 ID/기본 스택 유지, 새 설정 JSON 왕복/분할/병합 및 픽셀 비교 XCTest 추가. GitHub Actions 실제 완료 결과, 기기 화면/성능/출력 실측 및 별도 Google Sheets 갱신은 미확인.

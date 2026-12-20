@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_camcorder">Camcorder VHS</string>
+    <string name="parity_vhs">VHS</string>
+    <string name="parity_retro">Retro DV</string>
+    <string name="parity_rgb_split">RGB-Trennung</string>
+    <string name="parity_rgb_wave">RGB-Welle</string>
+    <string name="parity_scanlines">Scanlinien</string>
+    <string name="parity_glitch">Glitch</string>
+    <string name="parity_signal">Signalversatz</string>
+    <string name="parity_viewfinder">Sucher</string>
+    <string name="parity_effects">Videoeffekte</string>
+    <string name="parity_applied">Effekte %1$d</string>
+    <string name="parity_intensity">Stärke %1$d%%</string>
+    <string name="parity_range">Bereich %1$.2f–%2$.2f s</string>
+    <string name="parity_rec">REC anzeigen</string>
+    <string name="parity_date">Datum anzeigen</string>
+    <string name="parity_time">Uhrzeit anzeigen</string>
+    <string name="parity_noise">Rauschen %1$d%%</string>
+    <string name="parity_remove">Entfernen</string>
+    <string name="parity_quality">Komprimierung</string>
+    <string name="parity_small">Kleinere Datei</string>
+    <string name="parity_balanced">Ausgewogen (empfohlen)</string>
+    <string name="parity_high">Hohe Qualität</string>
+    <string name="parity_codec">Codec</string>
+    <string name="parity_apply_all">Effekte auf alle Clips anwenden</string>
+</resources>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_camcorder">VHS 摄像机</string>
+    <string name="parity_vhs">VHS</string>
+    <string name="parity_retro">复古 DV</string>
+    <string name="parity_rgb_split">RGB 分离</string>
+    <string name="parity_rgb_wave">RGB 波动</string>
+    <string name="parity_scanlines">扫描线</string>
+    <string name="parity_glitch">故障</string>
+    <string name="parity_signal">信号偏移</string>
+    <string name="parity_viewfinder">取景器</string>
+    <string name="parity_effects">视频特效</string>
+    <string name="parity_applied">已应用特效 %1$d</string>
+    <string name="parity_intensity">强度 %1$d%%</string>
+    <string name="parity_range">范围 %1$.2f–%2$.2f 秒</string>
+    <string name="parity_rec">显示 REC</string>
+    <string name="parity_date">显示日期</string>
+    <string name="parity_time">显示时间</string>
+    <string name="parity_noise">噪点 %1$d%%</string>
+    <string name="parity_remove">移除</string>
+    <string name="parity_quality">压缩设置</string>
+    <string name="parity_small">节省空间</string>
+    <string name="parity_balanced">均衡（推荐）</string>
+    <string name="parity_high">高画质</string>
+    <string name="parity_codec">编码格式</string>
+    <string name="parity_apply_all">应用到全部片段</string>
+</resources>
