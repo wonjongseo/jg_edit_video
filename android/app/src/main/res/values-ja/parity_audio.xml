@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_library">内蔵音源</string>
+    <string name="parity_voice_generate">音声生成</string>
+    <string name="parity_music">音楽</string>
+    <string name="parity_sounds">効果音</string>
+    <string name="parity_favorites">お気に入り</string>
+    <string name="parity_audio_search">音源を検索</string>
+    <string name="parity_audio_error">音源を開くか追加できませんでした。</string>
+    <string name="parity_stop">停止</string>
+    <string name="parity_preview">プレビュー</string>
+    <string name="parity_add">追加</string>
+    <string name="parity_close">閉じる</string>
+    <string name="parity_voice_text">読み上げテキスト</string>
+    <string name="parity_voice_offline">インストール済みのオフライン音声のみ使用します。</string>
+    <string name="parity_voice_error">音声生成に失敗しました。対象言語のオフライン音声を確認してください。</string>
+</resources>

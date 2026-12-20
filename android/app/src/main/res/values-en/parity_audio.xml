@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_library">Audio library</string>
+    <string name="parity_voice_generate">Generate voice</string>
+    <string name="parity_music">Music</string>
+    <string name="parity_sounds">Sound effects</string>
+    <string name="parity_favorites">Favorites</string>
+    <string name="parity_audio_search">Search audio</string>
+    <string name="parity_audio_error">Could not open or add audio.</string>
+    <string name="parity_stop">Stop</string>
+    <string name="parity_preview">Preview</string>
+    <string name="parity_add">Add</string>
+    <string name="parity_close">Close</string>
+    <string name="parity_voice_text">Text to read</string>
+    <string name="parity_voice_offline">Only installed offline voices are used.</string>
+    <string name="parity_voice_error">Voice generation failed. Check that an offline voice for this language is installed.</string>
+</resources>

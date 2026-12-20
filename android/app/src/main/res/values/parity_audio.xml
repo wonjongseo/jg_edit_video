@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_audio_library">내장 음원</string>
+    <string name="parity_voice_generate">음성 생성</string>
+    <string name="parity_music">음악</string>
+    <string name="parity_sounds">효과음</string>
+    <string name="parity_favorites">즐겨찾기</string>
+    <string name="parity_audio_search">음원 검색</string>
+    <string name="parity_audio_error">음원을 열거나 추가하지 못했습니다.</string>
+    <string name="parity_stop">정지</string>
+    <string name="parity_preview">미리보기</string>
+    <string name="parity_add">추가</string>
+    <string name="parity_close">닫기</string>
+    <string name="parity_voice_text">읽을 텍스트</string>
+    <string name="parity_voice_offline">설치된 기기 내 음성만 사용합니다.</string>
+    <string name="parity_voice_error">음성 생성 실패: 해당 언어의 오프라인 음성이 설치되어 있는지 확인해 주세요.</string>
+</resources>
