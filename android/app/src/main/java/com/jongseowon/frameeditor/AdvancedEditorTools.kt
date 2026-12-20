@@ -525,7 +525,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         if (mode == "키프레임" || mode == "Pan & Zoom") anchorAspects = withContext(Dispatchers.IO) {
             runCatching {
                 val canvas = repository.canvasSize(project,720)
-                val source = repository.canvasSize(project.copy(clips=listOf(clip)),720)
+                val source = repository.canvasSize(project.copy(clips=listOf(clip),canvasRatio="source"),720)
                 (canvas.width.toFloat()/canvas.height) to (source.width.toFloat()/source.height)
             }.getOrNull()
         }
@@ -936,7 +936,7 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
             busy = true
             val full = clip.copy(start = 0.0, end = clip.sourceDuration, speed = 1.0, appearance = ClipAppearance())
             val model = project.copy(clips = listOf(full), overlays = emptyList(), audio = emptyList(), videoLayers = emptyList(),
-                exportOptions = ExportOptions(540, 0, 3), proxySources = emptySet())
+                exportOptions = ExportOptions(540, 0, 3), proxySources = emptySet(), canvasRatio = "source")
             runCatching {
                 renderer.export(model, temporary, { progress = it }) { result ->
                     busy = false
