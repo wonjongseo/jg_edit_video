@@ -148,6 +148,35 @@ class AndroidParityRuntimeTest {
         }finally{dir.deleteRecursively()}
     }
 
+    @Test fun corruptIndexNeverOverwritesExistingMediaAndMetadata() {
+        val dir=File(context.cacheDir,"parity-corruption-"+java.util.UUID.randomUUID()).apply{mkdirs()}
+        try{
+            val repo=ProjectRepository(context,dir)
+            val clip=EditClip(fileName="sample.mp4",end=3.0,sourceDuration=3.0)
+            val project=EditProject(createdAt="2026-12-21T00:00:00Z",clips=listOf(clip))
+            val media=repo.assetFile(project,clip.fileName)
+            media.parentFile?.mkdirs();media.writeText("original")
+            repo.save(project)
+            val index=File(dir,"projects.json")
+            val valid=index.readText()
+            val raw=org.json.JSONArray(valid)
+            raw.getJSONObject(0).put("futureField","preserve")
+            index.writeText(raw.toString())
+            val other=project.copy(id=java.util.UUID.randomUUID().toString())
+            repo.save(other)
+            val stored=org.json.JSONArray(index.readText())
+            assertEquals("preserve",stored.getJSONObject(1).getString("futureField"))
+            val damaged="[broken"
+            index.writeText(damaged)
+            assertTrue(runCatching{repo.save(other)}.isFailure)
+            assertTrue(runCatching{repo.delete(project)}.isFailure)
+            assertEquals(damaged,index.readText())
+            assertEquals("original",media.readText())
+            index.writeText(valid)
+            assertEquals(project.id,repo.projects().single().id)
+        }finally{dir.deleteRecursively()}
+    }
+
     @Test fun exportedMp4IncludesEffectAndCanvas() {
         val dir=File(context.cacheDir,"parity-export-"+java.util.UUID.randomUUID()).apply{mkdirs()}
         val repo=ProjectRepository(context,dir)

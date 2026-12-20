@@ -13,6 +13,19 @@ class AudioAndSrtParityTest {
         assertEquals(a.gainKeys,split.first.gainKeys)
         assertEquals(2f,a.gainEvaluator().gainAt(8.0),.0001f)
     }
+    @Test fun srtImportRoundTripAndRejectInvalid() {
+        val source="\uFEFF2\r\n00:00:02,000 --> 00:00:08,000\r\n次\r\n\r\n1\r\n00:00:00,250 --> 00:00:01,250\r\n첫 줄\r\nSecond line\r\n"
+        val parsed=SubtitleSrt.decode(source,3.0)
+        assertEquals(2,parsed.size)
+        assertEquals("첫 줄\nSecond line",parsed.first().text)
+        assertEquals(.25,parsed.first().start,.0001)
+        assertEquals(3.0,parsed.last().end,.0001)
+        val roundTrip=SubtitleSrt.decode(SubtitleSrt.encode(parsed,3.0),3.0)
+        assertEquals(parsed.map { Triple(it.start,it.end,it.text) },roundTrip.map { Triple(it.start,it.end,it.text) })
+        assertTrue(runCatching { SubtitleSrt.decode("1\n00:00:05,000 --> 00:00:01,000\ninvalid",10.0) }.isFailure)
+        assertTrue(runCatching { SubtitleSrt.decode("not a subtitle",3.0) }.isFailure)
+        assertTrue(SubtitleSrt.decode("1\n00:00:05,000 --> 00:00:06,000\nOutside",3.0).isEmpty())
+    }
     @Test fun srtOrderBoundsAndMultiline() {
         val overlays=listOf(TextOverlay(text="다음",start=2.0,end=8.0),TextOverlay(text="첫 줄\n둘째 줄",start=-.5,end=1.25),
             TextOverlay(text="★",start=0.0,end=1.0,sticker=true))

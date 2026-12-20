@@ -52,6 +52,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
     }
     val srtImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null&&!busy) {
+            result=emptyList();status=null
             job=scope.launch {
                 try {
                     result=withContext(Dispatchers.IO) {
