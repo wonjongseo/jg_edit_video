@@ -106,7 +106,7 @@ fun EditClip.isToolApplied(tool: String): Boolean {
     val a = appearance
     return when (tool) {
         "속도" -> abs(speed - 1.0) > .000001
-        "효과" -> a.filter != "none" || a.brightness != 0f || a.contrast != 0f ||
+        "효과" -> a.videoEffects.any { it.amount > 0f && it.sourceStart < end && it.sourceEnd > start } || a.filter != "none" || a.brightness != 0f || a.contrast != 0f ||
             a.blur != 0f || a.mosaic != 0f || a.mirror || a.pose.rotation != 0f
         "음량" -> a.volume != 1f || a.fadeIn != 0.0 || a.fadeOut != 0.0
         "애니메이션" -> listOf(a.animationIn, a.animationOut, a.animationLoop).any { it != "none" }
@@ -155,7 +155,10 @@ fun EditClip.reversed(fileName: String, mediaDuration: Double): EditClip {
     val panB = appearance.panZoomEnd?.let(::mapped)
     return copy(fileName=fileName,start=0.0,end=duration.coerceAtMost(mediaDuration),speed=1.0,
         sourceDuration=mediaDuration,derivedEditLabel="역재생", appearance=appearance.copy(
-            keys=mappedKeys,panZoomStart=if(panA!=null&&panB!=null)minOf(panA,panB)else null,
+            videoEffects=appearance.videoEffects.mapNotNull { entry ->
+                val lo=maxOf(start,entry.sourceStart); val hi=minOf(end,entry.sourceEnd)
+                if(hi<=lo) null else entry.copy(sourceStart=mapped(hi),sourceEnd=mapped(lo))
+            }, keys=mappedKeys,panZoomStart=if(panA!=null&&panB!=null)minOf(panA,panB)else null,
             panZoomEnd=if(panA!=null&&panB!=null)maxOf(panA,panB)else null,volume=0f,fadeIn=0.0,fadeOut=0.0))
 }
 

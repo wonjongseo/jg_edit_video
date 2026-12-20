@@ -49,3 +49,23 @@ object AndroidVideoEffects {
             camcorder = if (kind == "camcorder_vhs") AndroidCamcorderSettings() else null)
     }
 }
+
+// Copy changed effect instances proportionally to other clips, never overwrite unrelated effects.
+fun EditProject.applyVideoEffects(original: EditClip, edited: ClipAppearance, all: Boolean): EditProject {
+    val before=original.appearance.videoEffects
+    val changed=edited.videoEffects.filter { effect -> before.firstOrNull { it.id==effect.id } != effect }
+    val removed=before.map { it.id }.toSet()-edited.videoEffects.map { it.id }.toSet()
+    return copy(clips=clips.map { clip ->
+        if(clip.id==original.id) clip.copy(appearance=edited)
+        else if(!all || original.end<=original.start || clip.end<=clip.start) clip
+        else {
+            val retained=clip.appearance.videoEffects.filterNot { it.id in removed || changed.any { next -> next.id==it.id } }
+            val mapped=changed.mapNotNull { item ->
+                fun position(value:Double)=clip.start+((value-original.start)/(original.end-original.start)).coerceIn(0.0,1.0)*(clip.end-clip.start)
+                val from=position(item.sourceStart); val to=position(item.sourceEnd)
+                if(to<=from) null else item.copy(sourceStart=from,sourceEnd=to)
+            }
+            clip.copy(appearance=clip.appearance.copy(videoEffects=retained+mapped))
+        }
+    })
+}

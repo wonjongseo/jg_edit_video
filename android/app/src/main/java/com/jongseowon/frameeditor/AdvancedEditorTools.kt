@@ -292,8 +292,8 @@ internal fun AdvancedEditorTools(
             },dismissButton = { TextButton(onClick = { tool = null }) { Text("취소") } })
         }
         "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
-            ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance ->
-                commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = appearance) else it })); tool = null
+            ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
+                commit(project.applyVideoEffects(clip, appearance, all)); tool = null
             })
         }
         "스티커" -> AlertDialog(onDismissRequest = { tool = null }, title = { Text("스티커") }, text = {
@@ -460,9 +460,10 @@ private fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change
 @OptIn(UnstableApi::class)
 @Composable
 private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: String, cursor: Double,
-                                 repository: ProjectRepository, dismiss: () -> Unit, save: (ClipAppearance) -> Unit) {
+                                 repository: ProjectRepository, dismiss: () -> Unit, save: (ClipAppearance, Boolean) -> Unit) {
     val context = LocalContext.current
     var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
+    var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
     val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
     var aTime by remember { mutableFloatStateOf((clip.appearance.panZoomStart ?: clip.start).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var bTime by remember { mutableFloatStateOf((clip.appearance.panZoomEnd ?: clip.end).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
@@ -575,6 +576,10 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             when (mode) {
                 "효과" -> {
                     AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                        Text(stringResource(R.string.parity_apply_all), Modifier.weight(1f))
+                        Switch(checked=allEffects,onCheckedChange={allEffects=it})
+                    }
                     HorizontalDivider()
                     ChoiceRow(listOf("none" to "없음","mono" to "흑백","warm" to "따뜻함","cool" to "차가움","negative" to "반전"), draft.filter) { draft = draft.copy(filter = it) }
                     RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
@@ -646,7 +651,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
             }
         }
-    }, confirmButton = { TextButton(enabled = mode != "Pan & Zoom" || bTime > aTime, onClick = { save(effective) }) { Text("확인") } },
+    }, confirmButton = { TextButton(enabled = mode != "Pan & Zoom" || bTime > aTime, onClick = { save(effective,mode=="효과" && allEffects) }) { Text("확인") } },
         dismissButton = { TextButton(onClick = dismiss) { Text("취소") } })
 }
 

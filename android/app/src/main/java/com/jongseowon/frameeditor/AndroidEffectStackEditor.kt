@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.jongseowon.frameeditor.model.*
 import java.time.Instant
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AndroidEffectStackEditor(clip: EditClip, stack: List<AndroidClipEffect>, change: (List<AndroidClipEffect>) -> Unit) {
     val labels = listOf(R.string.parity_camcorder, R.string.parity_vhs, R.string.parity_retro,

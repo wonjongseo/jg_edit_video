@@ -23,4 +23,6 @@ jobs:
           gradle-version: '8.11.1'
       - name: Compile Android and run tests
         working-directory: android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: |
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug

@@ -184,21 +184,30 @@ internal fun AndroidTutorialCenter(prefs: SharedPreferences, onClose: () -> Unit
                     TextButton(onClick = onWelcome) { Text(stringResource(R.string.tutorial_welcome)) }
                     TextButton(onClick = onSettings) { Text(stringResource(R.string.tutorial_settings)) }
                     HorizontalDivider()
+                    val completed = AndroidTutorialPreferences.ids(prefs, AndroidTutorialPreferences.COMPLETED)
+                    val count = AndroidTutorialLesson.entries.count { it.name in completed }
                     Text(stringResource(R.string.tutorial_practice), style = MaterialTheme.typography.titleSmall)
+                    LinearProgressIndicator(progress = { count.toFloat()/AndroidTutorialLesson.entries.size }, modifier=Modifier.fillMaxWidth())
+                    Text("$count / ${AndroidTutorialLesson.entries.size}")
+                    AndroidTutorialLesson.entries.firstOrNull { it.name !in completed }?.let { next ->
+                        Button(onClick={onPractice(next)},modifier=Modifier.fillMaxWidth()) { Text(stringResource(next.title)) }
+                    }
                     Text(stringResource(R.string.tutorial_practice_note), style = MaterialTheme.typography.bodySmall)
-                    AndroidTutorialLesson.entries.forEach { lesson ->
-                        TextButton(onClick = { onPractice(lesson) }, modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(stringResource(lesson.title))
-                                if (lesson.name in AndroidTutorialPreferences.ids(prefs, AndroidTutorialPreferences.COMPLETED)) {
-                                    Text(stringResource(R.string.tutorial_completed), color = MaterialTheme.colorScheme.primary)
+                    HorizontalDivider()
+                    AndroidTutorialTopic.entries.chunked(2).forEach { items ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            items.forEach { item ->
+                                OutlinedCard(onClick={topic=item},modifier=Modifier.weight(1f)) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                        Text(stringResource(item.title),style=MaterialTheme.typography.titleSmall)
+                                        item.lesson?.let { lesson ->
+                                            if(lesson.name in completed) Text(stringResource(R.string.tutorial_completed),style=MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
                                 }
                             }
+                            if(items.size==1) Spacer(Modifier.weight(1f))
                         }
-                    }
-                    HorizontalDivider()
-                    AndroidTutorialTopic.entries.forEach { item ->
-                        TextButton(onClick = { topic = item }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(item.title)) }
                     }
                 }
             }
@@ -245,6 +254,7 @@ internal fun AndroidPracticeBanner(progress: AndroidTutorialProgress, canClose: 
                 Text(if (progress.complete) stringResource(R.string.tutorial_completed) else
                     stringResource(R.string.tutorial_step) + " ${progress.index + 1}/${progress.lesson.steps.size}",
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                LinearProgressIndicator(progress = { progress.index.toFloat()/progress.lesson.steps.size }, modifier=Modifier.fillMaxWidth())
                 Text(stringResource(progress.current?.instruction ?: R.string.tutorial_practice_complete), style = MaterialTheme.typography.bodySmall)
             }
             TextButton(enabled = canClose, onClick = onClose) { Text(stringResource(R.string.tutorial_close)) }
