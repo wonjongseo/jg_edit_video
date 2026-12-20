@@ -3372,3 +3372,10 @@
 "editor.mosaic.review_required" = "Review required";
 "editor.mosaic.review_scope" = "Review range";
 "editor.mosaic.review_position" = "Review range %lld / %lld";
+
+"ui.camcorder_vhs" = "Camcorder VHS";
+"ui.camcorder_vhs_detail" = "REC, date and time, viewfinder frame and analog noise";
+"ui.camcorder_show_date" = "Show date";
+"ui.camcorder_show_time" = "Show time";
+"ui.camcorder_timestamp" = "Date and time";
+"ui.camcorder_noise" = "Noise intensity";
