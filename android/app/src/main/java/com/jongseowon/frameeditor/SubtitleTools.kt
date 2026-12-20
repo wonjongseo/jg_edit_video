@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -36,6 +37,19 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
     var selectedOnly by remember { mutableStateOf(false) }
     var mix by remember { mutableStateOf(false) }
     val busy = job != null
+    var srtStatus by remember { mutableStateOf<Boolean?>(null) }
+    val srtPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
+        if(uri!=null)scope.launch {
+            srtStatus=try{
+                withContext(Dispatchers.IO){
+                    val body=SubtitleSrt.encode(project.overlays,project.duration)
+                    require(body.isNotBlank())
+                    context.contentResolver.openOutputStream(uri,"wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(body) }
+                        ?: error("Cannot open SRT destination")
+                };true
+            }catch(e:CancellationException){throw e}catch(_:Exception){false}
+        }
+    }
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
@@ -51,6 +65,10 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
     AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text("자동 자막") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("영상의 원본 음성 또는 전체 오디오 믹스를 기기 내에서 인식합니다. 최초 한 번 음성 언어에 맞는 무료 Vosk 모바일 모델 ZIP을 설치해 주세요.", fontSize = 12.sp)
+            TextButton(enabled=!busy&&project.overlays.any { !it.sticker && it.text.isNotBlank() },onClick={srtPicker.launch("FRAME.srt")}) {
+                Text(stringResource(R.string.parity_srt_export))
+            }
+            srtStatus?.let { Text(stringResource(if(it)R.string.parity_srt_saved else R.string.parity_srt_error)) }
             TextButton(enabled = !busy, onClick = {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://alphacephei.com/vosk/models"))) }
             }) { Text("무료 모델 목록 열기") }

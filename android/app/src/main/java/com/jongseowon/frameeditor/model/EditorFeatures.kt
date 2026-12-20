@@ -162,6 +162,23 @@ fun EditClip.reversed(fileName: String, mediaDuration: Double): EditClip {
             panZoomEnd=if(panA!=null&&panB!=null)maxOf(panA,panB)else null,volume=0f,fadeIn=0.0,fadeOut=0.0))
 }
 
+data class AudioGainKey(val sourceTime: Double, val gain: Float)
+
+class AudioGainEvaluator(private val fallback: Float, keys: List<AudioGainKey>) {
+    private val sorted=keys.filter { it.sourceTime.isFinite() && it.gain.isFinite() }
+        .distinctBy { it.sourceTime }.sortedBy { it.sourceTime }
+    fun gainAt(sourceTime: Double): Float {
+        if(sorted.isEmpty())return fallback.coerceIn(0f,2f)
+        var low=0;var high=sorted.size
+        while(low<high){val mid=(low+high) ushr 1;if(sorted[mid].sourceTime<=sourceTime)low=mid+1 else high=mid}
+        if(low==0)return sorted.first().gain.coerceIn(0f,2f)
+        if(low==sorted.size)return sorted.last().gain.coerceIn(0f,2f)
+        val a=sorted[low-1];val b=sorted[low]
+        val f=((sourceTime-a.sourceTime)/(b.sourceTime-a.sourceTime)).toFloat().coerceIn(0f,1f)
+        return (a.gain+(b.gain-a.gain)*f).coerceIn(0f,2f)
+    }
+}
+
 data class AudioLayer(
     val id: String = UUID.randomUUID().toString().uppercase(),
     val fileName: String,
@@ -173,7 +190,14 @@ data class AudioLayer(
     val volume: Float = 1f,
     val fadeIn: Double = 0.0,
     val fadeOut: Double = 0.0,
+    val gainKeys: List<AudioGainKey> = emptyList(),
 ) {
+    fun gainEvaluator() = AudioGainEvaluator(volume,gainKeys)
+    fun withGainKey(sourceTime:Double,gain:Float):AudioLayer {
+        if(!sourceTime.isFinite()||sourceTime !in sourceStart..sourceEnd||!gain.isFinite())return this
+        return copy(gainKeys=(gainKeys.filterNot { abs(it.sourceTime-sourceTime)<.001 }+
+            AudioGainKey(sourceTime,gain.coerceIn(0f,2f))).sortedBy { it.sourceTime })
+    }
     val duration: Double get() = (sourceEnd - sourceStart).coerceAtLeast(0.0)
     val end: Double get() = start + duration
     fun split(time: Double): Pair<AudioLayer, AudioLayer>? {
@@ -240,6 +264,8 @@ fun EditProject.timelineAnchors(): List<Double> = buildList {
         t += clip.duration; add(t)
     }
     overlays.forEach { layer -> add(layer.start); add(layer.end); addAll(layer.keyframes.map { it.time }) }
-    audio.forEach { add(it.start); add(it.end) }
+    audio.forEach { layer -> add(layer.start); add(layer.end)
+        layer.gainKeys.filter { it.sourceTime in layer.sourceStart..layer.sourceEnd }.forEach { add(layer.start+it.sourceTime-layer.sourceStart) }
+    }
     videoLayers.forEach { add(it.start); add(it.end) }
 }.distinct().sorted()

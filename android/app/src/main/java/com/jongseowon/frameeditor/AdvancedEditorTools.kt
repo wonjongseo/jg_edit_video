@@ -332,6 +332,17 @@ internal fun AdvancedEditorTools(
                         RangeControl("볼륨", a.volume, 0f..2f) { draft = a.copy(volume = it) }
                         RangeControl("페이드 인", a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }
                         RangeControl("페이드 아웃", a.fadeOut.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeOut = it.toDouble()) }
+                        val sourceAtCursor=a.sourceStart+(playhead.toDouble()-a.start).coerceIn(0.0,a.duration)
+                        val atKey=a.gainKeys.firstOrNull { kotlin.math.abs(it.sourceTime-sourceAtCursor)<.001 }
+                        Text(stringResource(R.string.parity_audio_keys,a.gainKeys.count { it.sourceTime in a.sourceStart..a.sourceEnd }))
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            TextButton(onClick={
+                                draft=if(atKey!=null)a.copy(gainKeys=a.gainKeys.filterNot { it==atKey })
+                                    else a.withGainKey(sourceAtCursor,a.gainEvaluator().gainAt(sourceAtCursor))
+                            }){Text(stringResource(if(atKey!=null)R.string.parity_key_remove else R.string.parity_key_add))}
+                            if(a.gainKeys.isNotEmpty())TextButton(onClick={draft=a.copy(gainKeys=emptyList())}){Text(stringResource(R.string.parity_key_clear))}
+                        }
+                        if(atKey!=null)RangeControl(stringResource(R.string.parity_key_gain),atKey.gain,0f..2f,percent=true){draft=a.withGainKey(atKey.sourceTime,it)}
                         AudioWaveform(repository.assetFile(project, a.fileName), a.sourceStart, a.sourceEnd)
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = {
