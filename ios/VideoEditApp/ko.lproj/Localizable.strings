@@ -3372,3 +3372,10 @@
 "editor.mosaic.review_required" = "검토 필요";
 "editor.mosaic.review_scope" = "검토 범위";
 "editor.mosaic.review_position" = "검토 구간 %lld / %lld";
+
+"ui.camcorder_vhs" = "캠코더 VHS";
+"ui.camcorder_vhs_detail" = "REC, 날짜와 시간, 촬영 프레임과 아날로그 노이즈";
+"ui.camcorder_show_date" = "날짜 표시";
+"ui.camcorder_show_time" = "시간 표시";
+"ui.camcorder_timestamp" = "날짜 및 시간";
+"ui.camcorder_noise" = "노이즈 강도";
