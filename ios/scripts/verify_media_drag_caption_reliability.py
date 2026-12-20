@@ -41,7 +41,17 @@ assert "transcribe(clips:" not in mixed and "recognizeAudio(url: temporary" in m
 audio_only = composition.split("static func makeAudioOnly(", 1)[1].split("// 큰 옵셔널", 1)[0]
 assert "CompositionClipTiming.main(" in audio_only and "CompositionClipTiming.pip(" in audio_only
 assert "AudioCompositionBuilder.make(" in audio_only
-assert "insertEmptyTimeRange" in audio_only
+# Trailing silence must preserve the project clock on an actual audio track.
+# A composition-level empty range can be discarded when there is no video track.
+clock = audio_only.split("if composition.duration < cursor", 1)[1].split("let audibleRanges", 1)[0]
+for token in ("tracks(withMediaType: .audio)", "tracks.max(by:", "addMutableTrack(withMediaType: .audio",
+              "clockTrack.segments", "timeMapping.target.end", "if end < cursor",
+              "AVCompositionTrackSegment(", "CMTimeRange(start: end, end: cursor)"):
+    assert token in clock, token
+assert "clockTrack.segments = segments +" in clock
+assert "insertEmptyTimeRange" not in clock
+assert "guard !segment.isEmpty else { return nil }" in audio_only
+assert "duration: cursor, audibleRanges: audibleRanges" in audio_only
 assert "addMutableTrack(withMediaType: .video" not in audio_only
 assert "FrameRasterStore" not in audio_only and "CubeLUT" not in audio_only
 assert layer.count("retryRanges: ranges") == 2
@@ -97,4 +107,10 @@ for name in ("testMediaDragSelectionOrderReversalAndLayoutCount",
              "testCaptionRetryPreservesEditedAndExcludedRows", "testSharedCaptionCompositionClipTiming",
              "testCompositionUsesOneOriginalAudioPathBeforeAndAfterDetach"):
     assert "func " + name in tests
+# Keep the independent SDK duration and mute checks: source tokens alone cannot
+# prove AVFoundation retains trailing empty edits.
+audio_test = tests.split("func testCompositionUsesOneOriginalAudioPathBeforeAndAfterDetach()", 1)[1].split("\n    func ", 1)[0]
+assert "XCTAssertEqual(directAudio.composition.duration.seconds, directAudio.duration.seconds" in audio_test
+assert "XCTAssertEqual(mutedAudio.composition.duration.seconds, mutedAudio.duration.seconds" in audio_test
+assert "XCTAssertTrue(mutedAudio.audibleRanges.isEmpty)" in audio_test
 print(f"QA-47 static picker/caption/audio recovery, {count} drag cases and {windows} bounded recognition windows passed; Apple XCTest/device remain required.")
