@@ -5834,7 +5834,7 @@ final class ProjectModelTests: XCTestCase {
 
     func testVideoEffectSampleDescriptionsAreComplete() {
         let entries = VideoEffectCatalog.entries
-        XCTAssertEqual(entries.count, 120)
+        XCTAssertEqual(entries.count, 121)
         XCTAssertEqual(Set(entries.map(\.detail)).count, entries.count)
         XCTAssertTrue(entries.allSatisfy { !$0.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
     }
@@ -5883,11 +5883,11 @@ final class ProjectModelTests: XCTestCase {
             "warm", "cool", "vivid", "dream", "bloom", "invert", "poster", "glitch",
             "rgb_split", "swirl", "mosaic", "blur", "motion_blur", "crystal", "comic", "edges", "mirror"
         ]
-        XCTAssertEqual(entries.count, 120)
-        XCTAssertEqual(Set(entries.map(\.id)).count, 120)
+        XCTAssertEqual(entries.count, 121)
+        XCTAssertEqual(Set(entries.map(\.id)).count, 121)
         XCTAssertTrue(legacy.isSubset(of: Set(entries.map(\.id))))
         XCTAssertEqual(VideoEffectCatalog.Category.allCases.count, 10)
-        XCTAssertEqual(VideoEffectCatalog.entries(in: "전체").count, 120)
+        XCTAssertEqual(VideoEffectCatalog.entries(in: "전체").count, 121)
         XCTAssertEqual(VideoEffectCatalog.entries(in: "인기").map(\.id), VideoEffectCatalog.popularIDs)
         for category in VideoEffectCatalog.Category.allCases {
             XCTAssertFalse(VideoEffectCatalog.entries(in: category.displayKey).isEmpty)
@@ -5908,7 +5908,7 @@ final class ProjectModelTests: XCTestCase {
             "rgb_split", "swirl", "mosaic", "blur", "motion_blur", "crystal", "comic", "edges", "mirror"
         ]
         let added = VideoEffectCatalog.entries.filter { !legacy.contains($0.id) }
-        XCTAssertEqual(added.count, 88)
+        XCTAssertEqual(added.count, 89)
         let context = CIContext(options: [.cacheIntermediates: false])
         let space = CGColorSpaceCreateDeviceRGB()
         let width = 240, height = 160
@@ -5960,6 +5960,71 @@ final class ProjectModelTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testCamcorderVHSSettingsRoundTripAndDraftIsolation() throws {
+        let clip = EditClip(fileName: "test.mov", sourceDuration: 4, end: 4)
+        var draft = VideoEffectDraft(clip: clip)
+        let id = draft.choose("camcorder_vhs")
+        XCTAssertNotNil(draft.effect(id)?.camcorder)
+        var options = CamcorderVHSSettings.sample
+        options.showREC = false
+        options.noise = 0.25
+        options.showDate = false
+        draft.setCamcorder(options, id: id)
+        _ = draft.choose("vhs")
+        XCTAssertTrue(clip.allEffects.isEmpty)
+        let saved = draft.renderedClip()
+        let decoded = try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(saved, decoded)
+        XCTAssertEqual(decoded.allEffects.map(\.kind), ["camcorder_vhs", "vhs"])
+        XCTAssertEqual(decoded.allEffects.first?.camcorder, options)
+        XCTAssertEqual(decoded.allEffects.first?.slice(1..<3)?.camcorder, options)
+        XCTAssertEqual(options.stampLines, ["PM 12:00"])
+        let old = try JSONDecoder().decode(ClipEffect.self, from: JSONEncoder().encode(ClipEffect(kind: "vhs", end: 2)))
+        XCTAssertNil(old.camcorder)
+        var grouped = clip
+        let group = UUID()
+        grouped.compoundGroupID = group
+        var groupDraft = VideoEffectDraft(clip: grouped, compoundGroup: group, compoundDuration: 4)
+        let gid = groupDraft.choose("camcorder_vhs")
+        groupDraft.setCamcorder(options, id: gid)
+        let result = try XCTUnwrap(groupDraft.applying(to: [grouped]).first)
+        XCTAssertEqual(result.compoundAppearance?.camcorder, options)
+    }
+
+    @MainActor
+    func testCamcorderVHSOverlayControlsAndIntensity() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 180)
+        let input = CIImage(color: CIColor(red: 0.22, green: 0.35, blue: 0.48)).cropped(to: bounds)
+        let context = CIContext(options: [.cacheIntermediates: false])
+        func bytes(_ frame: CIImage) -> Data {
+            var pixels = [UInt8](repeating: 0, count: 320 * 180 * 4)
+            pixels.withUnsafeMutableBytes { buffer in
+                if let ptr = buffer.baseAddress {
+                    context.render(frame, toBitmap: ptr, rowBytes: 320 * 4, bounds: bounds, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                }
+            }
+            return Data(pixels)
+        }
+        var options = CamcorderVHSSettings.sample
+        options.noise = 0
+        func render(_ time: Double) -> CIImage {
+            VideoEffectRenderer.apply("camcorder_vhs", image: input, bounds: bounds, time: time, duration: 3, camcorder: options)
+        }
+        let full = render(0.2)
+        XCTAssertEqual(full.extent, bounds)
+        XCTAssertNotEqual(bytes(full), bytes(render(0.8)), "REC dot must blink")
+        options.showREC = false
+        options.showFrame = false
+        let stamp = bytes(render(0.2))
+        options.showDate = false
+        options.showTime = false
+        let clean = bytes(render(0.2))
+        XCTAssertNotEqual(stamp, clean, "The date/time glyphs must render")
+        options.showFrame = true
+        XCTAssertNotEqual(bytes(render(0.2)), clean)
+        XCTAssertEqual(bytes(input), bytes(VideoEffectRenderer.apply("camcorder_vhs", image: input, bounds: bounds, time: 0.2, duration: 3, intensity: 0, camcorder: options)))
     }
 
     func testExpandedEffectsRemainCompatibleWithSavedProjectsAndDrafts() throws {

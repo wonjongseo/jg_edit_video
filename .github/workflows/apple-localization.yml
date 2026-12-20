@@ -233,3 +233,21 @@ jobs:
             echo "Bundle identifier mismatch: expected $expected_id, got $actual_id" >&2
             exit 1
           fi
+
+  camcorder-vhs-sdk:
+    if: github.ref_name == 'main' || github.ref_name == 'feat/camcorder-vhs-effect' || github.head_ref == 'feat/camcorder-vhs-effect'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test camcorder settings, render and legacy effect catalog
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("${{ matrix.device }}")))')"
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/ProjectModelTests/testCamcorderVHSSettingsRoundTripAndDraftIsolation -only-testing:VideoEditAppTests/ProjectModelTests/testCamcorderVHSOverlayControlsAndIntensity -only-testing:VideoEditAppTests/ProjectModelTests/testExpandedVideoEffectCatalogKeepsOldIDsAndSearchesAcrossCategories -only-testing:VideoEditAppTests/ProjectModelTests/testVideoEffectSampleDescriptionsAreComplete -only-testing:VideoEditAppTests/ProjectModelTests/testNewVideoEffectsRenderDifferentNonemptyFramesAndKeepFrameSize -only-testing:VideoEditAppTests/ProjectModelTests/testVideoEffectDraftCandidateReplacementAndStacking test
+      - name: Build Mac Catalyst
+        if: matrix.device == 'iPad'
+        run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -configuration 'Development Lite' -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO -quiet build

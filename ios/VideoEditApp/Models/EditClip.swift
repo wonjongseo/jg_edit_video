@@ -452,6 +452,7 @@ struct CameraMotionAnalysis: Codable, Equatable, Sendable {
 struct CompoundAppearance: Codable, Equatable {
     var effect: String? = nil
     var intensity: Double = 1
+    var camcorder: CamcorderVHSSettings? = nil
     var motion = VisualMotionTracks()
     var baseMotion: VisualMotionValue? = nil
     var panRange: VisualPanRange? = nil

@@ -3372,3 +3372,10 @@
 "editor.mosaic.review_required" = "確認が必要";
 "editor.mosaic.review_scope" = "確認範囲";
 "editor.mosaic.review_position" = "確認区間 %lld / %lld";
+
+"ui.camcorder_vhs" = "ビデオカメラ VHS";
+"ui.camcorder_vhs_detail" = "REC、日付と時刻、撮影フレーム、アナログノイズ";
+"ui.camcorder_show_date" = "日付を表示";
+"ui.camcorder_show_time" = "時刻を表示";
+"ui.camcorder_timestamp" = "日付と時刻";
+"ui.camcorder_noise" = "ノイズ強度";

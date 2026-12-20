@@ -3372,3 +3372,10 @@
 "editor.mosaic.review_required" = "Vérification requise";
 "editor.mosaic.review_scope" = "Plage à vérifier";
 "editor.mosaic.review_position" = "Segment %lld / %lld";
+
+"ui.camcorder_vhs" = "Caméscope VHS";
+"ui.camcorder_vhs_detail" = "REC, date et heure, cadre de visée et bruit analogique";
+"ui.camcorder_show_date" = "Afficher la date";
+"ui.camcorder_show_time" = "Afficher l’heure";
+"ui.camcorder_timestamp" = "Date et heure";
+"ui.camcorder_noise" = "Intensité du bruit";

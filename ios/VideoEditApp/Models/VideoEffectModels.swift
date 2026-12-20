@@ -60,6 +60,7 @@ enum VideoEffectCatalog {
         Entry(id: "noise", title: AppString.filmGrain.rawValue, detail: AppString.addsSubtleFilmGrain.rawValue, icon: "circle.grid.3x3.fill", animated: true, category: .film),
         Entry(id: "retro", title: AppString.retroDv.rawValue, detail: AppString.oldLowResolutionVideoLook.rawValue, icon: "tv", animated: true, category: .film),
         Entry(id: "vhs", title: AppString.vhs.rawValue, detail: AppString.videotapeNoiseAndStripes.rawValue, icon: "film", animated: true, category: .film),
+        Entry(id: "camcorder_vhs", title: AppString.camcorderVHS.rawValue, detail: AppString.camcorderVHSDetail.rawValue, icon: "video.fill", animated: true, category: .film),
         Entry(id: "vignette", title: AppString.vignette_bf6eae.rawValue, detail: AppString.darkensTheEdgesForEmphasis.rawValue, icon: "circle.dashed", animated: false, category: .film),
         Entry(id: "sepia", title: AppString.sepia.rawValue, detail: AppString.brownTonesLikeOldPhotographs.rawValue, icon: "circle.lefthalf.filled", animated: false, category: .film),
         Entry(id: "mono", title: AppString.blackWhite.rawValue, detail: AppString.removesColorForABlackAndWhiteLook.rawValue, icon: "circle.lefthalf.filled", animated: false, category: .film),
@@ -165,7 +166,7 @@ enum VideoEffectCatalog {
     ]
 
     static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
-    static let popularIDs = ["glitch", "shake", "pulse_zoom", "vhs", "bloom", "rgb_split", "dream", "motion_blur",
+    static let popularIDs = ["glitch", "shake", "pulse_zoom", "vhs", "camcorder_vhs", "bloom", "rgb_split", "dream", "motion_blur",
                              "noise", "light_leak", "teal_orange", "impact_zoom", "kaleidoscope", "floating_bokeh", "cinema_bars"]
     static let categories = [AppString.popular.rawValue, AppString.recentlyUsed.rawValue, AppString.all.rawValue] + Category.allCases.map(\.displayKey)
 
@@ -185,12 +186,46 @@ enum VideoEffectCatalog {
     }
 }
 
+// A timestamp belongs to the effect, not the device clock during rendering.
+struct CamcorderVHSSettings: Codable, Equatable {
+    var showREC = true
+    var showDate = true
+    var showTime = true
+    var showFrame = true
+    var noise = 0.65
+    var timestamp: Date = Date()
+    var timeZoneID: String = TimeZone.current.identifier
+
+    static let sample = CamcorderVHSSettings(timestamp: Date(timeIntervalSince1970: 946728000), timeZoneID: "UTC")
+
+    var timeZone: TimeZone { TimeZone(identifier: timeZoneID) ?? TimeZone(secondsFromGMT: 0)! }
+    var noiseAmount: Double { noise.isFinite ? min(1, max(0, noise)) : 0.65 }
+
+    var stampLines: [String] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: timestamp)
+        let hour = parts.hour ?? 0
+        let months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+        var lines: [String] = []
+        if showTime {
+            lines.append(String(format: "%@ %02d:%02d", hour < 12 ? "AM" : "PM", hour % 12 == 0 ? 12 : hour % 12, parts.minute ?? 0))
+        }
+        if showDate {
+            let month = months[min(11, max(0, (parts.month ?? 1) - 1))]
+            lines.append(String(format: "%@. %02d %04d", month, parts.day ?? 1, parts.year ?? 2000))
+        }
+        return lines
+    }
+}
+
 struct ClipEffect: Identifiable, Codable, Equatable {
     var id = UUID()
     var kind: String
     var start: Double = 0
     var end: Double
     var intensity: Double = 1
+    var camcorder: CamcorderVHSSettings? = nil
 
     func slice(_ segment: Range<Double>) -> ClipEffect? {
         let lower = max(start, segment.lowerBound), upper = min(end, segment.upperBound)

@@ -584,6 +584,9 @@ extension EditorView {
                 Text(FrameLocalization.text(entry.detail)).font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
             fxSlider(AppString.intensity.rawValue, id: effect.id, parameter: .intensity, value: effect.intensity, range: 0...1)
+            if effect.kind == "camcorder_vhs" {
+                camcorderSettings(effect)
+            }
             if effectDraft?.compoundGroup == nil {
             Divider()
             HStack {
@@ -613,6 +616,42 @@ extension EditorView {
                 .font(.system(size: 10)).foregroundStyle(AppTheme.secondaryText)
             }
         }.padding(12).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 11))
+    }
+
+    private func camcorderBinding<Value>(_ id: UUID, _ keyPath: WritableKeyPath<CamcorderVHSSettings, Value>,
+                                         fallback: CamcorderVHSSettings) -> Binding<Value> {
+        Binding(get: {
+            (effectDraft?.effect(id)?.camcorder ?? fallback)[keyPath: keyPath]
+        }, set: { value in
+            guard var draft = effectDraft, let effect = draft.effect(id), effect.kind == "camcorder_vhs" else { return }
+            var settings = effect.camcorder ?? fallback
+            settings[keyPath: keyPath] = value
+            draft.setCamcorder(settings, id: id)
+            effectDraft = draft
+            moveEffectPreviewIntoRange()
+            scheduleEffectPreview()
+        })
+    }
+
+    @ViewBuilder private func camcorderSettings(_ effect: ClipEffect) -> some View {
+        let options = effect.camcorder ?? .sample
+        Divider()
+        Toggle(AppString.recordingRec.localized, isOn: camcorderBinding(effect.id, \.showREC, fallback: options))
+        Toggle(AppString.viewfinder.localized, isOn: camcorderBinding(effect.id, \.showFrame, fallback: options))
+        Toggle(AppString.camcorderShowDate.localized, isOn: camcorderBinding(effect.id, \.showDate, fallback: options))
+        Toggle(AppString.camcorderShowTime.localized, isOn: camcorderBinding(effect.id, \.showTime, fallback: options))
+        if options.showDate || options.showTime {
+            DatePicker(AppString.camcorderTimestamp.localized,
+                       selection: camcorderBinding(effect.id, \.timestamp, fallback: options),
+                       displayedComponents: options.showDate && options.showTime ? [.date, .hourAndMinute] : options.showDate ? [.date] : [.hourAndMinute])
+                .environment(\.timeZone, options.timeZone)
+        }
+        EditorLayerValueSlider(title: AppString.camcorderNoise.rawValue, value: options.noiseAmount,
+            range: 0...1, step: nil, format: "%.0f%%", multiplier: 100, resetValue: 0.65,
+            onEditingChanged: { if !$0 { scheduleEffectPreview(immediate: true) } },
+            onCommit: { camcorderBinding(effect.id, \.noise, fallback: options).wrappedValue = $0 }) {
+                camcorderBinding(effect.id, \.noise, fallback: options).wrappedValue = $0
+            }
     }
 
     func fxSlider(_ label: String, id: UUID, parameter: VideoEffectDraft.Parameter,

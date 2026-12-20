@@ -3372,3 +3372,10 @@
 "editor.mosaic.review_required" = "Revisión necesaria";
 "editor.mosaic.review_scope" = "Intervalo de revisión";
 "editor.mosaic.review_position" = "Intervalo %lld / %lld";
+
+"ui.camcorder_vhs" = "Videocámara VHS";
+"ui.camcorder_vhs_detail" = "REC, fecha y hora, marco de visor y ruido analógico";
+"ui.camcorder_show_date" = "Mostrar fecha";
+"ui.camcorder_show_time" = "Mostrar hora";
+"ui.camcorder_timestamp" = "Fecha y hora";
+"ui.camcorder_noise" = "Intensidad del ruido";
