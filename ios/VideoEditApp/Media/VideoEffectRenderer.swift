@@ -6,7 +6,8 @@ import UIKit
 enum VideoEffectRenderer {
     // 편집 영상과 라이브러리 샘플이 정확히 같은 효과/강도 계산을 공유합니다.
     static func apply(_ kind: String, image: CIImage, bounds: CGRect, time: Double,
-                      duration: Double, intensity: Double = 1, timelineTime: Double? = nil) -> CIImage {
+                      duration: Double, intensity: Double = 1, timelineTime: Double? = nil,
+                      camcorder: CamcorderVHSSettings? = nil) -> CIImage {
         guard !bounds.isEmpty, !bounds.isInfinite, !bounds.isNull, time.isFinite,
               duration.isFinite, intensity.isFinite, intensity > 0 else { return image }
         let amount = min(1, intensity)
@@ -15,7 +16,7 @@ enum VideoEffectRenderer {
         let input = image.cropped(to: bounds)
         let output = renderLegacy(kind, image: input, bounds: bounds, effectTime: effectTime,
                                   duration: duration, timelineTime: globalTime)
-            ?? render(kind, image: input, time: effectTime, duration: duration)
+            ?? render(kind, image: input, time: effectTime, duration: duration, camcorder: camcorder)
         guard let effected = output?.cropped(to: bounds), !effected.extent.isEmpty,
               !effected.extent.isNull else { return input }
         if amount < 1 {
@@ -91,11 +92,12 @@ enum VideoEffectRenderer {
         return image.cropped(to: sourceBounds)
     }
 
-    static func render(_ kind: String, image: CIImage, time: Double, duration: Double) -> CIImage? {
+    static func render(_ kind: String, image: CIImage, time: Double, duration: Double,
+                       camcorder: CamcorderVHSSettings? = nil) -> CIImage? {
         let bounds = image.extent
         guard !bounds.isEmpty, !bounds.isInfinite, !bounds.isNull, time.isFinite, duration.isFinite else { return nil }
         let frame = EffectFrame(image: image, time: CGFloat(max(0, time)))
-        guard let output = frame.render(kind, duration: CGFloat(max(0.05, duration))) else { return nil }
+        guard let output = frame.render(kind, duration: CGFloat(max(0.05, duration)), camcorder: camcorder) else { return nil }
         // 아트/타일/워프 필터가 일부 투명 픽셀을 만들더라도 원본 프레임으로 메웁니다.
         return output.cropped(to: bounds).composited(over: image).cropped(to: bounds)
     }
@@ -346,8 +348,85 @@ enum VideoEffectRenderer {
             return result
         }
 
-        func render(_ kind: String, duration: CGFloat) -> CIImage? {
+        // Core Image only: the same image graph is used by the sample, paused preview and export.
+        private func camcorderText(_ text: String, height: CGFloat, x: CGFloat, y: CGFloat,
+                                   rightAligned: Bool = false, over base: CIImage) -> CIImage {
+            guard let glyph = generated("CITextImageGenerator", [
+                "inputText": text, "inputFontName": "Menlo-Bold",
+                "inputFontSize": max(12, height), "inputScaleFactor": 1
+            ]), !glyph.extent.isEmpty, !glyph.extent.isInfinite, !glyph.extent.isNull else { return base }
+            let normalized = glyph.transformed(by: CGAffineTransform(translationX: -glyph.extent.minX, y: -glyph.extent.minY))
+            let scale = min(1, w * 0.66 / max(1, normalized.extent.width))
+            let textImage = normalized.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let left = rightAligned ? x - textImage.extent.width : x
+            let positioned = textImage.transformed(by: CGAffineTransform(translationX: left, y: y))
+            // A subtle dark shadow maintains legibility on bright footage.
+            let shadow = positioned.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0)
+            ]).transformed(by: CGAffineTransform(translationX: max(1, s * 0.002), y: -max(1, s * 0.002)))
+            return positioned.composited(over: shadow.composited(over: base)).cropped(to: b)
+        }
+
+        private func camcorderVHS(_ settings: CamcorderVHSSettings) -> CIImage {
+            let noise = CGFloat(settings.noiseAmount)
+            let shift = s * noise * (0.004 + 0.006 * abs(wave(0.65)))
+            let separated = noise > 0 ? channelSplit(shift) : image
+            var result = controls(0.83, contrast: 0.91, brightness: 0.025, input: separated)
+            if noise > 0 {
+                result = stripes(width: max(1, s * 0.004), angle: .pi / 2,
+                                 alpha: 0.22 * noise, over: result)
+                if let grain = CIFilter(name: "CIRandomGenerator")?.outputImage {
+                    let texture = grain.transformed(by: CGAffineTransform(translationX: floor(time * 24), y: floor(time * 11)))
+                        .cropped(to: b).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
+                        .applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0.17 * noise)])
+                    result = texture.composited(over: result).cropped(to: b)
+                }
+                let band = unit(time * 0.19 + 0.25)
+                let region = rect(0, band, 1, 0.018).intersection(b)
+                let moved = result.clampedToExtent()
+                    .transformed(by: CGAffineTransform(translationX: w * 0.017 * noise * wave(1.7), y: 0))
+                    .cropped(to: region)
+                result = moved.composited(over: result).cropped(to: b)
+            }
+            let white = rgba(1, 1, 1, 0.90)
+            let line = max(1, s * 0.004)
+            let insetX = w * 0.055, insetY = h * 0.075
+            let corner = s * 0.105
+            if settings.showFrame {
+                for x in [b.minX + insetX, b.maxX - insetX - line] {
+                    for y in [b.minY + insetY, b.maxY - insetY - line] {
+                        let horizontalX = x < b.midX ? x : x - corner + line
+                        let verticalY = y < b.midY ? y : y - corner + line
+                        result = overlay(white, in: CGRect(x: horizontalX, y: y, width: corner, height: line), over: result)
+                        result = overlay(white, in: CGRect(x: x, y: verticalY, width: line, height: corner), over: result)
+                    }
+                }
+            }
+            let fontSize = max(12, s * 0.046)
+            if settings.showREC {
+                let right = b.maxX - insetX - line * 3
+                let y = b.maxY - insetY - fontSize * 1.45
+                result = camcorderText("REC", height: fontSize, x: right, y: y, rightAligned: true, over: result)
+                if unit(time * 1.0) < 0.65 {
+                    let dot = s * 0.012
+                    result = glow(rgba(1, 0.13, 0.16, 1), x: (right - fontSize * 2.5 - b.minX) / w,
+                                  y: (y + fontSize * 0.48 - b.minY) / h, radius: dot, over: result)
+                }
+            }
+            let lines = settings.stampLines
+            let stampSize = max(12, s * 0.035)
+            for (index, text) in lines.enumerated() {
+                let y = b.minY + insetY + line * 3 + CGFloat(lines.count - 1 - index) * stampSize * 1.15
+                result = camcorderText(text, height: stampSize, x: b.minX + insetX + line * 3, y: y, over: result)
+            }
+            return result.cropped(to: b)
+        }
+
+        func render(_ kind: String, duration: CGFloat, camcorder: CamcorderVHSSettings? = nil) -> CIImage? {
             switch kind {
+            case "camcorder_vhs": return camcorderVHS(camcorder ?? .sample)
             // 움직임: 모서리가 비지 않도록 확대량을 자동 보정합니다.
             case "sway":
                 return camera(zoom: 1.04, angle: 0.045 * wave(0.35, phase: 0.7))
