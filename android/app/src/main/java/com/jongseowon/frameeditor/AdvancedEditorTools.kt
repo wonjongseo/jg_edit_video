@@ -320,6 +320,10 @@ internal fun AdvancedEditorTools(
                             Text(if (recorder != null) "녹음 정지" else "녹음")
                         }
                     }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(enabled=recorder==null,onClick={tool="내장 음원"}) { Text(stringResource(R.string.parity_audio_library)) }
+                        TextButton(enabled=recorder==null,onClick={tool="음성 생성"}) { Text(stringResource(R.string.parity_voice_generate)) }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState())) { project.audio.forEach { item ->
                         FilterChip(selected = item.id == layer?.id, onClick = { audioId = item.id }, label = { Text("오디오 ${project.audio.indexOf(item) + 1}") })
                     } }
@@ -357,6 +361,16 @@ internal fun AdvancedEditorTools(
                 tool = null
             }) { Text("확인") } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text("닫기") } })
         }
+        "내장 음원" -> SharedAudioLibraryDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={ layer ->
+            if(latest.value==project) {
+                commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
+            } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
+        })
+        "음성 생성" -> VoiceGenerationDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={layer ->
+            if(latest.value==project) {
+                commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
+            } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
+        })
         "PIP" -> {
             val layer = project.videoLayers.firstOrNull { it.id == videoId } ?: project.videoLayers.lastOrNull()
             var draft by remember(layer) { mutableStateOf(layer) }
