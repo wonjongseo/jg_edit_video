@@ -13090,5 +13090,29 @@
   "editor.mosaic.review_position": {
     "key": "editor.mosaic.review_position",
     "member": "mosaicReviewPosition"
+  },
+  "ui.camcorder_vhs": {
+    "key": "ui.camcorder_vhs",
+    "member": "camcorderVHS"
+  },
+  "ui.camcorder_vhs_detail": {
+    "key": "ui.camcorder_vhs_detail",
+    "member": "camcorderVHSDetail"
+  },
+  "ui.camcorder_show_date": {
+    "key": "ui.camcorder_show_date",
+    "member": "camcorderShowDate"
+  },
+  "ui.camcorder_show_time": {
+    "key": "ui.camcorder_show_time",
+    "member": "camcorderShowTime"
+  },
+  "ui.camcorder_timestamp": {
+    "key": "ui.camcorder_timestamp",
+    "member": "camcorderTimestamp"
+  },
+  "ui.camcorder_noise": {
+    "key": "ui.camcorder_noise",
+    "member": "camcorderNoise"
   }
 }
