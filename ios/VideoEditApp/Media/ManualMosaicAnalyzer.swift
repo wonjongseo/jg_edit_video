@@ -58,13 +58,26 @@ struct MosaicExitMotion: Codable, Equatable, Sendable {
             (.top,1-b.maxY,b.minY-a.minY,1-b.minY)
         ]
         return candidates.compactMap { edge,contact,step,remaining -> Self? in
-            guard step>=0.002,contact<=min(0.08,max(0.018,step*1.5)) else{return nil}
+            guard step>=0.002,contact<=min(0.08,max(0.018,step*2.5)) else{return nil}
             let speed=Double(step)/dt,clear=Double(remaining)/speed
             // 화면에 실제로 닿은 느린 이탈은 조금 더 긴 경계 보호를 허용합니다.
             let touching=contact<=0.015
             guard speed>=(touching ? 0.025:0.045),clear<=(touching ? 0.9:0.60) else{return nil}
             return Self(edge:edge,box:b,time:time,speed:speed,clearAfter:clear)
         }.min{$0.clearAfter<$1.clearAfter}
+    }
+
+    // 양자화/부분 가림으로 직전 두 상자가 같은 위치가 되어도, 직전의 검증된
+    // 외향 이동은 짧게만 유지합니다. 경계에서 멀어지면 즉시 폐기합니다.
+    func supportsLoss(from current: CGRect, at pts: Double) -> Bool {
+        guard pts >= time, pts-time <= 0.2, let b=MosaicGeometry.valid(current) else{return false}
+        let tolerance:CGFloat=0.01
+        switch edge {
+        case .left: return b.minX<=box.minX+tolerance && b.maxX<=box.maxX+tolerance
+        case .right: return b.maxX>=box.maxX-tolerance && b.minX>=box.minX-tolerance
+        case .bottom: return b.minY<=box.minY+tolerance && b.maxY<=box.maxY+tolerance
+        case .top: return b.maxY>=box.maxY-tolerance && b.minY>=box.minY-tolerance
+        }
     }
 
     // 부재는 경계 이탈 후 성공한 전역 탐색에서 연속으로 후보가 없을 때만 기록합니다.
@@ -261,11 +274,12 @@ private struct MosaicTrackerState: Codable, Equatable, Sendable {
     var referenceSize: CGSize?
     var lastSampleVisible = false
     var exit: MosaicExitMotion?
+    var edgeEvidence: MosaicExitMotion?
     var scene: MosaicPatch?
     var lastFrame: Double?
 
     mutating func invalidateMotion(){
-        previous=nil;previousSeen=nil;lastSampleVisible=false;exit=nil
+        previous=nil;previousSeen=nil;lastSampleVisible=false;exit=nil;edgeEvidence=nil
     }
 }
 
@@ -289,6 +303,7 @@ private struct ManualMosaicChunk: Codable, Equatable, Sendable {
                   state.previous.map({MosaicGeometry.valid($0) != nil}) ?? true,
                   state.referenceSize.map({$0.width>0 && $0.height>0 && $0.width<=1 && $0.height<=1}) ?? true,
                   state.exit?.valid != false,
+                  state.edgeEvidence?.valid != false,
                   state.scene.map({$0.values.count==108}) ?? true,
                   state.lastFrame?.isFinite != false,
                   samples[i].count<=650 else { return false }
@@ -417,6 +432,7 @@ private enum ManualMosaicSequentialDecoder {
                     if state.exit==nil,state.lastSampleVisible,let last=state.last,let previous=state.previous,
                        let lastSeen=state.lastSeen,let previousSeen=state.previousSeen {
                         state.exit=MosaicExitMotion.infer(previous:previous,current:last,previousTime:previousSeen,time:lastSeen)
+                            ?? state.edgeEvidence.flatMap{$0.supportsLoss(from:last,at:time) ? $0:nil}
                     }
                     if let template=state.template,let last=state.last,
                        state.exit != nil || time-(state.lastSeen ?? time)<=0.35 || time-state.lastSearch>=0.13 || cut {
@@ -479,8 +495,12 @@ private enum ManualMosaicSequentialDecoder {
                     unresolvedFrames[i].removeAll()
                     occupied.append(found)
                     if state.lastSampleVisible,state.exit==nil,let lastSeen=state.lastSeen,time-lastSeen<=0.2{
+                        if let last=state.last {
+                            state.edgeEvidence=MosaicExitMotion.infer(previous:last,current:found,previousTime:lastSeen,time:time)
+                                ?? state.edgeEvidence.flatMap{$0.supportsLoss(from:found,at:time) ? $0:nil}
+                        }
                         state.previous=state.last;state.previousSeen=lastSeen
-                    }else{state.previous=nil;state.previousSeen=nil}
+                    }else{state.previous=nil;state.previousSeen=nil;state.edgeEvidence=nil}
                     state.exit=nil;state.last=found;state.lastSeen=time;state.lastSampleVisible=true
                     // 부분 상자 크기로 템플릿 전체를 축소하지 않습니다.
                     if let fullMatch {state.referenceSize=fullMatch.size}
@@ -493,7 +513,7 @@ private enum ManualMosaicSequentialDecoder {
                         unresolvedFrames[i].append((time,patch))
                         if unresolvedFrames[i].count>5{unresolvedFrames[i].removeFirst()}
                     }else{unresolvedFrames[i].removeAll()}
-                    state.lastSampleVisible=false;state.previous=nil;state.previousSeen=nil
+                    state.lastSampleVisible=false;state.previous=nil;state.previousSeen=nil;state.edgeEvidence=nil
                 }
                 states[i]=state
                 switch observation {
@@ -572,7 +592,7 @@ actor ManualMosaicAnalyzer {
         for i in keyTracks.indices {keyTracks[i].appearance=nil;keyTracks[i].samples=[]}
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
         var hash=SHA256()
-        hash.update(data:Data("manual-mosaic-v4|\(dense)|\(url.standardizedFileURL.path)|\(bytes)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)".utf8))
+        hash.update(data:Data("manual-mosaic-v4|edge-evidence-v1|\(dense)|\(url.standardizedFileURL.path)|\(bytes)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)".utf8))
         hash.update(data:try encoder.encode(keyTracks))
         let handle=try FileHandle(forReadingFrom:url);defer{try? handle.close()}
         hash.update(data:try handle.read(upToCount:65536) ?? Data());try handle.seek(toOffset:UInt64(max(0,bytes-65536)))
