@@ -13074,5 +13074,21 @@
   "SDR": {
     "key": "export.color.sdr",
     "member": "exportSDR"
+  },
+  "editor.mosaic.analysis_complete": {
+    "key": "editor.mosaic.analysis_complete",
+    "member": "mosaicAnalysisComplete"
+  },
+  "editor.mosaic.review_required": {
+    "key": "editor.mosaic.review_required",
+    "member": "mosaicReviewRequired"
+  },
+  "editor.mosaic.review_scope": {
+    "key": "editor.mosaic.review_scope",
+    "member": "mosaicReviewScope"
+  },
+  "editor.mosaic.review_position": {
+    "key": "editor.mosaic.review_position",
+    "member": "mosaicReviewPosition"
   }
 }

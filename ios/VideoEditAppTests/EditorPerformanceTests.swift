@@ -2838,6 +2838,18 @@ final class EditorPerformanceTests: XCTestCase {
 
     @MainActor
     func testMosaicReviewAndCorrectionToolsRuntime() async throws {
+        // 상태 요약은 표시 전용이며 미확인/수정 대상을 완료로 표현하지 않습니다.
+        for hasTargets in [false,true] {
+            for dirty in [false,true] {
+                for hasGaps in [false,true] {
+                    for needsAnalysis in [false,true] {
+                        let status=MosaicAnalysisSummaryState.resolve(hasTargets:hasTargets,dirty:dirty,hasGaps:hasGaps,needsAnalysis:needsAnalysis)
+                        let expected:MosaicAnalysisSummaryState=dirty ? .pending : hasGaps ? .needsReview : !hasTargets ? .idle : needsAnalysis ? .pending : .complete
+                        XCTAssertEqual(status,expected)
+                    }
+                }
+            }
+        }
         XCTAssertEqual(MosaicReviewTimeLabel.timestamp(0), "00:00.000")
         XCTAssertEqual(MosaicReviewTimeLabel.timestamp(0.125), "00:00.125")
         XCTAssertEqual(MosaicReviewTimeLabel.timestamp(61.5), "01:01.500")

@@ -3367,3 +3367,8 @@
 "editor.mac.layout.hint" = "Automático adapta el diseño al tamaño de la ventana. Escritorio usa el diseño compartido en ventanas estrechas.";
 "export.color.hdr" = "HDR";
 "export.color.sdr" = "SDR";
+
+"editor.mosaic.analysis_complete" = "Análisis completado";
+"editor.mosaic.review_required" = "Revisión necesaria";
+"editor.mosaic.review_scope" = "Intervalo de revisión";
+"editor.mosaic.review_position" = "Intervalo %lld / %lld";

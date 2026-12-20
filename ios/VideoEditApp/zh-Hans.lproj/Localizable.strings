@@ -3367,3 +3367,8 @@
 "editor.mac.layout.hint" = "自动根据窗口大小调整布局。桌面布局在狭窄窗口中切换为通用布局。";
 "export.color.hdr" = "HDR";
 "export.color.sdr" = "SDR";
+
+"editor.mosaic.analysis_complete" = "分析完成";
+"editor.mosaic.review_required" = "需要检查";
+"editor.mosaic.review_scope" = "检查范围";
+"editor.mosaic.review_position" = "检查区间 %lld / %lld";
