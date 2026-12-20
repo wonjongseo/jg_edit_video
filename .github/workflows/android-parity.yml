@@ -35,6 +35,11 @@ jobs:
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 
+      - name: Build unsigned Play release bundle
+        working-directory: android
+        run: gradle --no-daemon :app:bundleRelease
+      - name: Verify release bundle assets and configuration
+        run: python3 android/scripts/verify_release_bundle.py android/app/build/outputs/bundle/release/app-release.aab
   android-runtime:
     runs-on: ubuntu-latest
     timeout-minutes: 45
