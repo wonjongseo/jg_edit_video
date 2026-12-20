@@ -31,6 +31,7 @@ struct EditorView: View {
     let motionRuntimeTabAppearance: ((EditorPanelTab, Binding<EditorPanelTab>) -> Void)?
     @State var tutorialTipRequest: TutorialTipRequest?
     @State var tutorialGuideCollapsed = false
+    @State private var tutorialHelpTopic: TutorialTopic?
     @AppStorage(TutorialPreferences.highlights) var tutorialHighlightEnabled = true
     @State var browseMemory = EditorBrowseMemory()
     @State var expandedCatalogPages: Set<String> = []
@@ -1483,6 +1484,16 @@ struct EditorView: View {
                 commitLayerOrder(ids, request: request)
             }
         }
+        .sheet(item: $tutorialHelpTopic) { topic in
+            NavigationStack {
+                TutorialFeaturePage(topic: topic, completed: "", start: nil)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(AppString.close.localized) { tutorialHelpTopic = nil }
+                        }
+                    }
+            }
+        }
         .sheet(isPresented: $showEditorPreferences) {
             NavigationStack {
                 FrameEditingPreferencesView(fromEditor: true).toolbar {
@@ -1798,6 +1809,15 @@ struct EditorView: View {
                         }.disabled(advancedTask != nil || audioBusy || importing || motionDraft != nil || overlayDraftMode || canvasMode || colorDraft != nil || transitionDraft != nil || effectDraft != nil || advancedVisualDraft != nil)
                     }
                 }
+                if !isTutorialPractice, let topic = tutorialRoute.helpTopic {
+                    Button {
+                        pausePlayback()
+                        tutorialTip = nil
+                        tutorialHelpTopic = topic
+                    } label: {
+                        Label(AppString.tutorialTitle.localized, systemImage: "questionmark.circle")
+                    }.accessibilityIdentifier("editor.tutorialHelp")
+                }
                 Button {
                     pausePlayback(); showEditorPreferences = true
                 } label: {
@@ -1949,7 +1969,7 @@ extension EditorView {
         if showCaptionLanguagePicker { return .caption }
         if let request = advancedTimeRequest { return request.action == .curve ? .curve : .covered }
         if p1Options != nil { return .p1Options }
-        if showFullPreview || showEditorPreferences || showAddPicker || showMacAddImporter ||
+        if showFullPreview || showEditorPreferences || tutorialHelpTopic != nil || showAddPicker || showMacAddImporter ||
             showMusicPicker || showBackgroundPicker || showStickerImporter || showTextFontBrowser ||
             showSubtitleImporter || showSubtitleExporter || showSubtitleTranslation || showSubtitleGroups ||
             showTimelineManager || showEditingTemplates || smartEditRequest != nil || smartEditPlan != nil ||
@@ -2076,7 +2096,8 @@ extension EditorView {
                 instruction: instruction, progress: progress,
                 gesture: practice?.current?.gesture ?? (tutorialTip == .video || tutorialTip == .timeline ? .drag : .tap),
                 completed: practice?.complete == true,
-                practicing: practice != nil, highlightEnabled: tutorialHighlightEnabled, collapsed: $tutorialGuideCollapsed) {
+                practicing: practice != nil, highlightEnabled: tutorialHighlightEnabled, collapsed: $tutorialGuideCollapsed,
+                stepFraction: practice.map { Double($0.index) / Double(max(1, $0.lesson.steps.count)) }) {
                     if practice != nil { dismiss() }
                     else if let topic = tutorialTip {
                         TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
