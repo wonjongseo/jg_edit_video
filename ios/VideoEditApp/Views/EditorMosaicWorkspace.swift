@@ -405,6 +405,7 @@ struct MosaicReviewCard<Actions: View>: View {
             .font(.system(size: EditorPlatformUI.label(12), weight: .semibold))
             .foregroundStyle(selected ? AppTheme.accent : AppTheme.primaryText)
             .accessibilityAddTraits(selected ? .isSelected : [])
+            .frame(height: EditorPlatformUI.control(18, 22))
             HStack(spacing: EditorActionLayout.spacing, content: actions)
                 .frame(height: EditorActionLayout.tileHeight)
         }
