@@ -3372,3 +3372,10 @@
 "editor.mosaic.review_required" = "需要检查";
 "editor.mosaic.review_scope" = "检查范围";
 "editor.mosaic.review_position" = "检查区间 %lld / %lld";
+
+"ui.camcorder_vhs" = "VHS 摄像机";
+"ui.camcorder_vhs_detail" = "REC、日期和时间、取景框及模拟噪点";
+"ui.camcorder_show_date" = "显示日期";
+"ui.camcorder_show_time" = "显示时间";
+"ui.camcorder_timestamp" = "日期和时间";
+"ui.camcorder_noise" = "噪点强度";
