@@ -140,6 +140,24 @@ enum TutorialRoute: Equatable {
         }
     }
 
+    var helpTopic: TutorialTopic? {
+        switch self {
+        case .general: return .timeline
+        case .mainActions: return .basic
+        case .mainSpeed, .compoundSpeed, .pipSpeed, .curve: return .video
+        case .textCreation, .textEditor: return .text
+        case .audioHome, .audioOther: return .audio
+        case .layers: return .layers
+        case .sticker: return .stickers
+        case .effects, .color: return .effects
+        case .canvas: return .canvas
+        case .motion: return .motion
+        case .caption, .p1Options: return .smart
+        case .export: return .export
+        case .other, .covered: return nil
+        }
+    }
+
     var isPresentedSeparately: Bool {
         switch self { case .caption, .export, .curve, .p1Options: return true; default: return false }
     }
@@ -441,7 +459,7 @@ struct TutorialLessonCenter: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 10)], spacing: 10) {
                     ForEach(TutorialTopic.allCases) { topic in
                         NavigationLink {
-                            TutorialFeaturePage(topic: topic, completed: completed) { practice = $0 }
+                            TutorialFeaturePage(topic: topic, completed: completed, start: { practice = $0 })
                         } label: {
                             topicTile(topic)
                         }.buttonStyle(.plain)
@@ -509,9 +527,10 @@ struct TutorialLessonCenter: View {
             Text(topic.title.localized).font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             if !topic.practiceLessons.isEmpty {
-                Label("\(count) / \(topic.practiceLessons.count)",
-                      systemImage: count == topic.practiceLessons.count ? "checkmark.circle.fill" : "play.circle")
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Image(systemName: count == topic.practiceLessons.count ? "checkmark.circle.fill" : "play.circle")
+                    Text(verbatim: "\(count) / \(topic.practiceLessons.count)")
+                }.font(.caption).foregroundStyle(.secondary)
             }
         }.padding(12).frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
             .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
@@ -519,10 +538,10 @@ struct TutorialLessonCenter: View {
     }
 }
 
-private struct TutorialFeaturePage: View {
+struct TutorialFeaturePage: View {
     let topic: TutorialTopic
     let completed: String
-    let start: (TutorialLesson) -> Void
+    let start: ((TutorialLesson) -> Void)?
 
     var body: some View {
         ScrollView {
@@ -532,7 +551,7 @@ private struct TutorialFeaturePage: View {
                 ForEach(topic.additionalDetails, id: \.rawValue) { detail in
                     Text(detail.localized).font(.subheadline).foregroundStyle(.secondary)
                 }
-                if !topic.practiceLessons.isEmpty {
+                if let start, !topic.practiceLessons.isEmpty {
                     Text(AppString.tutorialPractice.localized).font(.headline)
                     ForEach(topic.practiceLessons) { lesson in
                         Button { start(lesson) } label: {
