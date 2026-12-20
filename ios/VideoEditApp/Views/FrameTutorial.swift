@@ -95,6 +95,22 @@ enum TutorialTopic: String, CaseIterable, Identifiable {
         default: return []
         }
     }
+    // Every practice is reachable from exactly one feature group.
+    var practiceLessons: [TutorialLesson] {
+        switch self {
+        case .basic: return [.basic]
+        case .timeline: return [.gestures]
+        case .video: return [.speed, .stabilization, .interpolation]
+        case .audio: return [.noise]
+        case .layers: return [.compound, .multicam]
+        case .effects: return [.color]
+        case .canvas: return [.reframe]
+        case .motion: return [.motion]
+        case .smart: return [.mosaic]
+        default: return []
+        }
+    }
+
     var lesson: TutorialLesson? {
         switch self {
         case .basic, .text: return .basic
@@ -362,11 +378,11 @@ struct TutorialWelcomeView: View {
     @State private var page = 0
     let finish: () -> Void
 
-    private let pages: [(AppString, AppString, String)] = [
-        (.tutorialWelcome, .tutorialIntroProject, "film.stack"),
-        (.tutorialBasic, .tutorialIntroEditor, "scissors"),
-        (.tutorialTimeline, .tutorialHelpTimeline, "timeline.selection"),
-        (.tutorialExport, .tutorialHelpExport, "square.and.arrow.up")
+    private let pages: [(AppString, AppString, TutorialTopic)] = [
+        (.tutorialWelcome, .tutorialIntroProject, .canvas),
+        (.tutorialBasic, .tutorialIntroEditor, .basic),
+        (.tutorialTimeline, .tutorialHelpTimeline, .timeline),
+        (.tutorialExport, .tutorialHelpExport, .export)
     ]
 
     var body: some View {
@@ -379,9 +395,7 @@ struct TutorialWelcomeView: View {
             }.padding()
             ScrollView {
                 VStack(spacing: 18) {
-                    Image(systemName: pages[page].2).font(.system(size: 52, weight: .light))
-                        .foregroundStyle(AppTheme.accent).accessibilityHidden(true)
-                    TutorialGestureDemonstration(gesture: page == 2 ? .drag : .tap).id(page)
+                    TutorialFeatureDemo(kind: .init(topic: pages[page].2)).id(page)
                     Text(pages[page].0.localized).font(.title2.bold())
                     Text(pages[page].1.localized).font(.body).multilineTextAlignment(.center)
                 }.frame(maxWidth: 420).frame(maxWidth: .infinity).padding(22)
@@ -411,53 +425,270 @@ struct TutorialLessonCenter: View {
     @State private var welcome = false
     @State private var practice: TutorialLesson?
 
+    private var completedCount: Int {
+        TutorialLesson.allCases.filter { TutorialPreferences.contains($0.id, in: completed) }.count
+    }
+    private var nextLesson: TutorialLesson? {
+        TutorialLesson.allCases.first { !TutorialPreferences.contains($0.id, in: completed) }
+    }
+
     var body: some View {
         let _ = locale
-        List {
-            Section {
-                Button { welcome = true } label: { Label(AppString.tutorialWelcome.localized, systemImage: "play.rectangle") }
-                NavigationLink { TutorialSettingsView() } label: { Label(AppString.tutorialSettings.localized, systemImage: "gearshape") }
-            }
-            Section {
-                ForEach(TutorialLesson.allCases) { lesson in
-                    Button { practice = lesson } label: {
-                        HStack {
-                            Text(lesson.title.localized)
-                            Spacer()
-                            if TutorialPreferences.contains(lesson.id, in: completed) {
-                                Label(AppString.tutorialCompleted.localized, systemImage: "checkmark.circle.fill")
-                                    .font(.caption).foregroundStyle(AppTheme.accent)
-                            } else { Image(systemName: "play.circle").foregroundStyle(AppTheme.accent) }
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                overview
+                Text(AppString.tutorialTitle.localized).font(.headline)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 10)], spacing: 10) {
+                    ForEach(TutorialTopic.allCases) { topic in
+                        NavigationLink {
+                            TutorialFeaturePage(topic: topic, completed: completed) { practice = $0 }
+                        } label: {
+                            topicTile(topic)
+                        }.buttonStyle(.plain)
                     }
                 }
-            } header: { Text(AppString.tutorialPractice.localized) }
-            footer: { Text(AppString.tutorialPracticeNote.localized) }
-            Section(AppString.tutorialTitle.localized) {
-                ForEach(TutorialTopic.allCases) { topic in
-                    NavigationLink {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 18) {
-                                Image(systemName: topic.icon).font(.largeTitle).foregroundStyle(AppTheme.accent)
-                                Text(topic.detail.localized).font(.body)
-                                ForEach(topic.additionalDetails, id: \.rawValue) { detail in
-                                    Text(detail.localized).font(.body)
-                                }
-                                if let lesson = topic.lesson {
-                                    Button(AppString.tutorialPractice.localized) { practice = lesson }.buttonStyle(.borderedProminent)
-                                }
-                            }.frame(maxWidth: 560, alignment: .leading).padding(22).frame(maxWidth: .infinity, alignment: .leading)
-                        }.navigationTitle(topic.title.localized)
-                    } label: { Label(topic.title.localized, systemImage: topic.icon) }
-                }
-            }
+                Text(AppString.tutorialPracticeNote.localized)
+                    .font(.footnote).foregroundStyle(.secondary)
+            }.frame(maxWidth: 920).padding(16).frame(maxWidth: .infinity)
         }
+        .background(AppTheme.background)
         .navigationTitle(AppString.tutorialTitle.localized)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                NavigationLink { TutorialSettingsView() } label: {
+                    Image(systemName: "gearshape")
+                }.accessibilityLabel(AppString.tutorialSettings.localized)
+            }
+        }
         .sheet(isPresented: $welcome, onDismiss: { introSeen = true }) {
             TutorialWelcomeView { introSeen = true; welcome = false }
         }
         .fullScreenCover(item: $practice) { lesson in TutorialPracticeHost(lesson: lesson) }
+    }
+
+    private var overview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { welcome = true } label: {
+                Label(AppString.tutorialWelcome.localized, systemImage: "play.rectangle")
+                    .font(.headline)
+            }.buttonStyle(.plain)
+            HStack {
+                Text(AppString.tutorialPractice.localized).font(.subheadline)
+                Spacer()
+                Text(verbatim: "\(completedCount) / \(TutorialLesson.allCases.count)")
+                    .font(.subheadline.monospacedDigit())
+            }
+            ProgressView(value: Double(completedCount), total: Double(TutorialLesson.allCases.count))
+                .tint(AppTheme.accent)
+            if let nextLesson {
+                Button { practice = nextLesson } label: {
+                    HStack {
+                        Image(systemName: "play.circle.fill")
+                        Text(nextLesson.title.localized)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }.frame(minHeight: 34)
+                }.buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                    .foregroundStyle(AppTheme.accentForeground)
+            } else {
+                Label(AppString.tutorialCompleted.localized, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(AppTheme.accent)
+            }
+        }.padding(16).background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func topicTile(_ topic: TutorialTopic) -> some View {
+        let count = topic.practiceLessons.filter { TutorialPreferences.contains($0.id, in: completed) }.count
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: topic.icon).font(.title2).foregroundStyle(AppTheme.accent)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }
+            Text(topic.title.localized).font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if !topic.practiceLessons.isEmpty {
+                Label("\(count) / \(topic.practiceLessons.count)",
+                      systemImage: count == topic.practiceLessons.count ? "checkmark.circle.fill" : "play.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(12).frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+    }
+}
+
+private struct TutorialFeaturePage: View {
+    let topic: TutorialTopic
+    let completed: String
+    let start: (TutorialLesson) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                TutorialFeatureDemo(kind: .init(topic: topic))
+                Text(topic.detail.localized).font(.body)
+                ForEach(topic.additionalDetails, id: \.rawValue) { detail in
+                    Text(detail.localized).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if !topic.practiceLessons.isEmpty {
+                    Text(AppString.tutorialPractice.localized).font(.headline)
+                    ForEach(topic.practiceLessons) { lesson in
+                        Button { start(lesson) } label: {
+                            HStack {
+                                Image(systemName: TutorialPreferences.contains(lesson.id, in: completed) ? "checkmark.circle.fill" : "play.circle")
+                                    .foregroundStyle(AppTheme.accent)
+                                Text(lesson.title.localized)
+                                Spacer()
+                                Text(verbatim: "\(lesson.steps.count)").font(.caption.monospacedDigit())
+                                Image(systemName: "chevron.right").font(.caption)
+                            }.padding(12).frame(minHeight: 44)
+                                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.frame(maxWidth: 560, alignment: .leading).padding(16).frame(maxWidth: .infinity)
+        }.background(AppTheme.background).navigationTitle(topic.title.localized)
+    }
+}
+
+// Lightweight, feature-specific diagrams; never enter the real editing or media pipeline.
+enum TutorialDemoKind: Equatable {
+    case split, timeline, speed, text, sticker, audio, layers, effects, canvas, motion, smart, preferences, export
+    init(topic: TutorialTopic) {
+        switch topic {
+        case .basic: self = .split
+        case .timeline: self = .timeline
+        case .video: self = .speed
+        case .text: self = .text
+        case .stickers: self = .sticker
+        case .audio: self = .audio
+        case .layers: self = .layers
+        case .effects: self = .effects
+        case .canvas: self = .canvas
+        case .motion: self = .motion
+        case .smart: self = .smart
+        case .preferences: self = .preferences
+        case .export: self = .export
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .split: return "scissors"
+        case .timeline: return "timeline.selection"
+        case .speed: return "speedometer"
+        case .text: return "textformat"
+        case .sticker: return "star"
+        case .audio: return "waveform"
+        case .layers: return "rectangle.on.rectangle"
+        case .effects: return "camera.filters"
+        case .canvas: return "aspectratio"
+        case .motion: return "diamond"
+        case .smart: return "viewfinder"
+        case .preferences: return "slider.horizontal.3"
+        case .export: return "square.and.arrow.up"
+        }
+    }
+}
+
+private struct TutorialFeatureDemo: View {
+    let kind: TutorialDemoKind
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var playing = true
+    @State private var applied = false
+
+    var body: some View {
+        VStack(spacing: 10) {
+            preview
+            timeline
+            HStack {
+                Image(systemName: kind.symbol).foregroundStyle(AppTheme.accent)
+                if kind == .speed {
+                    Text(verbatim: applied ? "2.0×" : "1.0×").monospacedDigit()
+                } else {
+                    Image(systemName: applied ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(applied ? AppTheme.accent : AppTheme.secondaryText)
+                }
+                Spacer()
+                Button {
+                    if reduceMotion { applied.toggle() } else { playing.toggle() }
+                } label: {
+                    Image(systemName: !reduceMotion && playing ? "pause.fill" : "play.fill")
+                        .frame(width: 44, height: 44)
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(AppString.tutorialTitle.localized)
+            }.font(.subheadline)
+        }.padding(12).background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
+            .task(id: playing && !reduceMotion) {
+                guard playing, !reduceMotion else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .milliseconds(1600)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeInOut(duration: 0.35)) { applied.toggle() }
+                }
+            }
+    }
+
+    private var preview: some View {
+        ZStack {
+            Color.black
+            Image(systemName: "photo.fill")
+                .resizable().scaledToFit().padding(22)
+                .foregroundStyle(kind == .effects && applied ? Color.orange : AppTheme.accent)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scaleEffect(kind == .canvas && applied ? 1.22 : 1)
+                .offset(x: kind == .motion && applied ? 30 : 0)
+            if applied {
+                switch kind {
+                case .text:
+                    Text(AppString.tutorialText.localized).font(.headline)
+                        .padding(6).background(.black.opacity(0.7)).foregroundStyle(.white)
+                case .sticker:
+                    Image(systemName: "star.fill").font(.largeTitle).foregroundStyle(.yellow)
+                case .layers:
+                    Image(systemName: "photo.fill").font(.largeTitle).padding(8)
+                        .background(AppTheme.elevated).offset(x: 44, y: 15)
+                case .smart:
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(.yellow, lineWidth: 2).frame(width: 64, height: 60)
+                case .export:
+                    Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(.white)
+                case .preferences:
+                    Image(systemName: "slider.horizontal.3").font(.largeTitle).foregroundStyle(.white)
+                default: EmptyView()
+                }
+            }
+        }.frame(height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityHidden(true)
+    }
+
+    private var timeline: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let split = kind == .split && applied
+            let trackWidth = width * (kind == .speed && applied ? 0.5 : 1)
+            ZStack(alignment: .topLeading) {
+                HStack(spacing: split ? 5 : 1) {
+                    ForEach(0..<2) { _ in
+                        RoundedRectangle(cornerRadius: 3).fill(AppTheme.accent.opacity(0.4))
+                            .overlay { Image(systemName: "film").font(.caption).foregroundStyle(AppTheme.primaryText) }
+                    }
+                }.frame(width: max(1, trackWidth), height: 26)
+                if kind == .audio && applied {
+                    Image(systemName: "waveform").foregroundStyle(AppTheme.accent)
+                        .frame(width: width, height: 15).offset(y: 27)
+                }
+                if kind == .motion {
+                    HStack {
+                        Image(systemName: "diamond.fill")
+                        Spacer()
+                        Image(systemName: applied ? "diamond.fill" : "diamond")
+                    }.font(.caption).foregroundStyle(.yellow).padding(6)
+                }
+                Rectangle().fill(AppTheme.primaryText).frame(width: 2, height: 40)
+                    .offset(x: width * (kind == .timeline && applied ? 0.8 : 0.5))
+            }
+        }.frame(height: 42).accessibilityHidden(true)
     }
 }
 
@@ -531,6 +762,7 @@ struct TutorialGuideOverlay: View {
     let practicing: Bool
     let highlightEnabled: Bool
     @Binding var collapsed: Bool
+    var stepFraction: Double? = nil
     let finish: () -> Void
 
     var body: some View {
@@ -542,18 +774,14 @@ struct TutorialGuideOverlay: View {
                 return TutorialVisibleTarget(rect: rect, priority: item.priority)
             }
             let fitting = candidates.filter {
-                !TutorialGuideLayout(size: proxy.size, target: $0.rect, collapsed: collapsed).frame.isNull
+                !TutorialGuideLayout(size: proxy.size, target: $0.rect, collapsed: collapsed, compact: !practicing).frame.isNull
             }
             let target = completed ? nil : TutorialVisibleTarget.preferred(fitting)?.rect
-            let layout = TutorialGuideLayout(size: proxy.size, target: target, collapsed: collapsed)
+            let layout = TutorialGuideLayout(size: proxy.size, target: target, collapsed: collapsed, compact: !practicing)
             let showCard = !layout.frame.isNull && (target != nil || practicing)
             ZStack {
                 if let target, showCard, highlightEnabled, !collapsed, !completed {
-                    Path { path in
-                        path.addRect(bounds)
-                        path.addRoundedRect(in: target, cornerSize: CGSize(width: 9, height: 9))
-                    }.fill(.black.opacity(0.52), style: FillStyle(eoFill: true))
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                    // Keep the actual editor visible and interactive; only outline the target.
                     RoundedRectangle(cornerRadius: 9).strokeBorder(AppTheme.accent, lineWidth: 2)
                         .frame(width: target.width, height: target.height)
                         .position(x: target.midX, y: target.midY)
@@ -603,9 +831,12 @@ struct TutorialGuideOverlay: View {
                 }.buttonStyle(.plain).foregroundStyle(AppTheme.accent)
             }
             if !collapsed {
+                if let stepFraction, practicing {
+                    ProgressView(value: stepFraction).tint(AppTheme.accent)
+                }
                 ScrollView {
                     HStack(alignment: .top, spacing: 8) {
-                        if !completed { TutorialGestureDemonstration(gesture: gesture).id(gesture) }
+                        if practicing && !completed { TutorialGestureDemonstration(gesture: gesture).id(gesture) }
                         Text(instruction.localized).font(.subheadline)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -647,14 +878,14 @@ struct TutorialVisibleTarget {
 // 실습 진행/완료 안내에 한해 앵커가 없으면 화살표 없는 중앙 상단 안내를 사용한다.
 struct TutorialGuideLayout {
     let frame: CGRect
-    init(size: CGSize, target: CGRect?, collapsed: Bool) {
+    init(size: CGSize, target: CGRect?, collapsed: Bool, compact: Bool = false) {
         let margin: CGFloat = 8
         guard size.width.isFinite, size.height.isFinite, size.width >= 176, size.height >= 60 else {
             frame = .null; return
         }
         let bounds = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
         let width = min(360, bounds.width)
-        let desiredHeight: CGFloat = collapsed ? 44 : 160
+        let desiredHeight: CGFloat = collapsed ? 44 : (compact ? 112 : 160)
         let minHeight: CGFloat = collapsed ? 44 : 96
         guard let target else {
             let neutralWidth = min(width, 320)
@@ -698,14 +929,26 @@ struct TutorialGestureDemonstration: View {
                 Circle().strokeBorder(AppTheme.accent, lineWidth: 1.5)
                     .frame(width: phase ? 32 : 15, height: phase ? 32 : 15)
                     .opacity(phase ? 0.35 : 1)
+                #if targetEnvironment(macCatalyst)
+                Image(systemName: "cursorarrow.click").offset(y: phase ? 5 : 0)
+                #else
                 Image(systemName: "hand.tap.fill").offset(y: phase ? 5 : 0)
+                #endif
             case .drag:
                 Image(systemName: "arrow.left.and.right").offset(y: -13)
+                #if targetEnvironment(macCatalyst)
+                Image(systemName: "cursorarrow").offset(x: phase ? 14 : -14, y: 8)
+                #else
                 Image(systemName: "hand.point.up.left.fill").offset(x: phase ? 14 : -14, y: 8)
+                #endif
             case .pinch:
                 Image(systemName: "arrow.up.left.and.arrow.down.right").offset(y: -14)
+                #if targetEnvironment(macCatalyst)
+                Image(systemName: phase ? "plus.magnifyingglass" : "minus.magnifyingglass").offset(y: 9)
+                #else
                 Image(systemName: "hand.point.up.left.fill").offset(x: phase ? -13 : -3, y: phase ? -1 : 7)
                 Image(systemName: "hand.point.up.left.fill").offset(x: phase ? 13 : 3, y: phase ? 16 : 8)
+                #endif
             }
         }.foregroundStyle(AppTheme.accent).font(.system(size: 19, weight: .medium))
             .frame(width: 58, height: 58)
