@@ -187,6 +187,25 @@ final class EditorPerformanceTests: XCTestCase {
         XCTAssertTrue(speed.complete)
     }
 
+    func testTutorialLearningGroupsAndCompactGuide() {
+        let lessons = TutorialTopic.allCases.flatMap { $0.practiceLessons }
+        XCTAssertEqual(lessons.count, TutorialLesson.allCases.count)
+        XCTAssertEqual(Set(lessons.map(\.rawValue)), Set(TutorialLesson.allCases.map(\.rawValue)))
+        XCTAssertEqual(TutorialDemoKind(topic: .basic), .split)
+        XCTAssertEqual(TutorialDemoKind(topic: .video), .speed)
+        XCTAssertEqual(TutorialDemoKind(topic: .motion), .motion)
+        XCTAssertEqual(TutorialRoute.mainSpeed.helpTopic, .video)
+        XCTAssertEqual(TutorialRoute.audioOther.helpTopic, .audio)
+        XCTAssertNil(TutorialRoute.covered.helpTopic)
+        for size in [CGSize(width: 320, height: 568), CGSize(width: 844, height: 390), CGSize(width: 1024, height: 768)] {
+            let target = CGRect(x: size.width - 62, y: size.height - 58, width: 44, height: 44)
+            let compact = TutorialGuideLayout(size: size, target: target, collapsed: false, compact: true).frame
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(compact))
+            XCTAssertFalse(compact.intersects(target))
+            XCTAssertLessThanOrEqual(compact.height, 112)
+        }
+    }
+
     func testTutorialGuideLayoutAndAdvancedPracticeEvidence() {
         for size in [CGSize(width: 320, height: 568), CGSize(width: 844, height: 390), CGSize(width: 1024, height: 768)] {
             for y in [CGFloat(20), size.height / 2, size.height - 60] {
