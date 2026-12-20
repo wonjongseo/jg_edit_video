@@ -3372,3 +3372,10 @@
 "editor.mosaic.review_required" = "Überprüfung erforderlich";
 "editor.mosaic.review_scope" = "Prüfbereich";
 "editor.mosaic.review_position" = "Prüfabschnitt %lld / %lld";
+
+"ui.camcorder_vhs" = "Camcorder VHS";
+"ui.camcorder_vhs_detail" = "REC, Datum und Uhrzeit, Sucherrahmen und analoges Rauschen";
+"ui.camcorder_show_date" = "Datum anzeigen";
+"ui.camcorder_show_time" = "Uhrzeit anzeigen";
+"ui.camcorder_timestamp" = "Datum und Uhrzeit";
+"ui.camcorder_noise" = "Rauschstärke";
