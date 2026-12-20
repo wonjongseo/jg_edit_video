@@ -197,9 +197,11 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.PROXY -> "프록시"
                         AndroidToolbarTool.CAPTIONS -> "자동 자막"
                         AndroidToolbarTool.TRANSLATION -> "번역"
+                        AndroidToolbarTool.CANVAS -> "비율"
+                        AndroidToolbarTool.FIT_SIZE -> "크기"
                         else -> return@forEach
                     }
-                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP)
+                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS)
                     TextButton(modifier = highlight, enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
@@ -218,6 +220,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
                             AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AppliedToolText(name, selected?.isToolApplied(name) == true)
+                            AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> Text(stringResource(entry.titleRes),fontSize=12.sp)
                             else -> Text(name, fontSize = 12.sp)
                         }
                     }
@@ -291,7 +294,21 @@ internal fun AdvancedEditorTools(
                 }) { Text("확인") }
             },dismissButton = { TextButton(onClick = { tool = null }) { Text("취소") } })
         }
-        "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "비율" -> {
+            var ratio by remember(project.id) { mutableStateOf(project.canvasRatio) }
+            AlertDialog(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_canvas))},text={
+                Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    ProjectCanvasRatios.choices.keys.chunked(3).forEach { choices ->
+                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            choices.forEach { id -> FilterChip(selected=id==ratio,onClick={ratio=id},
+                                label={Text(if(id=="source")stringResource(R.string.parity_original) else id)}) }
+                        }
+                    }
+                }
+            },confirmButton={TextButton(onClick={commit(project.copy(canvasRatio=ratio));tool=null}){Text(stringResource(R.string.parity_apply))}},
+                dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
+        }
+        "크기", "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
                 commit(project.applyVideoEffects(clip, appearance, all)); tool = null
             })
@@ -590,6 +607,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 playing = !playing
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(onClick = { draft = when (mode) {
+                    "크기" -> draft.copy(fillCanvas=false)
                     "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
@@ -599,6 +617,11 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     else -> draft
                 }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text("초기화") } }
             when (mode) {
+                "크기" -> {
+                    ChoiceRow(listOf("fit" to stringResource(R.string.parity_fit),"fill" to stringResource(R.string.parity_fill)),if(draft.fillCanvas)"fill" else "fit") {
+                        draft=draft.copy(fillCanvas=it=="fill")
+                    }
+                }
                 "효과" -> {
                     AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {

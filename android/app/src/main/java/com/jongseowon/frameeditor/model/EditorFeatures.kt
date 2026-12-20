@@ -51,6 +51,7 @@ data class ClipAppearance(
     val fadeOut: Double = 0.0,
     val animationLoop: String = "none",
     val videoEffects: List<AndroidClipEffect> = emptyList(),
+    val fillCanvas: Boolean = false,
 ) {
     fun poseAt(source: Double): ClipPose {
         return motionEvaluator().poseAt(source)

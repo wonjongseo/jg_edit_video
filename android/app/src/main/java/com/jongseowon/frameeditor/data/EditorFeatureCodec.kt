@@ -15,6 +15,7 @@ internal object EditorFeatureCodec {
         put("pose", pose(value.pose))
         put("keys", JSONArray().apply { value.keys.forEach { put(JSONObject().put("time", it.sourceTime).put("pose", pose(it.pose)).put("easing",it.easing)) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
+        put("fillCanvas",value.fillCanvas)
         put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
         put("blur", value.blur); put("mosaic", value.mosaic); put("mirror", value.mirror); put("mask", value.mask)
         put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds); put("animationLoop", value.animationLoop)
@@ -43,6 +44,7 @@ internal object EditorFeatureCodec {
             transition = json.optString("transition", "none"), transitionSeconds = json.optDouble("transitionSeconds", 0.5),
             volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0),
             animationLoop = json.optString("animationLoop","none"),
+            fillCanvas = json.optBoolean("fillCanvas"),
             videoEffects = json.optJSONArray("videoEffects")?.objects()?.mapNotNull { e ->
                 val start = e.optDouble("start")
                 val end = e.optDouble("end")

@@ -102,7 +102,7 @@ object ProjectComposition {
                 animationIn = if (i > 0 && appearance.animationIn == "fade") "none" else appearance.animationIn,
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
-            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize))
+            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas))
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))

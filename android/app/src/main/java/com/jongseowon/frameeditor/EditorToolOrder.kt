@@ -33,11 +33,12 @@ internal enum class AndroidToolbarTool(val titleRes: Int) {
     TRIM_START(R.string.tool_order_trim_start), SPLIT(R.string.tool_order_split), TRIM_END(R.string.tool_order_trim_end),
     DUPLICATE(R.string.tool_order_duplicate), DELETE(R.string.tool_order_delete), INPUT(R.string.tool_order_input),
     STYLE(R.string.tool_order_style), COLOR(R.string.tool_order_color), FONT(R.string.tool_order_font),
-    ALIGNMENT(R.string.tool_order_alignment), TIME(R.string.tool_order_time), ADJUST(R.string.tool_order_adjust)
+    ALIGNMENT(R.string.tool_order_alignment), TIME(R.string.tool_order_time), ADJUST(R.string.tool_order_adjust),
+    CANVAS(R.string.parity_canvas), FIT_SIZE(R.string.parity_size)
 }
 
 internal enum class AndroidToolOrderGroup(val titleRes: Int, val defaults: List<AndroidToolbarTool>) {
-    GLOBAL(R.string.tool_order_group_global, listOf(AndroidToolbarTool.EDIT, AndroidToolbarTool.SPEED, AndroidToolbarTool.ADD, AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE, AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.SMART, AndroidToolbarTool.PROXY, AndroidToolbarTool.CAPTIONS, AndroidToolbarTool.TRANSLATION)),
+    GLOBAL(R.string.tool_order_group_global, listOf(AndroidToolbarTool.EDIT, AndroidToolbarTool.SPEED, AndroidToolbarTool.ADD, AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE, AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.SMART, AndroidToolbarTool.PROXY, AndroidToolbarTool.CAPTIONS, AndroidToolbarTool.TRANSLATION, AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE)),
     VIDEO(R.string.tool_order_group_video, listOf(AndroidToolbarTool.TRIM_START, AndroidToolbarTool.SPLIT, AndroidToolbarTool.TRIM_END, AndroidToolbarTool.DUPLICATE, AndroidToolbarTool.DELETE)),
     TEXT(R.string.tool_order_group_text, listOf(AndroidToolbarTool.INPUT, AndroidToolbarTool.STYLE, AndroidToolbarTool.COLOR, AndroidToolbarTool.FONT, AndroidToolbarTool.ALIGNMENT, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.TIME)),
     STICKER(R.string.tool_order_group_sticker, listOf(AndroidToolbarTool.ADJUST, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.TIME))
