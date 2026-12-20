@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_srt_import">SRT importieren</string>
+    <string name="parity_srt_import_count">%1$d Untertitel importiert.</string>
+    <string name="parity_srt_import_error">SRT konnte nicht gelesen werden.</string>
+</resources>

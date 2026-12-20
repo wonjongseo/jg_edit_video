@@ -192,9 +192,10 @@ private fun FrameApp() {
     var showToolOrder by remember { mutableStateOf(false) }
     var toolOrder by remember { mutableStateOf(AndroidToolOrder.decode(preferences.getString(AndroidToolOrder.PREFERENCE_KEY, null))) }
     var snapStrength by remember { mutableStateOf(runCatching { SnapStrength.valueOf(preferences.getString("keyframeSnap", "NORMAL") ?: "NORMAL") }.getOrDefault(SnapStrength.NORMAL)) }
-    val projects = remember { mutableStateListOf<EditProject>().apply { addAll(repository.projects()) } }
+    val initialProjects = remember(repository) { runCatching { repository.projects() } }
+    val projects = remember { mutableStateListOf<EditProject>().apply { addAll(initialProjects.getOrDefault(emptyList())) } }
     var current by remember { mutableStateOf<EditProject?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(initialProjects.exceptionOrNull()?.let { "프로젝트 목록을 읽지 못했습니다. 원본 데이터는 유지됩니다. " + it.message }) }
     var exportFile by remember { mutableStateOf<File?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
@@ -340,7 +341,11 @@ private fun FrameApp() {
                     if (isPracticeEditor) {
                         if (practiceSandbox?.project?.id == editingProject.id) finishPractice()
                     } else if (current?.id == editingProject.id) {
-                        current?.let(repository::save); projects.clear(); projects.addAll(repository.projects()); current = null
+                        runCatching {
+                            current?.let(repository::save)
+                            repository.projects()
+                        }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); current = null }
+                            .onFailure { error = it.message ?: "프로젝트 저장 실패" }
                     }
                 },
                 onProjectChange = { updated ->
@@ -502,13 +507,13 @@ private fun FrameApp() {
         renameProject?.let { project -> AlertDialog(
             onDismissRequest = { renameProject = null }, title = { Text("프로젝트 이름 변경") },
             text = { androidx.compose.material3.OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text("프로젝트 이름") }) },
-            confirmButton = { TextButton(onClick = { repository.rename(project, renameText); projects.clear(); projects.addAll(repository.projects()); renameProject = null }) { Text("저장") } },
+            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = it.message ?: "프로젝트 이름 변경 실패" } }) { Text("저장") } },
             dismissButton = { TextButton(onClick = { renameProject = null }) { Text("취소") } },
         ) }
         deleteProject?.let { project -> AlertDialog(
             onDismissRequest = { deleteProject = null }, title = { Text("프로젝트 삭제") },
             text = { Text("프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 파일은 유지됩니다.") },
-            confirmButton = { TextButton(onClick = { repository.delete(project); preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }) { Text("삭제") } },
+            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = it.message ?: "프로젝트 삭제 실패" } }) { Text("삭제") } },
             dismissButton = { TextButton(onClick = { deleteProject = null }) { Text("취소") } },
         ) }
     }
@@ -695,9 +700,11 @@ private fun EditorScreen(
         } catch (failure: Exception) { preparedProject = null; player.stop(); onError(failure.message ?: "미리보기를 준비하지 못했습니다.") }
     }
 
-    fun commit(updated: EditProject, recordUndo: Boolean = true) {
-        if (updated == project) return
+    fun commit(updated: EditProject, recordUndo: Boolean = true): Boolean {
+        if (updated == project) return true
         player.pause()
+        try { repository.save(updated) }
+        catch (e: Exception) { onError(e.message ?: "프로젝트 저장 실패"); return false }
         if (recordUndo) {
             undoStack.addLast(ProjectSnapshot.of(project))
             while (undoStack.size > 50) undoStack.removeFirst()
@@ -705,8 +712,8 @@ private fun EditorScreen(
         }
         val oldPreview = previewModel(project)
         project = updated
-        repository.save(updated)
-        repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList())
+        runCatching { repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList()) }
+            .onFailure { onError(it.message ?: "편집 이력 저장 실패") }
         onProjectChange(updated)
         if (practiceProgress != null) onPracticeSave(updated)
         selectedId = updated.clips.firstOrNull { it.id == selectedId }?.id ?: updated.clips.firstOrNull()?.id
@@ -721,6 +728,7 @@ private fun EditorScreen(
                 player.stop()
             }
         }
+        return true
     }
 
     LaunchedEffect(initialProject) {
@@ -1262,9 +1270,15 @@ private fun EditorScreen(
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 editorHeader(project, undoStack, redoStack, onBack, onPreferences, onUndo = {
-                    if (undoStack.isNotEmpty()) { redoStack.addLast(ProjectSnapshot.of(project)); commit(undoStack.removeLast().applyTo(project), false) }
+                    if (undoStack.isNotEmpty()) {
+                        val previous=undoStack.removeLast(); redoStack.addLast(ProjectSnapshot.of(project))
+                        if (!commit(previous.applyTo(project), false)) { redoStack.removeLast(); undoStack.addLast(previous) }
+                    }
                 }, onRedo = {
-                    if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
+                    if (redoStack.isNotEmpty()) {
+                        val next=redoStack.removeLast(); undoStack.addLast(ProjectSnapshot.of(project))
+                        if (!commit(next.applyTo(project), false)) { undoStack.removeLast(); redoStack.addLast(next) }
+                    }
                 }, onExport = { requestExport = true })
                 AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
                 timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
@@ -1289,17 +1303,29 @@ private fun EditorScreen(
                     source?.let { playhead = (MainClipIndex(updated.clips).global(it.clip.id, it.source) ?: 0.0).toFloat() }
                     commit(updated)
                 }, onUndo = {
-                    if (undoStack.isNotEmpty()) { redoStack.addLast(ProjectSnapshot.of(project)); commit(undoStack.removeLast().applyTo(project), false) }
+                    if (undoStack.isNotEmpty()) {
+                        val previous=undoStack.removeLast(); redoStack.addLast(ProjectSnapshot.of(project))
+                        if (!commit(previous.applyTo(project), false)) { redoStack.removeLast(); undoStack.addLast(previous) }
+                    }
                 }, onRedo = {
-                    if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
+                    if (redoStack.isNotEmpty()) {
+                        val next=redoStack.removeLast(); undoStack.addLast(ProjectSnapshot.of(project))
+                        if (!commit(next.applyTo(project), false)) { undoStack.removeLast(); redoStack.addLast(next) }
+                    }
                 }, landscape = true)
             }
         }
     } else Column(Modifier.fillMaxSize().background(Background)) {
         editorHeader(project, undoStack, redoStack, onBack, onPreferences, onUndo = {
-            if (undoStack.isNotEmpty()) { redoStack.addLast(ProjectSnapshot.of(project)); commit(undoStack.removeLast().applyTo(project), false) }
+            if (undoStack.isNotEmpty()) {
+                        val previous=undoStack.removeLast(); redoStack.addLast(ProjectSnapshot.of(project))
+                        if (!commit(previous.applyTo(project), false)) { redoStack.removeLast(); undoStack.addLast(previous) }
+                    }
         }, onRedo = {
-            if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
+            if (redoStack.isNotEmpty()) {
+                        val next=redoStack.removeLast(); undoStack.addLast(ProjectSnapshot.of(project))
+                        if (!commit(next.applyTo(project), false)) { undoStack.removeLast(); redoStack.addLast(next) }
+                    }
         }, onExport = { requestExport = true })
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         playbackControls(player, showPause, playhead, project, previewClip, onSeek = seekToTimeline)
@@ -1326,9 +1352,15 @@ private fun EditorScreen(
                     source?.let { playhead = (MainClipIndex(updated.clips).global(it.clip.id, it.source) ?: 0.0).toFloat() }
                     commit(updated)
                 }, onUndo = {
-            if (undoStack.isNotEmpty()) { redoStack.addLast(ProjectSnapshot.of(project)); commit(undoStack.removeLast().applyTo(project), false) }
+            if (undoStack.isNotEmpty()) {
+                        val previous=undoStack.removeLast(); redoStack.addLast(ProjectSnapshot.of(project))
+                        if (!commit(previous.applyTo(project), false)) { redoStack.removeLast(); undoStack.addLast(previous) }
+                    }
         }, onRedo = {
-            if (redoStack.isNotEmpty()) { undoStack.addLast(ProjectSnapshot.of(project)); commit(redoStack.removeLast().applyTo(project), false) }
+            if (redoStack.isNotEmpty()) {
+                        val next=redoStack.removeLast(); undoStack.addLast(ProjectSnapshot.of(project))
+                        if (!commit(next.applyTo(project), false)) { undoStack.removeLast(); redoStack.addLast(next) }
+                    }
         }, landscape = false)
     }
 }
