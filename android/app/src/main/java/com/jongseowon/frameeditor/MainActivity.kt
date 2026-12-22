@@ -141,6 +141,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.mutableIntStateOf
 import com.jongseowon.frameeditor.media.ExportProgress
 import androidx.compose.ui.platform.LocalConfiguration
@@ -428,7 +429,7 @@ private fun FrameApp() {
         if (practiceLoading) AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.tutorial_practice)) },
             text = { CircularProgressIndicator() }, confirmButton = {})
         if (showPreferences) AlertDialog(
-            onDismissRequest = { showPreferences = false }, title = { Text("편집 환경") },
+            onDismissRequest = { showPreferences = false }, title = { Text(stringResource(R.string.android_shared_ui_040)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("클립 선택 시 편집 도구 자동 표시", modifier = Modifier.weight(1f))
@@ -447,7 +448,7 @@ private fun FrameApp() {
                 Row(Modifier.horizontalScroll(rememberScrollState())) { SnapStrength.entries.forEach { strength ->
                     androidx.compose.material3.FilterChip(selected = snapStrength == strength, onClick = { snapStrength = strength; preferences.edit().putString("keyframeSnap", strength.name).apply() }, label = { Text(when(strength) { SnapStrength.OFF -> "끄기"; SnapStrength.WEAK -> "약함"; SnapStrength.NORMAL -> "보통"; SnapStrength.STRONG -> "강함" }) })
                 } }
-            } }, confirmButton = { TextButton(onClick = { showPreferences = false }) { Text("완료") } },
+            } }, confirmButton = { TextButton(onClick = { showPreferences = false }) { Text(stringResource(R.string.android_shared_ui_027)) } },
         )
         if (showToolOrder) AndroidToolOrderDialog(toolOrder, onChange = { order ->
             toolOrder = order
@@ -473,9 +474,9 @@ private fun FrameApp() {
                     Text(context.getString(R.string.export_debug_only_label, peak), fontSize = 12.sp)
                 }
                 if (exportProgress.waiting) Text("새 진행 상태를 기다리고 있습니다. 긴 영상은 준비에 시간이 걸릴 수 있습니다.", fontSize = 12.sp)
-                Text("내보내기가 끝날 때까지 앱을 열어 두세요.", fontSize = 11.sp, color = SecondaryText)
+                Text(stringResource(R.string.android_shared_ui_003), fontSize = 11.sp, color = SecondaryText)
             } },
-            confirmButton = { TextButton(onClick = { activeRenderer.cancel(); exporting = false }) { Text("취소") } },
+            confirmButton = { TextButton(onClick = { activeRenderer.cancel(); exporting = false }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         )
         if (!exporting && !savingExport) exportResultSummary?.let { summary ->
             val diagnostics = if (BuildConfig.DEBUG) exportProgress.diagnosticsSummary else null
@@ -506,18 +507,18 @@ private fun FrameApp() {
                     }) { Text("저장 안 함") }
                 } })
         }
-        error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text("문제가 발생했습니다") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("확인") } }) }
+        error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text(stringResource(R.string.android_shared_ui_008)) }, text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text(stringResource(R.string.android_shared_ui_049)) } }) }
         renameProject?.let { project -> AlertDialog(
-            onDismissRequest = { renameProject = null }, title = { Text("프로젝트 이름 변경") },
-            text = { androidx.compose.material3.OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text("프로젝트 이름") }) },
-            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = it.message ?: "프로젝트 이름 변경 실패" } }) { Text("저장") } },
-            dismissButton = { TextButton(onClick = { renameProject = null }) { Text("취소") } },
+            onDismissRequest = { renameProject = null }, title = { Text(stringResource(R.string.android_shared_ui_044)) },
+            text = { androidx.compose.material3.OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text(stringResource(R.string.android_shared_ui_043)) }) },
+            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = it.message ?: "프로젝트 이름 변경 실패" } }) { Text(stringResource(R.string.android_shared_ui_031)) } },
+            dismissButton = { TextButton(onClick = { renameProject = null }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         ) }
         deleteProject?.let { project -> AlertDialog(
-            onDismissRequest = { deleteProject = null }, title = { Text("프로젝트 삭제") },
+            onDismissRequest = { deleteProject = null }, title = { Text(stringResource(R.string.android_shared_ui_042)) },
             text = { Text("프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 파일은 유지됩니다.") },
-            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = it.message ?: "프로젝트 삭제 실패" } }) { Text("삭제") } },
-            dismissButton = { TextButton(onClick = { deleteProject = null }) { Text("취소") } },
+            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = it.message ?: "프로젝트 삭제 실패" } }) { Text(stringResource(R.string.android_shared_ui_015)) } },
+            dismissButton = { TextButton(onClick = { deleteProject = null }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         ) }
     }
 }
@@ -531,11 +532,11 @@ private fun HomeScreen(
     var query by remember { mutableStateOf("") }
     var newestFirst by remember { mutableStateOf(true) }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Spacer(Modifier.height(18.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Text("F R A M E", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f)); TextButton(onClick = onPreferences) { Text("설정") } }; Spacer(Modifier.height(10.dp)); Text("만들고 싶은 순간을\n바로 편집하세요", color = MainText, fontSize = 29.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold) }
+        item { Spacer(Modifier.height(18.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Text("F R A M E", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f)); TextButton(onClick = onPreferences) { Text(stringResource(R.string.home_settings)) } }; Spacer(Modifier.height(10.dp)); Text(stringResource(R.string.home_headline), color = MainText, fontSize = 29.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold) }
         item {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Accent).clickable(onClick = onCreate).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x3393C84E)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Color(0xFF12150E), modifier = Modifier.size(34.dp)) }
-                Spacer(Modifier.width(16.dp)); Column(Modifier.weight(1f)) { Text("새 프로젝트", color = Color(0xFF10130D), fontSize = 18.sp, fontWeight = FontWeight.Bold); Text("영상과 사진을 선택해 시작하기", color = Color(0xFF485438), fontSize = 12.sp) }
+                Spacer(Modifier.width(16.dp)); Column(Modifier.weight(1f)) { Text(stringResource(R.string.home_new), color = Color(0xFF10130D), fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(stringResource(R.string.home_select_media), color = Color(0xFF485438), fontSize = 12.sp) }
                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = Color(0xFF10130D))
             }
         }
@@ -543,12 +544,12 @@ private fun HomeScreen(
             TextButton(onClick = onTutorials, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tutorial_title)) }
         }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("최근 프로젝트", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); if (projects.isNotEmpty()) TextButton(onClick = { newestFirst = !newestFirst }) { Text(if (newestFirst) "최신순" else "이름순", color = SecondaryText) } }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.home_recent), color = MainText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); if (projects.isNotEmpty()) TextButton(onClick = { newestFirst = !newestFirst }) { Text(stringResource(if (newestFirst) R.string.home_newest else R.string.home_name_order), color = SecondaryText) } }
         }
-        if (projects.isNotEmpty()) item { androidx.compose.material3.OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("프로젝트 검색") }) }
+        if (projects.isNotEmpty()) item { androidx.compose.material3.OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.home_search)) }) }
         val shown = projects.filter { it.name.contains(query, true) }.let { if (newestFirst) it else it.sortedBy(EditProject::name) }
         if (projects.isEmpty()) item { EmptyState(onCreate) }
-        else if (shown.isEmpty()) item { Text("검색 결과가 없어요", Modifier.fillMaxWidth().padding(vertical = 30.dp), color = SecondaryText) }
+        else if (shown.isEmpty()) item { Text(stringResource(R.string.home_no_results), Modifier.fillMaxWidth().padding(vertical = 30.dp), color = SecondaryText) }
         items(shown, key = EditProject::id) { project ->
             ProjectCard(project, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) })
         }
@@ -559,9 +560,9 @@ private fun HomeScreen(
 @Composable
 private fun EmptyState(onCreate: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(SurfaceColor).padding(vertical = 42.dp, horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(44.dp)); Text("아직 프로젝트가 없어요", color = MainText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text("첫 영상을 가져와 나만의 이야기를 만들어보세요.", color = SecondaryText, fontSize = 13.sp)
-        TextButton(onClick = onCreate) { Text("영상 선택하기", color = Accent, fontWeight = FontWeight.Bold) }
+        Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(44.dp)); Text(stringResource(R.string.home_empty), color = MainText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.home_empty_hint), color = SecondaryText, fontSize = 13.sp)
+        TextButton(onClick = onCreate) { Text(stringResource(R.string.home_choose_video), color = Accent, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -582,28 +583,28 @@ private fun ProjectCard(project: EditProject, onClick: () -> Unit, onRename: () 
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold)
-                Text("${project.clips.size}개 클립 · ${project.duration.timeLabel()}", color = SecondaryText, fontSize = 12.sp)
+                Text(pluralStringResource(R.plurals.home_clip_count, project.clips.size, project.clips.size, project.duration.timeLabel()), color = SecondaryText, fontSize = 12.sp)
                 Text(project.modifiedAt.take(10), color = SecondaryText, fontSize = 11.sp)
             }
         }
         Box(Modifier.padding(end = 4.dp)) {
             IconButton(onClick = { menu = true }) {
-                Icon(Icons.Rounded.MoreHoriz, contentDescription = "${project.name} 프로젝트 메뉴", tint = SecondaryText)
+                Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.home_project_menu, project.name), tint = SecondaryText)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
-                    text = { Text("이름 변경") },
+                    text = { Text(stringResource(R.string.home_rename)) },
                     leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                     onClick = { menu = false; onRename() },
                 )
                 DropdownMenuItem(
-                    text = { Text("복제") },
+                    text = { Text(stringResource(R.string.home_duplicate)) },
                     leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
                     onClick = { menu = false; onDuplicate() },
                 )
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text("삭제", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(stringResource(R.string.home_delete), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                     onClick = { menu = false; onDelete() },
                 )
@@ -990,14 +991,14 @@ private fun EditorScreen(
             val focusManager = LocalFocusManager.current
             Column(modifier.background(SurfaceColor).padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { focusManager.clearFocus(); closeTextMode(false) }) { Text("취소", color = SecondaryText) }
+                    TextButton(onClick = { focusManager.clearFocus(); closeTextMode(false) }) { Text(stringResource(R.string.android_shared_ui_035), color = SecondaryText) }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (draft.sticker) "스티커 편집" else "텍스트 편집", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Text("실시간 미리보기", color = SecondaryText, fontSize = 10.sp)
+                        Text(stringResource(R.string.android_shared_ui_019), color = SecondaryText, fontSize = 10.sp)
                     }
                     Button(enabled = !dictation.busy && pendingDictationTarget == null,
                         onClick = { focusManager.clearFocus(); closeTextMode(true) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)) { Text("완료") }
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)) { Text(stringResource(R.string.android_shared_ui_027)) }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
@@ -1029,7 +1030,7 @@ private fun EditorScreen(
                             }.semantics { this.selected = active }.padding(horizontal = 8.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(icon, color = if (active) Accent else SecondaryText, fontSize = 20.sp)
-                            Text(if (draft.sticker && tab == "입력") "조절" else tab, color = if (active) Accent else SecondaryText, fontSize = 11.sp)
+                            Text(stringResource(if (draft.sticker && tab == "입력") AndroidToolbarTool.ADJUST.titleRes else entry.titleRes), color = if (active) Accent else SecondaryText, fontSize = 11.sp)
                         }
                     }
                 }
@@ -1039,7 +1040,7 @@ private fun EditorScreen(
                         KeyValueSlider("크기", draft.scale, .35f..10f, { value -> updateTextDraft { it.copy(scale = value) } }, {})
                         KeyValueSlider("X", draft.x, 0f..1f, { value -> updateTextDraft { it.copy(x = value) } }, {})
                         KeyValueSlider("Y", draft.y, 0f..1f, { value -> updateTextDraft { it.copy(y = value) } }, {})
-                        TextButton(onClick = { updateTextDraft { it.copy(x = .5f, y = .5f, scale = 1f) } }) { Text("초기화") }
+                        TextButton(onClick = { updateTextDraft { it.copy(x = .5f, y = .5f, scale = 1f) } }) { Text(stringResource(R.string.android_shared_ui_034)) }
                     }
                 } else if (textTab == "입력") {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
@@ -1051,7 +1052,7 @@ private fun EditorScreen(
                                 }
                             }, enabled = !dictation.busy && pendingDictationTarget == null,
                                 modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-                                maxLines = 3, label = { Text("여기에 입력") })
+                                maxLines = 3, label = { Text(stringResource(R.string.android_shared_ui_023)) })
                             IconButton(enabled = pendingDictationTarget == null &&
                                 dictation.phase != TextDictationController.Phase.FINISHING, onClick = {
                                 focusManager.clearFocus()
@@ -1115,14 +1116,14 @@ private fun EditorScreen(
                             }
                         }
                         AlertDialog(onDismissRequest = { showDictationLanguages = false },
-                            title = { Text("음성 입력 언어") },
+                            title = { Text(stringResource(R.string.android_shared_ui_029)) },
                             text = {
                                 Column {
                                     Text("기기 내 인식 지원 및 설치된 언어 모델에 따라 달라집니다.", fontSize = 12.sp)
                                     androidx.compose.material3.OutlinedTextField(dictationLanguageSearch,
-                                        { dictationLanguageSearch = it }, label = { Text("언어 검색") },
+                                        { dictationLanguageSearch = it }, label = { Text(stringResource(R.string.android_shared_ui_022)) },
                                         modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                    TextButton(onClick = { chooseLanguage("") }) { Text("시스템 언어") }
+                                    TextButton(onClick = { chooseLanguage("") }) { Text(stringResource(R.string.android_shared_ui_018)) }
                                     LazyColumn(Modifier.height(230.dp)) {
                                         items(filtered, key = { it.toLanguageTag() }) { locale ->
                                             TextButton(onClick = { chooseLanguage(locale.toLanguageTag()) }) {
@@ -1132,7 +1133,7 @@ private fun EditorScreen(
                                     }
                                 }
                             },
-                            confirmButton = { TextButton(onClick = { showDictationLanguages = false }) { Text("닫기") } })
+                            confirmButton = { TextButton(onClick = { showDictationLanguages = false }) { Text(stringResource(R.string.android_shared_ui_006)) } })
                     }
                 } else if (textTab == "키프레임") {
                     val keyTime = playhead.toDouble().coerceIn(draft.start, draft.end)
@@ -1142,10 +1143,10 @@ private fun EditorScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(enabled = draftUndo.isNotEmpty(), onClick = {
                                 draftOverlay?.let { draftRedo.add(it) }; draftOverlay = draftUndo.removeAt(draftUndo.lastIndex)
-                            }) { Text("실행 취소") }
+                            }) { Text(stringResource(R.string.android_shared_ui_020)) }
                             TextButton(enabled = draftRedo.isNotEmpty(), onClick = {
                                 draftOverlay?.let { draftUndo.add(it) }; draftOverlay = draftRedo.removeAt(draftRedo.lastIndex)
-                            }) { Text("다시 실행") }
+                            }) { Text(stringResource(R.string.android_shared_ui_004)) }
                             TextButton(onClick = {
                                 recordKeyChange { item ->
                                     if (existing) item.copy(keyframes = item.keyframes.filter { kotlin.math.abs(it.time - keyTime) >= 0.002 })
@@ -1179,7 +1180,7 @@ private fun EditorScreen(
                         if (project.overlays.any { it.id == draft.id }) TextButton(onClick = {
                             commit(project.copy(overlays = project.overlays.filterNot { it.id == draft.id }))
                             closeTextMode(false)
-                        }) { Text("텍스트 삭제", color = Color.Red) }
+                        }) { Text(stringResource(R.string.android_shared_ui_039), color = Color.Red) }
                     }
                 } else {
                     if (textTab == "애니메이션") {
@@ -1193,7 +1194,7 @@ private fun EditorScreen(
                             }
                         }
                         TextButton(enabled = animationPreviewDuration > 0, onClick = { animationPreviewSeconds = 0f; animationPreviewRevision++ }) {
-                            Text("효과 다시 보기", fontSize = 12.sp, color = Accent)
+                            Text(stringResource(R.string.android_shared_ui_050), fontSize = 12.sp, color = Accent)
                         }
                     }
                     androidx.compose.runtime.key(textTab) {
@@ -1256,10 +1257,10 @@ private fun EditorScreen(
                     }
                 }
                 if (textTab == "글꼴") Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("크기", color = MainText, fontSize = 12.sp)
+                    Text(stringResource(R.string.android_shared_ui_036), color = MainText, fontSize = 12.sp)
                     Slider(value = draft.fontSize.coerceIn(8f, 96f), onValueChange = { value -> updateTextDraft { it.copy(fontSize = value) } }, modifier = Modifier.weight(1f), valueRange = 8f..96f)
                     Text("${draft.fontSize.toInt()}", color = Accent, fontSize = 12.sp)
-                    TextButton(onClick = { updateTextDraft { it.copy(fontSize = 24f) } }) { Text("초기화", fontSize = 11.sp) }
+                    TextButton(onClick = { updateTextDraft { it.copy(fontSize = 24f) } }) { Text(stringResource(R.string.android_shared_ui_034), fontSize = 11.sp) }
                 }
             }
         }
@@ -1454,12 +1455,12 @@ private fun editorHeader(
     onExport: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로", tint = MainText) }
-        Column(Modifier.weight(1f)) { Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1); Text("자동 저장됨", color = SecondaryText, fontSize = 10.sp) }
-        IconButton(onClick = onUndo, enabled = undoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Undo, "실행 취소", tint = if (undoStack.isNotEmpty()) MainText else SecondaryText) }
-        IconButton(onClick = onRedo, enabled = redoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Redo, "다시 실행", tint = if (redoStack.isNotEmpty()) MainText else SecondaryText) }
-        TextButton(onClick = onPreferences, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text("설정", fontSize = 11.sp) }
-        Button(onClick = onExport, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF12150E))) { Text("내보내기", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.editor_back), tint = MainText) }
+        Column(Modifier.weight(1f)) { Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1); Text(stringResource(R.string.editor_saved), color = SecondaryText, fontSize = 10.sp) }
+        IconButton(onClick = onUndo, enabled = undoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Undo, stringResource(R.string.editor_undo), tint = if (undoStack.isNotEmpty()) MainText else SecondaryText) }
+        IconButton(onClick = onRedo, enabled = redoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Redo, stringResource(R.string.editor_redo), tint = if (redoStack.isNotEmpty()) MainText else SecondaryText) }
+        TextButton(onClick = onPreferences, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text(stringResource(R.string.home_settings), fontSize = 11.sp) }
+        Button(onClick = onExport, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF12150E))) { Text(stringResource(R.string.editor_export), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -1601,8 +1602,8 @@ private fun previewSurface(
                 suppressAnimation, preview = true, showSelection = showSelection, guideUnit = density.density)
             canvas.restoreToCount(checkpoint)
         }
-        if (showAdd) TextButton(onClick = onAddText, modifier = Modifier.align(Alignment.TopEnd).tutorialHighlight(tutorialTextHighlight)) { Text("텍스트 +", color = Color.White) }
-        Text("프로젝트 미리보기", Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 10.sp)
+        if (showAdd) TextButton(onClick = onAddText, modifier = Modifier.align(Alignment.TopEnd).tutorialHighlight(tutorialTextHighlight)) { Text(stringResource(R.string.editor_add_text), color = Color.White) }
+        Text(stringResource(R.string.editor_preview), Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 10.sp)
     }
 }
 
@@ -1703,9 +1704,9 @@ private fun timelinePanel(
     }
     Column(modifier.background(SurfaceColor).padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("타임라인", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Text(stringResource(R.string.editor_timeline), color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
-            Text("위치 바 이동 · 클립 스와이프 / 길게 눌러 이동", color = SecondaryText, fontSize = 9.sp)
+            Text(stringResource(R.string.editor_timeline_hint), color = SecondaryText, fontSize = 9.sp)
         }
         val progress = (playhead / project.duration.toFloat().coerceAtLeast(0.1f)).coerceIn(0f, 1f)
         Box(
@@ -1917,7 +1918,7 @@ private fun toolPanel(
                 toolOrder.items(AndroidToolOrderGroup.VIDEO).forEach { entry ->
                     when (entry) {
                         AndroidToolbarTool.TRIM_START -> Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
-                        AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("분할", fontSize = 10.sp) }
+                        AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text(stringResource(R.string.android_shared_ui_012), fontSize = 10.sp) }
                         AndroidToolbarTool.TRIM_END -> Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
                         AndroidToolbarTool.DUPLICATE -> IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
                         AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
@@ -1930,7 +1931,7 @@ private fun toolPanel(
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
                 var speed by remember(selected?.id, selected?.speed) { mutableFloatStateOf((selected?.speed ?: 1.0).toFloat()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("속도", color = MainText, fontSize = 11.sp)
+                    Text(stringResource(R.string.android_shared_ui_016), color = MainText, fontSize = 11.sp)
                     Slider(value = speed, onValueChange = { speed = it }, modifier = Modifier.weight(1f), valueRange = 0.25f..10f, onValueChangeFinished = { selected?.let { onSpeed(it, speed) } })
                     Text("${String.format(Locale.US, "%.2g", speed)}×", color = Accent, fontSize = 11.sp, modifier = Modifier.width(40.dp))
                 }

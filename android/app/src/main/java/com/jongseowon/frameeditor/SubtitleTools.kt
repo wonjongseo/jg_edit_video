@@ -82,7 +82,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
             }
         }
     }
-    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text("자동 자막") }, text = {
+    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_030)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("영상의 원본 음성 또는 전체 오디오 믹스를 기기 내에서 인식합니다. 최초 한 번 음성 언어에 맞는 무료 Vosk 모바일 모델 ZIP을 설치해 주세요.", fontSize = 12.sp)
             TextButton(enabled=!busy,onClick={srtImport.launch(arrayOf("*/*"))}) { Text(stringResource(R.string.parity_srt_import)) }
@@ -170,7 +170,7 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
                     catch (e: Exception) { message = e.message ?: "번역 실패" }
                     finally { job = null }
                 }
-            }) { Text("번역") }
+            }) { Text(stringResource(R.string.android_shared_ui_009)) }
             if (busy) LinearProgressIndicator()
             message?.let { Text(it, fontSize = 12.sp) }
             result.take(30).forEach { item -> OutlinedTextField(item.text, { value -> result = result.map { if (it.id == item.id) it.copy(text = value) else it } }, modifier = Modifier.fillMaxWidth()) }
