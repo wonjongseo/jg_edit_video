@@ -85,6 +85,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -172,6 +174,7 @@ private val SecondaryText = Color(0xFF9A9DA7)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.rgb(10, 11, 13)
         window.navigationBarColor = android.graphics.Color.rgb(10, 11, 13)
         window.decorView.systemUiVisibility = 0
@@ -302,7 +305,7 @@ private fun FrameApp() {
     }
 
     MaterialTheme(colorScheme = darkColorScheme(background = Background, surface = SurfaceColor, primary = Accent, onPrimary = Color(0xFF11130C), onBackground = MainText, onSurface = MainText)) {
-        Surface(Modifier.fillMaxSize(), color = Background) {
+        Surface(Modifier.fillMaxSize().background(Background).safeDrawingPadding(), color = Background) {
             val editingProject = practiceProject ?: current
             val isPracticeEditor = practiceSandbox != null
             Column(Modifier.fillMaxSize()) {
