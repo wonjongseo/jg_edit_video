@@ -557,27 +557,74 @@ struct EditProject: Identifiable, Codable, Hashable {
     // PIP rows are a display-only packing of non-overlapping clips.
     var pipTimelineRows: [UUID: UUID] {
         var result: [UUID: UUID] = [:]
-        var available: [(id: UUID, end: Double)] = []
-        for layer in (videoLayers ?? []).sorted(by: { lhs, rhs in
-            lhs.start == rhs.start ? lhs.id.uuidString < rhs.id.uuidString : lhs.start < rhs.start
-        }) {
-            let key = "pip:" + layer.id.uuidString
+        var occupied: [UUID: [ClosedRange<Double>]] = [:]
+        var order: [UUID] = []
+        let layers = videoLayers ?? []
+        let ordered = layers.sorted { lhs, rhs in
+            if (lhs.timelineRowID != nil) != (rhs.timelineRowID != nil) { return lhs.timelineRowID != nil }
+            return lhs.start == rhs.start ? lhs.id.uuidString < rhs.id.uuidString : lhs.start < rhs.start
+        }
+        for layer in ordered {
             let end = layer.start + layer.clip.duration
-            guard layer.start.isFinite, end.isFinite, end > layer.start,
-                  layer.locked != true, layer.hidden != true,
-                  timelineTrackNames?[key] == nil, !(timelineTrackOrder ?? []).contains(key) else {
-                result[layer.id] = layer.id
-                continue
+            guard layer.start.isFinite, end.isFinite, end > layer.start else { result[layer.id] = layer.id; continue }
+            let interval = layer.start...end
+            func fits(_ row: UUID) -> Bool {
+                !(occupied[row] ?? []).contains { $0.lowerBound < end && layer.start < $0.upperBound }
             }
-            if let index = available.firstIndex(where: { $0.end <= layer.start }) {
-                result[layer.id] = available[index].id
-                available[index].end = end
-            } else {
-                result[layer.id] = layer.id
-                available.append((layer.id, end))
+            let key = "pip:" + layer.id.uuidString
+            let row: UUID
+            if let explicit = layer.timelineRowID, fits(explicit) { row = explicit }
+            else if layer.timelineRowID == nil, layer.locked != true, layer.hidden != true,
+                    timelineTrackNames?[key] == nil, !(timelineTrackOrder ?? []).contains(key),
+                    let reusable = order.first(where: { fits($0) }) { row = reusable }
+            else {
+                row = fits(layer.id) ? layer.id : {
+                    var bytes = layer.id.uuid
+                    repeat { bytes.15 &+= 1; if bytes.15 == 0 { bytes.14 &+= 1 } }
+                    while occupied[UUID(uuid: bytes)] != nil || layers.contains(where: { $0.id == UUID(uuid: bytes) || $0.timelineRowID == UUID(uuid: bytes) })
+                    return UUID(uuid: bytes)
+                }()
             }
+            if occupied[row] == nil { order.append(row) }
+            occupied[row, default: []].append(interval)
+            result[layer.id] = row
         }
         return result
+    }
+
+    mutating func overwritePIPRow(id: UUID, toRow target: UUID) -> Bool {
+        let layers = videoLayers ?? [], rows = pipTimelineRows
+        guard let incoming = layers.first(where: { $0.id == id }), incoming.locked != true,
+              incoming.hidden != true, let source = rows[id], source != target,
+              layers.contains(where: { rows[$0.id] == target }) else { return false }
+        let finish = min(duration, incoming.start + incoming.clip.duration)
+        guard finish > incoming.start else { return false }
+        let range = incoming.start...finish
+        var result: [VideoLayer] = []
+        for (index, layer) in layers.enumerated() {
+            var base = layer
+            base.layoutIndex = layer.layoutIndex ?? index
+            base.timelineRowID = rows[layer.id]
+            if layer.id == id { base.timelineRowID = target; result.append(base); continue }
+            guard rows[layer.id] == target else { result.append(base); continue }
+            let end = layer.start + layer.clip.duration
+            guard end > layer.start else { return false }
+            let original = layer.start...end
+            let remaining = Self.uncoveredIntervals(original, by: range)
+            if remaining == [original] { result.append(base); continue }
+            guard layer.locked != true, layer.hidden != true else { return false }
+            for (pieceIndex, part) in remaining.enumerated() {
+                var kept = base
+                let from = part.lowerBound - layer.start, to = part.upperBound - layer.start
+                kept.clip = DerivedClipEdit.slice(layer.clip, from: from, to: to, id: pieceIndex == 0 ? layer.id : UUID())
+                guard abs(kept.clip.duration - (to - from)) < 0.001 else { return false }
+                kept.sliceMotion(from: from, to: to)
+                kept.start = part.lowerBound; kept.timelineRowID = target
+                result.append(kept)
+            }
+        }
+        videoLayers = result
+        return true
     }
 
     private func timelineRows(for texts: [CanvasOverlay]) -> [UUID: UUID] {
@@ -669,6 +716,107 @@ struct EditProject: Identifiable, Codable, Hashable {
         items.replaceSubrange(index...index, with: [parts.0, parts.1])
         overlays = items
         return parts.1
+    }
+
+    // A vertical drop owns its entire interval. Keep the other clips' uncovered
+    // pieces in their original composition order and retain absolute animation time.
+    static func uncoveredIntervals(_ original: ClosedRange<Double>, by incoming: ClosedRange<Double>) -> [ClosedRange<Double>] {
+        guard incoming.lowerBound < original.upperBound, original.lowerBound < incoming.upperBound else { return [original] }
+        var result: [ClosedRange<Double>] = []
+        if original.lowerBound < incoming.lowerBound {
+            result.append(original.lowerBound...incoming.lowerBound)
+        }
+        if incoming.upperBound < original.upperBound {
+            result.append(incoming.upperBound...original.upperBound)
+        }
+        return result
+    }
+
+    mutating func overwriteOverlayRow(id: UUID, toRow target: UUID) -> Bool {
+        let items = canvasOverlays, rows = overlayTimelineRows, total = duration
+        guard let incoming = items.first(where: { $0.id == id }), incoming.locked != true,
+              incoming.hidden != true, let source = rows[id], source != target else { return false }
+        let range = incoming.interval(duration: total)
+        guard range.upperBound > range.lowerBound else { return false }
+        let members = items.filter { rows[$0.id] == target }
+        guard !members.isEmpty, members.allSatisfy({
+            ($0.text != nil) == (incoming.text != nil) && ($0.drawing != nil) == (incoming.drawing != nil)
+        }) else { return false }
+        guard !members.contains(where: {
+            let r = $0.interval(duration: total)
+            return r.lowerBound < range.upperBound && range.lowerBound < r.upperBound &&
+                ($0.locked == true || $0.hidden == true)
+        }) else { return false }
+        var result: [CanvasOverlay] = []
+        for item in items {
+            if item.id == id {
+                var moved = item; moved.textTrackID = target; result.append(moved)
+            } else if rows[item.id] == target {
+                let original = item.interval(duration: total)
+                let remaining = Self.uncoveredIntervals(original, by: range)
+                for (index, part) in remaining.enumerated() {
+                    var kept = item
+                    if index > 0 { kept.id = UUID() }
+                    kept.textTrackID = target
+                    if part != original {
+                        let reference = item.animationInterval(duration: total)
+                        kept.animationReference = OverlayAnimationReference(start: reference.lowerBound, end: reference.upperBound)
+                        kept.visibleFrom = part.lowerBound; kept.visibleUntil = part.upperBound
+                    }
+                    result.append(kept)
+                }
+            } else {
+                // Freeze the actual source row for siblings, even when the moved clip owned it.
+                var kept = item
+                if rows[item.id] == source { kept.textTrackID = source }
+                result.append(kept)
+            }
+        }
+        overlays = result
+        return true
+    }
+
+    mutating func overwriteAudioRow(id: UUID, toRow target: UUID, sourceStarts: [String: Double], sourceEnds: [String: Double]) -> Bool {
+        let items = cues ?? []
+        func eligible(_ item: AudioCue) -> Bool {
+            ["music", "effect", "voice"].contains(item.kind ?? "") &&
+                item.multicamReferenceID == nil && item.compoundAudioSourceIDs == nil
+        }
+        func range(_ item: AudioCue) -> AudioEditorRange? {
+            AudioEditorRange.make(cue: item, sourceEnd: sourceEnds[item.file],
+                sourceBeginning: sourceStarts[item.file] ?? 0, projectDuration: duration)
+        }
+        guard let incoming = items.first(where: { $0.id == id }), eligible(incoming),
+              incoming.locked != true, incoming.laneID != target,
+              let active = range(incoming) else { return false }
+        let members = items.filter { $0.laneID == target }
+        guard !members.isEmpty, members.allSatisfy({ eligible($0) && range($0) != nil }) else { return false }
+        let occupied = active.start...active.end
+        var result: [AudioCue] = []
+        for item in items {
+            if item.id == id {
+                var moved = item; moved.trackID = target; result.append(moved)
+            } else if item.laneID == target {
+                guard let original = range(item) else { return false }
+                let full = original.start...original.end
+                let remaining = Self.uncoveredIntervals(full, by: occupied)
+                if remaining == [full] { result.append(item); continue }
+                guard item.locked != true else { return false }
+                for (index, part) in remaining.enumerated() {
+                    var kept = item
+                    if index > 0 { kept.id = UUID() }
+                    kept.trackID = target
+                    kept.start = part.lowerBound
+                    kept.sourceStart = original.sourceStart + (part.lowerBound - original.start) * item.speed
+                    kept.length = (part.upperBound - part.lowerBound) * item.speed
+                    if part.lowerBound != original.start { kept.fadeInDuration = nil; kept.fadeInCurve = nil }
+                    if part.upperBound != original.end { kept.fadeOutDuration = nil; kept.fadeOutCurve = nil }
+                    result.append(kept)
+                }
+            } else { result.append(item) }
+        }
+        cues = result
+        return true
     }
 
     // Row-only changes never alter timing, position or composition order.

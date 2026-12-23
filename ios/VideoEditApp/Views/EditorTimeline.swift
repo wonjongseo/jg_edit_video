@@ -1392,10 +1392,8 @@ extension EditorView {
                     }) { lane in
                         if case .overlay(let target) = lane.id {
                             Button(timelineTrackName(lane.id.storageID, fallback: lane.title)) {
-                                moveTextToTimelineRow(id, rowID: target)
-                            }.disabled(lane.clips.contains {
-                                row.start < $0.end - 0.000001 && $0.start < row.end - 0.000001
-                            })
+                                overwriteTimelineRow(row, into: .overlay(target))
+                            }.disabled(!canOverwriteTimelineRow(row, into: lane))
                         }
                     }
                 }.disabled(locked)
@@ -1703,6 +1701,20 @@ extension EditorView {
                 AnyView(timelineClip(clip, width: width, pps: pps, laneHeight: height))
                     .transition(.identity)
                     .zIndex(trackDrag?.id == clip.id || (clipDragID.map { clip.id == .cue($0) } == true && isLinkedOriginalTrack(clip.id)) ? 2 : selectedTrack == clip.id ? 1 : 0)
+            }
+            if timelineTextDropTarget == .existing(lane.id), let hold = timelineHeldClip,
+               case .track(let incoming) = hold.target,
+               let slice = TimelineMainClipSlice.standard(start: incoming.start, end: incoming.end,
+                   center: timelineRenderCenter(width: width, pps: pps), pps: pps, viewport: width, grouped: true) {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(incoming.color.opacity(0.75))
+                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(AppTheme.accent, style: StrokeStyle(lineWidth: 2, dash: [4, 2])) }
+                    .overlay(alignment: .leading) {
+                        Text(verbatim: incoming.title).font(.system(size: 10, weight: .semibold))
+                            .lineLimit(1).padding(.horizontal, 5)
+                    }
+                    .frame(width: slice.width, height: max(22, height - 4))
+                    .offset(x: slice.x).zIndex(3).allowsHitTesting(false)
             }
         }.frame(width: width, height: height, alignment: .leading).clipped()
     }
@@ -2253,8 +2265,7 @@ extension EditorView {
                 row = nearby
             }
         }
-        let text = project.canvasOverlays.contains { item in row.id == .overlay(item.id) && item.text != nil && item.locked != true }
-        guard canMoveTrackClip(row) || text else { return nil }
+        guard canMoveTrackClip(row) || canOverwriteTimelineRow(row) else { return nil }
         return .track(row)
     }
 
@@ -2299,24 +2310,21 @@ extension EditorView {
             }
         } else if hold.vertical == nil {
             let allowsVertical: Bool
-            if case .track(let row) = hold.target, case .overlay(let id) = row.id {
-                allowsVertical = project.canvasOverlays.contains { $0.id == id && $0.text != nil }
-            } else { allowsVertical = false }
+            if case .track(let row) = hold.target { allowsVertical = canOverwriteTimelineRow(row) }
+            else { allowsVertical = false }
             guard let vertical = TimelineHeldClip.movementAxis(delta, allowsVertical: allowsVertical) else { return }
             hold.vertical = vertical
             timelineHeldClip = hold
         }
         if hold.vertical == true {
-            guard case .track(let row) = hold.target, case .overlay(let id) = row.id,
-                  project.canvasOverlays.contains(where: { $0.id == id && $0.text != nil && $0.locked != true }) else { return }
+            guard case .track(let row) = hold.target, canOverwriteTimelineRow(row) else { return }
+            trackDrag = nil
             let y = hold.anchor.y + movement.content.y
             let lanes = visibleStudioLanes
-            let allowed = Set(lanes.filter { lane in
-                lane.id != row.rowID && lane.icon == "textformat" &&
-                    !lane.clips.contains { row.start < $0.end - 0.000001 && $0.start < row.end - 0.000001 }
-            }.map(\.id))
-            let target = TimelineTextDropLayout.target(y: y, order: lanes.map(\.id),
+            let allowed = Set(lanes.filter { canOverwriteTimelineRow(row, into: $0) }.map(\.id))
+            var target = TimelineTextDropLayout.target(y: y, order: lanes.map(\.id),
                 frames: timelineHeaderFrames, allowed: allowed, spacing: trackLaneSpacing)
+            if case .new = target, row.icon != "textformat" { target = nil }
             if timelineTextDropTarget != target {
                 timelineTextDropTarget = target
                 if target != nil { UISelectionFeedbackGenerator().selectionChanged() }
@@ -2349,12 +2357,13 @@ extension EditorView {
         if cancelled { timelineViewportOffset = hold.viewportOffset; return }
         guard hold.vertical != nil, pps > 0 else { return }
         if hold.vertical == true {
-            if case .track(let row) = hold.target, case .overlay(let id) = row.id,
-               let destination {
+            if case .track(let row) = hold.target, let destination {
                 switch destination {
-                case .existing(.overlay(let target)): moveTextToTimelineRow(id, rowID: target)
-                case .new(let before): insertTextTimelineRow(id, before: before)
-                default: return
+                case .existing(let target):
+                    guard overwriteTimelineRow(row, into: target) else { return }
+                case .new(let before):
+                    guard case .overlay(let id) = row.id, row.icon == "textformat" else { return }
+                    insertTextTimelineRow(id, before: before)
                 }
                 if let moved = studioTracks.first(where: { $0.id == row.id }) { selectTrack(moved) }
             }
@@ -2379,6 +2388,54 @@ extension EditorView {
             selectTrack(current)
             if abs(range.lowerBound - drag.start) > 0.001 { applyTrackRange(current, range: range, edge: nil) }
         }
+    }
+
+    func canOverwriteTimelineRow(_ row: StudioTrack) -> Bool {
+        guard !isTrackLocked(row.id), !isTrackHidden(row.id), motionDraft == nil,
+              audioTimelineTool != .keyframe, row.start.isFinite, row.end.isFinite, row.end > row.start else { return false }
+        switch row.id {
+        case .overlay, .pip: return true
+        case .cue(let id):
+            guard let cue = project.cues?.first(where: { $0.id == id }) else { return false }
+            return ["music", "effect", "voice"].contains(cue.kind ?? "") &&
+                cue.multicamReferenceID == nil && cue.compoundAudioSourceIDs == nil && audioRange(cue) != nil
+        case .music: return false
+        }
+    }
+
+    func canOverwriteTimelineRow(_ row: StudioTrack, into lane: StudioLane) -> Bool {
+        guard lane.id != row.rowID, canOverwriteTimelineRow(row) else { return false }
+        switch (row.id, lane.id) {
+        case (.overlay, .overlay): guard row.icon == lane.icon else { return false }
+        case (.pip, .pip), (.cue, .cue): break
+        default: return false
+        }
+        return lane.clips.allSatisfy { clip in
+            // Never overwrite protected or linked media. Audio lanes must be ordinary cues.
+            if case .cue = row.id, !canOverwriteTimelineRow(clip) { return false }
+            let overlaps = row.start < clip.end && clip.start < row.end
+            return !overlaps || canOverwriteTimelineRow(clip)
+        }
+    }
+
+    @discardableResult
+    func overwriteTimelineRow(_ row: StudioTrack, into target: TrackKind) -> Bool {
+        guard let current = studioTracks.first(where: { $0.id == row.id }),
+              let lane = studioLanes.first(where: { $0.id == target }),
+              canOverwriteTimelineRow(current, into: lane) else { return false }
+        var next = project
+        let changed: Bool
+        switch (current.id, target) {
+        case (.overlay(let id), .overlay(let dest)): changed = next.overwriteOverlayRow(id: id, toRow: dest)
+        case (.cue(let id), .cue(let dest)): changed = next.overwriteAudioRow(id: id, toRow: dest, sourceStarts: audioSourceStarts, sourceEnds: audioSourceEnds)
+        case (.pip(let id), .pip(let dest)): changed = next.overwritePIPRow(id: id, toRow: dest)
+        default: return false
+        }
+        guard changed else { return false }
+        pausePlayback()
+        guard commitEditorChange(next) else { return false }
+        refreshPreview()
+        return true
     }
 
     func finishHeldTextTimeMove(_ move: TimelineTextTimeMove, fingerX: CGFloat) {
@@ -3241,9 +3298,8 @@ extension EditorView {
             switch operation {
             case .split:
                 guard item.hidden != true else { return false }
-                if item.drawing != nil { splitDrawingOverlay(item) }
-                else if item.text != nil { splitContextualText(item) }
-                else { return false }
+                if item.text != nil { splitContextualText(item) }
+                else { splitDrawingOverlay(item) }
             case .duplicate: duplicateContextualOverlay(item)
             case .delete: deleteContextualOverlay(item)
             }

@@ -108,6 +108,7 @@ struct VideoLayer: Codable, Identifiable, Equatable {
     var id: UUID { clip.id }
     var clip: EditClip
     var start: Double
+    var timelineRowID: UUID? = nil
     var motion: [MotionPoint]? = nil
     var scaleMotion: [MotionPoint]? = nil
     var rotationMotion: [MotionPoint]? = nil
