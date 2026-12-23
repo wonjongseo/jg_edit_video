@@ -506,6 +506,20 @@ extension EditorView {
         persist(); refreshPreview()
     }
 
+    func splitContextualSticker(_ item: CanvasOverlay) {
+        guard !overlayDraftMode, !trackingOverlay, !generatingCaptions,
+              !timelineScrubActive, scrubStart == nil, trackDrag == nil,
+              timelineHeldClip == nil, timelinePanTrim == nil else { return }
+        var updated = project
+        guard let right = updated.splitStickerOverlay(id: item.id, at: playhead) else { return }
+        pausePlayback()
+        trimPausedBoundary = nil
+        guard commitEditorChange(updated) else { return }
+        overlaySelection = right.id; selectedTrack = .overlay(right.id)
+        activeTool = .sticker; contextualMoreTrack = nil
+        refreshPreview()
+    }
+
     func duplicateContextualOverlay(_ item: CanvasOverlay) {
         guard let current = project.canvasOverlays.first(where: { $0.id == item.id }), current.locked != true else { return }
         var updated = project
@@ -516,6 +530,7 @@ extension EditorView {
         } else {
             var result = current
             result.id = UUID()
+            result.textTrackID = nil
             updated.overlays = updated.canvasOverlays + [result]
             copy = result
         }
@@ -624,6 +639,11 @@ extension EditorView {
             mainClipAction(.delete, icon: "trash", destructive: true) { deleteContextualOverlay(item) }.disabled(item.locked == true)
         case .extra(.more):
             mainClipAction(.more_6e50be, icon: "ellipsis") { contextualMoreTrack = .overlay(item.id) }
+        case .extra(.splitSticker):
+            mainClipAction(.split, icon: "scissors") { splitContextualSticker(item) }
+                .disabled(!editable || !item.canSplitOverlay(at: playhead, duration: project.duration) ||
+                          overlayDraftMode || trackingOverlay || generatingCaptions || timelineScrubActive ||
+                          scrubStart != nil || trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil)
         case .extra(.changeSticker):
             mainClipAction(.change, icon: "face.smiling", emphasized: true) { beginStickerMode(item, tab: .collection) }.disabled(!editable)
         case .extra(.transformSticker):

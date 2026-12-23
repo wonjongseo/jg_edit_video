@@ -7,6 +7,27 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testAutomaticManualTextRowAndStickerSplit() throws {
+        let clip = EditClip(fileName: "sample.mov", end: 10, sourceDuration: 10)
+        let a = CanvasOverlay(text: "A", x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: 2)
+        let caption = CanvasOverlay(text: "Caption", x: 0.5, y: 0.8, visibleFrom: 2, visibleUntil: 4, subtitleRole: "caption")
+        let sticker = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 5, sticker: "★")
+        var project = EditProject(name: "Rows", clips: [clip], overlays: [a, caption, sticker])
+        let b = CanvasOverlay(text: "B", x: 0.5, y: 0.5, visibleFrom: 2, visibleUntil: 4)
+        XCTAssertEqual(project.preferredTextTimelineRow(for: b), a.id)
+        var added = b
+        added.textTrackID = project.preferredTextTimelineRow(for: b)
+        project.overlays = project.canvasOverlays + [added]
+        XCTAssertEqual(project.textTimelineRows[a.id], project.textTimelineRows[added.id])
+        let overlap = CanvasOverlay(text: "Overlap", x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 3)
+        XCTAssertNil(project.preferredTextTimelineRow(for: overlap))
+        let right = try XCTUnwrap(project.splitStickerOverlay(id: sticker.id, at: 3))
+        XCTAssertEqual(right.visibleFrom, 3)
+        XCTAssertEqual(project.stickerTimelineRows[sticker.id], project.stickerTimelineRows[right.id])
+        XCTAssertEqual(right.sticker, sticker.sticker)
+        XCTAssertNil(project.splitStickerOverlay(id: right.id, at: 5))
+    }
+
     func testAudioSpeechSourceOrderAndRatePolicy() {
         XCTAssertEqual(AudioEditorTab.sources.map(\.rawValue), ["music", "effects", "speech", "record", "importFile", "favorites"])
         XCTAssertEqual(AudioEditorTab.extract.addDestination, .importFile)
