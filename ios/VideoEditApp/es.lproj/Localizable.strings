@@ -3379,3 +3379,7 @@
 "ui.camcorder_show_time" = "Mostrar hora";
 "ui.camcorder_timestamp" = "Fecha y hora";
 "ui.camcorder_noise" = "Intensidad del ruido";
+"ui.delete_from_project_only" = "Eliminar solo del proyecto";
+"ui.delete_photo_source_also" = "Eliminar también el original de Fotos";
+"ui.delete_photo_source_warning" = "También puedes eliminar de Fotos el vídeo original completo. Deshacer en FRAME no restaura el original de Fotos. Los archivos copiados a otros proyectos se conservan.";
+"ui.photo_source_delete_failed" = "No se pudo eliminar el original de Fotos. Comprueba el vídeo y los permisos.";

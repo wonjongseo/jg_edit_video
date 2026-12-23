@@ -3379,3 +3379,7 @@
 "ui.camcorder_show_time" = "显示时间";
 "ui.camcorder_timestamp" = "日期和时间";
 "ui.camcorder_noise" = "噪点强度";
+"ui.delete_from_project_only" = "仅从项目中移除";
+"ui.delete_photo_source_also" = "同时删除照片中的原视频";
+"ui.delete_photo_source_warning" = "也可以从照片图库删除完整的原视频。FRAME 的撤销功能无法恢复照片图库中的原视频。已复制到其他项目的媒体会保留。";
+"ui.photo_source_delete_failed" = "无法删除照片图库中的原视频。请检查视频和访问权限。";

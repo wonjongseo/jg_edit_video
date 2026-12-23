@@ -3379,3 +3379,7 @@
 "ui.camcorder_show_time" = "Uhrzeit anzeigen";
 "ui.camcorder_timestamp" = "Datum und Uhrzeit";
 "ui.camcorder_noise" = "Rauschstärke";
+"ui.delete_from_project_only" = "Nur aus Projekt entfernen";
+"ui.delete_photo_source_also" = "Auch Original aus Fotos löschen";
+"ui.delete_photo_source_warning" = "Das gesamte Originalvideo kann auch aus Fotos gelöscht werden. Rückgängig in FRAME stellt das Original in Fotos nicht wieder her. In andere Projekte kopierte Medien bleiben erhalten.";
+"ui.photo_source_delete_failed" = "Das Original in Fotos konnte nicht gelöscht werden. Prüfe das Video und die Berechtigungen.";
