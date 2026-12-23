@@ -516,6 +516,7 @@ extension EditorView {
         } else {
             var result = current
             result.id = UUID()
+            result.textTrackID = nil
             updated.overlays = updated.canvasOverlays + [result]
             copy = result
         }
@@ -610,6 +611,11 @@ extension EditorView {
     @ViewBuilder
     private func orderedOverlayAction(_ command: EditorToolbarCommand, item: CanvasOverlay, editable: Bool) -> some View {
         switch command {
+        case .extra(.splitSticker):
+            mainClipAction(.split, icon: "scissors") { splitDrawingOverlay(item) }
+                .disabled(!editable || !item.canSplitOverlay(at: playhead, duration: project.duration) ||
+                          overlayDraftMode || trackingOverlay || timelineScrubActive || scrubStart != nil ||
+                          trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil)
         case .extra(.splitText):
             mainClipAction(.split, icon: "scissors") { splitContextualText(item) }
                 .disabled(!editable || !item.canSplitText(at: playhead, duration: project.duration) ||

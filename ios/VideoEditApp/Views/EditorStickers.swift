@@ -82,6 +82,7 @@ extension EditorView {
             let start = min(playhead, max(0, project.duration - 0.1))
             var item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: start, visibleUntil: min(project.duration, start + 3))
             change(&item)
+            item = project.placingNewOverlay(item)
             project.overlays = project.canvasOverlays + [item]
             editingOverlay = item.id
             overlaySelection = item.id

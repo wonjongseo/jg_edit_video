@@ -512,17 +512,11 @@ extension EditorView {
     }
 
     func splitDrawingOverlay(_ item:CanvasOverlay) {
-        let range=item.interval(duration:project.duration)
-        guard item.drawing != nil,item.locked != true,item.hidden != true,
-              playhead-range.lowerBound>=0.05,range.upperBound-playhead>=0.05,
-              let index=project.canvasOverlays.firstIndex(where:{$0.id==item.id}) else{return}
-        var first=item,second=item
-        first.visibleUntil=playhead;second.visibleFrom=playhead;second.id=UUID()
-        let reference=item.animationReference ?? OverlayAnimationReference(start:range.lowerBound,end:range.upperBound)
-        first.animationReference=reference;second.animationReference=reference
-        var next=project;var items=next.canvasOverlays
-        items.replaceSubrange(index...index,with:[first,second]);next.overlays=items
-        pausePlayback();guard commitEditorChange(next) else{return}
-        selectedTrack = .overlay(second.id);overlaySelection=second.id;refreshPreview()
+        guard !overlayDraftMode, !trackingOverlay, !timelineScrubActive, scrubStart == nil,
+              trackDrag == nil, timelineHeldClip == nil, timelinePanTrim == nil else { return }
+        var next = project
+        guard let second = next.splitNonTextOverlay(id: item.id, at: playhead) else { return }
+        pausePlayback(); guard commitEditorChange(next) else { return }
+        selectedTrack = .overlay(second.id); overlaySelection = second.id; refreshPreview()
     }
 }

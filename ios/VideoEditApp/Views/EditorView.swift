@@ -2083,6 +2083,11 @@ extension EditorView {
                         tutorialTip = nil
                     }
                 }
+                .onChange(of: tutorialTip, initial: true) { _, topic in
+                    if practice == nil, let topic {
+                        TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
+                    }
+                }
         }
     }
 }

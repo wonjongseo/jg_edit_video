@@ -406,14 +406,24 @@ struct CanvasOverlay: Codable, Identifiable, Equatable {
     }
 
     func canSplitText(at time: Double, duration: Double) -> Bool {
-        guard text != nil, locked != true, hidden != true, time.isFinite, duration.isFinite, duration > 0 else { return false }
+        guard text != nil else { return false }
+        return canSplitOverlay(at: time, duration: duration)
+    }
+
+    func canSplitOverlay(at time: Double, duration: Double) -> Bool {
+        guard locked != true, hidden != true, time.isFinite, duration.isFinite, duration > 0 else { return false }
         let range = interval(duration: duration)
         // 기존 텍스트 트림의 최소 길이와 동일합니다.
         return time - range.lowerBound >= 0.05 - 0.0000001 && range.upperBound - time >= 0.05 - 0.0000001
     }
 
     func splitText(at time: Double, duration: Double, row: UUID) -> (CanvasOverlay, CanvasOverlay)? {
-        guard canSplitText(at: time, duration: duration) else { return nil }
+        guard text != nil else { return nil }
+        return splitOverlay(at: time, duration: duration, row: row)
+    }
+
+    func splitOverlay(at time: Double, duration: Double, row: UUID) -> (CanvasOverlay, CanvasOverlay)? {
+        guard canSplitOverlay(at: time, duration: duration) else { return nil }
         var left = self, right = self
         left.visibleUntil = time
         right.visibleFrom = time

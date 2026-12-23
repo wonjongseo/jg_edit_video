@@ -149,7 +149,7 @@ extension EditorView {
             rows.append(StudioTrack(id: .pip(layer.id), title: AppString.videoValue_423d48.format( String(describing: index + 2)), icon: "rectangle.on.rectangle",
                                     color: AppTheme.video, start: layer.start, end: min(duration, layer.start + layer.clip.duration), editableEdges: true))
         }
-        let textRows = project.textTimelineRows
+        let textRows = project.overlayTimelineRows
         for item in project.canvasOverlays {
             let interval = item.interval(duration: duration)
             rows.append(StudioTrack(id: .overlay(item.id), title: item.displayLabel(language: editorLocale.identifier), icon: item.drawing != nil ? "pencil.tip" : item.text == nil ? "star.fill" : "textformat",

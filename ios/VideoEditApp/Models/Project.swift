@@ -528,10 +528,19 @@ struct EditProject: Identifiable, Codable, Hashable {
     // 기존 텍스트는 자기 ID를 행으로 사용합니다. 복제본은 같은 행의 빈 시간에만 배치합니다.
     // 이후 이동/리플로 겹친 클립은 독립 행으로 표시하고 합성 순서는 바꾸지 않습니다.
     var textTimelineRows: [UUID: UUID] {
+        timelineRows(for: canvasOverlays.filter { $0.text != nil })
+    }
+
+    var overlayTimelineRows: [UUID: UUID] {
+        let stickers = timelineRows(for: canvasOverlays.filter { $0.text == nil && $0.drawing == nil })
+        let drawings = timelineRows(for: canvasOverlays.filter { $0.text == nil && $0.drawing != nil })
+        return textTimelineRows.merging(stickers) { first, _ in first }.merging(drawings) { first, _ in first }
+    }
+
+    private func timelineRows(for texts: [CanvasOverlay]) -> [UUID: UUID] {
         let totalDuration = duration
         var occupied: [UUID: [ClosedRange<Double>]] = [:]
         var result: [UUID: UUID] = [:]
-        let texts = canvasOverlays.filter { $0.text != nil }
         // Row owners must precede members, independently of the visual stacking order.
         let ordered = texts.filter { $0.textTrackID == nil || $0.textTrackID == $0.id } +
             texts.filter { $0.textTrackID != nil && $0.textTrackID != $0.id }
@@ -556,6 +565,44 @@ struct EditProject: Identifiable, Codable, Hashable {
             occupied[row, default: []].append(range)
         }
         return result
+    }
+
+    // Additions can reuse a compatible existing row without changing render order or timing.
+    // Explicit row moves and existing row names remain intact.
+    func placingNewOverlay(_ item: CanvasOverlay) -> CanvasOverlay {
+        guard item.textTrackID == nil else { return item }
+        let rows = overlayTimelineRows
+        let total = duration
+        let interval = item.interval(duration: total)
+        let compatible = canvasOverlays.filter {
+            ($0.text != nil) == (item.text != nil) && ($0.drawing != nil) == (item.drawing != nil)
+        }
+        let grouped = Dictionary(grouping: compatible) { rows[$0.id] ?? $0.id }
+        var seen = Set<UUID>()
+        for candidate in compatible {
+            let row = rows[candidate.id] ?? candidate.id
+            guard seen.insert(row).inserted, let members = grouped[row],
+                  !members.contains(where: { $0.locked == true || $0.hidden == true }) else { continue }
+            guard !members.contains(where: {
+                let other = $0.interval(duration: total)
+                return interval.lowerBound < other.upperBound - 0.000001 && other.lowerBound < interval.upperBound - 0.000001
+            }) else { continue }
+            var placed = item
+            placed.textTrackID = row
+            return placed
+        }
+        return item
+    }
+
+    @discardableResult
+    mutating func splitNonTextOverlay(id: UUID, at time: Double) -> CanvasOverlay? {
+        var items = canvasOverlays
+        guard let index = items.firstIndex(where: { $0.id == id && $0.text == nil }),
+              let row = overlayTimelineRows[id],
+              let parts = items[index].splitOverlay(at: time, duration: duration, row: row) else { return nil }
+        items.replaceSubrange(index...index, with: [parts.0, parts.1])
+        overlays = items
+        return parts.1
     }
 
     // 복제는 시간과 모든 속성을 보존하며 항상 별도 행에 생성합니다.
