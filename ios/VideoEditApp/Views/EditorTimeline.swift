@@ -150,12 +150,13 @@ extension EditorView {
                                     color: AppTheme.video, start: layer.start, end: min(duration, layer.start + layer.clip.duration), editableEdges: true))
         }
         let textRows = project.textTimelineRows
+        let stickerRows = project.stickerTimelineRows
         for item in project.canvasOverlays {
             let interval = item.interval(duration: duration)
             rows.append(StudioTrack(id: .overlay(item.id), title: item.displayLabel(language: editorLocale.identifier), icon: item.drawing != nil ? "pencil.tip" : item.text == nil ? "star.fill" : "textformat",
                                     color: item.drawing != nil ? AppTheme.accent : item.text == nil ? AppTheme.sticker : AppTheme.text,
                                     start: interval.lowerBound, end: interval.upperBound, editableEdges: true,
-                                    laneID: textRows[item.id].map { .overlay($0) }))
+                                    laneID: (textRows[item.id] ?? stickerRows[item.id]).map { .overlay($0) }))
         }
         if let file = project.musicFile {
             let start = project.musicStart ?? 0

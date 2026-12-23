@@ -98,7 +98,11 @@ extension EditorView {
         textModeRedo = redoHistory
         let start = min(playhead, max(0, project.duration - 0.1))
         let item = existing ?? initializeTextBox(CanvasOverlay(text: "", x: 0.5, y: 0.5, visibleFrom: start, visibleUntil: min(project.duration, start + 3)))
-        if existing == nil { project.overlays = project.canvasOverlays + [item] }
+        if existing == nil {
+            var added = item
+            added.textTrackID = project.preferredTextTimelineRow(for: added)
+            project.overlays = project.canvasOverlays + [added]
+        }
         editingOverlay = item.id
         overlaySelection = item.id
         selectedTrack = .overlay(item.id)
