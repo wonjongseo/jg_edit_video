@@ -397,6 +397,7 @@ extension EditorView {
     func textFormatOptions(_ item: CanvasOverlay) -> some View {
         VStack(spacing: 7) {
             if textTab == .transform {
+                textPositionPresets(item).padding(.horizontal, 12)
                 overlayTransformControls(item, includePosition: true).padding(.horizontal, 12).id("transform")
             } else if textTab == .style {
                 textStylePanel(item).id("style")
@@ -934,6 +935,48 @@ extension EditorView {
         }.padding(.horizontal, EditorInlinePanelMetrics.horizontal)
     }
 
+    // Canvas placement is separate from paragraph alignment and preserves existing motion.
+    func textPositionPresets(_ item: CanvasOverlay) -> some View {
+        let ratio = CGFloat(CanvasAspectRatio.value(project.canvas) ?? 1)
+        let canvas = previewCanvas.width > 0 && previewCanvas.height > 0
+            ? previewCanvas : CGSize(width: 1080 * ratio, height: 1080)
+        let size = OverlayArtwork.layout(for: item, in: canvas).size
+        let pose = item.motionValue(at: playhead)
+        let radians = pose.rotation * .pi / 180
+        let w = Double(size.width) * pose.scale
+        let h = Double(size.height) * pose.scale
+        let insetX = min(0.5, max(0.04, (abs(cos(radians))*w + abs(sin(radians))*h) / (2*Double(canvas.width)) + 0.04))
+        let insetY = min(0.5, max(0.04, (abs(sin(radians))*w + abs(cos(radians))*h) / (2*Double(canvas.height)) + 0.04))
+        let xs = [insetX, 0.5, 1-insetX], ys = [insetY, 0.5, 1-insetY]
+        let labels: [[AppString]] = [
+            [.topLeftCorner, .top_e0bebb, .topRightCorner],
+            [.left, .center_d41ad4, .right],
+            [.bottomLeftCorner, .bottom_8f2ea9, .bottomRightCorner]
+        ]
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(AppString.position.localized).font(.system(size: 12, weight: .semibold))
+            ForEach(0..<3, id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(0..<3, id: \.self) { column in
+                        let point = CGPoint(x: xs[column], y: ys[row])
+                        let selected = abs(pose.position.x - point.x) < 0.015 && abs(pose.position.y - point.y) < 0.015
+                        Button {
+                            updateTextDraft { $0.setStaticPosition(point, at: playhead) }
+                        } label: {
+                            Text(labels[row][column].localized)
+                                .font(.system(size: 12, weight: .medium)).lineLimit(2)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(selected ? AppTheme.accentForeground : AppTheme.primaryText)
+                                .background(selected ? AppTheme.accent : AppTheme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                        }.buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityIdentifier("editor.text.position.\(row).\(column)")
+                    }
+                }
+            }
+        }
+    }
+
     func textBoxDesignPanel(_ item: CanvasOverlay) -> some View {
         let d = item.effectiveTextDesign
         let measured = measuredTextBox(item)
@@ -949,6 +992,8 @@ extension EditorView {
         let centerY = CGFloat(item.y) * canvas.height
         let clipsVertically = textHeight >= canvas.height || centerY - textHeight / 2 < 0 || centerY + textHeight / 2 > canvas.height
         return VStack(alignment: .leading, spacing: EditorInlinePanelMetrics.controlSpacing) {
+            textPositionPresets(item)
+            Divider()
             designChoice(AppString.width.rawValue, [(AppString.autoFit.rawValue, "auto"), (AppString.custom.rawValue, "fixed")], value: d.autoWidth ? "auto" : "fixed") {
                 value in
                 updateTextDraft { target in
