@@ -8,7 +8,7 @@ import CoreImage
 
 final class ProjectModelTests: XCTestCase {
     func testAutomaticManualTextRowAndStickerSplit() throws {
-        let clip = EditClip(fileName: "sample.mov", end: 10, sourceDuration: 10)
+        let clip = EditClip(fileName: "sample.mov", sourceDuration: 10, end: 10)
         let a = CanvasOverlay(text: "A", x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: 2)
         let caption = CanvasOverlay(text: "Caption", x: 0.5, y: 0.8, visibleFrom: 2, visibleUntil: 4, subtitleRole: "caption")
         let sticker = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: 1, visibleUntil: 5, sticker: "★")
@@ -26,6 +26,25 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.stickerTimelineRows[sticker.id], project.stickerTimelineRows[right.id])
         XCTAssertEqual(right.sticker, sticker.sticker)
         XCTAssertNil(project.splitStickerOverlay(id: right.id, at: 5))
+    }
+
+    @MainActor
+    func testPhotoSourceLookupIsLocalExactAndDisabledInPractice() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ProjectLibrary(documentsDirectory: directory)
+        let projectID = UUID()
+        let clip = EditClip(fileName: "clip_test.mov", sourceDuration: 10, end: 10)
+        XCTAssertNil(library.photoSourceIdentifier(for: clip, projectID: projectID))
+        let folder = directory.appendingPathComponent(".frame-photo-sources").appendingPathComponent(projectID.uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode("test-local-asset").write(to: folder.appendingPathComponent("clip_test.mov.json"))
+        XCTAssertEqual(library.photoSourceIdentifier(for: clip, projectID: projectID), "test-local-asset")
+        XCTAssertNil(library.photoSourceIdentifier(for: clip, projectID: UUID()))
+        var wrong = clip; wrong.fileName = "derived.mov"
+        XCTAssertNil(library.photoSourceIdentifier(for: wrong, projectID: projectID))
+        let practice = ProjectLibrary(documentsDirectory: directory, tutorialPractice: true)
+        XCTAssertNil(practice.photoSourceIdentifier(for: clip, projectID: projectID))
     }
 
     func testAudioSpeechSourceOrderAndRatePolicy() {

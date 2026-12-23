@@ -75,6 +75,8 @@ assert "offerTutorialTip(.motion)" in buttons
 assert "tutorialTipNoticeID" not in editor
 assert "showEditorSnackbar(topic.detail" not in editor
 assert "TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)" in editor
+assert ".onAppear(perform: onPresented)" in swift
+assert "onPresented: {" in editor
 assert "tutorialAutoIntro && !tutorialIntroSeen && idleHome" in home
 assert "TutorialWelcomeView { tutorialIntroSeen = true; showTutorialIntro = false }" in home
 assert "if tutorialHomeVisible" in home and "TutorialLessonCenter()" in home and "TutorialSettingsView(includeLessonCenter: true)" in home

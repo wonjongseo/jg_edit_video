@@ -156,7 +156,7 @@ extension EditorView {
             rows.append(StudioTrack(id: .overlay(item.id), title: item.displayLabel(language: editorLocale.identifier), icon: item.drawing != nil ? "pencil.tip" : item.text == nil ? "star.fill" : "textformat",
                                     color: item.drawing != nil ? AppTheme.accent : item.text == nil ? AppTheme.sticker : AppTheme.text,
                                     start: interval.lowerBound, end: interval.upperBound, editableEdges: true,
-                                    laneID: (textRows[item.id] ?? stickerRows[item.id]).map { .overlay($0) }))
+                                    laneID: (textRows[item.id] ?? (item.textTrackID == nil ? nil : stickerRows[item.id])).map { .overlay($0) }))
         }
         if let file = project.musicFile {
             let start = project.musicStart ?? 0
