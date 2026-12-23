@@ -2,6 +2,16 @@ import Foundation
 import CoreMedia
 import AVFoundation
 
+struct ProjectTextPosition: Codable, Equatable {
+    let x: Double
+    let y: Double
+
+    init?(x: Double, y: Double) {
+        guard x.isFinite, y.isFinite else { return nil }
+        self.x = x; self.y = y
+    }
+}
+
 struct EditProject: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var schemaVersion: Int = 1
@@ -26,6 +36,13 @@ struct EditProject: Identifiable, Codable, Hashable {
     var recentTemplateID: String? = nil
     // 번역 언어는 프로젝트별 사용자 설정으로, 오래된 프로젝트는 nil입니다.
     var subtitleTranslationLanguages: SubtitleTranslationLanguageSettings? = nil
+    // Normalized canvas coordinates, independent of preview size and device.
+    var defaultTextPosition: ProjectTextPosition? = nil
+
+    func textPosition(caption: Bool = false) -> ProjectTextPosition {
+        if let saved = defaultTextPosition, saved.x.isFinite, saved.y.isFinite { return saved }
+        return ProjectTextPosition(x: 0.5, y: caption ? 0.85 : 0.5)!
+    }
 
     // 메인 클립의 ID를 사용하므로 이동, 분할, 속도 변경에도 같은 오디오 행으로 유지됩니다.
     var linkedOriginalAudioCues: [AudioCue] {

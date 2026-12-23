@@ -146,6 +146,7 @@
 "ui.apply_caption_formatting_in_bulk" = "批量应用字幕格式";
 "ui.apply_current_tab_settings_and_changes_from_other_tabs_to_selected_clip_71dc5b" = "将当前标签设置及其他标签中的更改应用到选中片段。比例应用到整个项目。";
 "ui.apply_gradient" = "应用渐变";
+"ui.apply_project_text_position" = "将位置应用于现有文本";
 "ui.apply_range" = "应用区间";
 "ui.apply_style_to_other_captions" = "将样式应用到其他字幕";
 "ui.apply_template" = "应用模板";
@@ -1839,6 +1840,7 @@
 "ui.project_changed_analyze_again" = "项目已更改，请重新分析。";
 "ui.project_changed_during_analysis_analyze_again" = "分析期间项目发生更改，请重新分析。";
 "ui.project_changed_during_tracking_results_were_not_applied" = "跟踪期间项目发生更改，结果未应用。";
+"ui.project_default_text_position" = "设为项目默认文本位置";
 "ui.project_file_saved" = "项目文件已保存。";
 "ui.project_files_are_written_directly_to_the_selected_folder_airdrop_shar_6b4e96" = "项目文件直接写入选定文件夹。AirDrop 共享需要设备上的临时存储空间。";
 "ui.project_menu" = "项目菜单";
@@ -1979,6 +1981,7 @@
 "ui.reset_curves" = "重置曲线";
 "ui.reset_editing_performance_log" = "重置编辑性能记录";
 "ui.reset_position_and_scale" = "重置位置和大小";
+"ui.reset_project_text_position" = "重置项目默认文本位置";
 "ui.reset_size" = "恢复默认大小";
 "ui.reset_this_clip_s_keyframes" = "重置此片段的关键帧？";
 "ui.reset_this_item" = "重置此项";

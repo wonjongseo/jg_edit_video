@@ -146,6 +146,7 @@
 "ui.apply_caption_formatting_in_bulk" = "字幕書式の一括適用";
 "ui.apply_current_tab_settings_and_changes_from_other_tabs_to_selected_clip_71dc5b" = "選択したクリップに現在のタブの設定と他のタブで変更した値を適用します。比率はプロジェクト全体に適用されます。";
 "ui.apply_gradient" = "グラデーションを適用";
+"ui.apply_project_text_position" = "既存のテキストにも位置を適用";
 "ui.apply_range" = "適用範囲";
 "ui.apply_style_to_other_captions" = "他の字幕にスタイルを適用";
 "ui.apply_template" = "テンプレートを適用";
@@ -1839,6 +1840,7 @@
 "ui.project_changed_analyze_again" = "プロジェクトが変わりました。再解析してください。";
 "ui.project_changed_during_analysis_analyze_again" = "解析中にプロジェクトが変わりました。再解析してください。";
 "ui.project_changed_during_tracking_results_were_not_applied" = "追跡中にプロジェクトが変わり、結果を適用しませんでした。";
+"ui.project_default_text_position" = "プロジェクトのテキスト位置に設定";
 "ui.project_file_saved" = "プロジェクトファイルを保存しました。";
 "ui.project_files_are_written_directly_to_the_selected_folder_airdrop_shar_6b4e96" = "プロジェクトファイルは選択したフォルダに直接書き込みます。AirDrop共有用にはデバイスの一時ストレージが必要です。";
 "ui.project_menu" = "プロジェクトメニュー";
@@ -1979,6 +1981,7 @@
 "ui.reset_curves" = "カーブをリセット";
 "ui.reset_editing_performance_log" = "編集性能ログをリセット";
 "ui.reset_position_and_scale" = "位置とサイズをリセット";
+"ui.reset_project_text_position" = "プロジェクトのテキスト位置をリセット";
 "ui.reset_size" = "既定サイズに戻す";
 "ui.reset_this_clip_s_keyframes" = "このクリップのキーフレームをリセットしますか？";
 "ui.reset_this_item" = "この項目をリセット";

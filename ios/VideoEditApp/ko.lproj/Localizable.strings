@@ -146,6 +146,7 @@
 "ui.apply_caption_formatting_in_bulk" = "자막 서식 일괄 적용";
 "ui.apply_current_tab_settings_and_changes_from_other_tabs_to_selected_clip_71dc5b" = "선택한 클립에 현재 탭의 설정과 다른 탭에서 변경한 값을 적용합니다. 비율은 프로젝트 전체에 적용됩니다.";
 "ui.apply_gradient" = "그라데이션 적용";
+"ui.apply_project_text_position" = "기존 텍스트에도 위치 적용";
 "ui.apply_range" = "적용 구간";
 "ui.apply_style_to_other_captions" = "다른 자막에 스타일 적용";
 "ui.apply_template" = "템플릿 적용";
@@ -1839,6 +1840,7 @@
 "ui.project_changed_analyze_again" = "프로젝트가 변경되었습니다. 다시 분석해 주세요.";
 "ui.project_changed_during_analysis_analyze_again" = "분석 중 프로젝트가 변경되었습니다. 다시 분석해 주세요.";
 "ui.project_changed_during_tracking_results_were_not_applied" = "추적 중 프로젝트가 변경되어 결과를 적용하지 않았습니다.";
+"ui.project_default_text_position" = "프로젝트 기본 텍스트 위치로 지정";
 "ui.project_file_saved" = "프로젝트 파일을 저장했습니다.";
 "ui.project_files_are_written_directly_to_the_selected_folder_airdrop_shar_6b4e96" = "프로젝트 파일 저장은 선택한 폴더에 직접 기록합니다. AirDrop 공유용 파일은 기기에 임시 저장 공간이 필요합니다.";
 "ui.project_menu" = "프로젝트 메뉴";
@@ -1979,6 +1981,7 @@
 "ui.reset_curves" = "곡선 초기화";
 "ui.reset_editing_performance_log" = "편집 성능 기록 초기화";
 "ui.reset_position_and_scale" = "위치 및 크기 초기화";
+"ui.reset_project_text_position" = "프로젝트 기본 텍스트 위치 초기화";
 "ui.reset_size" = "기본 크기로 복원";
 "ui.reset_this_clip_s_keyframes" = "이 클립의 키프레임을 초기화할까요?";
 "ui.reset_this_item" = "이 항목 초기화";

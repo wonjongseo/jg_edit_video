@@ -392,8 +392,9 @@ extension EditorView {
         guard !approved.isEmpty else { return }
         pausePlayback()
         let lane = UUID()
+        let position = project.textPosition(caption: true)
         let captions = approved.map { cue -> CanvasOverlay in
-            var item = CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
+            var item = CanvasOverlay(text: cue.text, x: position.x, y: position.y, visibleFrom: cue.start, visibleUntil: cue.end,
                                      subtitleRole: "caption", subtitleLanguage: review.locale)
             item.textTrackID = lane
             if review.shortSegments { item.textColor = "FFDF5D" }
@@ -805,11 +806,42 @@ extension EditorView {
             .disabled(previewObjectDraft != nil || trackingOverlay || wantsPlayback || previewLoading || previewError != nil || scrubStart != nil)
     }
 
+    func setProjectTextPosition(from item: CanvasOverlay, applyExisting: Bool) {
+        guard !overlayDraftMode, !trackingOverlay, let current = project.canvasOverlays.first(where: { $0.id == item.id }),
+              current.text != nil, current.locked != true,
+              let position = ProjectTextPosition(x: current.x, y: current.y) else { return }
+        var next = project
+        next.defaultTextPosition = position
+        if applyExisting {
+            // Animated/tracked text and locked items must retain their independently authored paths.
+            next.overlays = next.canvasOverlays.map { value in
+                guard value.text != nil, value.locked != true, value.subjectTracking == nil,
+                      value.motion?.isEmpty != false, !value.visualTracks.hasIndependentPosition else { return value }
+                var changed = value
+                changed.x = position.x; changed.y = position.y
+                return changed
+            }
+        }
+        guard next.defaultTextPosition != project.defaultTextPosition || next.overlays != project.overlays else { return }
+        pausePlayback()
+        if commitEditorChange(next) { refreshPreview() }
+    }
+
     func overlayMoreGrid(_ item: CanvasOverlay) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if item.text != nil {
                 EditorActionSection(title: AppString.textAndCaptions.rawValue) {
             if item.text != nil {
+                mainClipAction(.projectDefaultTextPosition, icon: "pin") {
+                    setProjectTextPosition(from: item, applyExisting: false)
+                }.disabled(item.locked == true || item.hidden == true)
+                mainClipAction(.applyProjectTextPosition, icon: "text.aligncenter") {
+                    setProjectTextPosition(from: item, applyExisting: true)
+                }.disabled(item.locked == true || item.hidden == true)
+                mainClipAction(.resetProjectTextPosition, icon: "arrow.counterclockwise") {
+                    var next = project; next.defaultTextPosition = nil
+                    if commitEditorChange(next) { refreshPreview() }
+                }.disabled(project.defaultTextPosition == nil)
                 if SubtitleTranslationSupport.isAvailable {
                     mainClipAction(.translateSelection, icon: "character.bubble") {
                         openSubtitleTranslation(selection: [item.id])
