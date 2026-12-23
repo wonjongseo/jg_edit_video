@@ -55,7 +55,8 @@ prefs = section("private func timelineLanePreferences(", "private func timelineL
 assert "TimelineTrackHeaderFramesKey.self" in prefs and "TimelineTextClipFramesKey.self" in prefs
 assert "timelineHeldClip == nil && timelinePanTrim == nil" in prefs
 for token in ("scrollProxy.scrollTo(lane.id)", 'scrollProxy.scrollTo("motion-main-lane", anchor: .top)',
-              "scrollProxy.scrollTo(TrackKind.pip(id), anchor: .center)",
+              "studioLanes.first(where: { $0.clips.contains(where: { $0.id == .pip(id) }) })",
+              "scrollProxy.scrollTo(lane.id, anchor: .center)",
               "scrollProxy.scrollTo(TrackKind.cue(cue.laneID), anchor: .bottom)",
               ".task(id: timelineMovingID)", ".task(id: timelineTrimScroll?.id)"):
     assert token in timeline, token

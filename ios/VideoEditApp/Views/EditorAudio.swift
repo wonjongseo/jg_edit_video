@@ -449,6 +449,7 @@ extension EditorView {
             defer { audioAssetLoading = nil }
             do {
                 let file = try await library.prepareBuiltInAudio(entry, projectID: projectID)
+                await prepareCueMetadata(file, projectID: projectID)
                 guard audioMode, project.id == projectID, scenePhase == .active else { return }
                 // 원본 길이는 기존 음원과 동일합니다. 실제 소스 범위는 로드한 메타데이터를 따릅니다.
                 recordAudioRecent(entry.id)
@@ -1418,6 +1419,7 @@ extension EditorView {
                 let writer = SpeechFileWriter()
                 try await writer.render(text: value, voiceIdentifier: voiceIdentifier, destination: destination,
                                         rateMultiplier: rateMultiplier)
+                await prepareCueMetadata(name, projectID: projectID)
                 guard project.id == projectID, audioMode, audioTab == .speech,
                       scenePhase == .active, editorViewVisible else {
                     try? FileManager.default.removeItem(at: destination)
@@ -1728,28 +1730,76 @@ extension EditorView {
         let outputName = "pitch_\(UUID().uuidString).caf"
         let destination = library.projectFile(outputName, projectID: projectID)
         pausePlayback(); processingPitch = true
-        Task {
-            defer { processingPitch = false }
+        let renderProgress = Progress(totalUnitCount: 1000)
+        let background = FrameContinuedWork(title: AppString.noiseReduction.localized,
+            progress: { renderProgress.fractionCompleted }, cancel: { audioProcessingTask?.cancel() })
+        audioProcessingBackgroundWork = background
+        audioProcessingTask = Task {
+            defer { background.finish(); audioProcessingBackgroundWork = nil; audioProcessingTask = nil; processingPitch = false }
             do {
-                try await Task.detached(priority: .userInitiated) {
-                    try AudioPitchRenderer.render(source: source, destination: destination, semitones: semitones, noiseReduction: noiseReduction)
-                }.value
+                let worker = Task.detached(priority: .userInitiated) {
+                    try AudioPitchRenderer.render(source: source, destination: destination, semitones: semitones,
+                        noiseReduction: noiseReduction, progress: { renderProgress.completedUnitCount = Int64($0 * 1000) })
+                }
+                try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+                try Task.checkCancellation()
                 guard project.id == projectID, let current = project.cues?.firstIndex(where: { $0.id == cue.id }), project.cues?[current] == cue else { throw AudioPitchError.changed }
-                pushUndo(); project.cues?[current].file = outputName
-                project.cues?[current].pitchOriginalFile = original; project.cues?[current].pitchSemitones = semitones == 0 ? nil : semitones
-                project.cues?[current].noiseReduction = noiseReduction == 0 ? nil : noiseReduction
-                persist(); refreshPreview()
+                var next = project
+                next.cues?[current].file = outputName
+                next.cues?[current].pitchOriginalFile = original; next.cues?[current].pitchSemitones = semitones == 0 ? nil : semitones
+                next.cues?[current].noiseReduction = noiseReduction == 0 ? nil : noiseReduction
+                guard commitEditorChange(next) else { try? FileManager.default.removeItem(at: destination); return }
+                background.succeed(); refreshPreview()
             } catch {
                 try? FileManager.default.removeItem(at: destination)
-                importError = error.localizedDescription
+                if !Task.isCancelled { importError = error.localizedDescription }
             }
         }
     }
 
+    // Load the actual audio interval before selecting a reusable track.
+    func prepareCueMetadata(_ file: String, projectID: UUID) async {
+        guard audioSourceEnds[file] == nil else { return }
+        let asset = AVURLAsset(url: library.projectFile(file, projectID: projectID))
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
+              let track = tracks.first, let range = try? await track.load(.timeRange),
+              project.id == projectID, range.isValid,
+              range.start.seconds.isFinite, range.end.seconds.isFinite,
+              range.duration.seconds > 0 else { return }
+        audioSourceStarts[file] = max(0, range.start.seconds)
+        audioSourceEnds[file] = range.end.seconds
+        audioDurations[file] = range.duration.seconds
+    }
+
     func addCue(_ cue: AudioCue, refresh: Bool = true) {
+        var placed = cue
+        // Reuse only ordinary audio lanes; never merge linked/extracted source audio.
+        func eligible(_ item: AudioCue) -> Bool {
+            ["music", "effect", "voice"].contains(item.kind ?? "") &&
+                item.locked != true && item.muted != true && item.multicamReferenceID == nil &&
+                item.compoundAudioSourceIDs == nil
+        }
+        func fullRange(_ item: AudioCue) -> AudioEditorRange? {
+            AudioEditorRange.make(cue: item, sourceEnd: audioSourceEnds[item.file],
+                                  sourceBeginning: audioSourceStarts[item.file] ?? 0,
+                                  projectDuration: .greatestFiniteMagnitude)
+        }
+        if cue.trackID == nil, eligible(cue), let range = fullRange(cue) {
+            let existing = project.cues ?? []
+            let lanes = Dictionary(grouping: existing, by: { $0.laneID })
+            for candidate in existing {
+                guard let members = lanes[candidate.laneID],
+                      members.allSatisfy({ other in
+                          guard eligible(other), let interval = fullRange(other) else { return false }
+                          return interval.end <= range.start || range.end <= interval.start
+                      }) else { continue }
+                placed.trackID = candidate.laneID
+                break
+            }
+        }
         pushUndo()
-        project.cues = (project.cues ?? []) + [cue]
-        selectAddedAudio(cue)
+        project.cues = (project.cues ?? []) + [placed]
+        selectAddedAudio(placed)
         persist()
         if refresh { refreshPreview() }
     }
@@ -1872,7 +1922,11 @@ extension EditorView {
         pausePlayback()
         advancedProcessing = residual ? AppString.p1SpeechResidual.localized : AppString.p1AINoise.localized
         advancedProgress = 0
+        let background = FrameContinuedWork(title: advancedProcessing ?? AppString.processing.localized,
+            progress: { advancedProgress }, cancel: { advancedTask?.cancel() })
+        advancedBackgroundWork = background
         advancedTask = Task { @MainActor in
+            defer { background.finish(); advancedBackgroundWork = nil }
             var keep = false
             defer {
                 if !keep { try? FileManager.default.removeItem(at: output) }
@@ -1893,7 +1947,7 @@ extension EditorView {
                 next.cues?[index].noiseReduction = nil
                 next.cues?[index].neuralSpeechMode = residual ? "residual" : "speech"
                 guard commitEditorChange(next) else { return }
-                keep = true; refreshPreview()
+                keep = true; background.succeed(); refreshPreview()
             } catch is CancellationError {
                 return
             } catch {
@@ -1914,7 +1968,11 @@ extension EditorView {
         let outputs = names.map { library.projectFile($0, projectID: projectID) }
         pausePlayback()
         advancedProcessing = AppString.p1SpeechPair.localized; advancedProgress = 0
+        let background = FrameContinuedWork(title: advancedProcessing ?? AppString.processing.localized,
+            progress: { advancedProgress }, cancel: { advancedTask?.cancel() })
+        advancedBackgroundWork = background
         advancedTask = Task { @MainActor in
+            defer { background.finish(); advancedBackgroundWork = nil }
             var keep = false
             defer {
                 if !keep { outputs.forEach { try? FileManager.default.removeItem(at: $0) } }
@@ -1940,7 +1998,7 @@ extension EditorView {
                 cues[index] = speech; cues.insert(residual, at: index+1)
                 var next = project; next.cues = cues
                 guard commitEditorChange(next) else { return }
-                keep = true; refreshPreview()
+                keep = true; background.succeed(); refreshPreview()
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { advancedError = compositionErrorDetails(error) } }
         }

@@ -1739,7 +1739,8 @@ enum AudioPitchError: LocalizedError {
 }
 
 enum AudioPitchRenderer {
-    static func render(source: URL, destination: URL, semitones: Double, noiseReduction: Double) throws {
+    static func render(source: URL, destination: URL, semitones: Double, noiseReduction: Double,
+                       progress: (Double) -> Void = { _ in }) throws {
         let input = try AVAudioFile(forReading: source)
         guard input.length > 0, let format = AVAudioFormat(commonFormat: .pcmFormatFloat32,
               sampleRate: input.processingFormat.sampleRate, channels: input.processingFormat.channelCount, interleaved: false) else { throw AudioPitchError.unsupported }
@@ -1780,6 +1781,8 @@ enum AudioPitchRenderer {
         defer { player.stop(); engine.stop(); engine.disableManualRenderingMode() }
         var retries = 0
         while engine.manualRenderingSampleTime < input.length {
+            try Task.checkCancellation()
+            progress(min(1, max(0, Double(engine.manualRenderingSampleTime) / Double(input.length))))
             let remaining = input.length - engine.manualRenderingSampleTime
             let frames = AVAudioFrameCount(min(AVAudioFramePosition(buffer.frameCapacity), remaining))
             switch try engine.renderOffline(frames, to: buffer) {

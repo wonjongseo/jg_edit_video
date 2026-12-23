@@ -561,6 +561,7 @@ struct MosaicWorkspace:View {
     @State private var previewWorker:Task<Void,Never>?
     @State private var previewGeneration=UUID()
     @State private var task:Task<Void,Never>?
+    @State private var analysisBackgroundWork: FrameContinuedWork?
     @State private var progress:FaceMosaicAnalysisProgress?
     @State private var generation=UUID()
     @State private var error:String?
@@ -690,7 +691,7 @@ struct MosaicWorkspace:View {
         .task(id:playing){await reviewPlayback()}
         .onDisappear{cancelAnalysis();cancelPreview();cancelCorrectionLoading();playing=false}
         .onChange(of:scenePhase){_,phase in
-            if phase != .active {playing=false;scrubbing=false;correctionSeekTime=nil;cancelAnalysis();cancelPreview();cancelCorrectionLoading()}
+            if phase != .active {playing=false;scrubbing=false;correctionSeekTime=nil;if analysisBackgroundWork?.isProtected != true {cancelAnalysis()};cancelPreview();cancelCorrectionLoading()}
             else {requestPreview(frameRequest)}
         }
         .alert(AppString.mosaicFrameAbsent.localized,isPresented:$confirmEmptyFrame){
@@ -2058,13 +2059,17 @@ struct MosaicWorkspace:View {
         playing=false;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil;progress=nil
         let token=UUID();generation=token
         let snapshot=state
+        let background = FrameContinuedWork(title: AppString.p1MosaicRetrying.localized, gpu: true,
+            progress: { progress?.fraction }, cancel: { if generation == token { task?.cancel() } })
+        analysisBackgroundWork = background
         task=Task{@MainActor in
-            defer{if generation==token{task=nil;progress=nil}}
+            defer{background.finish();if generation==token{analysisBackgroundWork=nil;task=nil;progress=nil}}
             do {
                 let next=try await recoverGaps(snapshot,requested:gaps,token:token)
                 try Task.checkCancellation()
                 guard generation==token,state==snapshot else{return}
                 modify(invalidateReviews:false){$0=next};original=false
+                background.succeed()
                 if selectedIndex==nil{selected=state.set.tracks.first?.id}
                 if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:next.set.hasTargets,dirty:false,gaps:cachedGaps){
                     task=nil;progress=nil;workspaceStep = .review
@@ -2075,15 +2080,18 @@ struct MosaicWorkspace:View {
         }
     }
 
-    private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;progress=nil;reviewScrollRequest=nil}
+    private func cancelAnalysis(){generation=UUID();task?.cancel();task=nil;analysisBackgroundWork=nil;progress=nil;reviewScrollRequest=nil}
     private func analyze(automatic:Bool){
         guard !busy,automatic || canAnalyze else{return}
         workspaceStep = .analysis
         playing=false;correcting=nil;reviewSelection=nil;reviewScrollRequest=nil;error=nil;progress=nil
         let token=UUID();generation=token
         let snapshot=state,requestedIDs=analysisTargets
+        let background = FrameContinuedWork(title: AppString.p1AutoMosaic.localized, gpu: true,
+            progress: { progress?.fraction }, cancel: { if generation == token { task?.cancel() } })
+        analysisBackgroundWork = background
         task=Task{@MainActor in
-            defer{if generation==token{task=nil;progress=nil}}
+            defer{background.finish();if generation==token{analysisBackgroundWork=nil;task=nil;progress=nil}}
             do {
                 var next=snapshot
                 if automatic {
@@ -2141,6 +2149,7 @@ struct MosaicWorkspace:View {
                     error=AppString.p1NoSubject.localized;return
                 }
                 modify{$0=next};original=false
+                background.succeed()
                 if selectedIndex==nil{selected=state.set.tracks.first?.id}
                 if MosaicWorkspaceApplyPolicy.canAutoApply(hasTargets:next.set.hasTargets,dirty:!next.dirty.isEmpty,gaps:gaps){
                     task=nil;progress=nil

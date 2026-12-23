@@ -147,8 +147,11 @@ extension EditorView {
         let snapshot = project
         pausePlayback()
         subjectTrackingProgress = 0; subjectTrackingError = nil; trackingOverlay = true
+        let background = FrameContinuedWork(title: AppString.subjectTracking.localized, gpu: true,
+            progress: { subjectTrackingProgress }, cancel: { subjectTrackingTask?.cancel() })
+        subjectBackgroundWork = background
         subjectTrackingTask = Task {
-            defer { trackingOverlay = false; subjectTrackingTask = nil; subjectTrackingProgress = 0 }
+            defer { background.finish(); subjectBackgroundWork = nil; trackingOverlay = false; subjectTrackingTask = nil; subjectTrackingProgress = 0 }
             do {
                 var scene = snapshot
                 scene.videoLayers = scene.videoLayers?.map { layer in var copy = layer; copy.hidden = true; return copy }
@@ -165,6 +168,7 @@ extension EditorView {
                 let base = project
                 let candidate = try apply(positions, snapshot)
                 subjectTrackingReview = SubjectTrackingReview(target: target, base: base, result: candidate, range: range)
+                background.succeed()
             } catch is CancellationError {
                 // 취소나 화면 전환 시 기존 프로젝트와 추적 선택을 보존합니다.
             } catch {
@@ -202,6 +206,7 @@ extension EditorView {
             do {
                 let writer = SpeechFileWriter()
                 try await writer.render(text: text, voiceIdentifier: voiceIdentifier, destination: destination)
+                await prepareCueMetadata(name, projectID: projectID)
                 guard project.id == projectID else { try? FileManager.default.removeItem(at: destination); return }
                 addCue(AudioCue(file: name, label: AppString.voiceNarration.rawValue, start: start, kind: "voice"))
             } catch {
@@ -317,8 +322,11 @@ extension EditorView {
         let revision = editorProject
         let snapshot = revision.project
         let mixed = captionUseMixedAudio, short = captionShortSegments
+        let background = FrameContinuedWork(title: AppString.autoCaptions.localized,
+            progress: { captionProgress }, cancel: { captionRecognitionTask?.cancel() })
+        captionBackgroundWork = background
         captionRecognitionTask = Task {
-            defer { generatingCaptions = false; captionRecognitionTask = nil; captionProgress = nil }
+            defer { background.finish(); captionBackgroundWork = nil; generatingCaptions = false; captionRecognitionTask = nil; captionProgress = nil }
             do {
                 let progress: (Double, Double) -> Void = { processed, total in
                     guard total.isFinite, total > 0, processed.isFinite else { return }
@@ -340,6 +348,7 @@ extension EditorView {
                 captionReviewBase = revision
                 captionReview = CaptionGenerationReview(cues: result.cues, locale: locale, shortSegments: short,
                     translateAfter: translateAfter, scope: scope, failures: result.failures, useMixedAudio: mixed)
+                background.succeed()
             } catch is CancellationError {
                 // 취소는 오류 경고를 표시하지 않습니다.
             } catch {
@@ -377,7 +386,7 @@ extension EditorView {
         }
         try Task.checkCancellation()
         guard captionReview?.id == review.id, captionReviewBase == editorProject,
-              !showExport, !overlayDraftMode, scenePhase != .background else { throw CaptionRecognitionError.projectChanged }
+              !showExport, !overlayDraftMode else { throw CaptionRecognitionError.projectChanged }
         return result
     }
 
@@ -392,8 +401,9 @@ extension EditorView {
         guard !approved.isEmpty else { return }
         pausePlayback()
         let lane = UUID()
+        let position = project.textPosition(caption: true)
         let captions = approved.map { cue -> CanvasOverlay in
-            var item = CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: cue.end,
+            var item = CanvasOverlay(text: cue.text, x: position.x, y: position.y, visibleFrom: cue.start, visibleUntil: cue.end,
                                      subtitleRole: "caption", subtitleLanguage: review.locale)
             item.textTrackID = lane
             if review.shortSegments { item.textColor = "FFDF5D" }
@@ -516,6 +526,7 @@ extension EditorView {
         } else {
             var result = current
             result.id = UUID()
+            result.textTrackID = nil
             updated.overlays = updated.canvasOverlays + [result]
             copy = result
         }
@@ -610,6 +621,11 @@ extension EditorView {
     @ViewBuilder
     private func orderedOverlayAction(_ command: EditorToolbarCommand, item: CanvasOverlay, editable: Bool) -> some View {
         switch command {
+        case .extra(.splitSticker):
+            mainClipAction(.split, icon: "scissors") { splitDrawingOverlay(item) }
+                .disabled(!editable || !item.canSplitOverlay(at: playhead, duration: project.duration) ||
+                          overlayDraftMode || trackingOverlay || timelineScrubActive || scrubStart != nil ||
+                          trackDrag != nil || timelineHeldClip != nil || timelinePanTrim != nil)
         case .extra(.splitText):
             mainClipAction(.split, icon: "scissors") { splitContextualText(item) }
                 .disabled(!editable || !item.canSplitText(at: playhead, duration: project.duration) ||
@@ -799,11 +815,42 @@ extension EditorView {
             .disabled(previewObjectDraft != nil || trackingOverlay || wantsPlayback || previewLoading || previewError != nil || scrubStart != nil)
     }
 
+    func setProjectTextPosition(from item: CanvasOverlay, applyExisting: Bool) {
+        guard !overlayDraftMode, !trackingOverlay, let current = project.canvasOverlays.first(where: { $0.id == item.id }),
+              current.text != nil, current.locked != true,
+              let position = ProjectTextPosition(x: current.x, y: current.y) else { return }
+        var next = project
+        next.defaultTextPosition = position
+        if applyExisting {
+            // Animated/tracked text and locked items must retain their independently authored paths.
+            next.overlays = next.canvasOverlays.map { value in
+                guard value.text != nil, value.locked != true, value.subjectTracking == nil,
+                      value.motion?.isEmpty != false, !value.visualTracks.hasIndependentPosition else { return value }
+                var changed = value
+                changed.x = position.x; changed.y = position.y
+                return changed
+            }
+        }
+        guard next.defaultTextPosition != project.defaultTextPosition || next.overlays != project.overlays else { return }
+        pausePlayback()
+        if commitEditorChange(next) { refreshPreview() }
+    }
+
     func overlayMoreGrid(_ item: CanvasOverlay) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if item.text != nil {
                 EditorActionSection(title: AppString.textAndCaptions.rawValue) {
             if item.text != nil {
+                mainClipAction(.projectDefaultTextPosition, icon: "pin", multilineTitle: true) {
+                    setProjectTextPosition(from: item, applyExisting: false)
+                }.disabled(item.locked == true || item.hidden == true)
+                mainClipAction(.applyProjectTextPosition, icon: "text.aligncenter", multilineTitle: true) {
+                    setProjectTextPosition(from: item, applyExisting: true)
+                }.disabled(item.locked == true || item.hidden == true)
+                mainClipAction(.resetProjectTextPosition, icon: "arrow.counterclockwise", multilineTitle: true) {
+                    var next = project; next.defaultTextPosition = nil
+                    if commitEditorChange(next) { refreshPreview() }
+                }.disabled(project.defaultTextPosition == nil)
                 if SubtitleTranslationSupport.isAvailable {
                     mainClipAction(.translateSelection, icon: "character.bubble") {
                         openSubtitleTranslation(selection: [item.id])

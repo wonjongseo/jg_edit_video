@@ -10,6 +10,53 @@ import Translation
 import AudioToolbox
 import Vision
 
+enum MainClipDeletionPreference {
+    static let key = "editor.deletePhotoOriginalByDefault"
+}
+
+private struct MainClipDeletionSheet: View {
+    let originalAvailable: Bool
+    @State var deleteOriginal: Bool
+    @State private var remember = false
+    let cancel: () -> Void
+    let confirm: (Bool, Bool) -> Void
+
+    init(originalAvailable: Bool, deleteOriginal: Bool, cancel: @escaping () -> Void,
+         confirm: @escaping (Bool, Bool) -> Void) {
+        self.originalAvailable = originalAvailable
+        _deleteOriginal = State(initialValue: deleteOriginal)
+        self.cancel = cancel
+        self.confirm = confirm
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle(AppString.deletePhotoOriginalAlso.localized, isOn: $deleteOriginal)
+                        .disabled(!originalAvailable)
+                    Toggle(AppString.useDeletionChoiceAsDefault.localized, isOn: $remember)
+                        .disabled(!originalAvailable)
+                } footer: {
+                    Text((originalAvailable ? AppString.deletePhotoOriginalWarning : AppString.deletePhotoOriginalUnavailable).localized)
+                }
+                Section {
+                    Button(AppString.delete.localized, role: .destructive) {
+                        confirm(originalAvailable && deleteOriginal, originalAvailable && remember)
+                    }.frame(maxWidth: .infinity)
+                }
+            }
+            .navigationTitle(AppString.deleteClip.localized)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(AppString.cancel.localized, action: cancel)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
     func editOverlay(_ item: CanvasOverlay, change: (inout CanvasOverlay) -> Void) {
@@ -38,10 +85,10 @@ extension EditorView {
         mutation(&project.clips[index]); persist()
     }
 
-    func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, timelineTrackNames: project.timelineTrackNames, recentTemplateID: project.recentTemplateID, name: project.name) }
+    func snapshot() -> EditorSnapshot { EditorSnapshot(clips: project.clips, canvas: project.canvas, titleOverlay: project.titleOverlay, sparkleOverlay: project.sparkleOverlay, cues: project.cues, musicStart: project.musicStart, musicFile: project.musicFile, overlays: project.overlays, videoLayers: project.videoLayers, timelineTrackOrder: project.timelineTrackOrder, timelineTrackNames: project.timelineTrackNames, recentTemplateID: project.recentTemplateID, defaultTextPosition: project.defaultTextPosition, name: project.name) }
     func pushUndo(_ state: EditorSnapshot? = nil) { history.append(state ?? snapshot()); if history.count > 50 { history.removeFirst() }; redoHistory.removeAll() }
-    func undo() { cancelCompoundSelection(); let priorProject = project, priorUndo = history, priorRedo = redoHistory; guard let state = history.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; reconcileCompoundWorkspace(); guard persist() else { project = priorProject; history = priorUndo; redoHistory = priorRedo; reconcileCompoundWorkspace(); refreshPreview(); showEditorSnackbar(AppString.saveFailedRetry.rawValue, icon: "exclamationmark.triangle"); return }; refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: state, after: current, undo: true), icon: "arrow.uturn.backward") }
-    func redo() { cancelCompoundSelection(); let priorProject = project, priorUndo = history, priorRedo = redoHistory; guard let state = redoHistory.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; reconcileCompoundWorkspace(); guard persist() else { project = priorProject; history = priorUndo; redoHistory = priorRedo; reconcileCompoundWorkspace(); refreshPreview(); showEditorSnackbar(AppString.saveFailedRetry.rawValue, icon: "exclamationmark.triangle"); return }; refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: current, after: state, undo: false), icon: "arrow.uturn.forward") }
+    func undo() { cancelCompoundSelection(); let priorProject = project, priorUndo = history, priorRedo = redoHistory; guard let state = history.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); redoHistory.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; project.defaultTextPosition = state.defaultTextPosition; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; reconcileCompoundWorkspace(); guard persist() else { project = priorProject; history = priorUndo; redoHistory = priorRedo; reconcileCompoundWorkspace(); refreshPreview(); showEditorSnackbar(AppString.saveFailedRetry.rawValue, icon: "exclamationmark.triangle"); return }; refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: state, after: current, undo: true), icon: "arrow.uturn.backward") }
+    func redo() { cancelCompoundSelection(); let priorProject = project, priorUndo = history, priorRedo = redoHistory; guard let state = redoHistory.popLast() else { return }; let current = snapshot(); discardMainClipRotationDraft(); discardMainClipSpeedDraft(); history.append(current); project.clips = state.clips; project.name = state.name; project.canvas = state.canvas; project.titleOverlay = state.titleOverlay; project.sparkleOverlay = state.sparkleOverlay; project.cues = state.cues; project.musicStart = state.musicStart; project.musicFile = state.musicFile; project.overlays = state.overlays; if project.overlays == nil { project.overlays = project.canvasOverlays }; project.videoLayers = state.videoLayers; project.timelineTrackOrder = state.timelineTrackOrder; project.timelineTrackNames = state.timelineTrackNames; project.recentTemplateID = state.recentTemplateID; project.defaultTextPosition = state.defaultTextPosition; audioTimelineTool = nil; audioSpeedDraft = nil; selectedTrack = nil; pipSelection = nil; overlaySelection = nil; reconcileCompoundWorkspace(); guard persist() else { project = priorProject; history = priorUndo; redoHistory = priorRedo; reconcileCompoundWorkspace(); refreshPreview(); showEditorSnackbar(AppString.saveFailedRetry.rawValue, icon: "exclamationmark.triangle"); return }; refreshPreview(); showEditorSnackbar(EditorOperationFeedback.localizedHistoryMessage(before: current, after: state, undo: false), icon: "arrow.uturn.forward") }
 
     func splitSelected() {
         if let group = selectedCompoundGroup { splitCompound(group); return }
@@ -267,23 +314,97 @@ extension EditorView {
     }
 
     func removeClip(_ clip: EditClip) {
-        guard project.clips.count > 1 else { return }
+        guard project.clips.count > 1, project.clips.contains(where: { $0.id == clip.id }) else { return }
         if let group = compoundInternalGroup, project.compoundMembers(for: group).count <= 2 { return }
-        guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-        pushUndo()
+        if isTutorialPractice { _ = removeMainClipFromProject(clip); return }
+        guard pendingMainClipDeletion == nil, confirmedMainClipDeletion == nil, !overlayDraftMode else { return }
+        pausePlayback()
+        pendingMainClipDeletion = clip
+    }
+
+    func mainClipDeletionSheet(_ clip: EditClip) -> some View {
+        let available = canDeletePhotoOriginal(for: clip)
+        return MainClipDeletionSheet(originalAvailable: available,
+            deleteOriginal: available && deletePhotoOriginalByDefault,
+            cancel: { pendingMainClipDeletion = nil },
+            confirm: { original, remember in
+                if remember { deletePhotoOriginalByDefault = original }
+                confirmedMainClipDeletion = (clip, original)
+                pendingMainClipDeletion = nil
+            })
+    }
+
+    func canDeletePhotoOriginal(for clip: EditClip) -> Bool {
+        guard !isTutorialPractice, !library.indexLoadFailed, !clip.isStillImage,
+              clip.multicam == nil, let source = clip.photoLibrarySource,
+              source.deviceIdentifier == UIDevice.current.identifierForVendor?.uuidString else { return false }
+        // Imported copies and split clips can share a source. Never delete while another
+        // locally known project or PIP still references that source.
+        let allProjects = library.projects.filter { $0.id != project.id } + [project]
+        for value in allProjects {
+            let references = value.clips.filter { value.id != project.id || $0.id != clip.id } +
+                (value.videoLayers ?? []).map(\.clip)
+            if references.contains(where: { other in
+                other.photoLibrarySource == source ||
+                    (value.id == project.id && other.fileName == clip.fileName)
+            }) { return false }
+        }
+        return true
+    }
+
+    func finishMainClipDeletion() {
+        guard let request = confirmedMainClipDeletion else { return }
+        confirmedMainClipDeletion = nil
+        guard let clip = project.clips.first(where: { $0.id == request.clip.id }), clip == request.clip else { return }
+        let shouldDelete = request.original && canDeletePhotoOriginal(for: clip)
+        // Commit the undoable project edit first. Do not touch Photos if saving failed.
+        guard removeMainClipFromProject(clip) else { return }
+        guard request.original else { return }
+        guard shouldDelete, let source = clip.photoLibrarySource else {
+            showEditorSnackbar(AppString.deletePhotoOriginalNotDeleted.rawValue, icon: "exclamationmark.triangle")
+            return
+        }
+        Task { @MainActor in
+            let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            let granted = status == .notDetermined ? await PHPhotoLibrary.requestAuthorization(for: .readWrite) : status
+            guard (granted == .authorized || granted == .limited), canDeletePhotoOriginal(for: clip),
+                  !project.clips.contains(where: { $0.id == clip.id }),
+                  let asset = PHAsset.fetchAssets(withLocalIdentifiers: [source.localIdentifier], options: nil).firstObject,
+                  asset.mediaType == .video else {
+                showEditorSnackbar(AppString.deletePhotoOriginalNotDeleted.rawValue, icon: "exclamationmark.triangle")
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    PHAssetChangeRequest.deleteAssets([asset] as NSArray)
+                }
+            } catch {
+                showEditorSnackbar(AppString.deletePhotoOriginalNotDeleted.rawValue, icon: "exclamationmark.triangle")
+            }
+        }
+    }
+
+    @discardableResult
+    private func removeMainClipFromProject(_ clip: EditClip) -> Bool {
+        guard project.clips.count > 1 else { return false }
+        if let group = compoundInternalGroup, project.compoundMembers(for: group).count <= 2 { return false }
+        guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return false }
+        pausePlayback()
         let removedStart = clipStart(clip)
-        project.shiftLayers(afterRemoving: removedStart..<(removedStart + clip.duration), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
-        project.clips.remove(at: index)
-        let nextIndex = min(index, project.clips.count - 1)
-        let nextClip = compoundInternalGroup.flatMap { group in project.compoundMembers(for: group).first } ?? project.clips[nextIndex]
+        var next = project
+        next.shiftLayers(afterRemoving: removedStart..<(removedStart + clip.duration), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
+        next.clips.remove(at: index)
+        let nextIndex = min(index, next.clips.count - 1)
+        let nextClip = compoundInternalGroup.flatMap { group in next.compoundMembers(for: group).first } ?? next.clips[nextIndex]
+        guard commitEditorChange(next) else { return false }
         browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: clip.id))
         browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: nextClip.id))
         selectedClipID = nextClip.id
         selectedTrack = nil; pipSelection = nil; overlaySelection = nil
         timelineViewportOffset = 0
         playhead = clipStart(nextClip)
-        persist()
         refreshPreview()
+        return true
     }
 
     func moveSelectedClip(direction: Int) {

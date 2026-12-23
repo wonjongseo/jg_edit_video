@@ -128,7 +128,7 @@ struct ExportSheet: View {
             Task { @MainActor in
                 adAnchor = controller
                 #if !targetEnvironment(macCatalyst)
-                if adsEnabled { FrameAds.shared.prepareInterstitial() }
+                if adsEnabled && scenePhase == .active { FrameAds.shared.prepareInterstitial() }
                 #endif
             }
         }.frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true))
@@ -141,7 +141,12 @@ struct ExportSheet: View {
         .onDisappear { exportPreview.stop() }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { exportPreview.stop() }
-            else if !isShowingResultOrProgress { exportPreview.prepare(project: project, library: library) }
+            else {
+                if !isShowingResultOrProgress { exportPreview.prepare(project: project, library: library) }
+                #if !targetEnvironment(macCatalyst)
+                if adsEnabled { FrameAds.shared.prepareInterstitial() }
+                #endif
+            }
         }
         .onChange(of: isShowingResultOrProgress) { _, showing in
             if showing { exportPreview.stop() }
@@ -596,7 +601,7 @@ struct ExportSheet: View {
             adGate.rendered()
             outputURL = url
             #if !targetEnvironment(macCatalyst)
-            if adsEnabled { FrameAds.shared.prepareInterstitial() }
+            if adsEnabled && scenePhase == .active { FrameAds.shared.prepareInterstitial() }
             #endif
         } catch is CancellationError { return }
         catch { if !Task.isCancelled { self.error = compositionErrorDetails(error) } }

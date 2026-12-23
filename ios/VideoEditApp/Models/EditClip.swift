@@ -15,9 +15,16 @@ enum AdvancedTimeAction: String, Codable, Identifiable, CaseIterable {
     var id:String {rawValue}
 }
 
+struct PhotoLibraryVideoSource: Codable, Equatable {
+    let localIdentifier: String
+    let deviceIdentifier: String
+}
+
 struct EditClip: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var fileName: String
+    // A Photos identifier is only actionable on the device that originally imported it.
+    var photoLibrarySource: PhotoLibraryVideoSource? = nil
     var start: Double = 0
     var end: Double
     var speed: Double = 1

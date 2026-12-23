@@ -1393,6 +1393,7 @@ struct CaptionReviewPanel: View {
     @State private var rows: [CaptionReviewRow]
     @State private var failures: [CaptionFailedRange]
     @State private var retryTask: Task<Void, Never>?
+    @State private var retryBackgroundWork: FrameContinuedWork?
     @StateObject private var feedback = CaptionRetryFeedback()
     @State private var retryError: String?
     @State private var confirmPartialApply = false
@@ -1413,13 +1414,17 @@ struct CaptionReviewPanel: View {
         guard !retrying, !failures.isEmpty else { return }
         let ranges = failures.map(\.range)
         feedback.stage = .preparingLanguage; feedback.progress = nil; retryError = nil
+        let background = FrameContinuedWork(title: AppString.autoCaptions.localized,
+            progress: { feedback.progress }, cancel: { retryTask?.cancel() })
+        retryBackgroundWork = background
         retryTask = Task { @MainActor in
-            defer { retryTask = nil }
+            defer { background.finish(); retryBackgroundWork = nil; retryTask = nil }
             do {
                 let result = try await onRetry(ranges, feedback)
                 try Task.checkCancellation()
                 rows = CaptionReviewRow.appendingRecognized(result.cues, to: rows)
                 failures = result.failures
+                background.succeed()
             } catch is CancellationError {
                 // 기존 검토 내용과 실패 범위는 그대로 남깁니다.
             } catch {
@@ -1536,6 +1541,6 @@ struct CaptionReviewPanel: View {
             } message: { Text(verbatim: retryError ?? "") }
         }
         .onDisappear { retryTask?.cancel() }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { retryTask?.cancel() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .background && retryBackgroundWork?.isProtected != true { retryTask?.cancel() } }
     }
 }
