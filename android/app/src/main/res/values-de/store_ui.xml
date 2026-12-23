@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_settings">Einstellungen</string>
+    <string name="home_headline">Bearbeite Momente\nganz nach deiner Idee</string>
+    <string name="home_new">Neues Projekt</string>
+    <string name="home_select_media">Videos und Fotos zum Start auswählen</string>
+    <string name="home_recent">Zuletzt verwendete Projekte</string>
+    <string name="home_newest">Neueste zuerst</string>
+    <string name="home_name_order">Nach Name</string>
+    <string name="home_search">Projekte suchen</string>
+    <string name="home_no_results">Keine Ergebnisse</string>
+    <string name="home_empty">Noch keine Projekte</string>
+    <string name="home_empty_hint">Importiere dein erstes Video und erzähle deine Geschichte.</string>
+    <string name="home_choose_video">Video auswählen</string>
+    <string name="home_project_menu">Projektmenü %1$s</string>
+    <string name="home_rename">Umbenennen</string>
+    <string name="home_duplicate">Duplizieren</string>
+    <string name="home_delete">Löschen</string>
+    <string name="editor_back">Zurück</string>
+    <string name="editor_saved">Automatisch gespeichert</string>
+    <string name="editor_undo">Rückgängig</string>
+    <string name="editor_redo">Wiederholen</string>
+    <string name="editor_export">Exportieren</string>
+    <string name="editor_add_text">Text +</string>
+    <string name="editor_preview">Projektvorschau</string>
+    <string name="editor_timeline">Zeitleiste</string>
+    <plurals name="home_clip_count"><item quantity="one">%1$d Clip · %2$s</item><item quantity="other">%1$d Clips · %2$s</item></plurals>
+    <string name="editor_timeline_hint">Positionsleiste bewegen · Clips wischen oder halten</string>
+</resources>

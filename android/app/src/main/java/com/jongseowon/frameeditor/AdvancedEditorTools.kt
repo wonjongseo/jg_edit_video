@@ -177,9 +177,9 @@ internal fun AdvancedEditorTools(
         toolOrder.items(AndroidToolOrderGroup.GLOBAL).forEach { entry ->
             val highlight = Modifier.tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
-                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight, enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { Text("편집", fontSize = 12.sp) }
-                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight, enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AppliedToolText("속도", selected?.isToolApplied("속도") == true) }
-                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, onClick = onImport) { Text("추가", fontSize = 12.sp) }
+                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight, enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { Text(stringResource(entry.titleRes), fontSize = 12.sp) }
+                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight, enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AppliedToolText(stringResource(entry.titleRes), selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, onClick = onImport) { Text(stringResource(entry.titleRes), fontSize = 12.sp) }
                 else -> {
                     val name = when (entry) {
                         AndroidToolbarTool.EFFECTS -> "효과"
@@ -219,9 +219,9 @@ internal fun AdvancedEditorTools(
                         when (entry) {
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
-                            AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AppliedToolText(name, selected?.isToolApplied(name) == true)
+                            AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AppliedToolText(stringResource(entry.titleRes), selected?.isToolApplied(name) == true)
                             AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> Text(stringResource(entry.titleRes),fontSize=12.sp)
-                            else -> Text(name, fontSize = 12.sp)
+                            else -> Text(stringResource(entry.titleRes), fontSize = 12.sp)
                         }
                     }
                 }
@@ -234,19 +234,19 @@ internal fun AdvancedEditorTools(
             LinearProgressIndicator(progress = { reverseProgress })
             Text(String.format(Locale.US, "%.1f%% · 원본 보존", reverseProgress*100),fontSize = 12.sp)
         }
-    }, confirmButton = { TextButton(onClick = { reverseJob?.cancel() }) { Text("취소") } })
+    }, confirmButton = { TextButton(onClick = { reverseJob?.cancel() }) { Text(stringResource(R.string.android_shared_ui_035)) } })
     if (exportRequested) ExportSettings(project.exportOptions, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     when (val active = tool) {
         "역재생" -> selected?.let { clip ->
             var settings by remember(clip.id,reverseRetry) { mutableStateOf(reverseRetry ?: ReverseVideoSettings()) }
-            AlertDialog(onDismissRequest = { tool = null },title = { Text("역재생") },text = {
+            AlertDialog(onDismissRequest = { tool = null },title = { Text(stringResource(R.string.android_shared_ui_024)) },text = {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     reverseRetryMessage?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
-                    Text("해상도")
+                    Text(stringResource(R.string.android_shared_ui_046))
                     ChoiceRow(listOf("0" to "원본","854" to "480p","1280" to "720p","1920" to "1080p","2048" to "2K","3840" to "4K"),settings.longEdge.toString()) {
                         settings = settings.copy(longEdge=it.toInt())
                     }
-                    Text("프레임 속도")
+                    Text(stringResource(R.string.android_shared_ui_041))
                     ChoiceRow(listOf("0" to "원본","24" to "24","25" to "25","30" to "30","50" to "50","60" to "60"),settings.frameRate.toString()) {
                         settings = settings.copy(frameRate=it.toInt())
                     }
@@ -291,8 +291,8 @@ internal fun AdvancedEditorTools(
                             reverseJob = null
                         }
                     }
-                }) { Text("확인") }
-            },dismissButton = { TextButton(onClick = { tool = null }) { Text("취소") } })
+                }) { Text(stringResource(R.string.android_shared_ui_049)) }
+            },dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
         "비율" -> {
             var ratio by remember(project.id) { mutableStateOf(project.canvasRatio) }
@@ -313,7 +313,7 @@ internal fun AdvancedEditorTools(
                 commit(project.applyVideoEffects(clip, appearance, all)); tool = null
             })
         }
-        "스티커" -> AlertDialog(onDismissRequest = { tool = null }, title = { Text("스티커") }, text = {
+        "스티커" -> AlertDialog(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
             Column {
                 Text("기기의 이미지 또는 GIF를 선택하세요.")
                 TextButton(onClick = { stickerPicker.launch(arrayOf("image/png","image/jpeg","image/webp","image/gif")) }) { Text("이미지 / GIF 가져오기") }
@@ -325,14 +325,14 @@ internal fun AdvancedEditorTools(
                     }) { Text(emoji) }
                 } }
             }
-        }, confirmButton = { TextButton(onClick = { tool = null }) { Text("닫기") } })
+        }, confirmButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
         "오디오" -> {
             val layer = project.audio.firstOrNull { it.id == audioId } ?: project.audio.lastOrNull()
             var draft by remember(layer) { mutableStateOf(layer) }
-            AlertDialog(onDismissRequest = { stopRecording(false); tool = null }, title = { Text("오디오 편집") }, text = {
+            AlertDialog(onDismissRequest = { stopRecording(false); tool = null }, title = { Text(stringResource(R.string.android_shared_ui_026)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row {
-                        TextButton(enabled = recorder == null, onClick = { audioPicker.launch(arrayOf("audio/*")) }) { Text("오디오 추가") }
+                        TextButton(enabled = recorder == null, onClick = { audioPicker.launch(arrayOf("audio/*")) }) { Text(stringResource(R.string.android_shared_ui_025)) }
                         TextButton(onClick = { if (recorder != null) stopRecording(true) else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording() else permission.launch(Manifest.permission.RECORD_AUDIO) }) {
                             Text(if (recorder != null) "녹음 정지" else "녹음")
                         }
@@ -366,12 +366,12 @@ internal fun AdvancedEditorTools(
                                 val split = a.split(playhead.toDouble())
                                 if (split == null) onError("재생 커서를 오디오 안쪽에 놓아 주세요.")
                                 else { commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) })); audioId = split.first.id }
-                            }) { Text("분할") }
+                            }) { Text(stringResource(R.string.android_shared_ui_012)) }
                             TextButton(onClick = {
                                 val updated = project.copy(audio = project.audio.map { if (it.id == a.id) a else it }).duplicateAudio(a.id)
                                 if (updated.audio.size == project.audio.size) onError("복제할 시간 공간이 부족합니다.") else commit(updated)
-                            }) { Text("복제") }
-                            TextButton(onClick = { commit(project.copy(audio = project.audio.filterNot { it.id == a.id })); audioId = null }) { Text("삭제") }
+                            }) { Text(stringResource(R.string.android_shared_ui_011)) }
+                            TextButton(onClick = { commit(project.copy(audio = project.audio.filterNot { it.id == a.id })); audioId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                         }
                     }
                     selected?.let { clip -> TextButton(onClick = {
@@ -387,7 +387,7 @@ internal fun AdvancedEditorTools(
                 if (recorder != null) stopRecording(true)
                 else draft?.let { a -> commit(project.copy(audio = project.audio.map { if (it.id == a.id) a else it })) }
                 tool = null
-            }) { Text("확인") } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text("닫기") } })
+            }) { Text(stringResource(R.string.android_shared_ui_049)) } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
         }
         "내장 음원" -> SharedAudioLibraryDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={ layer ->
             if(latest.value==project) {
@@ -409,7 +409,7 @@ internal fun AdvancedEditorTools(
                         FilterChip(selected = item.id == layer?.id, onClick = { videoId = item.id }, label = { Text("PIP ${i+1}") })
                     } }
                     draft?.let { v ->
-                        Text("레이아웃")
+                        Text(stringResource(R.string.android_shared_ui_007))
                         ChoiceRow(listOf("free" to "자유", "topLeft" to "좌상단", "topRight" to "우상단",
                             "bottomLeft" to "좌하단", "bottomRight" to "우하단", "sideBySide" to "좌우", "stacked" to "상하", "grid" to "4분할"),
                             if (v.layout == null) "free" else "") { id ->
@@ -427,21 +427,21 @@ internal fun AdvancedEditorTools(
                         }
                         RangeControl("시작 시간", v.start.toFloat(), 0f..maxOf(.001f, (project.duration - v.clip.duration).toFloat())) { draft = v.copy(start = it.toDouble()) }
                         if (v.layout == null) {
-                            AppliedToolText("위치", layer?.let { it.x != .65f || it.y != .65f } == true)
+                            AppliedToolText(stringResource(R.string.android_shared_ui_028), layer?.let { it.x != .65f || it.y != .65f } == true)
                             Text("화면 중앙 0% · 화면 너비/높이 기준")
                             RangeControl("X", v.x-.5f, -1.5f..1.5f, percent = true, resetValue = 0f) { draft = v.copy(x = it+.5f) }
                             RangeControl("Y", v.y-.5f, -1.5f..1.5f, percent = true, resetValue = 0f) { draft = v.copy(y = it+.5f) }
-                            TextButton(onClick = { draft = v.copy(x=.5f,y=.5f) }) { Text("화면 중앙으로 이동") }
-                            AppliedToolText("크기", layer?.scale?.let { it != .35f } == true)
+                            TextButton(onClick = { draft = v.copy(x=.5f,y=.5f) }) { Text(stringResource(R.string.android_shared_ui_048)) }
+                            AppliedToolText(stringResource(R.string.android_shared_ui_036), layer?.scale?.let { it != .35f } == true)
                             RangeControl("크기", v.scale, .1f..2f) { draft = v.copy(scale = it) }
                         }
-                        AppliedToolText("불투명도", layer?.opacity?.let { it != 1f } == true)
+                        AppliedToolText(stringResource(R.string.android_shared_ui_013), layer?.opacity?.let { it != 1f } == true)
                         RangeControl("불투명도", v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
-                        TextButton(onClick = { commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id })); videoId = null }) { Text("삭제") }
+                        TextButton(onClick = { commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id })); videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                     }
                 }
-            }, confirmButton = { TextButton(onClick = { draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) }; tool = null }) { Text("확인") } },
-                dismissButton = { TextButton(onClick = { tool = null }) { Text("취소") } })
+            }, confirmButton = { TextButton(onClick = { draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) }; tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
+                dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
         "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> commit(updated); tool = null })
         "번역" -> TranslationDialog(project, { tool = null }, { updated -> commit(updated); tool = null })
@@ -484,10 +484,10 @@ private fun RangeControl(label: String, value: Float, range: ClosedFloatingPoint
                     label={ Text(if(percent) "%" else "값") },isError=parsed==null)
                 Text(String.format(Locale.US,"%.0f ~ %.0f%s",range.start*multiplier,range.endInclusive*multiplier,if (percent) "%" else ""),fontSize=12.sp)
             } },
-            confirmButton = { TextButton(enabled=parsed!=null,onClick={parsed?.let(change);numeric=false}) { Text("확인") } },
+            confirmButton = { TextButton(enabled=parsed!=null,onClick={parsed?.let(change);numeric=false}) { Text(stringResource(R.string.android_shared_ui_049)) } },
             dismissButton = { Row {
-                TextButton(onClick={resetValue?.let { typed=(it*multiplier).toString() }}) { Text("초기화") }
-                TextButton(onClick={numeric=false}) { Text("취소") }
+                TextButton(onClick={resetValue?.let { typed=(it*multiplier).toString() }}) { Text(stringResource(R.string.android_shared_ui_034)) }
+                TextButton(onClick={numeric=false}) { Text(stringResource(R.string.android_shared_ui_035)) }
             } })
     }
 }
@@ -615,7 +615,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "마스크" -> draft.copy(mask = "none")
                     "키프레임" -> draft.copy(keys = emptyList(), panZoomStart = null, panZoomEnd = null)
                     else -> draft
-                }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text("초기화") } }
+                }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text(stringResource(R.string.android_shared_ui_034)) } }
             when (mode) {
                 "크기" -> {
                     ChoiceRow(listOf("fit" to stringResource(R.string.parity_fit),"fill" to stringResource(R.string.parity_fill)),if(draft.fillCanvas)"fill" else "fit") {
@@ -635,7 +635,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     RangeControl("흐림", draft.blur, 0f..15f) { draft = draft.copy(blur = it) }
                     RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
                     RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text("좌우 반전"); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.android_shared_ui_033)); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
                 }
                 "음량" -> {
                     Text("선택 영상의 원본 소리만 조절합니다. 별도 오디오 트랙은 유지됩니다.", fontSize = 11.sp)
@@ -673,8 +673,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     Row(Modifier.horizontalScroll(rememberScrollState())) { draft.keys.filter { it.sourceTime in clip.start..clip.end }.forEach { key ->
                         TextButton(onClick = { keyTime = key.sourceTime.toFloat() }) { Text("◆ %.2f".format(key.sourceTime)) }
                     } }
-                    Row { TextButton(onClick = { draft = draft.withKey(keyTime.toDouble(), draft.poseAt(keyTime.toDouble())) }) { Text("키 추가") }
-                        TextButton(onClick = { draft = draft.copy(keys = draft.keys.filter { kotlin.math.abs(it.sourceTime-keyTime) > .001 }) }) { Text("키 삭제") } }
+                    Row { TextButton(onClick = { draft = draft.withKey(keyTime.toDouble(), draft.poseAt(keyTime.toDouble())) }) { Text(stringResource(R.string.android_shared_ui_038)) }
+                        TextButton(onClick = { draft = draft.copy(keys = draft.keys.filter { kotlin.math.abs(it.sourceTime-keyTime) > .001 }) }) { Text(stringResource(R.string.android_shared_ui_037)) } }
                     Row {
                         TextButton(enabled = !playing, onClick = {
                             copiedPose = draft.poseAt(keyTime.toDouble())
@@ -685,7 +685,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                                 draft = draft.withKey(keyTime.toDouble(),it)
                                 android.widget.Toast.makeText(context,"현재 시점에 값을 붙여넣었습니다.",android.widget.Toast.LENGTH_SHORT).show()
                             }
-                        }) { Text("현재 값 붙여넣기") }
+                        }) { Text(stringResource(R.string.android_shared_ui_047)) }
                     }
                     PoseControls(draft.poseAt(keyTime.toDouble()), keyframe=true, aspects = anchorAspects,
                         anchorVisible=anchorVisible,onAnchorToggle={ anchorVisible = !anchorVisible },onAnchorChange={ anchorVisible = true }) {
@@ -699,8 +699,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
             }
         }
-    }, confirmButton = { TextButton(enabled = mode != "Pan & Zoom" || bTime > aTime, onClick = { save(effective,mode=="효과" && allEffects) }) { Text("확인") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("취소") } })
+    }, confirmButton = { TextButton(enabled = mode != "Pan & Zoom" || bTime > aTime, onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
 }
 
 @Composable
@@ -721,14 +721,14 @@ private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, aspects: Pai
         RangeControl("Y", -pose.y/2, -1.5f..1.5f, percent = true, resetValue = 0f) { change(pose.copy(y = -it*2)) }
     }
     if (keyframe) {
-        TextButton(onClick = { change(pose.copy(x=0f,y=0f)) }) { Text("화면 중앙으로 이동") }
+        TextButton(onClick = { change(pose.copy(x=0f,y=0f)) }) { Text(stringResource(R.string.android_shared_ui_048)) }
         Spacer(Modifier.height(10.dp))
     }
     RangeControl("크기", pose.scale, .25f..5f) { change(pose.copy(scale = it)) }
     RangeControl("회전", pose.rotation, -180f..180f) { change(pose.copy(rotation = it)) }
     if (keyframe) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("앵커 표시",modifier=Modifier.weight(1f))
+            Text(stringResource(R.string.android_shared_ui_021),modifier=Modifier.weight(1f))
             Switch(checked=anchorVisible,onCheckedChange={ onAnchorToggle() })
         }
         RangeControl("앵커 X", pose.anchorX, 0f..1f, percent = true, resetValue=.5f) { onAnchorChange(); change(pose.copy(anchorX = it)) }
@@ -738,9 +738,9 @@ private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, aspects: Pai
 
 @Composable
 private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (String)->Unit) {
-    Text("곡선")
+    Text(stringResource(R.string.android_shared_ui_001))
     if (easing == null) {
-        Text("다음 키가 있는 시작 키를 선택하세요.", fontSize = 11.sp)
+        Text(stringResource(R.string.android_shared_ui_005), fontSize = 11.sp)
         return
     }
     ChoiceRow(ClipMotionCurves.choices, easing, apply)
@@ -790,8 +790,8 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
             }
         }
         Row {
-            TextButton(onClick = { edit = false }) { Text("취소") }
-            TextButton(onClick = { edit = false; apply(draftCurve) }) { Text("베지어 적용") }
+            TextButton(onClick = { edit = false }) { Text(stringResource(R.string.android_shared_ui_035)) }
+            TextButton(onClick = { edit = false; apply(draftCurve) }) { Text(stringResource(R.string.android_shared_ui_010)) }
         }
     } else {
         // 선택한 cubic 프리셋의 핸들을 편집 진입 전에도 표시합니다.
@@ -799,7 +799,7 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
             Text("사용자 지정 베지어 기준점", fontSize = 11.sp)
             Text(String.format(Locale.US, "X1 %.2f · Y1 %.2f · X2 %.2f · Y2 %.2f", p[0],p[1],p[2],p[3]), fontSize = 11.sp)
         }
-        TextButton(onClick = { edit = true }) { Text("사용자 지정 베지어 편집") }
+        TextButton(onClick = { edit = true }) { Text(stringResource(R.string.android_shared_ui_014)) }
         if (ClipMotionCurves.cubicControls(easing) == null) Text("이 곡선은 단일 베지어로 표현할 수 없습니다. 선형에서 사용자 편집을 시작합니다.",fontSize=11.sp)
     }
 }
@@ -824,7 +824,7 @@ private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: 
             RangeControl("Mbps", options.bitrateMbps.toFloat(), 4f..80f) { options = options.copy(bitrateMbps = it.toInt()) }
             Text("기기의 인코더가 선택한 설정을 지원하지 않으면 내보내기가 실패할 수 있습니다.", fontSize = 11.sp)
         }
-    }, confirmButton = { TextButton(onClick = { export(options) }) { Text("내보내기") } }, dismissButton = { TextButton(onClick = dismiss) { Text("취소") } })
+    }, confirmButton = { TextButton(onClick = { export(options) }) { Text(stringResource(R.string.android_shared_ui_002)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
 }
 
 @Composable
@@ -904,8 +904,8 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
                 }
             }) { Text("분석") }
         }
-    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = { runCatching { SmartEditor.apply(project, clip, result) }.onSuccess(save).onFailure { error = "분석 후보를 현재 영상에 적용할 수 없습니다. 프로젝트는 변경되지 않았습니다." } }) { Text("적용") } },
-        dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text("취소") } })
+    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = { runCatching { SmartEditor.apply(project, clip, result) }.onSuccess(save).onFailure { error = "분석 후보를 현재 영상에 적용할 수 없습니다. 프로젝트는 변경되지 않았습니다." } }) { Text(stringResource(R.string.android_shared_ui_032)) } },
+        dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text(stringResource(R.string.android_shared_ui_035)) } })
 }
 
 @Composable
@@ -919,7 +919,7 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
     var error by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { renderer.cancel(); temporary.delete() } }
     val enabled = clip.fileName in project.proxySources && target.isFile
-    AlertDialog(onDismissRequest = { renderer.cancel(); dismiss() }, title = { Text("프록시 미리보기") }, text = {
+    AlertDialog(onDismissRequest = { renderer.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_045)) }, text = {
         Column {
             Text("선택한 영상의 저해상도 복사본을 미리보기에서만 사용합니다. 최종 출력은 원본을 사용합니다.")
             if (busy) {

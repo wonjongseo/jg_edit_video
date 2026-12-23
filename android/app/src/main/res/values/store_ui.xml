@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_settings">설정</string>
+    <string name="home_headline">만들고 싶은 순간을\n바로 편집하세요</string>
+    <string name="home_new">새 프로젝트</string>
+    <string name="home_select_media">영상과 사진을 선택해 시작하기</string>
+    <string name="home_recent">최근 프로젝트</string>
+    <string name="home_newest">최신순</string>
+    <string name="home_name_order">이름순</string>
+    <string name="home_search">프로젝트 검색</string>
+    <string name="home_no_results">검색 결과가 없어요</string>
+    <string name="home_empty">아직 프로젝트가 없어요</string>
+    <string name="home_empty_hint">첫 영상을 가져와 나만의 이야기를 만들어보세요.</string>
+    <string name="home_choose_video">영상 선택하기</string>
+    <string name="home_project_menu">%1$s 프로젝트 메뉴</string>
+    <string name="home_rename">이름 변경</string>
+    <string name="home_duplicate">복제</string>
+    <string name="home_delete">삭제</string>
+    <string name="editor_back">뒤로</string>
+    <string name="editor_saved">자동 저장됨</string>
+    <string name="editor_undo">실행 취소</string>
+    <string name="editor_redo">다시 실행</string>
+    <string name="editor_export">내보내기</string>
+    <string name="editor_add_text">텍스트 +</string>
+    <string name="editor_preview">프로젝트 미리보기</string>
+    <string name="editor_timeline">타임라인</string>
+    <plurals name="home_clip_count"><item quantity="one">%1$d개 클립 · %2$s</item><item quantity="other">%1$d개 클립 · %2$s</item></plurals>
+    <string name="editor_timeline_hint">위치 바 이동 · 클립 스와이프 / 길게 눌러 이동</string>
+</resources>

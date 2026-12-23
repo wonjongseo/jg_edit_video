@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_settings">Settings</string>
+    <string name="home_headline">Edit the moments\nyou want to create</string>
+    <string name="home_new">New project</string>
+    <string name="home_select_media">Choose videos and photos to start</string>
+    <string name="home_recent">Recent projects</string>
+    <string name="home_newest">Newest first</string>
+    <string name="home_name_order">By name</string>
+    <string name="home_search">Search projects</string>
+    <string name="home_no_results">No results found</string>
+    <string name="home_empty">No projects yet</string>
+    <string name="home_empty_hint">Import your first video and tell your story.</string>
+    <string name="home_choose_video">Choose video</string>
+    <string name="home_project_menu">%1$s project menu</string>
+    <string name="home_rename">Rename</string>
+    <string name="home_duplicate">Duplicate</string>
+    <string name="home_delete">Delete</string>
+    <string name="editor_back">Back</string>
+    <string name="editor_saved">Saved automatically</string>
+    <string name="editor_undo">Undo</string>
+    <string name="editor_redo">Redo</string>
+    <string name="editor_export">Export</string>
+    <string name="editor_add_text">Text +</string>
+    <string name="editor_preview">Project preview</string>
+    <string name="editor_timeline">Timeline</string>
+    <plurals name="home_clip_count"><item quantity="one">%1$d clip · %2$s</item><item quantity="other">%1$d clips · %2$s</item></plurals>
+    <string name="editor_timeline_hint">Drag the position bar · Swipe or long-press clips to move</string>
+</resources>

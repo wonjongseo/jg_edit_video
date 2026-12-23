@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_settings">設定</string>
+    <string name="home_headline">作りたい瞬間を\nすぐに編集</string>
+    <string name="home_new">新規プロジェクト</string>
+    <string name="home_select_media">動画や写真を選んで開始</string>
+    <string name="home_recent">最近のプロジェクト</string>
+    <string name="home_newest">新しい順</string>
+    <string name="home_name_order">名前順</string>
+    <string name="home_search">プロジェクトを検索</string>
+    <string name="home_no_results">検索結果がありません</string>
+    <string name="home_empty">プロジェクトはまだありません</string>
+    <string name="home_empty_hint">最初の動画を読み込んで物語を作りましょう。</string>
+    <string name="home_choose_video">動画を選択</string>
+    <string name="home_project_menu">%1$sのプロジェクトメニュー</string>
+    <string name="home_rename">名前を変更</string>
+    <string name="home_duplicate">複製</string>
+    <string name="home_delete">削除</string>
+    <string name="editor_back">戻る</string>
+    <string name="editor_saved">自動保存済み</string>
+    <string name="editor_undo">取り消す</string>
+    <string name="editor_redo">やり直す</string>
+    <string name="editor_export">書き出す</string>
+    <string name="editor_add_text">テキスト +</string>
+    <string name="editor_preview">プロジェクトのプレビュー</string>
+    <string name="editor_timeline">タイムライン</string>
+    <plurals name="home_clip_count"><item quantity="one">クリップ%1$d個 · %2$s</item><item quantity="other">クリップ%1$d個 · %2$s</item></plurals>
+    <string name="editor_timeline_hint">位置バーを移動 · クリップをスワイプ / 長押しして移動</string>
+</resources>
