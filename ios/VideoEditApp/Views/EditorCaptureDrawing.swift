@@ -478,7 +478,7 @@ extension EditorView {
             item=CanvasOverlay(x:0.5,y:0.5,visibleFrom:start,visibleUntil:min(next.duration,start+3))
             var final=document
             if let d=final.revealDuration { final.revealDuration=min(d,max(0.01,(item.visibleUntil ?? start)-start)); final.changed() }
-            item.drawing=final;items.append(item)
+            item.drawing=final;item=next.placingNewOverlay(item);items.append(item)
         }
         if items != next.canvasOverlays {
             next.overlays=items;guard commitEditorChange(next) else{return false}

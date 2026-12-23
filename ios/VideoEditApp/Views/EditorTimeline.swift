@@ -145,9 +145,11 @@ extension EditorView {
             cache.mainIndices = Dictionary(cache.mainSegments.enumerated().map { ($0.element.id,$0.offset) }, uniquingKeysWith: { first, _ in first })
         }
         var rows: [StudioTrack] = []
+        let pipRows = project.pipTimelineRows
         for (index, layer) in (project.videoLayers ?? []).enumerated() {
             rows.append(StudioTrack(id: .pip(layer.id), title: AppString.videoValue_423d48.format( String(describing: index + 2)), icon: "rectangle.on.rectangle",
-                                    color: AppTheme.video, start: layer.start, end: min(duration, layer.start + layer.clip.duration), editableEdges: true))
+                                    color: AppTheme.video, start: layer.start, end: min(duration, layer.start + layer.clip.duration), editableEdges: true,
+                                    laneID: pipRows[layer.id].map { .pip($0) }))
         }
         let textRows = project.overlayTimelineRows
         for item in project.canvasOverlays {
@@ -1046,7 +1048,9 @@ extension EditorView {
             case .pip(let id):
                 timelineCollapsedGroups.remove(.video)
                 await Task.yield()
-                scrollProxy.scrollTo(TrackKind.pip(id), anchor: .center)
+                if let lane = studioLanes.first(where: { $0.clips.contains(where: { $0.id == .pip(id) }) }) {
+                    scrollProxy.scrollTo(lane.id, anchor: .center)
+                }
             }
         }
         )

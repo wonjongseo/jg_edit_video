@@ -202,6 +202,7 @@ extension EditorView {
             do {
                 let writer = SpeechFileWriter()
                 try await writer.render(text: text, voiceIdentifier: voiceIdentifier, destination: destination)
+                await prepareCueMetadata(name, projectID: projectID)
                 guard project.id == projectID else { try? FileManager.default.removeItem(at: destination); return }
                 addCue(AudioCue(file: name, label: AppString.voiceNarration.rawValue, start: start, kind: "voice"))
             } catch {

@@ -1050,8 +1050,12 @@ struct EditorView: View {
                 let cues = try SubtitleCodec.parse(Data(contentsOf: source))
                 guard cues.allSatisfy({ $0.start >= 0 && $0.end <= project.duration + 0.001 }) else { throw SubtitleError.outsideProject }
                 pausePlayback(); pushUndo()
-                let overlays = cues.map { cue in
-                    initializeTextBox(CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: min(project.duration, cue.end), subtitleRole: "caption"))
+                let position = project.textPosition(caption: true)
+                let lane = UUID()
+                let overlays = cues.map { cue -> CanvasOverlay in
+                    var item = initializeTextBox(CanvasOverlay(text: cue.text, x: position.x, y: position.y, visibleFrom: cue.start, visibleUntil: min(project.duration, cue.end), subtitleRole: "caption"))
+                    item.textTrackID = lane
+                    return item
                 }
                 project.overlays = project.canvasOverlays + overlays
                 if let first = overlays.first { overlaySelection = first.id; selectedTrack = .overlay(first.id) }
@@ -1314,8 +1318,9 @@ struct EditorView: View {
                     overlays[index].text = title
                 } else {
                     let start = min(playhead, max(0, project.duration - 0.1))
-                    let item = initializeTextBox(CanvasOverlay(text: title, x: 0.5, y: 0.65 + Double(overlays.count % 4) * 0.07,
-                                             visibleFrom: start, visibleUntil: min(project.duration, start + 3)))
+                    let position = project.defaultTextPosition
+                    let item = project.placingNewOverlay(initializeTextBox(CanvasOverlay(text: title, x: position?.x ?? 0.5, y: position?.y ?? (0.65 + Double(overlays.count % 4) * 0.07),
+                                             visibleFrom: start, visibleUntil: min(project.duration, start + 3))))
                     overlays.append(item)
                     overlaySelection = item.id
                     selectedTrack = .overlay(item.id)
@@ -1358,6 +1363,8 @@ struct EditorView: View {
             defer { importing = false }
             do {
                 let name: String = try await library.importMusic(source, projectID: projectID)
+                await prepareCueMetadata(name, projectID: projectID)
+                guard project.id == projectID else { return }
                 let cue = AudioCue(file: name, label: label, start: start, volume: volume, kind: kind)
                 addCue(cue)
                 if playhead >= project.duration { seek(to: start) }

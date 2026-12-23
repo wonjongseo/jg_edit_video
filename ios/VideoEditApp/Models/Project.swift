@@ -554,6 +554,32 @@ struct EditProject: Identifiable, Codable, Hashable {
         return textTimelineRows.merging(stickers) { first, _ in first }.merging(drawings) { first, _ in first }
     }
 
+    // PIP rows are a display-only packing of non-overlapping clips.
+    var pipTimelineRows: [UUID: UUID] {
+        var result: [UUID: UUID] = [:]
+        var available: [(id: UUID, end: Double)] = []
+        for layer in (videoLayers ?? []).sorted(by: { lhs, rhs in
+            lhs.start == rhs.start ? lhs.id.uuidString < rhs.id.uuidString : lhs.start < rhs.start
+        }) {
+            let key = "pip:" + layer.id.uuidString
+            let end = layer.start + layer.clip.duration
+            guard layer.start.isFinite, end.isFinite, end > layer.start,
+                  layer.locked != true, layer.hidden != true,
+                  timelineTrackNames?[key] == nil, !(timelineTrackOrder ?? []).contains(key) else {
+                result[layer.id] = layer.id
+                continue
+            }
+            if let index = available.firstIndex(where: { $0.end <= layer.start }) {
+                result[layer.id] = available[index].id
+                available[index].end = end
+            } else {
+                result[layer.id] = layer.id
+                available.append((layer.id, end))
+            }
+        }
+        return result
+    }
+
     private func timelineRows(for texts: [CanvasOverlay]) -> [UUID: UUID] {
         let totalDuration = duration
         var occupied: [UUID: [ClosedRange<Double>]] = [:]
