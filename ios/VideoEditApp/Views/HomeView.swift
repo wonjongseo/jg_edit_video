@@ -973,6 +973,7 @@ struct FrameEditingPreferencesView: View {
     var fromEditor = false
     @AppStorage(CursorClipSelectionPreference.key) private var cursorClipAutoSelection = CursorClipSelectionPreference.defaultEnabled
     @AppStorage("editor.clip.tapOpensTools") private var clipTapOpensTools = false
+    @AppStorage(MainClipDeletionPreference.key) private var deletePhotoOriginalByDefault = false
     @AppStorage(TimelineKeyframeSnap.preferenceKey) private var keyframeSnap = TimelineKeyframeSnap.defaultEnabled
     @AppStorage(TimelineKeyframeSnapStrength.preferenceKey) private var keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
     @AppStorage("editor.preview.aspectLocked") private var aspectLocked = true
@@ -1003,6 +1004,10 @@ struct FrameEditingPreferencesView: View {
             Section(AppString.preview.localized) {
                 Toggle(AppString.lockAspectRatio.localized, isOn: $aspectLocked)
             }
+            Section {
+                Toggle(AppString.deletePhotoOriginalAlso.localized, isOn: $deletePhotoOriginalByDefault)
+            } header: { Text(AppString.deleteVideo.localized) }
+            footer: { Text(AppString.deletePhotoOriginalWarning.localized) }
             Section(AppString.settingsEditingTools.localized) {
                 Toggle(AppString.rememberToolScrollPosition.localized, isOn: $rememberToolScroll)
                 NavigationLink { EditorToolOrderSettingsView() } label: {
@@ -1032,6 +1037,7 @@ struct FrameEditingPreferencesView: View {
                 FramePreferenceResetRow {
                     cursorClipAutoSelection = CursorClipSelectionPreference.defaultEnabled
                     clipTapOpensTools = false
+                    deletePhotoOriginalByDefault = false
                     keyframeSnap = TimelineKeyframeSnap.defaultEnabled
                     keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
                     aspectLocked = true; rememberToolScroll = true

@@ -761,6 +761,10 @@
 "ui.delete_from_all_devices" = "Supprimer de tous les appareils";
 "ui.delete_key" = " Supprimer une clé";
 "ui.delete_main_clip" = "Supprimer le clip principal";
+"ui.delete_photo_original_also" = "Supprimer aussi l’original de Photos";
+"ui.delete_photo_original_not_deleted" = "Supprimé du projet ; l’original de Photos n’a pas été supprimé.";
+"ui.delete_photo_original_unavailable" = "L’original ne peut pas être identifié de manière sûre ou est utilisé par un autre clip. Seul le clip du projet sera supprimé.";
+"ui.delete_photo_original_warning" = "Confirmez séparément la suppression de la vidéo originale dans Photos. Annuler dans FRAME ne restaure pas l’original de Photos.";
 "ui.delete_preset" = "Supprimer le préréglage";
 "ui.delete_project" = "Supprimer le projet";
 "ui.delete_sticker" = "Supprimer l’autocollant";
@@ -2681,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "50 Mo max. · 300 images GIF";
 "ui.use_audio_from_device" = "Utiliser le son de l’appareil";
 "ui.use_automatic_backup" = "Utiliser la sauvegarde automatique";
+"ui.use_deletion_choice_as_default" = "Utiliser par défaut";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "Uniquement pour les anciennes photos fixes importées, pas pour les vidéos ordinaires.";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "À utiliser uniquement pour définir séparément les temps et l’interpolation de X/Y. Inutile pour un déplacement normal.";
 "ui.use_source_settings" = "Utiliser les réglages source";

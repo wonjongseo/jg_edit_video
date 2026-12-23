@@ -761,6 +761,10 @@
 "ui.delete_from_all_devices" = "Von allen Geräten löschen";
 "ui.delete_key" = " Key löschen";
 "ui.delete_main_clip" = "Hauptclip löschen";
+"ui.delete_photo_original_also" = "Auch das Original aus Fotos löschen";
+"ui.delete_photo_original_not_deleted" = "Aus dem Projekt entfernt; das Original in Fotos wurde nicht gelöscht.";
+"ui.delete_photo_original_unavailable" = "Das Original ist nicht sicher identifizierbar oder wird von einem anderen Clip verwendet. Nur der Projektclip wird entfernt.";
+"ui.delete_photo_original_warning" = "Das Löschen des Originalvideos in Fotos muss separat bestätigt werden. Rückgängig in FRAME stellt das Original in Fotos nicht wieder her.";
 "ui.delete_preset" = "Voreinstellung löschen";
 "ui.delete_project" = "Projekt löschen";
 "ui.delete_sticker" = "Sticker löschen";
@@ -2681,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "Max. 50 MB · 300 GIF-Frames";
 "ui.use_audio_from_device" = "Audio vom Gerät verwenden";
 "ui.use_automatic_backup" = "Automatische Sicherung verwenden";
+"ui.use_deletion_choice_as_default" = "Als Standard verwenden";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "Nur für früher importierte Standfotos verwenden, nicht für normale Videos.";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "Nur für getrennte X/Y-Keyzeiten und Interpolation verwenden. Für normale Positionsänderungen nicht nötig.";
 "ui.use_source_settings" = "Quelleinstellungen verwenden";

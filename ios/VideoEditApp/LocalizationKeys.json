@@ -2923,6 +2923,10 @@
     "key": "ui.restore_defaults",
     "member": "restoreDefaults"
   },
+  "기본값으로 사용": {
+    "key": "ui.use_deletion_choice_as_default",
+    "member": "useDeletionChoiceAsDefault"
+  },
   "기쁨": {
     "key": "ui.joy",
     "member": "joy"
@@ -5963,6 +5967,10 @@
     "key": "ui.saving_to_photos",
     "member": "savingToPhotos"
   },
+  "사진 앱에서 원본 영상 삭제를 별도로 확인합니다. FRAME의 실행 취소로 사진 앱 원본을 복원할 수 없습니다.": {
+    "key": "ui.delete_photo_original_warning",
+    "member": "deletePhotoOriginalWarning"
+  },
   "사진 클립 생성 실패: %@": {
     "key": "ui.could_not_create_photo_clip_value",
     "member": "couldNotCreatePhotoClipValue"
@@ -5982,6 +5990,10 @@
   "사진이 표시될 시간을 초 단위로 입력하세요.": {
     "key": "ui.enter_how_long_the_photo_should_appear_in_seconds",
     "member": "enterHowLongThePhotoShouldAppearInSeconds"
+  },
+  "사진첩 원본도 함께 삭제": {
+    "key": "ui.delete_photo_original_also",
+    "member": "deletePhotoOriginalAlso"
   },
   "삭제": {
     "key": "ui.delete",
@@ -8782,6 +8794,10 @@
   "원본을 보존하며 편집 데이터를 준비하고 있습니다.": {
     "key": "ui.preparing_edit_data_while_preserving_originals",
     "member": "preparingEditDataWhilePreservingOriginals"
+  },
+  "원본을 안전하게 식별할 수 없거나 다른 클립에서 사용 중입니다. 프로젝트에서만 삭제합니다.": {
+    "key": "ui.delete_photo_original_unavailable",
+    "member": "deletePhotoOriginalUnavailable"
   },
   "원이 닫히며 장면 교체": {
     "key": "ui.replace_as_a_circle_closes",
@@ -12294,6 +12310,10 @@
   "프로젝트에서 듣기": {
     "key": "ui.listen_in_project",
     "member": "listenInProject"
+  },
+  "프로젝트에서 삭제했지만 사진첩 원본은 삭제하지 않았습니다.": {
+    "key": "ui.delete_photo_original_not_deleted",
+    "member": "deletePhotoOriginalNotDeleted"
   },
   "프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다.": {
     "key": "ui.delete_the_project_and_copied_media_original_photos_and_videos_are_kept",

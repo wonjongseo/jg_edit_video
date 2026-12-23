@@ -761,6 +761,10 @@
 "ui.delete_from_all_devices" = "Delete from all devices";
 "ui.delete_key" = " Delete key";
 "ui.delete_main_clip" = "Delete main clip";
+"ui.delete_photo_original_also" = "Also delete the original from Photos";
+"ui.delete_photo_original_not_deleted" = "Removed from the project; the Photos original was not deleted.";
+"ui.delete_photo_original_unavailable" = "The original cannot be safely identified or is used by another clip. Only the project clip will be removed.";
+"ui.delete_photo_original_warning" = "Confirm deletion of the original video in Photos separately. Undo in FRAME cannot restore the Photos original.";
 "ui.delete_preset" = "Delete preset";
 "ui.delete_project" = "Delete project";
 "ui.delete_sticker" = "Delete sticker";
@@ -2681,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "Up to 50 MB · 300 GIF frames";
 "ui.use_audio_from_device" = "Use audio from device";
 "ui.use_automatic_backup" = "Use automatic backup";
+"ui.use_deletion_choice_as_default" = "Use as default";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "Use only for previously imported still photos, not ordinary videos.";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "Use only when setting separate X/Y key times and interpolation. Not needed for normal positioning.";
 "ui.use_source_settings" = "Use source settings";

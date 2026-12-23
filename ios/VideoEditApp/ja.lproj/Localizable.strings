@@ -761,6 +761,10 @@
 "ui.delete_from_all_devices" = "すべてのデバイスから削除";
 "ui.delete_key" = " キー削除";
 "ui.delete_main_clip" = "メインクリップを削除";
+"ui.delete_photo_original_also" = "写真ライブラリの元動画も削除";
+"ui.delete_photo_original_not_deleted" = "プロジェクトから削除しましたが、写真ライブラリの元動画は削除していません。";
+"ui.delete_photo_original_unavailable" = "元動画を安全に特定できないか、別のクリップで使用中です。プロジェクトからのみ削除します。";
+"ui.delete_photo_original_warning" = "写真アプリで元動画の削除を別途確認します。FRAMEの取り消しでは写真アプリの元動画を復元できません。";
 "ui.delete_preset" = "プリセットを削除";
 "ui.delete_project" = "プロジェクトを削除";
 "ui.delete_sticker" = "ステッカーを削除";
@@ -2681,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "最大50MB・GIF 300フレーム";
 "ui.use_audio_from_device" = "端末の音源を使用";
 "ui.use_automatic_backup" = "自動バックアップを使用";
+"ui.use_deletion_choice_as_default" = "デフォルトとして使用";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "以前読み込んだ静止写真だけに使用してください。通常の動画には適用しないでください。";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "XとYのキー時刻と補間を個別に設定するときだけ使用します。通常の位置移動には不要です。";
 "ui.use_source_settings" = "元の設定を使用";

@@ -761,6 +761,10 @@
 "ui.delete_from_all_devices" = "모든 기기에서 삭제";
 "ui.delete_key" = " 키 삭제";
 "ui.delete_main_clip" = "메인 클립 삭제";
+"ui.delete_photo_original_also" = "사진첩 원본도 함께 삭제";
+"ui.delete_photo_original_not_deleted" = "프로젝트에서 삭제했지만 사진첩 원본은 삭제하지 않았습니다.";
+"ui.delete_photo_original_unavailable" = "원본을 안전하게 식별할 수 없거나 다른 클립에서 사용 중입니다. 프로젝트에서만 삭제합니다.";
+"ui.delete_photo_original_warning" = "사진 앱에서 원본 영상 삭제를 별도로 확인합니다. FRAME의 실행 취소로 사진 앱 원본을 복원할 수 없습니다.";
 "ui.delete_preset" = "프리셋 삭제";
 "ui.delete_project" = "프로젝트 삭제";
 "ui.delete_sticker" = "스티커 삭제";
@@ -2681,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "최대 50MB · GIF 300프레임";
 "ui.use_audio_from_device" = "기기의 음원 사용";
 "ui.use_automatic_backup" = "자동 백업 사용";
+"ui.use_deletion_choice_as_default" = "기본값으로 사용";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "이전에 가져온 정지 사진에만 사용하세요. 일반 동영상에는 적용하지 마세요.";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "X와 Y의 키 시간과 보간을 각각 지정할 때만 사용합니다. 일반 위치 이동에는 필요 없습니다.";
 "ui.use_source_settings" = "원본 설정 사용";

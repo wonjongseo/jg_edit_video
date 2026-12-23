@@ -90,6 +90,9 @@ struct EditorView: View {
     #endif
     @State var player = AVPlayer()
     @State var showPhotoDuration = false
+    @State var pendingMainClipDeletion: EditClip?
+    @State var confirmedMainClipDeletion: (clip: EditClip, original: Bool)?
+    @AppStorage(MainClipDeletionPreference.key) var deletePhotoOriginalByDefault = false
     @State var photoDurationClipID: UUID?
     @State var photoDurationDraft = ""
     @State var textSoftwareKeyboardVisible = false
@@ -1410,7 +1413,17 @@ struct EditorView: View {
                 captionReview = nil; captionReviewBase = nil
             }
         }
-        .sheet(isPresented: $showTimelineManager) { timelineManager }
+        .sheet(isPresented: $showTimelineManager) {
+            timelineManager
+                .sheet(item: $pendingMainClipDeletion, onDismiss: finishMainClipDeletion) { clip in
+                    mainClipDeletionSheet(clip)
+                }
+        }
+        .sheet(item: Binding(get: { showTimelineManager ? nil : pendingMainClipDeletion },
+                             set: { if !showTimelineManager { pendingMainClipDeletion = $0 } }),
+               onDismiss: finishMainClipDeletion) { clip in
+            mainClipDeletionSheet(clip)
+        }
         )
     }
 

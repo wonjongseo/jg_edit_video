@@ -761,6 +761,10 @@
 "ui.delete_from_all_devices" = "从所有设备删除";
 "ui.delete_key" = " 删除关键帧";
 "ui.delete_main_clip" = "删除主片段";
+"ui.delete_photo_original_also" = "同时删除照片图库中的原始视频";
+"ui.delete_photo_original_not_deleted" = "已从项目移除，但未删除照片图库中的原始视频。";
+"ui.delete_photo_original_unavailable" = "无法安全识别原始视频，或其他片段仍在使用。仅删除项目中的片段。";
+"ui.delete_photo_original_warning" = "需在照片 App 中另行确认删除原始视频。FRAME 的撤销功能无法恢复照片 App 中的原始视频。";
 "ui.delete_preset" = "删除预设";
 "ui.delete_project" = "删除项目";
 "ui.delete_sticker" = "删除贴纸";
@@ -2681,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "最多50MB · GIF 300帧";
 "ui.use_audio_from_device" = "使用设备上的音频";
 "ui.use_automatic_backup" = "使用自动备份";
+"ui.use_deletion_choice_as_default" = "设为默认选项";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "仅用于以前导入的静态照片，请勿用于普通视频。";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "仅在分别设置X/Y关键帧时间和插值时使用。普通位置移动无需启用。";
 "ui.use_source_settings" = "使用源设置";
