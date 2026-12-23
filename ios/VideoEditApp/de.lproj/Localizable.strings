@@ -146,7 +146,7 @@
 "ui.apply_caption_formatting_in_bulk" = "Untertitelformat gesammelt anwenden";
 "ui.apply_current_tab_settings_and_changes_from_other_tabs_to_selected_clip_71dc5b" = "Aktuelle Tab-Einstellungen und Änderungen anderer Tabs auf ausgewählte Clips anwenden. Das Seitenverhältnis gilt fürs gesamte Projekt.";
 "ui.apply_gradient" = "Verlauf anwenden";
-"ui.apply_project_text_position" = "Position auf vorhandene Texte anwenden";
+"ui.apply_project_text_position" = "Auf alle anwenden";
 "ui.apply_range" = "Anwendungsbereich";
 "ui.apply_style_to_other_captions" = "Stil auf andere Untertitel anwenden";
 "ui.apply_template" = "Vorlage anwenden";
@@ -1844,7 +1844,7 @@
 "ui.project_changed_analyze_again" = "Projekt geändert. Erneut analysieren.";
 "ui.project_changed_during_analysis_analyze_again" = "Projekt während Analyse geändert. Erneut analysieren.";
 "ui.project_changed_during_tracking_results_were_not_applied" = "Projekt während Verfolgung geändert. Ergebnisse nicht angewendet.";
-"ui.project_default_text_position" = "Als Projekt-Textposition festlegen";
+"ui.project_default_text_position" = "Position speichern";
 "ui.project_file_saved" = "Projektdatei gespeichert.";
 "ui.project_files_are_written_directly_to_the_selected_folder_airdrop_shar_6b4e96" = "Projektdateien werden direkt im gewählten Ordner gespeichert. Das Teilen per AirDrop benötigt temporären Speicherplatz auf dem Gerät.";
 "ui.project_menu" = "Projektmenü";
@@ -1985,7 +1985,7 @@
 "ui.reset_curves" = "Kurven zurücksetzen";
 "ui.reset_editing_performance_log" = "Leistungsprotokoll zurücksetzen";
 "ui.reset_position_and_scale" = "Position und Größe zurücksetzen";
-"ui.reset_project_text_position" = "Projekt-Textposition zurücksetzen";
+"ui.reset_project_text_position" = "Position zurücksetzen";
 "ui.reset_size" = "Größe zurücksetzen";
 "ui.reset_this_clip_s_keyframes" = "Keyframes dieses Clips zurücksetzen?";
 "ui.reset_this_item" = "Dieses Element zurücksetzen";

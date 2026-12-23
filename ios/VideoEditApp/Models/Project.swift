@@ -597,8 +597,8 @@ struct EditProject: Identifiable, Codable, Hashable {
         guard let incoming = layers.first(where: { $0.id == id }), incoming.locked != true,
               incoming.hidden != true, let source = rows[id], source != target,
               layers.contains(where: { rows[$0.id] == target }) else { return false }
-        let finish = min(duration, incoming.start + incoming.clip.duration)
-        guard finish > incoming.start else { return false }
+        let finish = incoming.start + incoming.clip.duration
+        guard finish.isFinite, finish > incoming.start else { return false }
         let range = incoming.start...finish
         var result: [VideoLayer] = []
         for (index, layer) in layers.enumerated() {

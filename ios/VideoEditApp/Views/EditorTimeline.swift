@@ -2032,7 +2032,7 @@ extension EditorView {
 
     @ViewBuilder
     func textClipHitFrame(_ row: StudioTrack) -> some View {
-        if row.icon == "textformat" {
+        if case .overlay = row.id {
             GeometryReader { proxy in
                 Color.clear.preference(key: TimelineTextClipFramesKey.self,
                     value: [row.id: proxy.frame(in: .named("timeline.trackContent"))])
@@ -2223,7 +2223,7 @@ extension EditorView {
         let laneIDs = Set(lanes.map(\.id))
         let hitText = timelineTextClipFrames.compactMap { id, frame -> (StudioTrack, CGFloat)? in
             guard let row = timelineReadCache.rowByID[id], laneIDs.contains(row.rowID),
-                  row.icon == "textformat", point.y >= frame.minY - 2, point.y <= frame.maxY + 2 else { return nil }
+                  point.y >= frame.minY - 2, point.y <= frame.maxY + 2 else { return nil }
             guard let slice = TimelineMainClipSlice.standard(start: row.start, end: row.end, center: center,
                 pps: pps, viewport: width, grouped: row.laneID != nil) else { return nil }
             let expectedX = labelWidth + slice.x
@@ -2253,7 +2253,7 @@ extension EditorView {
             } else {
                 // 그룹에 포함된 텍스트도 짧은 막대라면 최소 16pt의 홀드 영역을 제공합니다.
                 let nearby = visibleLaneClips(lane, width: width, pps: pps).compactMap { clip -> (StudioTrack, CGFloat)? in
-                    guard clip.icon == "textformat" else { return nil }
+                    guard case .overlay = clip.id else { return nil }
                     let start = labelWidth + TimelineWorkspaceMath.clipStartX(time: clip.start, center: center, width: width, pps: pps)
                     let tileWidth = TimelineWorkspaceMath.standardClipWidth(duration: clip.end - clip.start,
                                                                            pps: pps, grouped: clip.laneID != nil)
@@ -2324,7 +2324,7 @@ extension EditorView {
             let allowed = Set(lanes.filter { canOverwriteTimelineRow(row, into: $0) }.map(\.id))
             var target = TimelineTextDropLayout.target(y: y, order: lanes.map(\.id),
                 frames: timelineHeaderFrames, allowed: allowed, spacing: trackLaneSpacing)
-            if case .new = target, row.icon != "textformat" { target = nil }
+            if case .new? = target, row.icon != "textformat" { target = nil }
             if timelineTextDropTarget != target {
                 timelineTextDropTarget = target
                 if target != nil { UISelectionFeedbackGenerator().selectionChanged() }

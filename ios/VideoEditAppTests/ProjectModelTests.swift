@@ -7,6 +7,62 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testWorkflowOverwriteOverlayRowPreservesBothSides() throws {
+        let clip = EditClip(fileName: "a.mov", sourceDuration: 20, end: 20)
+        var original = CanvasOverlay(text: "A", x: 0.3, y: 0.8, visibleFrom: 10, visibleUntil: 15)
+        original.motion = [MotionPoint(time: 11, x: 0.3, y: 0.8), MotionPoint(time: 14, x: 0.5, y: 0.8)]
+        let incoming = CanvasOverlay(text: "B", x: 0.5, y: 0.8, visibleFrom: 12, visibleUntil: 14)
+        var project = EditProject(name: "Overwrite", clips: [clip], overlays: [original, incoming])
+        XCTAssertTrue(project.overwriteOverlayRow(id: incoming.id, toRow: original.id))
+        let pieces = project.canvasOverlays.filter { $0.text == "A" }
+        XCTAssertEqual(pieces.map { $0.interval(duration: 20) }, [10...12, 14...15])
+        XCTAssertEqual(pieces.first?.id, original.id)
+        XCTAssertEqual(pieces.last?.motion, original.motion)
+        XCTAssertEqual(Set(project.overlayTimelineRows.values), Set([original.id]))
+        XCTAssertEqual(project.canvasOverlays.last?.id, incoming.id)
+    }
+
+    func testWorkflowOverwriteStickerAndProtectedRow() throws {
+        let clip = EditClip(fileName: "a.mov", sourceDuration: 20, end: 20)
+        var original = CanvasOverlay(x: 0.5, y: 0.5, visibleFrom: 10, visibleUntil: 15)
+        let incoming = CanvasOverlay(x: 0.5, y: 0.5, visibleFrom: 12, visibleUntil: 15)
+        original.locked = true
+        var project = EditProject(name: "Sticker", clips: [clip], overlays: [original, incoming])
+        XCTAssertFalse(project.overwriteOverlayRow(id: incoming.id, toRow: original.id))
+        XCTAssertEqual(project.canvasOverlays, [original, incoming])
+        original.locked = false
+        project.overlays = [original, incoming]
+        XCTAssertTrue(project.overwriteOverlayRow(id: incoming.id, toRow: original.id))
+        XCTAssertEqual(project.canvasOverlays.first?.visibleUntil, 12)
+        XCTAssertEqual(project.overlayTimelineRows[incoming.id], original.id)
+    }
+
+    func testWorkflowOverwriteAudioRowPreservesSourceOffsets() throws {
+        let clip = EditClip(fileName: "a.mov", sourceDuration: 20, end: 20)
+        let original = AudioCue(file: "audioA", label: "A", start: 10, sourceStart: 2, length: 10, speed: 2, kind: "music")
+        let incoming = AudioCue(file: "audioB", label: "B", start: 12, length: 2, kind: "effect")
+        var project = EditProject(name: "Audio", clips: [clip], cues: [original, incoming])
+        XCTAssertTrue(project.overwriteAudioRow(id: incoming.id, toRow: original.id, sourceStarts: [:], sourceEnds: ["audioA": 12, "audioB": 2]))
+        let pieces = (project.cues ?? []).filter { $0.file == "audioA" }
+        XCTAssertEqual(pieces.map { $0.start }, [10, 14])
+        XCTAssertEqual(pieces.map { $0.sourceStart }, [2, 10])
+        XCTAssertEqual(pieces.map { $0.length }, [4, 2])
+        XCTAssertEqual(Set((project.cues ?? []).map { $0.laneID }), Set([original.id]))
+    }
+
+    func testWorkflowOverwritePIPRowPreservesTimelineAndPlacement() throws {
+        let clip = EditClip(fileName: "a.mov", sourceDuration: 20, end: 20)
+        let original = VideoLayer(clip: EditClip(fileName: "b.mov", sourceDuration: 5, end: 5), start: 10)
+        let incoming = VideoLayer(clip: EditClip(fileName: "c.mov", sourceDuration: 2, end: 2), start: 12)
+        var project = EditProject(name: "PIP", clips: [clip], videoLayers: [original, incoming])
+        XCTAssertTrue(project.overwritePIPRow(id: incoming.id, toRow: original.id))
+        let pieces = (project.videoLayers ?? []).filter { $0.clip.fileName == "b.mov" }
+        XCTAssertEqual(pieces.map { $0.start }, [10, 14])
+        XCTAssertEqual(pieces.map { $0.clip.duration }, [2, 1])
+        XCTAssertEqual(pieces.map { $0.layoutIndex }, [0, 0])
+        XCTAssertEqual(Set(project.pipTimelineRows.values), Set([original.id]))
+    }
+
     func testWorkflowDefaultTextPositionRoundTrip() throws {
         var project = EditProject(name: "Position", clips: [])
         XCTAssertEqual(project.textPosition().y, 0.5)

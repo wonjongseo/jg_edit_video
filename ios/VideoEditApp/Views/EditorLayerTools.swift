@@ -833,13 +833,13 @@ extension EditorView {
             if item.text != nil {
                 EditorActionSection(title: AppString.textAndCaptions.rawValue) {
             if item.text != nil {
-                mainClipAction(.projectDefaultTextPosition, icon: "pin") {
+                mainClipAction(.projectDefaultTextPosition, icon: "pin", multilineTitle: true) {
                     setProjectTextPosition(from: item, applyExisting: false)
                 }.disabled(item.locked == true || item.hidden == true)
-                mainClipAction(.applyProjectTextPosition, icon: "text.aligncenter") {
+                mainClipAction(.applyProjectTextPosition, icon: "text.aligncenter", multilineTitle: true) {
                     setProjectTextPosition(from: item, applyExisting: true)
                 }.disabled(item.locked == true || item.hidden == true)
-                mainClipAction(.resetProjectTextPosition, icon: "arrow.counterclockwise") {
+                mainClipAction(.resetProjectTextPosition, icon: "arrow.counterclockwise", multilineTitle: true) {
                     var next = project; next.defaultTextPosition = nil
                     if commitEditorChange(next) { refreshPreview() }
                 }.disabled(project.defaultTextPosition == nil)
