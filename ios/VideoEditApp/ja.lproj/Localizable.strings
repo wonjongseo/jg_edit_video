@@ -3379,3 +3379,7 @@
 "ui.camcorder_show_time" = "時刻を表示";
 "ui.camcorder_timestamp" = "日付と時刻";
 "ui.camcorder_noise" = "ノイズ強度";
+"ui.delete_from_project_only" = "プロジェクトからのみ削除";
+"ui.delete_photo_source_also" = "写真ライブラリの元動画も削除";
+"ui.delete_photo_source_warning" = "写真ライブラリの元動画全体も削除できます。FRAMEの取り消しでは写真ライブラリの元動画を復元できません。他のプロジェクトにコピーされたメディアは保持されます。";
+"ui.photo_source_delete_failed" = "写真ライブラリの元動画を削除できませんでした。動画とアクセス権限を確認してください。";

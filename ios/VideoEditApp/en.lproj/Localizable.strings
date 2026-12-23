@@ -3379,3 +3379,7 @@
 "ui.camcorder_show_time" = "Show time";
 "ui.camcorder_timestamp" = "Date and time";
 "ui.camcorder_noise" = "Noise intensity";
+"ui.delete_from_project_only" = "Remove from project only";
+"ui.delete_photo_source_also" = "Also delete original from Photos";
+"ui.delete_photo_source_warning" = "You can also delete the entire original video from Photos. FRAME Undo cannot restore the Photos original. Media copied into other projects is retained.";
+"ui.photo_source_delete_failed" = "Could not delete the Photos original. Check the video and permissions.";
