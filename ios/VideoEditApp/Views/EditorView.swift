@@ -2076,13 +2076,19 @@ extension EditorView {
                 instruction: instruction, progress: progress,
                 gesture: practice?.current?.gesture ?? (tutorialTip == .video || tutorialTip == .timeline ? .drag : .tap),
                 completed: practice?.complete == true,
-                practicing: practice != nil, highlightEnabled: tutorialHighlightEnabled, collapsed: $tutorialGuideCollapsed) {
+                practicing: practice != nil, highlightEnabled: tutorialHighlightEnabled, collapsed: $tutorialGuideCollapsed,
+                onPresented: {
+                    if practice == nil, let topic = tutorialTip {
+                        TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
+                    }
+                }) {
                     if practice != nil { dismiss() }
                     else if let topic = tutorialTip {
                         TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
                         tutorialTip = nil
                     }
                 }
+                .id(practice?.lesson.id ?? tutorialTip?.id ?? "")
         }
     }
 }

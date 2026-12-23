@@ -265,6 +265,7 @@ struct HomeView: View {
                 .navigationDestination(isPresented: $showSettings) { FrameSettingsView() }
                 .sheet(isPresented: $showTutorialIntro, onDismiss: { tutorialIntroSeen = true }) {
                     TutorialWelcomeView { tutorialIntroSeen = true; showTutorialIntro = false }
+                        .onAppear { tutorialIntroSeen = true }
                 }
                 .sheet(isPresented: $showTutorialCenter) {
                     NavigationStack {

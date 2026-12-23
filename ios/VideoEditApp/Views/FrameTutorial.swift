@@ -531,6 +531,7 @@ struct TutorialGuideOverlay: View {
     let practicing: Bool
     let highlightEnabled: Bool
     @Binding var collapsed: Bool
+    var onPresented: () -> Void = {}
     let finish: () -> Void
 
     var body: some View {
@@ -577,6 +578,7 @@ struct TutorialGuideOverlay: View {
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(AppTheme.accent.opacity(0.75), lineWidth: 1).allowsHitTesting(false) }
                     .position(x: layout.frame.midX, y: layout.frame.midY)
                     .accessibilityIdentifier("tutorial.guideCard")
+                    .onAppear(perform: onPresented)
                 }
             }
         }
