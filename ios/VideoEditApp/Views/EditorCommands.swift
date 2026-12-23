@@ -267,13 +267,56 @@ extension EditorView {
     }
 
     func removeClip(_ clip: EditClip) {
+        guard !importing, project.clips.count > 1,
+              let current = project.clips.first(where: { $0.id == clip.id }) else { return }
+        if let group = compoundInternalGroup, project.compoundMembers(for: group).count <= 2 { return }
+        if !isTutorialPractice, current.compoundGroupID == nil,
+           let identifier = library.photoSourceIdentifier(for: current, projectID: project.id) {
+            let others = project.clips.filter { $0.id != current.id } + (project.videoLayers ?? []).map(\.clip)
+            // A split or duplicated source still used by this project must remain protected.
+            if !others.contains(where: { $0.fileName == current.fileName ||
+                library.photoSourceIdentifier(for: $0, projectID: project.id) == identifier }) {
+                pausePlayback()
+                photoDeletionRequest = current
+                return
+            }
+        }
+        removeClipFromProjectOnly(current)
+    }
+
+    func deleteClipAndPhotoSource(_ clip: EditClip) {
+        guard !importing, !isTutorialPractice, project.clips.count > 1,
+              let current = project.clips.first(where: { $0.id == clip.id }), current == clip,
+              current.compoundGroupID == nil,
+              let identifier = library.photoSourceIdentifier(for: current, projectID: project.id) else { return }
+        let others = project.clips.filter { $0.id != current.id } + (project.videoLayers ?? []).map(\.clip)
+        guard !others.contains(where: { $0.fileName == current.fileName ||
+            library.photoSourceIdentifier(for: $0, projectID: project.id) == identifier }) else { return }
+        pausePlayback()
+        let projectID = project.id
+        importing = true
+        Task { @MainActor in
+            defer { importing = false }
+            do {
+                try await library.deletePhotoSource(for: current, projectID: projectID)
+                guard project.id == projectID, project.clips.contains(current) else { return }
+                removeClipFromProjectOnly(current)
+            } catch {
+                // Permission denial, cancellation and PhotoKit errors preserve the project clip.
+                showEditorSnackbar(AppString.photoSourceDeleteFailed.rawValue, icon: "exclamationmark.triangle")
+            }
+        }
+    }
+
+    func removeClipFromProjectOnly(_ clip: EditClip) {
         guard project.clips.count > 1 else { return }
         if let group = compoundInternalGroup, project.compoundMembers(for: group).count <= 2 { return }
         guard let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
-        pushUndo()
+        var next = project
         let removedStart = clipStart(clip)
-        project.shiftLayers(afterRemoving: removedStart..<(removedStart + clip.duration), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
-        project.clips.remove(at: index)
+        next.shiftLayers(afterRemoving: removedStart..<(removedStart + clip.duration), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
+        next.clips.remove(at: index)
+        guard commitEditorChange(next) else { return }
         let nextIndex = min(index, project.clips.count - 1)
         let nextClip = compoundInternalGroup.flatMap { group in project.compoundMembers(for: group).first } ?? project.clips[nextIndex]
         browseMemory.forgetToolOffset(for: EditorBrowseMemory.trackToolScope("main", id: clip.id))
@@ -282,7 +325,7 @@ extension EditorView {
         selectedTrack = nil; pipSelection = nil; overlaySelection = nil
         timelineViewportOffset = 0
         playhead = clipStart(nextClip)
-        persist()
+        checkpointEditorCursor(force: true)
         refreshPreview()
     }
 

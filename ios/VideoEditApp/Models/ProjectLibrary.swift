@@ -13,6 +13,7 @@ final class ProjectLibrary: ObservableObject {
     @Published private(set) var projects: [EditProject] = []
     private let root: URL
     private let indexURL: URL
+    private let photoSourceRoot: URL
     private let tutorialPractice: Bool
 
     init(documentsDirectory: URL? = nil, tutorialPractice: Bool = false) {
@@ -20,6 +21,8 @@ final class ProjectLibrary: ObservableObject {
         let docs = documentsDirectory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         root = docs.appendingPathComponent("Projects", isDirectory: true)
         indexURL = docs.appendingPathComponent("projects.json")
+        // Device-local provenance; never include PhotoKit identifiers in projects or cloud packages.
+        photoSourceRoot = docs.appendingPathComponent(".frame-photo-sources", isDirectory: true)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         // 이전 실행의 미완료 복원 전용 staging만 정리합니다. 실제 프로젝트는 건드리지 않습니다.
         if let items = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
@@ -41,6 +44,56 @@ final class ProjectLibrary: ObservableObject {
 
     func mediaURL(for clip: EditClip, projectID: UUID) -> URL {
         root.appendingPathComponent(projectID.uuidString, isDirectory: true).appendingPathComponent(clip.fileName)
+    }
+
+    private func photoSourceURL(projectID: UUID, fileName: String) -> URL? {
+        guard !tutorialPractice, fileName.hasPrefix("clip_"), !fileName.contains("/"),
+              !fileName.contains("\\"), fileName == URL(fileURLWithPath: fileName).lastPathComponent else { return nil }
+        return photoSourceRoot.appendingPathComponent(projectID.uuidString, isDirectory: true)
+            .appendingPathComponent(fileName).appendingPathExtension("json")
+    }
+
+    private func rememberPhotoSource(_ identifier: String, fileName: String, projectID: UUID) {
+        guard !identifier.isEmpty, let url = photoSourceURL(projectID: projectID, fileName: fileName) else { return }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var directory = photoSourceRoot
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try directory.setResourceValues(values)
+            try JSONEncoder().encode(identifier).write(to: url, options: .atomic)
+        } catch {
+            // Missing provenance must never prevent ordinary non-destructive editing.
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    func photoSourceIdentifier(for clip: EditClip, projectID: UUID) -> String? {
+        guard !clip.isStillImage, let url = photoSourceURL(projectID: projectID, fileName: clip.fileName),
+              let bytes = try? Data(contentsOf: url),
+              let identifier = try? JSONDecoder().decode(String.self, from: bytes),
+              !identifier.isEmpty else { return nil }
+        return identifier
+    }
+
+    enum PhotoSourceDeletionError: Error { case unavailable }
+
+    // Only called after the user selects the destructive Photos option.
+    // PhotoKit supplies the system confirmation; no name/date-based matching.
+    func deletePhotoSource(for clip: EditClip, projectID: UUID) async throws {
+        guard let identifier = photoSourceIdentifier(for: clip, projectID: projectID) else { throw PhotoSourceDeletionError.unavailable }
+        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+        guard status == .authorized || status == .limited else { throw PhotoSourceDeletionError.unavailable }
+        let result = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil)
+        guard result.count == 1, let asset = result.firstObject, asset.mediaType == .video,
+              asset.localIdentifier == identifier, asset.canPerform(.delete) else { throw PhotoSourceDeletionError.unavailable }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.deleteAssets([asset] as NSArray)
+        }
+        if let url = photoSourceURL(projectID: projectID, fileName: clip.fileName) {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     // 로컬 UI 상태를 별도 저장합니다. 프로젝트 수정일·내보내기·Undo에는 영향이 없습니다.
@@ -397,6 +450,7 @@ final class ProjectLibrary: ObservableObject {
         var created: [URL] = []
         do {
             var clips: [EditClip] = []
+            var photoSources: [(String, String)] = []
             for asset in assets {
                 try Task.checkCancellation()
                 let resources = PHAssetResource.assetResources(for: asset)
@@ -424,6 +478,7 @@ final class ProjectLibrary: ObservableObject {
                         // 선택한 사진 보관함 영상은 이미 임시 복사본이므로 이동해 추가 공간을 점유하지 않습니다.
                         try FileManager.default.moveItem(at: temp, to: dest)
                         clips.append(EditClip(fileName: name, sourceDuration: range.end.seconds, start: range.start.seconds, end: range.end.seconds, stillImage: false))
+                        photoSources.append((name, asset.localIdentifier))
                     } else {
                         let name = "clip_\(UUID().uuidString).mp4"
                         let dest = folder.appendingPathComponent(name)
@@ -442,6 +497,7 @@ final class ProjectLibrary: ObservableObject {
             }
             try Task.checkCancellation()
             guard !clips.isEmpty else { throw ProjectError.noPlayableMedia }
+            for (file, identifier) in photoSources { rememberPhotoSource(identifier, fileName: file, projectID: projectID) }
             return clips
         } catch {
             for url in created { try? FileManager.default.removeItem(at: url) }
@@ -455,6 +511,7 @@ final class ProjectLibrary: ObservableObject {
         var createdFiles: [URL] = []
         do {
             var clips: [EditClip] = []
+            var photoSources: [(String, String)] = []
             for (index, item) in items.enumerated() {
                 try Task.checkCancellation()
                 let name = "clip_\(index)_\(UUID().uuidString).mp4"
@@ -476,6 +533,7 @@ final class ProjectLibrary: ObservableObject {
                     createdFiles.append(movieDestination)
                     try FileManager.default.moveItem(at: source, to: movieDestination)
                     clips.append(EditClip(fileName: movieName, sourceDuration: duration, start: start, end: duration, stillImage: false))
+                    if let identifier = item.itemIdentifier { photoSources.append((movieName, identifier)) }
                 } else {
                     guard let imageData = try await item.loadTransferable(type: Data.self) else {
                         throw ProjectError.cannotReadSelectedMedia
@@ -493,6 +551,7 @@ final class ProjectLibrary: ObservableObject {
             }
             guard !clips.isEmpty else { throw ProjectError.noPlayableMedia }
             try Task.checkCancellation()
+            for (file, identifier) in photoSources { rememberPhotoSource(identifier, fileName: file, projectID: projectID) }
             return clips
         } catch {
             for file in createdFiles { try? FileManager.default.removeItem(at: file) }
@@ -586,6 +645,7 @@ final class ProjectLibrary: ObservableObject {
         projects = candidate
         try? FileManager.default.removeItem(at: root.appendingPathComponent(project.id.uuidString))
         try? FileManager.default.removeItem(at: historyURL(for: project.id))
+        try? FileManager.default.removeItem(at: photoSourceRoot.appendingPathComponent(project.id.uuidString, isDirectory: true))
         UserDefaults.standard.removeObject(forKey: cursorKey(project.id))
         UserDefaults.standard.removeObject(forKey: timelineZoomKey(project.id))
     }

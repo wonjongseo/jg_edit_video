@@ -530,6 +530,7 @@ struct EditorView: View {
     @State var showMacAddImporter = false
     @State var addItems: [PhotosPickerItem] = []
     @State var importing = false
+    @State var photoDeletionRequest: EditClip?
     @State var importError: String?
     @State var showFullPreview = false
     @State var exportError: String?
@@ -1292,6 +1293,23 @@ struct EditorView: View {
                 )) {
                     Button(AppString.ok.localized, role: .cancel) { captionError = nil }
                 } message: { Text(FrameLocalization.text(captionError ?? "")) }
+        }
+        .background {
+            Color.clear.frame(width: 1, height: 1)
+                .confirmationDialog(AppString.deleteVideo.localized, isPresented: Binding(
+                    get: { photoDeletionRequest != nil },
+                    set: { if !$0 { photoDeletionRequest = nil } }
+                ), titleVisibility: .visible, presenting: photoDeletionRequest) { clip in
+                    Button(AppString.deleteFromProjectOnly.localized, role: .destructive) {
+                        photoDeletionRequest = nil
+                        removeClipFromProjectOnly(clip)
+                    }
+                    Button(AppString.deletePhotoSourceAlso.localized, role: .destructive) {
+                        photoDeletionRequest = nil
+                        deleteClipAndPhotoSource(clip)
+                    }
+                    Button(AppString.cancel.localized, role: .cancel) { photoDeletionRequest = nil }
+                } message: { _ in Text(AppString.deletePhotoSourceWarning.localized) }
         }
         .alert(AppString.couldNotAddMedia.localized, isPresented: Binding(
             get: { importError != nil },
