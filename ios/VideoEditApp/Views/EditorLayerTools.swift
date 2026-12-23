@@ -147,8 +147,11 @@ extension EditorView {
         let snapshot = project
         pausePlayback()
         subjectTrackingProgress = 0; subjectTrackingError = nil; trackingOverlay = true
+        let background = FrameContinuedWork(title: AppString.subjectTracking.localized, gpu: true,
+            progress: { subjectTrackingProgress }, cancel: { subjectTrackingTask?.cancel() })
+        subjectBackgroundWork = background
         subjectTrackingTask = Task {
-            defer { trackingOverlay = false; subjectTrackingTask = nil; subjectTrackingProgress = 0 }
+            defer { background.finish(); subjectBackgroundWork = nil; trackingOverlay = false; subjectTrackingTask = nil; subjectTrackingProgress = 0 }
             do {
                 var scene = snapshot
                 scene.videoLayers = scene.videoLayers?.map { layer in var copy = layer; copy.hidden = true; return copy }
@@ -165,6 +168,7 @@ extension EditorView {
                 let base = project
                 let candidate = try apply(positions, snapshot)
                 subjectTrackingReview = SubjectTrackingReview(target: target, base: base, result: candidate, range: range)
+                background.succeed()
             } catch is CancellationError {
                 // 취소나 화면 전환 시 기존 프로젝트와 추적 선택을 보존합니다.
             } catch {
@@ -318,8 +322,11 @@ extension EditorView {
         let revision = editorProject
         let snapshot = revision.project
         let mixed = captionUseMixedAudio, short = captionShortSegments
+        let background = FrameContinuedWork(title: AppString.autoCaptions.localized,
+            progress: { captionProgress }, cancel: { captionRecognitionTask?.cancel() })
+        captionBackgroundWork = background
         captionRecognitionTask = Task {
-            defer { generatingCaptions = false; captionRecognitionTask = nil; captionProgress = nil }
+            defer { background.finish(); captionBackgroundWork = nil; generatingCaptions = false; captionRecognitionTask = nil; captionProgress = nil }
             do {
                 let progress: (Double, Double) -> Void = { processed, total in
                     guard total.isFinite, total > 0, processed.isFinite else { return }
@@ -341,6 +348,7 @@ extension EditorView {
                 captionReviewBase = revision
                 captionReview = CaptionGenerationReview(cues: result.cues, locale: locale, shortSegments: short,
                     translateAfter: translateAfter, scope: scope, failures: result.failures, useMixedAudio: mixed)
+                background.succeed()
             } catch is CancellationError {
                 // 취소는 오류 경고를 표시하지 않습니다.
             } catch {
@@ -378,7 +386,7 @@ extension EditorView {
         }
         try Task.checkCancellation()
         guard captionReview?.id == review.id, captionReviewBase == editorProject,
-              !showExport, !overlayDraftMode, scenePhase != .background else { throw CaptionRecognitionError.projectChanged }
+              !showExport, !overlayDraftMode else { throw CaptionRecognitionError.projectChanged }
         return result
     }
 

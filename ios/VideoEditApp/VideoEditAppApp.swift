@@ -1,5 +1,9 @@
 import Foundation
 import SwiftUI
+#if compiler(>=6.2) && !targetEnvironment(macCatalyst)
+import BackgroundTasks
+import UIKit
+#endif
 
 @main
 struct VideoEditAppApp: App {
@@ -32,6 +36,108 @@ struct VideoEditAppApp: App {
     }
 }
 
+
+ // A lease is tied to a user-started operation, not to a view's scene phase.
+ // A rejected submission leaves the existing foreground execution path intact.
+@MainActor
+final class FrameContinuedWork {
+    private(set) var isProtected = false
+    private(set) var expired = false
+    private var finished = false
+    private var succeeded = false
+    private var monitor: Task<Void, Never>?
+    private var cancelWorker: (() -> Void)?
+    private var readProgress: (() -> Double?)?
+    #if compiler(>=6.2) && !targetEnvironment(macCatalyst)
+    private var identifier: String?
+    private var systemTask: BGTask?
+    #endif
+
+    init(title: String, gpu: Bool = false, progress: @escaping () -> Double?,
+         cancel: @escaping () -> Void) {
+        #if compiler(>=6.2) && !targetEnvironment(macCatalyst)
+        guard #available(iOS 26.0, *), UIApplication.shared.applicationState != .background,
+              let bundle = Bundle.main.bundleIdentifier else { return }
+        let id = bundle + ".frame-work." + UUID().uuidString
+        let scheduler = BGTaskScheduler.shared
+        guard scheduler.register(forTaskWithIdentifier: id, using: nil, launchHandler: { [weak self] task in
+            Task { @MainActor in
+                guard let self else { task.setTaskCompleted(success: false); return }
+                self.attach(task)
+            }
+        }) else { return }
+        let request = BGContinuedProcessingTaskRequest(identifier: id, title: title,
+            subtitle: AppString.processing.localized)
+        request.strategy = .fail
+        if gpu && BGTaskScheduler.supportedResources.contains(.gpu) {
+            request.requiredResources = .gpu
+        }
+        do {
+            try scheduler.submit(request)
+            identifier = id
+            isProtected = true
+            cancelWorker = cancel
+            readProgress = progress
+        } catch {
+            // A foreground job is still allowed to complete when scheduling is denied.
+            return
+        }
+        #endif
+    }
+
+    #if compiler(>=6.2) && !targetEnvironment(macCatalyst)
+    @available(iOS 26.0, *)
+    private func attach(_ raw: BGTask) {
+        guard let task = raw as? BGContinuedProcessingTask else {
+            raw.setTaskCompleted(success: false); return
+        }
+        if finished {
+            task.setTaskCompleted(success: succeeded && !expired); return
+        }
+        systemTask = task
+        task.progress.totalUnitCount = 1000
+        task.expirationHandler = { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.finished else { return }
+                self.expired = true
+                self.isProtected = false
+                self.cancelWorker?()
+            }
+        }
+        monitor = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, !self.finished else { return }
+                if let value = self.readProgress?(), value.isFinite {
+                    let count = Int64(min(0.999, max(0, value)) * 1000)
+                    task.progress.completedUnitCount = max(task.progress.completedUnitCount, count)
+                }
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            }
+        }
+    }
+    #endif
+
+    func succeed() { succeeded = true }
+
+    func finish() {
+        guard !finished else { return }
+        finished = true; isProtected = false
+        monitor?.cancel(); monitor = nil
+        cancelWorker = nil; readProgress = nil
+        #if compiler(>=6.2) && !targetEnvironment(macCatalyst)
+        if #available(iOS 26.0, *) {
+            if let task = systemTask as? BGContinuedProcessingTask {
+                if succeeded && !expired { task.progress.completedUnitCount = task.progress.totalUnitCount }
+                task.expirationHandler = nil
+                task.setTaskCompleted(success: succeeded && !expired)
+            } else if let identifier {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            }
+            systemTask = nil
+        }
+        #endif
+    }
+}
 
 // UI 번역은 저장된 도구 ID·프로젝트 값·사용자가 입력한 글과 분리합니다.
 // 새 .lproj 리소스는 알려진 언어 코드 목록을 변경하지 않아도 선택 목록에 표시됩니다.

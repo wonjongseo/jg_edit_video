@@ -166,6 +166,7 @@ struct EditorView: View {
     @State var curveChannel = "red"
     @State var trackingOverlay = false
     @State var subjectTrackingTask: Task<Void, Never>?
+    @State var subjectBackgroundWork: FrameContinuedWork?
     @State var subjectTrackingProgress = 0.0
     @State var subjectTrackingError: String?
     @State var subjectTrackingReview: SubjectTrackingReview?
@@ -177,6 +178,7 @@ struct EditorView: View {
     @State var captionStage: CaptionRecognitionStage = .preparingLanguage
     @State var captionError: String?
     @State var captionRecognitionTask: Task<Void, Never>?
+    @State var captionBackgroundWork: FrameContinuedWork?
     @AppStorage(EditorRecentUsage.key) var recentUsageData = Data()
     @AppStorage("editor.captionUseMixedAudio") var captionUseMixedAudio = false
     @AppStorage("editor.captionShortSegments") var captionShortSegments = false
@@ -568,6 +570,7 @@ struct EditorView: View {
     @State var advancedProgress: Double?
     @State var advancedFaceProgress: FaceMosaicAnalysisProgress?
     @State var advancedTask: Task<Void, Never>?
+    @State var advancedBackgroundWork: FrameContinuedWork?
     @AppStorage("editor.previewProxiesEnabled") var previewProxiesEnabled = false
     @State var advancedError: String?
     @State var playerTimeObserver: Any?
@@ -811,9 +814,9 @@ struct EditorView: View {
             TimelineWaveformCache.values.removeAllObjects()
             cancelPreviewStill(clear: false)
             Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
-            captionRecognitionTask?.cancel()
-            subjectTrackingTask?.cancel()
-            advancedTask?.cancel()
+            if captionBackgroundWork?.isProtected != true { captionRecognitionTask?.cancel() }
+            if subjectBackgroundWork?.isProtected != true { subjectTrackingTask?.cancel() }
+            if advancedBackgroundWork?.isProtected != true { advancedTask?.cancel() }
             if trimDragClipID != nil { scrubNeedsResumeSeek = true }
             cancelMainTrim()
             cancelTrackTrim(restorePreview: false)
