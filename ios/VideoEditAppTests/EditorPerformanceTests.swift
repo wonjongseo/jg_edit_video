@@ -34,6 +34,20 @@ private struct PlaybackToolbarFrames: PreferenceKey {
 }
 
 final class EditorPerformanceTests: XCTestCase {
+    @MainActor
+    func testContinuedWorkDisabledFallbackAndIdempotentFinish() {
+        var cancelled = false
+        let work = FrameContinuedWork(title: AppString.export.localized, enabled: false,
+            progress: { 0.25 }, cancel: { cancelled = true })
+        XCTAssertFalse(work.isProtected)
+        XCTAssertFalse(work.expired)
+        work.succeed()
+        work.finish()
+        work.finish()
+        XCTAssertFalse(cancelled)
+        XCTAssertFalse(work.isProtected)
+    }
+
     func testQA92ReviewPlaybackBoundsAndMotionViewport() throws {
         XCTAssertEqual(EditorReviewUXMath.playbackRange(start: 3, end: 5, duration: 10), 3...5)
         XCTAssertEqual(EditorReviewUXMath.playbackRange(start: -2, end: 99, duration: 10), 0...10)

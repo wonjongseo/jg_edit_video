@@ -37,8 +37,8 @@ struct VideoEditAppApp: App {
 }
 
 
- // A lease is tied to a user-started operation, not to a view's scene phase.
- // A rejected submission leaves the existing foreground execution path intact.
+// A lease is tied to a user-started operation, not to a view's scene phase.
+// A rejected submission leaves the existing foreground execution path intact.
 @MainActor
 final class FrameContinuedWork {
     private(set) var isProtected = false
@@ -53,10 +53,10 @@ final class FrameContinuedWork {
     private var systemTask: BGTask?
     #endif
 
-    init(title: String, gpu: Bool = false, progress: @escaping () -> Double?,
-         cancel: @escaping () -> Void) {
+    init(title: String, gpu: Bool = false, enabled: Bool = true,
+         progress: @escaping () -> Double?, cancel: @escaping () -> Void) {
         #if compiler(>=6.2) && !targetEnvironment(macCatalyst)
-        guard #available(iOS 26.0, *), UIApplication.shared.applicationState != .background,
+        guard enabled, #available(iOS 26.0, *), UIApplication.shared.applicationState != .background,
               let bundle = Bundle.main.bundleIdentifier else { return }
         let id = bundle + ".frame-work." + UUID().uuidString
         let scheduler = BGTaskScheduler.shared
