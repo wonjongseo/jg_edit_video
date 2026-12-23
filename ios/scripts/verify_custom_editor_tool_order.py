@@ -35,7 +35,7 @@ assert ".pipVideo: [photoDuration] + video" in catalog
 assert ".text: Array(textTools.prefix(1)) + [extra(.splitText, .split," in catalog and "+ Array(textTools.dropFirst()) + [duplicate, delete, more]" in catalog
 expected = {
     "textCreation": ["autoCaptions", "translateCaptions", "importSrt", "exportSrt"],
-    "sticker": ["changeSticker", "transformSticker", "animateSticker", "trackSticker"],
+    "sticker": ["changeSticker", "splitSticker", "transformSticker", "animateSticker", "trackSticker"],
     "audio": ["splitAudio", "speedAudio", "volumeAudio", "fadeAudio", "unlink", "relink", "voiceNoise"],
     "videoLayer": ["addPip", "layout", "manageLayers"],
     "drawing": ["splitDrawing", "editDrawing", "transformSticker", "animateSticker", "drawingKeyframes"],
@@ -68,6 +68,8 @@ assert "performSharedVideoTool(tool, clip: clip, layer: layer)" in video
 assert "ForEach(toolOrder.items(.videoLayer))" in video
 assert "ForEach(toolOrder.items(.textCreation))" in layers
 assert "ForEach(toolOrder.items(isText ? .text : .sticker))" in layers
+assert "case .extra(.splitSticker):" in layers
+assert "splitDrawingOverlay(item)" in layers
 assert "SubtitleTranslationSupport.isAvailable" in layers
 assert "ForEach(toolOrder.items(.audio))" in audio
 assert "if !linked, let owner = project.detachedOriginalOwner(for: cue)" in audio

@@ -2324,7 +2324,12 @@ extension EditorView {
             let allowed = Set(lanes.filter { canOverwriteTimelineRow(row, into: $0) }.map(\.id))
             var target = TimelineTextDropLayout.target(y: y, order: lanes.map(\.id),
                 frames: timelineHeaderFrames, allowed: allowed, spacing: trackLaneSpacing)
-            if case .new? = target, row.icon != "textformat" { target = nil }
+            if case .new? = target, row.icon != "textformat" {
+                target = lanes.first(where: { lane in
+                    guard allowed.contains(lane.id), let frame = timelineHeaderFrames[lane.id] else { return false }
+                    return y >= frame.minY && y <= frame.maxY
+                }).map { .existing($0.id) }
+            }
             if timelineTextDropTarget != target {
                 timelineTextDropTarget = target
                 if target != nil { UISelectionFeedbackGenerator().selectionChanged() }
@@ -2422,6 +2427,7 @@ extension EditorView {
     func overwriteTimelineRow(_ row: StudioTrack, into target: TrackKind) -> Bool {
         guard let current = studioTracks.first(where: { $0.id == row.id }),
               let lane = studioLanes.first(where: { $0.id == target }),
+              current.rowID == row.rowID, current.start == row.start, current.end == row.end,
               canOverwriteTimelineRow(current, into: lane) else { return false }
         var next = project
         let changed: Bool
