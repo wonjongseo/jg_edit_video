@@ -171,6 +171,8 @@ struct EditorView: View {
     @State var subjectTrackingError: String?
     @State var subjectTrackingReview: SubjectTrackingReview?
     @State var processingPitch = false
+    @State var audioProcessingTask: Task<Void, Never>?
+    @State var audioProcessingBackgroundWork: FrameContinuedWork?
     @State var generatingSpeech = false
     @State var speechGenerationItem: CanvasOverlay?
     @State var generatingCaptions = false
@@ -817,6 +819,7 @@ struct EditorView: View {
             if captionBackgroundWork?.isProtected != true { captionRecognitionTask?.cancel() }
             if subjectBackgroundWork?.isProtected != true { subjectTrackingTask?.cancel() }
             if advancedBackgroundWork?.isProtected != true { advancedTask?.cancel() }
+            if audioProcessingBackgroundWork?.isProtected != true { audioProcessingTask?.cancel() }
             if trimDragClipID != nil { scrubNeedsResumeSeek = true }
             cancelMainTrim()
             cancelTrackTrim(restorePreview: false)
@@ -960,6 +963,7 @@ struct EditorView: View {
         finishMotionEditor(save:true, rebuild:false)
         advancedVisualRefresh?.cancel()
         advancedTask?.cancel()
+        audioProcessingTask?.cancel()
         captionRecognitionTask?.cancel()
         captionReview = nil; captionReviewBase = nil; captionPendingTranslationIDs = []
         textDictation.cancel()

@@ -1303,7 +1303,11 @@ extension EditorView {
         let revision = editorProject
         pausePlayback()
         advancedProcessing = request.action.titleKey.localized; advancedProgress = 0
+        let background = FrameContinuedWork(title: advancedProcessing ?? AppString.processing.localized, gpu: true,
+            progress: { advancedProgress }, cancel: { advancedTask?.cancel() })
+        advancedBackgroundWork = background
         advancedTask = Task { @MainActor in
+            defer { background.finish(); advancedBackgroundWork = nil }
             var outputs: [URL] = []
             var keep = false
             defer {
@@ -1376,6 +1380,7 @@ extension EditorView {
                 guard editorProject == revision else { throw AudioPitchError.changed }
                 guard commitEditorChange(next) else { return }
                 keep = true
+                background.succeed()
                 returnToMainClipMenu(clipID:selection,menu:advancedTimeReturnMenu)
                 playhead = min(project.duration,max(0,playhead)); checkpointEditorCursor(force:true); refreshPreview()
             } catch is CancellationError {} catch {
@@ -1401,7 +1406,11 @@ extension EditorView {
         let file = "edited_\(UUID().uuidString).mp4"
         let url = library.mediaURL(for:original,projectID:project.id)
         let output = library.projectFile(file,projectID:project.id)
+        let background = FrameContinuedWork(title: advancedProcessing ?? AppString.processing.localized, gpu: true,
+            progress: { advancedProgress }, cancel: { advancedTask?.cancel() })
+        advancedBackgroundWork = background
         advancedTask = Task { @MainActor in
+            defer { background.finish(); advancedBackgroundWork = nil }
             var keep = false
             defer {
                 if !keep { try? FileManager.default.removeItem(at:output) }
@@ -1450,11 +1459,12 @@ extension EditorView {
                     selected = frozen.id
                 }
                 try Task.checkCancellation()
-                pushUndo(); project = next; keep = true
+                guard commitEditorChange(next) else { return }
+                keep = true
                 returnToMainClipMenu(clipID: selected, menu: advancedTimeReturnMenu)
                 playhead = mappedCursor ?? min(project.duration, max(0, playhead))
                 checkpointEditorCursor(force: true)
-                persist(); refreshPreview()
+                background.succeed(); refreshPreview()
             } catch is CancellationError {
                 returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu)
             } catch {
@@ -2661,7 +2671,11 @@ extension EditorView {
         pausePlayback()
         advancedProcessing = action.title.localized; advancedProgress = 0
         advancedFaceProgress = nil
+        let background = FrameContinuedWork(title: advancedProcessing ?? AppString.processing.localized, gpu: true,
+            progress: { advancedProgress }, cancel: { advancedTask?.cancel() })
+        advancedBackgroundWork = background
         advancedTask = Task { @MainActor in
+            defer { background.finish(); advancedBackgroundWork = nil }
             defer { advancedTask = nil; advancedProcessing = nil; advancedProgress = nil; advancedFaceProgress = nil }
             do {
                 var next = revision
@@ -2713,6 +2727,7 @@ extension EditorView {
                     returnFromMainClipGlobalTool()
                 }
                 if advancedFaceProgress != nil { advancedProgress = 1 }
+                background.succeed()
                 refreshPreview()
                 switch action {
                 case .manualSubject(_, _, _, false):
