@@ -7,6 +7,32 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testWorkflowDefaultTextPositionRoundTrip() throws {
+        var project = EditProject(name: "Position", clips: [])
+        XCTAssertEqual(project.textPosition().y, 0.5)
+        XCTAssertEqual(project.textPosition(caption: true).y, 0.85)
+        project.defaultTextPosition = ProjectTextPosition(x: 0.25, y: 0.75)
+        let restored = try JSONDecoder().decode(EditProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(restored.textPosition(), project.defaultTextPosition)
+        XCTAssertEqual(restored.textPosition(caption: true), restored.textPosition())
+    }
+
+    func testWorkflowStickerRowReuseAndSplit() throws {
+        let clip = EditClip(fileName: "video.mov", sourceDuration: 12, end: 12)
+        var project = EditProject(name: "Rows", clips: [clip])
+        let first = CanvasOverlay(x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: 3)
+        project.overlays = [first]
+        let second = project.placingNewOverlay(CanvasOverlay(x: 0.5, y: 0.5, visibleFrom: 3, visibleUntil: 6))
+        let overlapping = project.placingNewOverlay(CanvasOverlay(x: 0.5, y: 0.5, visibleFrom: 2, visibleUntil: 4))
+        project.overlays = [first, second, overlapping]
+        XCTAssertEqual(project.overlayTimelineRows[first.id], project.overlayTimelineRows[second.id])
+        XCTAssertNotEqual(project.overlayTimelineRows[first.id], project.overlayTimelineRows[overlapping.id])
+        let right = try XCTUnwrap(project.splitNonTextOverlay(id: second.id, at: 4))
+        XCTAssertEqual(project.overlayTimelineRows[first.id], project.overlayTimelineRows[right.id])
+        XCTAssertEqual(right.visibleFrom, 4)
+        XCTAssertEqual(right.visibleUntil, 6)
+    }
+
     func testAudioSpeechSourceOrderAndRatePolicy() {
         XCTAssertEqual(AudioEditorTab.sources.map(\.rawValue), ["music", "effects", "speech", "record", "importFile", "favorites"])
         XCTAssertEqual(AudioEditorTab.extract.addDestination, .importFile)
