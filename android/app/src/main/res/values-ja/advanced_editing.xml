@@ -30,4 +30,7 @@
     <string name="advanced_multicam_no_overlap">共通の再生区間がありません。</string>
     <string name="advanced_multicam_notice">選択クリップを共通区間に置き換えます。切替ごとにそのカメラの映像と音声を使用し、他のレイヤーは元の時間に残ります。原本は保持されます。</string>
     <string name="advanced_multicam_changed">個別クリップが変更されたため、上書きできません。</string>
+    <string name="advanced_overlay_tracking_limit">選択レイヤーと重なる通常の動画が必要です。変形・アニメーション・トランジションがある動画や120秒超の区間は非対応です。</string>
+    <string name="advanced_overlay_tracking_partial">全区間を追跡できませんでした。区間を短くするか範囲を選び直してください。</string>
+    <string name="advanced_overlay_tracking_review">全フレームを確認してください。承認すると区間内の位置キーフレームが置き換わります。</string>
 </resources>

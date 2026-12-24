@@ -30,4 +30,7 @@
     <string name="advanced_multicam_no_overlap">공통 재생 구간이 없습니다.</string>
     <string name="advanced_multicam_notice">공통 구간으로 선택 클립을 교체합니다. 각 전환에서 해당 카메라의 영상과 소리를 사용하며 다른 레이어는 기존 시간에 남습니다. 원본은 보존됩니다.</string>
     <string name="advanced_multicam_changed">개별 클립이 변경되어 멀티캠을 덮어쓸 수 없습니다.</string>
+    <string name="advanced_overlay_tracking_limit">선택한 텍스트/스티커와 겹치는 일반 영상이 필요합니다. 변형·애니메이션·전환이 있는 원본 및 120초 초과 구간은 지원하지 않습니다.</string>
+    <string name="advanced_overlay_tracking_partial">전체 구간을 추적하지 못했습니다. 범위를 줄이거나 영역을 다시 선택하세요.</string>
+    <string name="advanced_overlay_tracking_review">모든 프레임을 확인하세요. 승인하면 이 구간의 위치 키프레임을 교체합니다.</string>
 </resources>

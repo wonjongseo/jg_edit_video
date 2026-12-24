@@ -30,4 +30,7 @@
     <string name="advanced_multicam_no_overlap">No common playback interval.</string>
     <string name="advanced_multicam_notice">Replace selected clips with the common interval. Each cut uses its camera video and audio; other layers remain at their original times. Originals are retained.</string>
     <string name="advanced_multicam_changed">Individual cuts have changed; multicam cannot overwrite them.</string>
+    <string name="advanced_overlay_tracking_limit">A normal video overlapping the selected overlay is required. Transformed, animated or transitioning sources and intervals over 120 s are not supported.</string>
+    <string name="advanced_overlay_tracking_partial">Full coverage was not tracked. Shorten the interval or adjust the region.</string>
+    <string name="advanced_overlay_tracking_review">Review every frame. Approval replaces position keyframes in this interval.</string>
 </resources>

@@ -30,4 +30,7 @@
     <string name="advanced_multicam_no_overlap">No hay intervalo común.</string>
     <string name="advanced_multicam_notice">Sustituye los clips por el intervalo común. Cada corte usa el vídeo y audio de su cámara; las otras capas conservan sus tiempos. Se guardan los originales.</string>
     <string name="advanced_multicam_changed">Los cortes individuales han cambiado; no se pueden sobrescribir.</string>
+    <string name="advanced_overlay_tracking_limit">Se necesita un vídeo normal que coincida con la capa. No se admiten fuentes transformadas, animadas o con transición, ni intervalos de más de 120 s.</string>
+    <string name="advanced_overlay_tracking_partial">No se completó el seguimiento. Acorta el intervalo o ajusta la zona.</string>
+    <string name="advanced_overlay_tracking_review">Revisa cada fotograma. Aprobar reemplaza las claves de posición de este intervalo.</string>
 </resources>

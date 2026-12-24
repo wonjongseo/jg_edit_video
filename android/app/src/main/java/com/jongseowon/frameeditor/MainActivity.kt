@@ -884,6 +884,7 @@ private fun EditorScreen(
     var dictationError by remember { mutableStateOf<String?>(null) }
     var pendingDictationTarget by remember { mutableStateOf<String?>(null) }
     var showDictationLanguages by remember { mutableStateOf(false) }
+    var showOverlayTracking by remember { mutableStateOf(false) }
     var dictationLanguageSearch by remember { mutableStateOf("") }
     val draftUndo = remember { mutableStateListOf<TextOverlay>() }
     val draftRedo = remember { mutableStateListOf<TextOverlay>() }
@@ -1127,6 +1128,7 @@ private fun EditorScreen(
     fun closeTextMode(save: Boolean) {
         pendingDictationTarget = null; dictation.cancel(); dictationError = null
         showDictationLanguages = false
+        showOverlayTracking = false
         val final = draftOverlay?.copy(text = textDraft.trim())
         if (save && final != null && (final.text.isNotBlank() || final.imageFile != null || final.drawing != null)) {
             // 기존 텍스트의 레이어 순서를 그대로 유지합니다.
@@ -1373,6 +1375,10 @@ private fun EditorScreen(
                     val pose = draft.poseAt(keyTime)
                     val existing = draft.keyframes.any { kotlin.math.abs(it.time - keyTime) < 0.002 }
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        TextButton(enabled=!dictation.busy,onClick={player.pause();showOverlayTracking=true}){Text(stringResource(R.string.advanced_track_subject))}
+                        if(showOverlayTracking)OverlayTrackingWorkspace(project,draft,repository,playhead.toDouble(),{showOverlayTracking=false},onError){updated->
+                            recordKeyChange{updated};showOverlayTracking=false
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(enabled = draftUndo.isNotEmpty(), onClick = {
                                 draftOverlay?.let { draftRedo.add(it) }; draftOverlay = draftUndo.removeAt(draftUndo.lastIndex)

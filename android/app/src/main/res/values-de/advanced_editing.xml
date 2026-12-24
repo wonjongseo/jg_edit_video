@@ -30,4 +30,7 @@
     <string name="advanced_multicam_no_overlap">Kein gemeinsamer Wiedergabebereich.</string>
     <string name="advanced_multicam_notice">Ersetzt die Clips durch den gemeinsamen Bereich. Jeder Schnitt nutzt Bild und Ton seiner Kamera; andere Ebenen bleiben zeitlich unverändert. Originale bleiben erhalten.</string>
     <string name="advanced_multicam_changed">Einzelschnitte wurden geändert; Überschreiben nicht möglich.</string>
+    <string name="advanced_overlay_tracking_limit">Ein normales Video muss die Ebene überlappen. Transformierte oder animierte Quellen, Übergänge und Abschnitte über 120 s werden nicht unterstützt.</string>
+    <string name="advanced_overlay_tracking_partial">Die Verfolgung ist unvollständig. Bereich verkürzen oder neu auswählen.</string>
+    <string name="advanced_overlay_tracking_review">Jedes Bild prüfen. Die Bestätigung ersetzt Positions-Keyframes in diesem Abschnitt.</string>
 </resources>

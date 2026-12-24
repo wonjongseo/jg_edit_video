@@ -30,4 +30,7 @@
     <string name="advanced_multicam_no_overlap">没有共同播放区间。</string>
     <string name="advanced_multicam_notice">使用共同区间替换所选片段。切换时使用对应机位的视频和音频，其他图层保留原时间。保留原始素材。</string>
     <string name="advanced_multicam_changed">单独片段已被修改，无法覆盖。</string>
+    <string name="advanced_overlay_tracking_limit">需要与所选图层重叠的普通视频。不支持变换、动画、转场或超过120秒的区间。</string>
+    <string name="advanced_overlay_tracking_partial">未能跟踪整个区间。请缩短区间或重新选择区域。</string>
+    <string name="advanced_overlay_tracking_review">请检查每一帧。批准后将替换该区间的位置关键帧。</string>
 </resources>

@@ -30,4 +30,7 @@
     <string name="advanced_multicam_no_overlap">Aucune plage commune.</string>
     <string name="advanced_multicam_notice">Remplace les clips par leur plage commune. Chaque coupe utilise sa vidéo et son audio ; les autres calques gardent leurs temps. Les originaux sont conservés.</string>
     <string name="advanced_multicam_changed">Des coupes ont été modifiées ; remplacement impossible.</string>
+    <string name="advanced_overlay_tracking_limit">Une vidéo normale chevauchant le calque est nécessaire. Les sources transformées, animées ou en transition et les intervalles de plus de 120 s ne sont pas pris en charge.</string>
+    <string name="advanced_overlay_tracking_partial">Le suivi est incomplet. Réduisez la durée ou ajustez la zone.</string>
+    <string name="advanced_overlay_tracking_review">Vérifiez chaque image. La validation remplace les images clés de position de cet intervalle.</string>
 </resources>
