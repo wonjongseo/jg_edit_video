@@ -124,6 +124,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -854,6 +855,7 @@ private fun EditorScreen(
     var requestExport by remember { mutableStateOf(false) }
     var requestAudio by remember { mutableStateOf<String?>(null) }
     var requestPip by remember { mutableStateOf<String?>(null) }
+    var requestDrawing by remember { mutableStateOf<String?>(null) }
     var activeTool by remember(initialProject.id) { mutableStateOf(if (clipTapOpensTools) "편집" else "") }
     var textDialog by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("") }
@@ -1246,6 +1248,10 @@ private fun EditorScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 if (textTab == "입력" && draft.sticker) {
                     Column {
+                        if(draft.drawing!=null) TextButton(onClick={
+                            val updated=project.copy(overlays=project.overlays.map { if(it.id==draft.id)draft else it })
+                            if(commit(updated)){closeTextMode(false);requestDrawing=draft.id}
+                        }) { Text(stringResource(R.string.parity_completion_drawing)) }
                         KeyValueSlider("크기", draft.scale, .35f..10f, { value -> updateTextDraft { it.copy(scale = value) } }, {})
                         KeyValueSlider("X", draft.x, 0f..1f, { value -> updateTextDraft { it.copy(x = value) } }, {})
                         KeyValueSlider("Y", draft.y, 0f..1f, { value -> updateTextDraft { it.copy(y = value) } }, {})
@@ -1507,7 +1513,7 @@ private fun EditorScreen(
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     modifier = Modifier.weight(1f).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
-                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() })
+                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null })
                 toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
                     selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
                 }, onDuplicate = { selected?.let { clip ->
@@ -1556,7 +1562,7 @@ private fun EditorScreen(
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
             modifier = Modifier.fillMaxWidth().weight(0.75f).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
-        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() })
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null })
         toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
         }, onDuplicate = { selected?.let { clip ->

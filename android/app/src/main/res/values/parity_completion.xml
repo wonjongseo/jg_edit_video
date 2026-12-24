@@ -36,4 +36,5 @@
     <string name="parity_completion_filter_rose">로즈</string>
     <string name="parity_completion_filter_gold">골드</string>
     <string name="parity_completion_filter_silver">실버</string>
+    <string name="parity_completion_eraser">지우개</string>
 </resources>

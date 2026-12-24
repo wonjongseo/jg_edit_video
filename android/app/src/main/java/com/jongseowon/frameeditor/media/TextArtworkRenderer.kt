@@ -98,6 +98,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
         canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         for (item in items) {
             if (item.id != editingId && (time < item.start || time >= item.end)) continue
+            val drawing = item.drawing
             val image = item.imageFile?.let(::sticker)
             val art = artwork(item, width, height)
             val pose = item.poseAt(time)
@@ -109,7 +110,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             val imageUnit = if (image != null) min(width, height) * .2f / maxOf(image.width, image.height).coerceAtLeast(1) else 0f
             val halfWidth = if (image != null) image.width * imageUnit / 2 else art.layout.width / 2f + art.paddingX
             val halfHeight = if (image != null) image.height * imageUnit / 2 else art.layout.height / 2f + art.paddingY
-            val bounds = RectF(-halfWidth, -halfHeight, halfWidth, halfHeight)
+            val bounds = if(drawing!=null)DrawingArtworkRenderer.bounds(drawing,width,height) else RectF(-halfWidth, -halfHeight, halfWidth, halfHeight)
             val saved = canvas.save()
             canvas.translate(x, y); canvas.rotate(pose.rotation); canvas.scale(scale, scale)
             val background = when (item.style) {
@@ -118,7 +119,10 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
                 "clean", "cinema" -> Color.TRANSPARENT
                 else -> 0xA6000000.toInt()
             }
-            if (image == null) {
+            if (drawing != null) {
+                val origin=canvas.save();canvas.translate(-width/2f,-height/2f)
+                DrawingArtworkRenderer.draw(canvas,drawing,width,height,alpha);canvas.restoreToCount(origin)
+            } else if (image == null) {
             paint.style = Paint.Style.FILL
             paint.color = background
             paint.alpha = (Color.alpha(background) * alpha).toInt()

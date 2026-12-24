@@ -56,10 +56,11 @@ internal fun AdvancedEditorTools(
     practiceProgress: AndroidTutorialProgress?,
     tutorialHighlights: Boolean,
     onTutorialTip: (AndroidTutorialTopic) -> Unit,
-    pause: () -> Unit, commit: (EditProject) -> Unit, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
+    pause: () -> Unit, commit: (EditProject) -> Boolean, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
     onExport: (EditProject) -> Unit, exportRequested: Boolean, closeExport: () -> Unit,
     requestedAudio: String?, clearAudioRequest: () -> Unit, requestedPip: String?, clearPipRequest: () -> Unit,
     basicTool: (String) -> Unit, onImport: () -> Unit, onText: () -> Unit,
+    requestedDrawing: String? = null, clearDrawingRequest: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -80,6 +81,8 @@ internal fun AdvancedEditorTools(
     var reverseProgress by remember { mutableFloatStateOf(0f) }
     var audioId by remember { mutableStateOf<String?>(null) }
     var videoId by remember { mutableStateOf<String?>(null) }
+    var drawingId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(requestedDrawing) { if(requestedDrawing!=null){pause();drawingId=requestedDrawing;tool="그리기";clearDrawingRequest()} }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recordingStart by remember { mutableStateOf(0.0) }
@@ -207,12 +210,15 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.TRANSLATION -> "번역"
                         AndroidToolbarTool.CANVAS -> "비율"
                         AndroidToolbarTool.FIT_SIZE -> "크기"
+                        AndroidToolbarTool.DRAWING -> "그리기"
+                        AndroidToolbarTool.CAPTURE -> "프레임 캡처"
                         else -> return@forEach
                     }
-                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS)
+                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE)
                     TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
+                        if (entry == AndroidToolbarTool.DRAWING) drawingId=null
                         pendingTutorialTip = when (entry) {
                             AndroidToolbarTool.AUDIO -> AndroidTutorialTopic.AUDIO
                             AndroidToolbarTool.PIP -> AndroidTutorialTopic.LAYERS
@@ -468,6 +474,16 @@ internal fun AdvancedEditorTools(
         }
         "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> commit(updated); tool = null })
         "번역" -> TranslationDialog(project, { tool = null }, { updated -> commit(updated); tool = null })
+        "프레임 캡처" -> FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError)
+        "그리기" -> {
+            val existing=project.overlays.firstOrNull { it.id==drawingId && it.drawing!=null }
+            DrawingEditorWorkspace(project,repository,playhead.toDouble(),existing,{tool=null},onError) { doc ->
+                val start=playhead.toDouble().coerceIn(0.0,(project.duration-.05).coerceAtLeast(0.0))
+                val updated=if(existing!=null)project.copy(overlays=project.overlays.map { if(it.id==existing.id)it.copy(drawing=doc)else it })
+                    else project.copy(overlays=project.overlays+TextOverlay(text=context.getString(R.string.parity_completion_drawing),style="clean",start=start,end=minOf(project.duration,start+3.0),sticker=true,drawing=doc))
+                if(latest.value!=project){onError("Project changed");false}else commit(updated).also { if(it)tool=null }
+            }
+        }
         "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> commit(updated); tool = null }) }
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
             if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
@@ -550,6 +566,8 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.TRANSLATION -> Icons.Rounded.Translate
     AndroidToolbarTool.CANVAS -> Icons.Rounded.AspectRatio
     AndroidToolbarTool.FIT_SIZE -> Icons.Rounded.FitScreen
+    AndroidToolbarTool.DRAWING -> Icons.Rounded.Edit
+    AndroidToolbarTool.CAPTURE -> Icons.Rounded.CameraAlt
     else -> Icons.Rounded.Tune
 }
 

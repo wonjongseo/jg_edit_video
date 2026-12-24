@@ -36,4 +36,5 @@
     <string name="parity_completion_filter_rose">玫瑰</string>
     <string name="parity_completion_filter_gold">金色</string>
     <string name="parity_completion_filter_silver">银色</string>
+    <string name="parity_completion_eraser">橡皮擦</string>
 </resources>

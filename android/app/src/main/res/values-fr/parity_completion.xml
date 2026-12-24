@@ -36,4 +36,5 @@
     <string name="parity_completion_filter_rose">Rose</string>
     <string name="parity_completion_filter_gold">Or</string>
     <string name="parity_completion_filter_silver">Argent</string>
+    <string name="parity_completion_eraser">Gomme</string>
 </resources>

@@ -35,6 +35,7 @@ data class TextOverlay(
     val scale: Float = 1f,
     val imageFile: String? = null,
     val sticker: Boolean = imageFile != null,
+    val drawing: DrawingDocument? = null,
 )
 
 data class EditProject(

@@ -36,4 +36,5 @@
     <string name="parity_completion_filter_rose">Rosé</string>
     <string name="parity_completion_filter_gold">Gold</string>
     <string name="parity_completion_filter_silver">Silber</string>
+    <string name="parity_completion_eraser">Radierer</string>
 </resources>
