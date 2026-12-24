@@ -1,33 +1,21 @@
-# FRAME Original BGM 100 — 영상 편집용 음악 팩
+# FRAME BGM — 100곡 교체 팩 (original_studio_100)
 
-- 20개 카테고리 각 5곡, 총 100곡(기존 24곡 + 추가 76곡), 전체 약 92.75분, 음원 약 88.00 MiB.
-- M4A(AAC-LC), 스테레오 44.1 kHz, 목표 128 kbps. 보컬 없는 독자적 합성 악기 음악.
-- 각 곡은 새 코드 진행·모티프·편곡으로 작곡되었으며 외부 곡, 녹음, 샘플 라이브러리를 사용하지 않았습니다.
-- 긴 영상용으로는 편집기의 반복·페이드 기능을 사용하세요. 곡은 자연스러운 끝맺음을 가진 일반 트랙이며 무한 루프 경계는 보장하지 않습니다.
-- 원본 음원 및 각 원본 카탈로그의 메타데이터를 유지합니다. 개별 영상의 대사에 맞춰 음악 음량과 페이드를 조절하세요.
-- 키/ID/파일명은 신규 네임스페이스를 사용해 이전 카탈로그 ID와 충돌하지 않게 구성했습니다.
-- 상용 편집 앱용 원본 음원으로 생성했습니다. 제3자 원곡·샘플 사용은 없으나 독립적으로 법적 독점권이나 타 작품과의 우연한 유사성 여부를 보증하지는 않습니다.
+기존 100곡은 현재 앱의 카탈로그와 번들 소스에서 제거합니다. Git 이전 커밋에는 보존됩니다. 새 100곡은 신규 안정 ID `frame_original_bgm_v1_101`~`200`을 사용합니다. 기존 즐겨찾기가 다른 곡으로 바뀌지 않도록 이전 ID를 재사용하지 않습니다. 기존 프로젝트에 복사된 음원과 효과음 리소스에는 손대지 않습니다.
 
-## 앱 통합 (v1.1.92)
+- Full: 20개 카테고리 × 5곡, 기본 전곡 활성. `FullMusicSelection.txt`에서 파일명 앞 `#`로 선택 제외, 복원 가능.
+- Lite: 101, 106, 116, 126, 136번 대표 5곡. Full과 동일한 M4A 바이트 및 메타데이터.
+- Android: 기존 Gradle `syncFrameAudio`에서 같은 Full 소스 사용. iOS, iPadOS, Mac Catalyst의 기존 리소스 선택 흐름 유지.
+- 형식: M4A/AAC-LC, 스테레오 44.1kHz, 목표 128kbps. 7개 언어 제목·카테고리·검색어. 보컬 없음.
+- 음원: 새로운 편곡과 독자 합성 악기/타악기. 외부 음악, 음원 샘플 및 녹음 미사용. 실제 악기 녹음이 아니며 전문 마스터링/청취 심사를 대체하지 않습니다. 타 작품과의 우연한 유사성 또는 독점권을 보증하지 않습니다.
+- 각 큐는 개별 악기 구성·박자·템포·화성·리듬·모티프를 사용하며 인트로/중간 전개/끝맺음 포함. 무한 루프 경계는 보장하지 않습니다.
+- QA: `BGM_QA_REPORT.json`은 전곡 디코딩/PCM·스코어 해시/피크·RMS/저레벨 구간/가까운 특성 쌍 검사 결과입니다. 특성 거리는 청감 유사도 판정이 아닙니다. 152번은 미스터리 연출의 정지 구간으로 0.1초 블록 중 약 12%가 -60 dBFS 미만입니다.
+- 재생성 소스: `scripts/frame_music_source/compose_music.py` 및 `translations.txt`. Python, numpy, scipy, ffmpeg/ffprobe 필요. 빈 임시 디렉터리를 출력 경로로 지정하십시오. `verify_audio.py`는 생성된 임시 디렉터리 기준 QA를 수행합니다. 인코더/라이브러리 버전에 따라 바이트가 달라질 수 있습니다.
 
-- Full 원본: `VideoEditApp/BuiltInMusic/catalog.json` 및 `full_m4a/` 100곡은 그대로 저장. 빌드에서는 선택 곡만 포함(아래 참조).
-- Lite: `VideoEditApp/ResourcesLite/BuiltInMusic/`에서 대표 5곡(01/05/07/11/15). Full과 완전히 동일한 ID, 메타데이터 및 파일 바이트. 빌드 시 상대편 폴더 전체 제외.
-- 카탈로그 스키마 1, pack_id `frame_original_bgm_v1`, 한국어/일본어/영어/중국어 간체/스페인어/프랑스어/독일어 제목·카테고리 및 검색어. 지원 외 언어는 영어 표시. 현재 앱 선택 언어에 따라 표시만 바꾸며 원본 ID와 파일 경로는 유지.
-- 앱 내 오디오 → 음악에서 무료 기본 제공. 파일을 별도 다운로드하거나 기기에서 가져올 필요 없음.
-- 미리 듣기는 앱 번들의 해당 M4A에서 직접 재생. 실제 추가 시 선택한 파일만 프로젝트 폴더에 원자적 복사. 기존 파일은 덮어쓰지 않음. 기존 효과음 합성 및 기존 프로젝트 음악은 변경하지 않음.
-- 리소스 검증: `python3 ios/scripts/verify_build_resources.py`; 실제 빌드 산출물은 `--app /path/to/VideoEditApp.app --mode full` 또는 `--mode lite`로 검증. Apple SDK/기기에서 목록, 파형, 트림, 반복, 페이드, 출력 검증은 별도.
-- Android는 기존 플랫폼 보류 방침에 따라 변경하지 않고, 후속 포팅 시 같은 카탈로그/파일을 재사용. 새 100곡은 기존 보류된 400종 팩과 별개.
+## 검증
 
-## Full 앱에 포함할 곡 선택
-
-Xcode 프로젝트 탐색기의 `FullMusicSelection.txt` (저장소 경로 `ios/FullMusicSelection.txt`)를 편집합니다. 기본은 100곡 모두 활성입니다.
-
-```text
-frame_bgm_01_morning_little_things.m4a
-# frame_bgm_02_coffee_by_the_window.m4a
+```sh
+python3 ios/scripts/verify_build_resources.py
+python3 ios/scripts/test_package_full_music.py
 ```
 
-- 첫 곡은 포함, 두 번째 곡은 제외합니다. 파일명 앞 `#`를 제거하면 다시 포함됩니다. 빈 줄/전체 줄 주석은 무시하며 잘못된 파일명·중복 활성 파일명은 빌드 오류로 안내합니다. 전곡 제외도 가능.
-- Full Debug/Release 및 Mac Catalyst에서 동일 설정으로 적용합니다. Xcode의 Package Selected Full BGM 단계(Python 3 필요)가 선택된 원본 바이트와 일치하는 파일만 복사하고 번들용 JSON을 생성합니다. 제외된 이전 파일도 증분 빌드 시 제거합니다.
-- 원본 100곡/전체 카탈로그는 수정되지 않으며, Lite 대표 5곡과 이미 프로젝트에 복사된 파일에도 영향 없습니다. 제외한 음원의 크기만큼 Full 앱의 음원 리소스가 감소합니다. 실제 배포/설치 크기는 별도 측정합니다.
-- `python3 ios/scripts/verify_build_resources.py`로 현재 선택 곡 수 및 원본/선택 용량 확인, `python3 ios/scripts/test_package_full_music.py`로 패키징 회귀 검사.
+Apple/Android 실제 빌드 및 기기 청취·미리듣기·추가·저장·재실행·내보내기 검증은 별도 수행이 필요합니다.

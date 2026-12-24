@@ -1,0 +1,2461 @@
+{
+  "tracks": [
+    {
+      "id": "frame_original_bgm_v1_101",
+      "duration": 53.223991,
+      "bytes": 881168,
+      "pcm_sha256": "c7d634dfb8168c392c2063c245aa8b28af06723c9e6bcbeed0dcd80cd0e9c32d",
+      "score_sha256": "7923c0fdc33b02958f8fbe46a13fe2ccb255e2102d3d4514673a922ea20958fb",
+      "arrangement": [
+        92,
+        4,
+        "guitar",
+        "rhodes",
+        "upright",
+        "brush",
+        "major",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_102",
+      "duration": 54.382993,
+      "bytes": 901486,
+      "pcm_sha256": "8da1fb2710e948f5503b5ce9f1342b8d7095dd7a3bd72c1ee83c464e4110d1f5",
+      "score_sha256": "9a6a41a303db2915fcd25f2caffbb7526ae1f48f1a0b15b0a7f3228356bc9f30",
+      "arrangement": [
+        108,
+        4,
+        "piano",
+        "guitar",
+        "upright",
+        "folk",
+        "pop",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_103",
+      "duration": 50.28,
+      "bytes": 845025,
+      "pcm_sha256": "63b094e2d4deb207da37a2b2fe33018106d121b5b086f32ad48efafdd0df6641",
+      "score_sha256": "188e496997a6980137804fb3d4fb4defcbaa6aee75c7d2ad4f729e2f97337457",
+      "arrangement": [
+        78,
+        4,
+        "rhodes",
+        "pad",
+        "round",
+        "lofi",
+        "soul",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_104",
+      "duration": 51.137007,
+      "bytes": 858750,
+      "pcm_sha256": "fece6674629edc53dc762f97c395d97955da39ccbce8eb5d7fa500f3e13a0121",
+      "score_sha256": "b07c53e953987d9d6da710b5489c6ad963c61d6402298163ab180e389fb79c9e",
+      "arrangement": [
+        115,
+        4,
+        "vibes",
+        "rhodes",
+        "electric",
+        "funk",
+        "jazz",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_105",
+      "duration": 51.45,
+      "bytes": 846963,
+      "pcm_sha256": "d26c460d107b16c7f3f5b805540e4dbc2aed74848d09cd29174ded2e286bc840",
+      "score_sha256": "f50e667cd149997d35f9429dff2f09f2bc6a0796f76180aac320e24b3a7d15ba",
+      "arrangement": [
+        100,
+        3,
+        "guitar",
+        "piano",
+        "upright",
+        "waltz",
+        "folk",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_106",
+      "duration": 56.863991,
+      "bytes": 928699,
+      "pcm_sha256": "b419dffd050af31f00aa3f7cae2176a03deb1234af31bfae8a62e74d3a250069",
+      "score_sha256": "b1871ffd1ad787f32b4452f8a23ea34b831ba9835fe80c204338cb67cfdae235",
+      "arrangement": [
+        86,
+        4,
+        "guitar",
+        "guitar",
+        "upright",
+        "none",
+        "folk",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_107",
+      "duration": 49.05,
+      "bytes": 820555,
+      "pcm_sha256": "8a085ed7c9df53b6ddadceae364110f0bdb5311d171a435d13afa47e3b5db158",
+      "score_sha256": "72e54b08a54eabebcc748763332b6c1ae2356425506f89967968415428c8fb65",
+      "arrangement": [
+        105,
+        6,
+        "guitar",
+        "mandolin",
+        "upright",
+        "folk",
+        "mix",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_108",
+      "duration": 49.05,
+      "bytes": 801597,
+      "pcm_sha256": "c188cc283ba90b1351416eaf80576d006a2380de5faf85721b8ea4a99a633a3d",
+      "score_sha256": "33710494df033bc9273738e1bed3471f641a60bbba9b47ab69d84c86ad75eb80",
+      "arrangement": [
+        120,
+        4,
+        "mandolin",
+        "guitar",
+        "upright",
+        "folk",
+        "pop",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_109",
+      "duration": 52.478005,
+      "bytes": 858954,
+      "pcm_sha256": "2cb14ad2fcdb6ad513da5cb6dd0385c535634432c0a593144a8a601eeb7bc31e",
+      "score_sha256": "47bd864cff7724445832c1cceca42d6d5198292794f04c826f979c3d24604a4c",
+      "arrangement": [
+        70,
+        3,
+        "piano",
+        "guitar",
+        "cello",
+        "none",
+        "minor",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_110",
+      "duration": 49.535011,
+      "bytes": 816818,
+      "pcm_sha256": "6848667567def582bff91ad58c686634d61a9e642e309bc5a4655560185821aa",
+      "score_sha256": "9aa4095e7fbae91afc6a8201de345c649dacd13c2ad1a0ad745ddce709ee1d1d",
+      "arrangement": [
+        99,
+        4,
+        "guitar",
+        "piano",
+        "upright",
+        "brush",
+        "major",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_111",
+      "duration": 49.862993,
+      "bytes": 829768,
+      "pcm_sha256": "0e029f3efc7c6d6ef9cf9989a1ac77d591e37e8a8b49bafb722ee505bc4398c4",
+      "score_sha256": "bc71fef25d3c6a503d624a139527a9e11fa59e7b105f6b2bc8e4831fc9898c68",
+      "arrangement": [
+        118,
+        4,
+        "guitar",
+        "rhodes",
+        "electric",
+        "disco",
+        "mix",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_112",
+      "duration": 54.382993,
+      "bytes": 913546,
+      "pcm_sha256": "10f371781ddae3422885bd29faa731eed3ca5459472751475bdf29e8fa80f9e6",
+      "score_sha256": "eef23dd1be7690de753bf94175e1b09809672e321c498b51f1c11936d415be6b",
+      "arrangement": [
+        126,
+        4,
+        "pluck",
+        "piano",
+        "round",
+        "house",
+        "pop",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_113",
+      "duration": 50.533991,
+      "bytes": 832156,
+      "pcm_sha256": "e0df0f3a9901c625b70412d820d0eba4addf4f645e4cf22710020ca0b1c479b0",
+      "score_sha256": "150dc76d1e7a7469eb57336f999b0bc2cb0ba42cb860c766ebf6efd63db99df0",
+      "arrangement": [
+        97,
+        4,
+        "mallet",
+        "guitar",
+        "upright",
+        "latin",
+        "dorian",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_114",
+      "duration": 52.478005,
+      "bytes": 842663,
+      "pcm_sha256": "d833a471b3ca0d98885846abed5e33d07c3eb43873b85437403250d5d1f8f830",
+      "score_sha256": "40ed06331f8d683a64240227afb0cd1e679cce2f4a10cc41d5efe1df9b10651b",
+      "arrangement": [
+        84,
+        6,
+        "flute",
+        "strings",
+        "cello",
+        "tom",
+        "folk",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_115",
+      "duration": 52.478005,
+      "bytes": 866312,
+      "pcm_sha256": "4456bafb1e9e487e7fce97d0250253ba619512ef7d6b9e7c5a04573d82a23cd7",
+      "score_sha256": "cf0a72a2e5a256833211164406211df0a3656123fb52acedf5f8ba381c1d5b76",
+      "arrangement": [
+        112,
+        4,
+        "rhodes",
+        "guitar",
+        "electric",
+        "break",
+        "soul",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_116",
+      "duration": 50.705011,
+      "bytes": 821911,
+      "pcm_sha256": "c1b98224e811cc9b69a245f996a83b2403ee5e2c83d015cddc8f69ffa688e770",
+      "score_sha256": "dcd5ec4cf6562205c0c0c2815f0e16b6bbcf0fc1939f31754fc778bba05e4646",
+      "arrangement": [
+        58,
+        4,
+        "piano",
+        "pad",
+        "cello",
+        "none",
+        "major",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_117",
+      "duration": 57.3,
+      "bytes": 922358,
+      "pcm_sha256": "7c2cfb71c682f572de287b0ecc8a85bdfc220313f58bbdab9ba5cac9a40fc93e",
+      "score_sha256": "e66d334c49d78d4c5c75fb6103bf91a642d6aca83db870efb58d650e53741b69",
+      "arrangement": [
+        64,
+        3,
+        "harp",
+        "strings",
+        "none",
+        "none",
+        "lydian",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_118",
+      "duration": 54.382993,
+      "bytes": 872523,
+      "pcm_sha256": "b0bc8d3afef546e3e1325b68afedf847e87580fc79baa2f6102a64a65dcb1b0d",
+      "score_sha256": "4aabea46d14e28d061f67bb8c095a386b2177850370033d8aee58eb8d9942af8",
+      "arrangement": [
+        72,
+        4,
+        "rhodes",
+        "pad",
+        "none",
+        "none",
+        "dorian",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_119",
+      "duration": 48.418005,
+      "bytes": 784652,
+      "pcm_sha256": "3f7d7bbf6e173bb628271cc4171b1aaa775d50fe44ccda3d33181d6045d90730",
+      "score_sha256": "1ab539ff67cde6dfe7c26a3dcb70e1eca5de8cdb6be55bf4963641091829e599",
+      "arrangement": [
+        76,
+        6,
+        "guitar",
+        "strings",
+        "cello",
+        "none",
+        "folk",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_120",
+      "duration": 49.05,
+      "bytes": 778760,
+      "pcm_sha256": "971f2aa9b23eac1b68bc426e54ddc90624bb958eafad02447ad73108ccf93b59",
+      "score_sha256": "e87d1fa2367f71b60cc5e0a24111443efc6a80b9fea9195b86aae66c13597b21",
+      "arrangement": [
+        60,
+        4,
+        "flute",
+        "harp",
+        "none",
+        "none",
+        "minor",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_121",
+      "duration": 58.362993,
+      "bytes": 946023,
+      "pcm_sha256": "c1a0f8541f3e51d741f31c97441d52aabfabe3bd3c99dd228a156a33c6f85a84",
+      "score_sha256": "af87a6abf5090116d7d7d897778b2cc73f1827c42ba6f69cd2d966792e235dd4",
+      "arrangement": [
+        67,
+        4,
+        "piano",
+        "strings",
+        "cello",
+        "none",
+        "minor",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_122",
+      "duration": 55.831995,
+      "bytes": 921104,
+      "pcm_sha256": "8d48a6cc5804e0014fbb3eb4162d0b83f6576d194633a33a7d42e3020c7640c1",
+      "score_sha256": "bd3a5315f740a302b6511ed60b9d54c30116dc03c35f4b7efdaf0cf1a4c76549",
+      "arrangement": [
+        92,
+        6,
+        "guitar",
+        "piano",
+        "cello",
+        "brush",
+        "folk",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_123",
+      "duration": 50.28,
+      "bytes": 825692,
+      "pcm_sha256": "7277e81bc5c6e3e56beeff4bcc7f09ad6340cd2ad7f0d7e9d71d09c4c37d60c5",
+      "score_sha256": "3a6b2f8d35c820d19b2b5e3a78fb413d24a50058a2e8e49c59507b7804bf7a25",
+      "arrangement": [
+        78,
+        4,
+        "cello",
+        "piano",
+        "cello",
+        "none",
+        "lament",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_124",
+      "duration": 55.595011,
+      "bytes": 912133,
+      "pcm_sha256": "cd024d182bd714153b6b8d2a2a830cba492b3393ad2a681a2b267bcff53f7745",
+      "score_sha256": "a715b680006f964ec33742f0b4aa84b4c1e482d5045fb83b80295f7f44ab7b45",
+      "arrangement": [
+        88,
+        4,
+        "piano",
+        "strings",
+        "upright",
+        "soft",
+        "pop",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_125",
+      "duration": 51.05,
+      "bytes": 818122,
+      "pcm_sha256": "b259d2c92741f86120b15225fd0ab25727e50a3371f8f78efe9bdfaecd2158f0",
+      "score_sha256": "dccc1778a4499499d02de32ab20740959a376bab09d91669b09b6fdc84136677",
+      "arrangement": [
+        72,
+        3,
+        "rhodes",
+        "strings",
+        "cello",
+        "none",
+        "soul",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_126",
+      "duration": 50.029002,
+      "bytes": 803359,
+      "pcm_sha256": "27d8a46f4831d5e988d3c9303786b3783fcc10922f8773ab005207cce8c5e885",
+      "score_sha256": "638a919d55be2b5c47a427e63b3e8ecde2972a36e14bd95746a143de13f346d4",
+      "arrangement": [
+        98,
+        4,
+        "horn",
+        "strings",
+        "cello",
+        "tom",
+        "minor",
+        "ost"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_127",
+      "duration": 48.418005,
+      "bytes": 792437,
+      "pcm_sha256": "a3e5d388fbd31391423b9468320db362e49d3bb316ed02bb5526ceff96d096ab",
+      "score_sha256": "ffcab2544afcbdf1c22fc44c97edd0e1cd9fa8a2be104648574da67d97dd3ccc",
+      "arrangement": [
+        76,
+        6,
+        "strings",
+        "piano",
+        "cello",
+        "tom",
+        "lament",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_128",
+      "duration": 55.242993,
+      "bytes": 900855,
+      "pcm_sha256": "a7249e98a6b123fa01817eca82eabc080a45cad358ffe79b77abd6e2d17ef21d",
+      "score_sha256": "9a08b6fd11fa0f596abf8ea1484e4174442ace44fb2904b8defdfd13291899ef",
+      "arrangement": [
+        124,
+        4,
+        "horn",
+        "strings",
+        "cello",
+        "epic",
+        "pop",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_129",
+      "duration": 49.05,
+      "bytes": 790565,
+      "pcm_sha256": "c821c282a2e9c7165460cbbf80632f036de99f0631f91c1eb91932c27f3de8e4",
+      "score_sha256": "417c5197540481ed85ad20559938dba92dae84be131beecc7dd1aefc4b1a43bf",
+      "arrangement": [
+        80,
+        4,
+        "harp",
+        "pad",
+        "cello",
+        "none",
+        "lydian",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_130",
+      "duration": 57.3,
+      "bytes": 918639,
+      "pcm_sha256": "6c50d14ec03feb1e8e474cba19b5acbc00123dde2fb278688986bbd846b84510",
+      "score_sha256": "26e4e406e408f54b9f8175ae4a40a42b15de4922ba18f07fbfc8804dee485e1f",
+      "arrangement": [
+        64,
+        3,
+        "cello",
+        "strings",
+        "cello",
+        "none",
+        "minor",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_131",
+      "duration": 55.242993,
+      "bytes": 906419,
+      "pcm_sha256": "0f7ff603736e9581bb1827d45a1672bac4c44702e64acc362d15f7fe276337c3",
+      "score_sha256": "11fa423667a1d07c8101b8d71b91e4a40cdbc6965e06774e621e03f89a2ed442",
+      "arrangement": [
+        124,
+        4,
+        "mallet",
+        "pizz",
+        "upright",
+        "brush",
+        "pop",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_132",
+      "duration": 49.745011,
+      "bytes": 813121,
+      "pcm_sha256": "847f9d0fa44043edebc9675343cf6af09662257988d4483b12de6d870c27ab98",
+      "score_sha256": "7ec7c664e14481ac7e62a04f5d91c362848251a85da96ac2a172beb5dabc49db",
+      "arrangement": [
+        138,
+        4,
+        "pizz",
+        "piano",
+        "upright",
+        "swing",
+        "mix",
+        "stacc"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_133",
+      "duration": 50.460998,
+      "bytes": 836794,
+      "pcm_sha256": "aba094ffe8ce325ea8c696a3643554d9d62fbaab1068adb080b5aa4fe577a6a7",
+      "score_sha256": "06f25fffd5b7318bf948f219f39f90b95f41c5a75ffa9cff4b14d194d70aa387",
+      "arrangement": [
+        102,
+        3,
+        "harp",
+        "guitar",
+        "none",
+        "waltz",
+        "folk",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_134",
+      "duration": 50.705011,
+      "bytes": 834112,
+      "pcm_sha256": "bf3d98e67b517929382163c0eb78740fce28e5c7ed699e7ab483fbce72beca8c",
+      "score_sha256": "015635d98f92d4718d339c12169ea97ae9905514cf2e022f8e30f4f1abd7d68f",
+      "arrangement": [
+        116,
+        4,
+        "vibes",
+        "mandolin",
+        "upright",
+        "folk",
+        "major",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_135",
+      "duration": 51.281995,
+      "bytes": 836407,
+      "pcm_sha256": "621e50bd39fff98476e34ddae56d9966ec4bdde37b97d36d9564a5a2110c805f",
+      "score_sha256": "e4c35bd2abf8c0d825851a42c1616c1b45d33d686bd01e6499f0bb5d98f9a403",
+      "arrangement": [
+        86,
+        6,
+        "mallet",
+        "pad",
+        "none",
+        "soft",
+        "lydian",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_136",
+      "duration": 52.941995,
+      "bytes": 906428,
+      "pcm_sha256": "a0819f453e7bc5f399c1fccd5ec11ac66ecc9d4c790b08a024172e8e6c272958",
+      "score_sha256": "93e2cfb9b21ba56bfabafdf2b4e1cd4f53d7d52a9faaee1e58c4d5144b396cac",
+      "arrangement": [
+        148,
+        4,
+        "saw",
+        "pluck",
+        "sub",
+        "edm",
+        "minor",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_137",
+      "duration": 53.098005,
+      "bytes": 909333,
+      "pcm_sha256": "d860516de04facee99363cc5bc5c5bf3ca828f16069a2733ed0332db1d6c0dd2",
+      "score_sha256": "c1ea17e2501c4e7db2f9f3972bb5090461be2ecfac3c6a1f575b6eafded8fd92",
+      "arrangement": [
+        166,
+        4,
+        "saw",
+        "pad",
+        "sub",
+        "dnb",
+        "dorian",
+        "ost"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_138",
+      "duration": 53.55,
+      "bytes": 895589,
+      "pcm_sha256": "badb9cfcc7ab103c58f91eed361471bc0035f815516091fbbcfc3aaac9973b5e",
+      "score_sha256": "7c5a40ead718669f1f1cbb2a4396ed10bf3e402e762cdfc6c0bd05c66ed3ddd7",
+      "arrangement": [
+        128,
+        4,
+        "pluck",
+        "saw",
+        "sub",
+        "house",
+        "pop",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_139",
+      "duration": 56.433991,
+      "bytes": 949235,
+      "pcm_sha256": "049a7c77d93cc98976616f4fb9ceb288e29bef629de7803e586b08b1df8a29bd",
+      "score_sha256": "0eb8000a2700196c4af9c4891e402381b2e6c4e8c10ad030d6c34e58c01ecf1b",
+      "arrangement": [
+        104,
+        4,
+        "guitar",
+        "organ",
+        "electric",
+        "break",
+        "mix",
+        "riff"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_140",
+      "duration": 50.460998,
+      "bytes": 826290,
+      "pcm_sha256": "c56dfa2c6788157b212393fcb66f601e800901d3f419b5be5eefb7777d8ad28b",
+      "score_sha256": "70ba62debc1ba4ee80679f0378b885f71242da455024e46d3cab9cc7548f0db7",
+      "arrangement": [
+        136,
+        4,
+        "horn",
+        "saw",
+        "sub",
+        "epic",
+        "minor",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_141",
+      "duration": 52.478005,
+      "bytes": 882048,
+      "pcm_sha256": "e04efc1d239988eec0e090dddf767a370c6e6f99b52d958b0002f2224b523a71",
+      "score_sha256": "fcc9256b27a31ee1111d26408285ed5e62339b31eb349255911c093bf3eb20da",
+      "arrangement": [
+        112,
+        4,
+        "rhodes",
+        "guitar",
+        "electric",
+        "funk",
+        "soul",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_142",
+      "duration": 49.05,
+      "bytes": 815324,
+      "pcm_sha256": "287997d46a871df371a1ab59bed5f34be6005040be27dba3ffad45947ba90bcf",
+      "score_sha256": "c5760ed3a0b7070b92d062e0fd24d08b6ebc093688cc93d8ba76fb793d01678c",
+      "arrangement": [
+        120,
+        4,
+        "strings",
+        "rhodes",
+        "electric",
+        "disco",
+        "major",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_143",
+      "duration": 47.651995,
+      "bytes": 784676,
+      "pcm_sha256": "5b078d8a8205f414862c7613f06660a2459ce0f265b9b86233d33a3c9a16473a",
+      "score_sha256": "7e247dc99edb75254f9a950e93390b2203c53ddf00215f05ca07de030280e739",
+      "arrangement": [
+        103,
+        4,
+        "organ",
+        "guitar",
+        "electric",
+        "latin",
+        "mix",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_144",
+      "duration": 51.05,
+      "bytes": 850371,
+      "pcm_sha256": "0d3dca07020486b2d62b3f083c68a67a818a3b3991ac9b4a1786eadd2c50c734",
+      "score_sha256": "7004b2af5a2c4d54842603767e4364dd44ccf9672b2e66c6f8131446eb030cdf",
+      "arrangement": [
+        96,
+        4,
+        "vibes",
+        "rhodes",
+        "electric",
+        "break",
+        "dorian",
+        "stacc"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_145",
+      "duration": 50.705011,
+      "bytes": 844222,
+      "pcm_sha256": "531ed65f40c3d0bdd6767d938a41aeafabb24a5482932a1997e8e05234d1b77a",
+      "score_sha256": "75c4969d8cdb3647ce2e83a8949e308bd574c1af0509090c8c8738fdea58b5be",
+      "arrangement": [
+        116,
+        4,
+        "pluck",
+        "organ",
+        "electric",
+        "house",
+        "soul",
+        "riff"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_146",
+      "duration": 53.412993,
+      "bytes": 888522,
+      "pcm_sha256": "fe6b1b8c20769431ba7a3ed732e0f93f2f94477ef6e75f13944115a3079292e8",
+      "score_sha256": "daf3d8a835a66b534f29e87f70692f443aca3b8d031bb9778e247f55cefdbfe2",
+      "arrangement": [
+        110,
+        4,
+        "pluck",
+        "pad",
+        "sub",
+        "minimal",
+        "dorian",
+        "ost"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_147",
+      "duration": 55.242993,
+      "bytes": 934226,
+      "pcm_sha256": "b940f20c9484f7ea6eea66cc7471301e18c89000ab279bb0343357ff691401ce",
+      "score_sha256": "5edd41654f908685e5e1307cac03e99db71940a049c55fb216b1ecb5ff3ebe42",
+      "arrangement": [
+        124,
+        4,
+        "saw",
+        "pluck",
+        "sub",
+        "house",
+        "minor",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_148",
+      "duration": 51.05,
+      "bytes": 840387,
+      "pcm_sha256": "bf0cb3271c90aad1a0f52de19db6b01493c9cccf606c2f00b187206d87cc0076",
+      "score_sha256": "91f82c8b870429d5c44757bfa8c17724750344bc98153710ebd4cf8e2b9dcd6e",
+      "arrangement": [
+        96,
+        5,
+        "mallet",
+        "pad",
+        "round",
+        "minimal",
+        "lydian",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_149",
+      "duration": 47.879002,
+      "bytes": 762894,
+      "pcm_sha256": "417e3ad6b06301a52296d1243c522d2a6824b0121e5853facd2f48b5f305223a",
+      "score_sha256": "6c4b54659cd3da4f22a8425a6c55fb971cb9d6c9ba142bf2e259ae71d3e4208d",
+      "arrangement": [
+        82,
+        4,
+        "pad",
+        "pluck",
+        "sub",
+        "none",
+        "minor",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_150",
+      "duration": 51.959002,
+      "bytes": 886597,
+      "pcm_sha256": "f609872a504e52376d03276cedca1682e353dd016d11e9236f3e163990aec3a1",
+      "score_sha256": "53cb00a4d46cb885a6bca64fcbedafd1c0d1dbcc6d3bc553adf78a389de17780",
+      "arrangement": [
+        132,
+        4,
+        "pluck",
+        "saw",
+        "sub",
+        "edm",
+        "mix",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_151",
+      "duration": 52.941995,
+      "bytes": 859210,
+      "pcm_sha256": "01453b567e8a5e5ad33a1ec56fb9ba5631c0e683c6fd3ef42481a419f8c16ee6",
+      "score_sha256": "819a2bf50a9684f3fc73811900c9cb1e137bc0b6ddd42691b4ad0a8723a272e0",
+      "arrangement": [
+        74,
+        4,
+        "cello",
+        "pizz",
+        "cello",
+        "tom",
+        "dark",
+        "ost"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_152",
+      "duration": 49.05,
+      "bytes": 788361,
+      "pcm_sha256": "6faeb35948c99fc70e79176066ec53b3543e965a73b88e1b4473d861179ae66e",
+      "score_sha256": "ab55f2b21868fb46090972c1ab018ab15cbebcd9f6bd8aa073743e2e7ff5c1f4",
+      "arrangement": [
+        100,
+        5,
+        "pizz",
+        "mallet",
+        "sub",
+        "minimal",
+        "dark",
+        "stacc"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_153",
+      "duration": 54.382993,
+      "bytes": 882250,
+      "pcm_sha256": "61e135afbc1ce029d9cb1fc74ae7afcaab6399aa64820b07f2f68f1db0ba23ec",
+      "score_sha256": "8c330756d15b45c6f611134cb4a0063744a516c33b3d6743616ca77fc302aff7",
+      "arrangement": [
+        90,
+        4,
+        "piano",
+        "pad",
+        "cello",
+        "none",
+        "minor",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_154",
+      "duration": 49.05,
+      "bytes": 784747,
+      "pcm_sha256": "9c9851f1174836934c311b5ea0a8d7b83c9f04930b0d5a61a48a0952dc3af18b",
+      "score_sha256": "8713f0f71461039e60f1db52ef960f155ea2f74a0b8d5909f7dee65499afc316",
+      "arrangement": [
+        60,
+        3,
+        "harp",
+        "strings",
+        "cello",
+        "none",
+        "dark",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_155",
+      "duration": 55.133991,
+      "bytes": 907151,
+      "pcm_sha256": "7e6bdd30545c8f867141a41db77493a86ca26fe10006aeaff5310097b6d4741c",
+      "score_sha256": "3c1a24a087773be07989a146c6696cd13ef783593552fa900413de1d709459dc",
+      "arrangement": [
+        142,
+        4,
+        "strings",
+        "pizz",
+        "cello",
+        "epic",
+        "minor",
+        "riff"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_156",
+      "duration": 54.382993,
+      "bytes": 891911,
+      "pcm_sha256": "ff565b63d5de2394b115f32c65642bfb3298cfdb8e629b60b8e89b72850244b2",
+      "score_sha256": "c377592e1d7f02e27f01f2311b146edde37a811091ce083d740364c4c23b92aa",
+      "arrangement": [
+        108,
+        4,
+        "piano",
+        "pluck",
+        "round",
+        "soft",
+        "pop",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_157",
+      "duration": 49.05,
+      "bytes": 811516,
+      "pcm_sha256": "4e2a90763968be777d44c64967e06329619463b7efa57ba487e4eb08437be8a3",
+      "score_sha256": "ea7ae8a571969845e56b0a3be118e0ef63b50b8aa2361c0827a0fce158b390f6",
+      "arrangement": [
+        100,
+        4,
+        "guitar",
+        "piano",
+        "electric",
+        "folk",
+        "major",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_158",
+      "duration": 49.05,
+      "bytes": 814283,
+      "pcm_sha256": "5eef7d1e542fef69bec6b550e609eb45a683123abd434bd3f435ea658e3af20a",
+      "score_sha256": "993e89e1f44210a6336fee3224b6062d2287e19f54922179b8880b994864e617",
+      "arrangement": [
+        120,
+        4,
+        "mallet",
+        "rhodes",
+        "electric",
+        "house",
+        "lydian",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_159",
+      "duration": 53.55,
+      "bytes": 895264,
+      "pcm_sha256": "a512dd95df23579ffe7edc884bf9dde35b3bedd821603cecb47d6be9b2f2a1d8",
+      "score_sha256": "a2c198fb79a8959b317252e0cc69dc17f95e94d53bb8a62a4244269b92c37cdc",
+      "arrangement": [
+        96,
+        6,
+        "strings",
+        "piano",
+        "cello",
+        "soft",
+        "folk",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_160",
+      "duration": 52.478005,
+      "bytes": 865535,
+      "pcm_sha256": "2ed3d3dd440a258d0f04d2a168f074ce2e5920b087996bc91622810857338808",
+      "score_sha256": "6dbfb1a106ea0bc9ba3a5b4eaa2f2ab2e5be044cabdb474c6f7b3beb26d82d5d",
+      "arrangement": [
+        112,
+        4,
+        "pluck",
+        "pad",
+        "round",
+        "minimal",
+        "soul",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_161",
+      "duration": 53.223991,
+      "bytes": 871152,
+      "pcm_sha256": "97ab880ec3e9de61b1d1ac22f3f3c70dd26b63242ef160fe7f6923e7cbc7edfb",
+      "score_sha256": "b26c5a16a29e03ac7bbfcbe4920d1ff40de34fbb9cb774b8dc55d02031a9b368",
+      "arrangement": [
+        92,
+        4,
+        "piano",
+        "rhodes",
+        "upright",
+        "swing",
+        "jazz",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_162",
+      "duration": 51.576009,
+      "bytes": 848047,
+      "pcm_sha256": "d124211e0c0f1fdf512fe6d9f1c3c8a9b6edc55c32659e19f5a0472fbe89488a",
+      "score_sha256": "5f4dbe8ce97c76ab227db2183cd1c456660024722b692ff4a93b8dcbc94240e5",
+      "arrangement": [
+        76,
+        4,
+        "vibes",
+        "piano",
+        "upright",
+        "brush",
+        "blues",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_163",
+      "duration": 50.705011,
+      "bytes": 834768,
+      "pcm_sha256": "5919ecfc87cc251adfc61537703469f0d02b8805abeea5883e47eed8c4223c28",
+      "score_sha256": "50cc3a711cfb4472f338aa848c64a28c3e3d01028a915bae4ea3621a288da636",
+      "arrangement": [
+        116,
+        4,
+        "guitar",
+        "rhodes",
+        "upright",
+        "latin",
+        "jazz",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_164",
+      "duration": 51.959002,
+      "bytes": 849522,
+      "pcm_sha256": "370f67602c2b6848487d692f36b82cd3298dafc5bde32a82fd4542a84dadcdad",
+      "score_sha256": "888d25426074fbad46099a5541d3b27620195dfb6ac095109288ae19a53c464c",
+      "arrangement": [
+        132,
+        4,
+        "organ",
+        "guitar",
+        "upright",
+        "swing",
+        "blues",
+        "riff"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_165",
+      "duration": 47.500998,
+      "bytes": 780943,
+      "pcm_sha256": "951565ef97d3dcdd13709b4ba2904b6a9557893465f48bbcbf3ea81caa69d1e0",
+      "score_sha256": "8a9d7ee122837990f8c39fbf14b6447291152474e8ca13315f1336808d970ac1",
+      "arrangement": [
+        62,
+        3,
+        "piano",
+        "strings",
+        "upright",
+        "brush",
+        "jazz",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_166",
+      "duration": 47.879002,
+      "bytes": 798329,
+      "pcm_sha256": "26c8e856476accd09aaa23d81bfb565bb0a476e1912b84b46389002abd756eac",
+      "score_sha256": "7c8f6f1a95c09508633f9f1859790826a3243347aa39a922d16c1dbc1ad3d0e8",
+      "arrangement": [
+        82,
+        4,
+        "rhodes",
+        "pad",
+        "sub",
+        "lofi",
+        "soul",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_167",
+      "duration": 54.382993,
+      "bytes": 932983,
+      "pcm_sha256": "8628de03ee58d2329cbf638e3cc5ac4fabccd92aaf18032d1ee7071f86200731",
+      "score_sha256": "a2fc72561c7336a7cd1cb141342f1646168b1aa4bae015f535ba9fdbfa5be97b",
+      "arrangement": [
+        90,
+        4,
+        "piano",
+        "pluck",
+        "sub",
+        "trap",
+        "minor",
+        "stacc"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_168",
+      "duration": 50.029002,
+      "bytes": 833568,
+      "pcm_sha256": "1ad0f25d691a0f4a69d840116faccb37ef83c843cfb5317d6342a71cd0f9a7cb",
+      "score_sha256": "2f847b05b0c61ba3cb74ac8699f7656d689cae7ea9b877e126e5f991df223f06",
+      "arrangement": [
+        98,
+        4,
+        "guitar",
+        "rhodes",
+        "electric",
+        "break",
+        "dorian",
+        "riff"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_169",
+      "duration": 55.907007,
+      "bytes": 949494,
+      "pcm_sha256": "ec421d33ccc8bb983205c4eafe47efefd0fb8c5e95cfdc0bb335f5237bea499d",
+      "score_sha256": "0a66b7445ce4a816a1be7ece648044e7da803bbb3d46562d5ef955ff0a6645be",
+      "arrangement": [
+        70,
+        4,
+        "vibes",
+        "pad",
+        "sub",
+        "trap",
+        "major",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_170",
+      "duration": 55.389002,
+      "bytes": 925879,
+      "pcm_sha256": "354cf7b09308f362dd379b71508e9336850f71c7fc11d5079a63e342f5bc89ed",
+      "score_sha256": "f35b838dcd7b222227a509d7e1c66f0cd5c8346d33c08fe4144752dee33ca0f6",
+      "arrangement": [
+        106,
+        4,
+        "organ",
+        "piano",
+        "electric",
+        "break",
+        "blues",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_171",
+      "duration": 51.959002,
+      "bytes": 886156,
+      "pcm_sha256": "e5506f6dec4c82e2e046dc81ef027ec5f75ba8dc8b997b167003b3dbf4b0861c",
+      "score_sha256": "250b9e4c1e8ecc58d2efdbf424d0a3db1b944d9de6afbc07a4b0698b7ec6f708",
+      "arrangement": [
+        132,
+        4,
+        "guitar",
+        "organ",
+        "electric",
+        "rock",
+        "mix",
+        "riff"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_172",
+      "duration": 51.576009,
+      "bytes": 927525,
+      "pcm_sha256": "2496dee07b961546dba6f88e4d91a5da699b588580779ec0bcfecc6c2c1f1774",
+      "score_sha256": "9408079e48c32388b5a4305c13b02b7d7c5aae598bc2f5cffebaf15ee774dcce",
+      "arrangement": [
+        152,
+        4,
+        "dist",
+        "guitar",
+        "electric",
+        "rock",
+        "minor",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_173",
+      "duration": 52.478005,
+      "bytes": 889788,
+      "pcm_sha256": "27b7f3d5b420d6adb750d2becd2c41b5aadc2c33da45f15292fa6ec8c148017a",
+      "score_sha256": "cffabcedfc436eddda443abc9473f0f35ca43fd11fae40cb4f81e9b63aad9168",
+      "arrangement": [
+        112,
+        4,
+        "dist",
+        "organ",
+        "electric",
+        "break",
+        "blues",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_174",
+      "duration": 54.667007,
+      "bytes": 925978,
+      "pcm_sha256": "f24790bc5aefe2c11d34599fa3f6e9ff77bc8043ccf2c6ed6bdcca9638729d6b",
+      "score_sha256": "c2aa9ddfd5da2e68095090a96699de486fb23a3d19d2fb3f40016e149266023e",
+      "arrangement": [
+        94,
+        6,
+        "guitar",
+        "guitar",
+        "electric",
+        "rock",
+        "folk",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_175",
+      "duration": 54.81,
+      "bytes": 928350,
+      "pcm_sha256": "df498cce968c7978de1f9f99a0ea8d45e16aec1a347814f38a53944887648e13",
+      "score_sha256": "7d61da832bde0c89423c24e03c13a636ca392549ffe9930973397261b2e2186f",
+      "arrangement": [
+        125,
+        4,
+        "dist",
+        "strings",
+        "electric",
+        "epic",
+        "pop",
+        "riff"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_176",
+      "duration": 49.05,
+      "bytes": 805840,
+      "pcm_sha256": "aa5d283e498ed2072f10950e79fc6b5018c81c4c6f882ff797d40459630036c1",
+      "score_sha256": "811438285a507690457a9783bf8338c4d96d63e39959282238f013c654602512",
+      "arrangement": [
+        105,
+        3,
+        "piano",
+        "strings",
+        "cello",
+        "none",
+        "folk",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_177",
+      "duration": 47.879002,
+      "bytes": 774175,
+      "pcm_sha256": "1f6cbf65fc7f3233232a065ef2e096a41c44b468d880a0fb3890462d9fb90367",
+      "score_sha256": "898655b313c869f22df7154007cf85f0827413fb83f3d89e71eadb599aa91d3e",
+      "arrangement": [
+        82,
+        4,
+        "strings",
+        "harp",
+        "cello",
+        "none",
+        "folk",
+        "counter"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_178",
+      "duration": 52.478005,
+      "bytes": 847887,
+      "pcm_sha256": "dbb7bfb461cb2cc85e0e2cc1db79d72bb20839804e129e5d35966eef9cc05cea",
+      "score_sha256": "608ae372d754e981e3a2c21a7d083c6594524b8ffc25b2a028c6a6d84b239d28",
+      "arrangement": [
+        112,
+        3,
+        "harp",
+        "pizz",
+        "cello",
+        "none",
+        "major",
+        "stacc"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_179",
+      "duration": 59.231995,
+      "bytes": 971734,
+      "pcm_sha256": "d74e77c610b0aeddcf89f9e8ae64073537bf85b0f515011d9090b048d2efaf4f",
+      "score_sha256": "d86ab6b7d12b15e11eff1fd13819044a0a4de64910aec7744783fa863bbe615d",
+      "arrangement": [
+        66,
+        4,
+        "piano",
+        "piano",
+        "none",
+        "none",
+        "lament",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_180",
+      "duration": 54.163991,
+      "bytes": 873989,
+      "pcm_sha256": "5749dbb2cb38b7e3f3e546d8005c976a538928c33f43deec159757f6d3b28a4f",
+      "score_sha256": "5a9d346da4f3add7937105bf5f3e057fc327d559f8275900fd068df78cc2f2c2",
+      "arrangement": [
+        122,
+        6,
+        "flute",
+        "strings",
+        "cello",
+        "none",
+        "mix",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_181",
+      "duration": 49.05,
+      "bytes": 810300,
+      "pcm_sha256": "7192332256022321cbf2064aa076598b6d979cc339dc403c7055077d35c84a45",
+      "score_sha256": "3624c29f5e5da21ba3a99532e9a3bb6a197bba2defd3312fedf9773bff214066",
+      "arrangement": [
+        80,
+        4,
+        "piano",
+        "guitar",
+        "cello",
+        "brush",
+        "major",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_182",
+      "duration": 55.831995,
+      "bytes": 899447,
+      "pcm_sha256": "9be948df7e8bf8bf1891e3afd15f9d002a6c93870427b3ac64936d6e014df826",
+      "score_sha256": "c9da63690e248d814ca523909a64a3db0976a87e80dfac5298c6a29f8eeb7de4",
+      "arrangement": [
+        92,
+        3,
+        "harp",
+        "strings",
+        "cello",
+        "none",
+        "folk",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_183",
+      "duration": 55.389002,
+      "bytes": 907709,
+      "pcm_sha256": "86645511069dc7f1e30b6a7baacf867cb59e353bb6c2765db29d00cd444cb8fd",
+      "score_sha256": "52091cfe2229996b3c2ff2b3d125e0ca63e0383fa3158483c13da2548391269f",
+      "arrangement": [
+        106,
+        4,
+        "guitar",
+        "rhodes",
+        "upright",
+        "latin",
+        "soul",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_184",
+      "duration": 57.3,
+      "bytes": 941413,
+      "pcm_sha256": "8d95f6ba7efd43391aa9072b9a63f6612c92e2493e475df2c8fde929c39131f8",
+      "score_sha256": "243caf76c50871969bc650db89a86748c8c17c0b3233e88e7cab6fecbd377715",
+      "arrangement": [
+        64,
+        6,
+        "cello",
+        "piano",
+        "cello",
+        "none",
+        "folk",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_185",
+      "duration": 55.595011,
+      "bytes": 930265,
+      "pcm_sha256": "af41a8fb88197b6c15e1da0c94aeebde97bbadf915990bb945142d56586ea51d",
+      "score_sha256": "eec31407e9a60587ff6487d0855942be2fb65303151864b793e0bfdac86a6814",
+      "arrangement": [
+        88,
+        4,
+        "strings",
+        "piano",
+        "upright",
+        "soft",
+        "pop",
+        "hook"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_186",
+      "duration": 49.05,
+      "bytes": 784051,
+      "pcm_sha256": "cdb155f6354bdd37ac2d5080aa2320c4868ca5d7167a79c8cb7bdb2699c269fe",
+      "score_sha256": "965ae704de67afdb57df6c8b9f24403a85d3fe29ed1165537e2ae6f210a249d1",
+      "arrangement": [
+        80,
+        4,
+        "flute",
+        "pad",
+        "cello",
+        "none",
+        "dorian",
+        "space"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_187",
+      "duration": 47.203991,
+      "bytes": 779163,
+      "pcm_sha256": "7fb87e1633889f64890c099a42ff31e3935e1944ef3c5af4d2db4f3a6eeb6763",
+      "score_sha256": "ebf74278975e5ef6ef2734bf47c40590a49b1ca9c661903f62c8c8cc6878c321",
+      "arrangement": [
+        104,
+        5,
+        "mandolin",
+        "pizz",
+        "cello",
+        "tom",
+        "mix",
+        "ost"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_188",
+      "duration": 53.55,
+      "bytes": 890879,
+      "pcm_sha256": "ec6d2fab053d9cf68b5cdafdbc57f2423c4322b7ee34895b2c1b450e8e94505e",
+      "score_sha256": "317f2c2094ca218b9298a098635422d97e3772a99372a7df69bdceef59918399",
+      "arrangement": [
+        96,
+        6,
+        "harp",
+        "guitar",
+        "none",
+        "soft",
+        "lydian",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_189",
+      "duration": 51.576009,
+      "bytes": 834606,
+      "pcm_sha256": "eb39eee8805eb6215f78738c995425df9c66f9005f76b2af06c565bbbb2ec077",
+      "score_sha256": "73511d6e6df78116de1d7802c222b9a74a0855558912dfba71c94d88d552802f",
+      "arrangement": [
+        76,
+        4,
+        "piano",
+        "strings",
+        "cello",
+        "none",
+        "minor",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_190",
+      "duration": 53.412993,
+      "bytes": 879193,
+      "pcm_sha256": "bdb0016a8c55065cb04a1f3bef182ed56646cb3dea180924b57d9f34a05a5e75",
+      "score_sha256": "cfcb9e381eebe16345caf41e7e66ccec36f274c6e3fe34ec81000ddf15bb84cd",
+      "arrangement": [
+        110,
+        4,
+        "mallet",
+        "pad",
+        "round",
+        "minimal",
+        "major",
+        "counter"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_191",
+      "duration": 49.862993,
+      "bytes": 829699,
+      "pcm_sha256": "50a41c8ee21282891e7295d8fb6b2a664af6351b996250d2fcefcd8efd6391fa",
+      "score_sha256": "31dca5e0fa69a3f149d1a4a5e767759fe9147315ab831ab2f517cca23c4dce5e",
+      "arrangement": [
+        118,
+        4,
+        "pizz",
+        "mallet",
+        "upright",
+        "swing",
+        "dark",
+        "stacc"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_192",
+      "duration": 51.959002,
+      "bytes": 848521,
+      "pcm_sha256": "e15e2b02c6480b455f19284623a5d65b080c78c0d30768cc0dffcf0456fa25b4",
+      "score_sha256": "290bf857f18f628502814cb04cae08bdd99b915c667b9845cc6a2e67963e880d",
+      "arrangement": [
+        132,
+        4,
+        "horn",
+        "pizz",
+        "upright",
+        "folk",
+        "mix",
+        "answer"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_193",
+      "duration": 55.389002,
+      "bytes": 908226,
+      "pcm_sha256": "d0b810064e3cbfbaa985563ea6ef2985758577ce380dc2030db8b132fef5299a",
+      "score_sha256": "cd2143655c967fd6a1dcf3805eb3be5d9d56e08bd0aac736b472e7cbb552e449",
+      "arrangement": [
+        106,
+        3,
+        "mallet",
+        "piano",
+        "upright",
+        "waltz",
+        "lydian",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_194",
+      "duration": 54.382993,
+      "bytes": 912211,
+      "pcm_sha256": "d7e1d40181943f0e6547ceee9a3abe9f1d2d09e54a99a04a2fa399fce1498f80",
+      "score_sha256": "d3be4392f66f0f2f282fb3f7c50383b473f5b686aa5f4fc97ff6ea934a79131d",
+      "arrangement": [
+        144,
+        4,
+        "organ",
+        "guitar",
+        "upright",
+        "break",
+        "blues",
+        "riff"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_195",
+      "duration": 55.831995,
+      "bytes": 919011,
+      "pcm_sha256": "29a1352e0eadb8541d3db86be596bd0431a5e0618167d473409504ba14858008",
+      "score_sha256": "0ab2599e209e3566bc0e4ef1b3512306ccdfeaa6f705887cb80faae31bb2095d",
+      "arrangement": [
+        92,
+        6,
+        "pizz",
+        "mandolin",
+        "upright",
+        "brush",
+        "folk",
+        "stacc"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_196",
+      "duration": 53.412993,
+      "bytes": 871239,
+      "pcm_sha256": "cb2861792197e73b906efe78b96241176afeeb7d3805d12e00725105a7bacc6c",
+      "score_sha256": "33adf9b5a1f77b499fcbf82f93d6bc2bc5a9c2e974e03dd6e604bfd35f6708ee",
+      "arrangement": [
+        110,
+        4,
+        "flute",
+        "guitar",
+        "upright",
+        "folk",
+        "lydian",
+        "lyric"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_197",
+      "duration": 55.242993,
+      "bytes": 918196,
+      "pcm_sha256": "18feff3a1c41c12aa730f1acd843243fbbf376ebe6bd36aa41b356125ed044ff",
+      "score_sha256": "a5e6c041e5cc04da28fcd24de297afe44adbb1312c732d53283b768c8bb02225",
+      "arrangement": [
+        124,
+        4,
+        "mandolin",
+        "rhodes",
+        "electric",
+        "latin",
+        "mix",
+        "sync"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_198",
+      "duration": 56.433991,
+      "bytes": 933645,
+      "pcm_sha256": "12c6b70863228119d3201ef21f7f593bbf042ece6b20b69c10d19adbd670c59b",
+      "score_sha256": "d02c35d703d1dce925bacfa0cb6cd8eb148a68c163af07eb8ba34e422ce757f6",
+      "arrangement": [
+        78,
+        3,
+        "piano",
+        "guitar",
+        "cello",
+        "brush",
+        "major",
+        "finger"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_199",
+      "duration": 53.990998,
+      "bytes": 870907,
+      "pcm_sha256": "34802b409d75eacaea646ac2a45f62bed2b91bfd37956084b1d81aa365dc0638",
+      "score_sha256": "9a3dab225deafa9126ee40bcd507c1b9332bf7c4f0cb33975db93aec1fe582a7",
+      "arrangement": [
+        68,
+        6,
+        "mallet",
+        "strings",
+        "cello",
+        "none",
+        "folk",
+        "arp"
+      ]
+    },
+    {
+      "id": "frame_original_bgm_v1_200",
+      "duration": 50.460998,
+      "bytes": 839263,
+      "pcm_sha256": "89932578d1bcffb547a377473e716d56f35ce6e607e230fd7e2b9ea66c67b084",
+      "score_sha256": "35635f5484e5b2e2ce7918243df659560341502d84affc53b470bc51ad3e5783",
+      "arrangement": [
+        136,
+        4,
+        "horn",
+        "organ",
+        "electric",
+        "disco",
+        "pop",
+        "hook"
+      ]
+    }
+  ],
+  "total_bytes": 86320867,
+  "total_seconds": 5233.445,
+  "limitations": "100 unique encoded/decoded audio and score hashes; no sample clipping. Low-level block threshold: RMS below -60 dBFS in 0.1 s blocks; maximum observed 12.04%. Coarse feature distance is diagnostic only, not a perceptual threshold or human listening review.",
+  "decode_checks": [
+    {
+      "id": "frame_original_bgm_v1_101",
+      "decoded_pcm_sha256": "48d2b387b5d3c98efdd7068223bcfd20b1620b3496805412b5a31303dd2026f4",
+      "peak_dbfs": -1.59,
+      "rms_dbfs": -18.0,
+      "quiet_fraction": 0.047
+    },
+    {
+      "id": "frame_original_bgm_v1_102",
+      "decoded_pcm_sha256": "2d8a50ff243e67ef1be4e9516727ffe64317656143f57f3b04434e4f8beb6916",
+      "peak_dbfs": -1.98,
+      "rms_dbfs": -18.01,
+      "quiet_fraction": 0.0404
+    },
+    {
+      "id": "frame_original_bgm_v1_103",
+      "decoded_pcm_sha256": "b23d231d79e3514702f8af1769640bc7e6d543ecbeaff8c38b5937b22c1d90a7",
+      "peak_dbfs": -4.19,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0219
+    },
+    {
+      "id": "frame_original_bgm_v1_104",
+      "decoded_pcm_sha256": "b6990ae2a96e73a48bbfaa12a16187d3a2fa7995bc4cedd14f1600bea206fd6f",
+      "peak_dbfs": -2.99,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0274
+    },
+    {
+      "id": "frame_original_bgm_v1_105",
+      "decoded_pcm_sha256": "c54f39df52e0c2a777701af5555e021811a6155aaf7c8c5711bbb8987dbc6201",
+      "peak_dbfs": -2.55,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0253
+    },
+    {
+      "id": "frame_original_bgm_v1_106",
+      "decoded_pcm_sha256": "6ebb0d052743e2f726c605b78f8b505029e6780756ea9936e7ead8d6dacb566e",
+      "peak_dbfs": -2.32,
+      "rms_dbfs": -18.62,
+      "quiet_fraction": 0.0229
+    },
+    {
+      "id": "frame_original_bgm_v1_107",
+      "decoded_pcm_sha256": "74791045aa277682a44bdacb90b86ac1bea41e9c355361637881673f2fb7ab5b",
+      "peak_dbfs": -1.49,
+      "rms_dbfs": -18.03,
+      "quiet_fraction": 0.0224
+    },
+    {
+      "id": "frame_original_bgm_v1_108",
+      "decoded_pcm_sha256": "31011a4d2174368b0d662407df1760ac2c9ee88e2c4512fac693fc2e3422655c",
+      "peak_dbfs": -2.16,
+      "rms_dbfs": -17.97,
+      "quiet_fraction": 0.0286
+    },
+    {
+      "id": "frame_original_bgm_v1_109",
+      "decoded_pcm_sha256": "30f32d87c9084f748c9b1d3830b0e36a3dbdbbf275243ee3862ce472f9bc0951",
+      "peak_dbfs": -3.9,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0229
+    },
+    {
+      "id": "frame_original_bgm_v1_110",
+      "decoded_pcm_sha256": "4347030860c89b7fee425917b11a8fd1f26c15f135c9ddffb47477d0c68c2d43",
+      "peak_dbfs": -1.55,
+      "rms_dbfs": -17.98,
+      "quiet_fraction": 0.0505
+    },
+    {
+      "id": "frame_original_bgm_v1_111",
+      "decoded_pcm_sha256": "56aa04cf6ef7b950f046fc2c951fb77159e23b271c0e1a88fb691fe672686fd9",
+      "peak_dbfs": -3.04,
+      "rms_dbfs": -17.92,
+      "quiet_fraction": 0.0261
+    },
+    {
+      "id": "frame_original_bgm_v1_112",
+      "decoded_pcm_sha256": "04fb1bb4a53022a6318f41539296e4c4684d2070e32868786673d8f273a38fab",
+      "peak_dbfs": -3.27,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0202
+    },
+    {
+      "id": "frame_original_bgm_v1_113",
+      "decoded_pcm_sha256": "eae950c49c4869780e1b79200ade8f2af6c8112c2b192d42b73c89376926cf5c",
+      "peak_dbfs": -2.06,
+      "rms_dbfs": -17.99,
+      "quiet_fraction": 0.0376
+    },
+    {
+      "id": "frame_original_bgm_v1_114",
+      "decoded_pcm_sha256": "34201bf74fd858b6ca33e18936104f07cf47a0f63626ccfa793a51846d0751dd",
+      "peak_dbfs": -3.76,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.021
+    },
+    {
+      "id": "frame_original_bgm_v1_115",
+      "decoded_pcm_sha256": "33f403d723f94c68ffdb2be15c9db076b7282970ce93bf9b748d7684269b9368",
+      "peak_dbfs": -2.82,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0286
+    },
+    {
+      "id": "frame_original_bgm_v1_116",
+      "decoded_pcm_sha256": "8b2e9378ddcad4bd2e11ee070086fddbbcd92297925d4cd6eff58839fb65f971",
+      "peak_dbfs": -3.98,
+      "rms_dbfs": -17.87,
+      "quiet_fraction": 0.0256
+    },
+    {
+      "id": "frame_original_bgm_v1_117",
+      "decoded_pcm_sha256": "436b4e210517a42d06bee74afb5418e195900bf02391641bf2b2a996e6f34c0f",
+      "peak_dbfs": -4.09,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0192
+    },
+    {
+      "id": "frame_original_bgm_v1_118",
+      "decoded_pcm_sha256": "020475895169c1995b7ac3afc2b6f77df927abf53cf553ca7fc23c91d17c913f",
+      "peak_dbfs": -4.74,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0202
+    },
+    {
+      "id": "frame_original_bgm_v1_119",
+      "decoded_pcm_sha256": "f4311bdd5a3376876292ae9b96cb7dcc9a7d1266714d38a5aaf6ee47c31ab1c5",
+      "peak_dbfs": -3.35,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0207
+    },
+    {
+      "id": "frame_original_bgm_v1_120",
+      "decoded_pcm_sha256": "b68323ee93624aed7a90713f28125e0d6c4bfc968381ef13ece7e97e3bdce429",
+      "peak_dbfs": -5.84,
+      "rms_dbfs": -17.83,
+      "quiet_fraction": 0.0408
+    },
+    {
+      "id": "frame_original_bgm_v1_121",
+      "decoded_pcm_sha256": "4e35b34f010bbd1e58464cd005aae288ee315750215b6228052f883cfb98224e",
+      "peak_dbfs": -4.82,
+      "rms_dbfs": -17.86,
+      "quiet_fraction": 0.0206
+    },
+    {
+      "id": "frame_original_bgm_v1_122",
+      "decoded_pcm_sha256": "c6ede89c070d844ae688eb30f7cad8fbc157c5d1d656f82b9f2f196cde00d356",
+      "peak_dbfs": -3.17,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0197
+    },
+    {
+      "id": "frame_original_bgm_v1_123",
+      "decoded_pcm_sha256": "3d94cd3ac92c12d8ec07103eabb980d3069c84c4b91652eb9452434a3728bf2d",
+      "peak_dbfs": -3.97,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0279
+    },
+    {
+      "id": "frame_original_bgm_v1_124",
+      "decoded_pcm_sha256": "09b8553b428b0f4272706938529f577d335f38d4ca2297ddccc7aaa0183d2b1e",
+      "peak_dbfs": -2.11,
+      "rms_dbfs": -17.94,
+      "quiet_fraction": 0.0216
+    },
+    {
+      "id": "frame_original_bgm_v1_125",
+      "decoded_pcm_sha256": "9bc912b0be097f2038b40b4f116dd2ebced4ad6d6d91450dddaeb1cbd8307e57",
+      "peak_dbfs": -4.57,
+      "rms_dbfs": -17.87,
+      "quiet_fraction": 0.0196
+    },
+    {
+      "id": "frame_original_bgm_v1_126",
+      "decoded_pcm_sha256": "9bfab61f243134617e90f2e23c3b6a7f9d3c5289719846d1bc06849428c58611",
+      "peak_dbfs": -2.64,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.02
+    },
+    {
+      "id": "frame_original_bgm_v1_127",
+      "decoded_pcm_sha256": "6e324b316d74203aced737286afc735ceddb7941b8b8109135b26aa49a7fa809",
+      "peak_dbfs": -2.93,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0248
+    },
+    {
+      "id": "frame_original_bgm_v1_128",
+      "decoded_pcm_sha256": "427f347658ed10aa7ee33e250e2d3f8e922bf2249fdf39b7a40a21dedec15fff",
+      "peak_dbfs": -4.1,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0181
+    },
+    {
+      "id": "frame_original_bgm_v1_129",
+      "decoded_pcm_sha256": "d5216ce03c902d36dfafb5611c0458171c0b92d343a5ba1bd780a53117ea6bcd",
+      "peak_dbfs": -4.5,
+      "rms_dbfs": -17.87,
+      "quiet_fraction": 0.0204
+    },
+    {
+      "id": "frame_original_bgm_v1_130",
+      "decoded_pcm_sha256": "1da01be6c666db1961b91a70e535dbc25b704d8d8e7e8979ebb518c469b6eb6b",
+      "peak_dbfs": -3.88,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0192
+    },
+    {
+      "id": "frame_original_bgm_v1_131",
+      "decoded_pcm_sha256": "fb630b6b35a1c412c2f11a430baf9695e7d8708a8542484a3058ad86af57e042",
+      "peak_dbfs": -1.66,
+      "rms_dbfs": -17.96,
+      "quiet_fraction": 0.0272
+    },
+    {
+      "id": "frame_original_bgm_v1_132",
+      "decoded_pcm_sha256": "8ff7889907b2680d3654722121c6399e8426f8e92a34dc3ea10f69b3cc5a64f5",
+      "peak_dbfs": -1.5,
+      "rms_dbfs": -18.24,
+      "quiet_fraction": 0.0362
+    },
+    {
+      "id": "frame_original_bgm_v1_133",
+      "decoded_pcm_sha256": "ddd5d76bb60045fcbba030245b030787fb4b28ef063dc6de512def661fba849b",
+      "peak_dbfs": -2.67,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0298
+    },
+    {
+      "id": "frame_original_bgm_v1_134",
+      "decoded_pcm_sha256": "a304244b7efbaa350530d0f10fd57eb5cdd0919fb54cc0c78c99eb582856846f",
+      "peak_dbfs": -2.61,
+      "rms_dbfs": -17.93,
+      "quiet_fraction": 0.0335
+    },
+    {
+      "id": "frame_original_bgm_v1_135",
+      "decoded_pcm_sha256": "c5b2a5d74924f5ec44885e7db2ad0b4e6d2b99d498485a68c284bf4e879e3fe4",
+      "peak_dbfs": -2.63,
+      "rms_dbfs": -18.32,
+      "quiet_fraction": 0.0195
+    },
+    {
+      "id": "frame_original_bgm_v1_136",
+      "decoded_pcm_sha256": "f5358e588d45bc80dad79ee0ef6ee4688850852f85d5d21aeb09218d0f6c81a8",
+      "peak_dbfs": -3.82,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0208
+    },
+    {
+      "id": "frame_original_bgm_v1_137",
+      "decoded_pcm_sha256": "86ee90b4cddb8a7378eecea73a126f4c2fd04bf7c1bdcff5884980154703ed21",
+      "peak_dbfs": -3.94,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0188
+    },
+    {
+      "id": "frame_original_bgm_v1_138",
+      "decoded_pcm_sha256": "d4401de95f7baa896ca8d2b94acf8ddf63456027ef8fd971b3e3ab24eee71a82",
+      "peak_dbfs": -3.65,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0187
+    },
+    {
+      "id": "frame_original_bgm_v1_139",
+      "decoded_pcm_sha256": "92f7eff964ca2c496256b3ecda97f0cb322643a38f462b323701453f2beac2f3",
+      "peak_dbfs": -2.69,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0266
+    },
+    {
+      "id": "frame_original_bgm_v1_140",
+      "decoded_pcm_sha256": "17bb0a5b3f2f030a722ac2211cd3b56b797ed0c89e8f9e32476dbbe3498aafbc",
+      "peak_dbfs": -2.67,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0218
+    },
+    {
+      "id": "frame_original_bgm_v1_141",
+      "decoded_pcm_sha256": "11f88c43c877747c0efaefd33a3774c2095ea032114a580e7464c7f18f897dd1",
+      "peak_dbfs": -3.33,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0267
+    },
+    {
+      "id": "frame_original_bgm_v1_142",
+      "decoded_pcm_sha256": "1844cea1e0b33a1374c419fd6eedb74352df6b231aa0072f19c5cb49eea818ed",
+      "peak_dbfs": -2.23,
+      "rms_dbfs": -17.92,
+      "quiet_fraction": 0.0286
+    },
+    {
+      "id": "frame_original_bgm_v1_143",
+      "decoded_pcm_sha256": "6ce9f4c2214cefb37c647eb0bf5cd161d1c67c3642fbf8ed06ccf32de934fe68",
+      "peak_dbfs": -1.87,
+      "rms_dbfs": -17.94,
+      "quiet_fraction": 0.0399
+    },
+    {
+      "id": "frame_original_bgm_v1_144",
+      "decoded_pcm_sha256": "c46372ea39b7e03e04dcb11a51ff4167449543facdd5c2998e0729cee670870a",
+      "peak_dbfs": -2.33,
+      "rms_dbfs": -17.96,
+      "quiet_fraction": 0.0412
+    },
+    {
+      "id": "frame_original_bgm_v1_145",
+      "decoded_pcm_sha256": "c2f897a5a985353bb0dfabba9ec5ee60d81479149e1b7eb6b6ab0c0e6c2a0e39",
+      "peak_dbfs": -2.3,
+      "rms_dbfs": -17.93,
+      "quiet_fraction": 0.0197
+    },
+    {
+      "id": "frame_original_bgm_v1_146",
+      "decoded_pcm_sha256": "2feb444faba37906c20b8f2d62a9552b0527bc2a2aca98f475a5b89b7321b1cf",
+      "peak_dbfs": -4.04,
+      "rms_dbfs": -17.87,
+      "quiet_fraction": 0.0187
+    },
+    {
+      "id": "frame_original_bgm_v1_147",
+      "decoded_pcm_sha256": "5e2bd2b42a37fb1139ce35fdcce01d7d5247ee8280f1a17f0fe2c69cad3737e4",
+      "peak_dbfs": -3.89,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0181
+    },
+    {
+      "id": "frame_original_bgm_v1_148",
+      "decoded_pcm_sha256": "402f2913ef0cf22517adfec0f4182078d126fbdd05717f99edab8f2294270a60",
+      "peak_dbfs": -3.28,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0255
+    },
+    {
+      "id": "frame_original_bgm_v1_149",
+      "decoded_pcm_sha256": "1b0bcfb205ae0c6beab8ef1acf3b22d0b2ab55df6b997bce348ab655db3aea9a",
+      "peak_dbfs": -6.62,
+      "rms_dbfs": -17.8,
+      "quiet_fraction": 0.0209
+    },
+    {
+      "id": "frame_original_bgm_v1_150",
+      "decoded_pcm_sha256": "d445da9e92eb4d4bcb125448e0b8287d6ea13893294fd945135d56df1e399360",
+      "peak_dbfs": -3.23,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0193
+    },
+    {
+      "id": "frame_original_bgm_v1_151",
+      "decoded_pcm_sha256": "bb78c253ed20471f1f3f7758442f7f7ef7392a1913e802a71c67477b39254fef",
+      "peak_dbfs": -3.79,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0208
+    },
+    {
+      "id": "frame_original_bgm_v1_152",
+      "decoded_pcm_sha256": "3e8c5d809d2d0e5487e8018db75bcee054faeed1a1e573196a57e3a90d05546f",
+      "peak_dbfs": -2.69,
+      "rms_dbfs": -17.94,
+      "quiet_fraction": 0.1204
+    },
+    {
+      "id": "frame_original_bgm_v1_153",
+      "decoded_pcm_sha256": "e40f26afec8cd2a954c957ccbcb00749e9eebbfc307c49687e08031b237cf17b",
+      "peak_dbfs": -3.78,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0202
+    },
+    {
+      "id": "frame_original_bgm_v1_154",
+      "decoded_pcm_sha256": "c7370ed583d654b88ad3a1906cfca05a161c5560f5f18773d901c5bb25070cbd",
+      "peak_dbfs": -4.22,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0224
+    },
+    {
+      "id": "frame_original_bgm_v1_155",
+      "decoded_pcm_sha256": "b2e53f73265aa1a9394435e35b90cd813bba3528088911b9f27d3ed2de814e4e",
+      "peak_dbfs": -3.61,
+      "rms_dbfs": -17.87,
+      "quiet_fraction": 0.02
+    },
+    {
+      "id": "frame_original_bgm_v1_156",
+      "decoded_pcm_sha256": "b9f6525613612346ef4b52f0b274a416cb5fe224d952b39cbdcadecc5556e9c2",
+      "peak_dbfs": -1.89,
+      "rms_dbfs": -17.92,
+      "quiet_fraction": 0.0257
+    },
+    {
+      "id": "frame_original_bgm_v1_157",
+      "decoded_pcm_sha256": "62ca007793061c8b0bdd7c60b161718508ea78cf31051a976ffa7f2e206a281d",
+      "peak_dbfs": -1.88,
+      "rms_dbfs": -18.0,
+      "quiet_fraction": 0.0408
+    },
+    {
+      "id": "frame_original_bgm_v1_158",
+      "decoded_pcm_sha256": "1ee993f1aaf571e064a33063e5d1166c0916f6c0d2c0dbb445956abd31f67102",
+      "peak_dbfs": -3.19,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0224
+    },
+    {
+      "id": "frame_original_bgm_v1_159",
+      "decoded_pcm_sha256": "6f5a4487cd1cce87348fcd1ee3d9a3d7855ad72f18059756f1291d54fa6ada50",
+      "peak_dbfs": -3.79,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0243
+    },
+    {
+      "id": "frame_original_bgm_v1_160",
+      "decoded_pcm_sha256": "007d82cbc0aca55cb7fc16a95e9315bb7525d9ec46d4b32c6707d267dbbd8ea7",
+      "peak_dbfs": -2.77,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.019
+    },
+    {
+      "id": "frame_original_bgm_v1_161",
+      "decoded_pcm_sha256": "79e92a085294e3f3957c6bd6c93382c7e5633455ea102140ccca9ca06f437955",
+      "peak_dbfs": -1.56,
+      "rms_dbfs": -17.94,
+      "quiet_fraction": 0.0263
+    },
+    {
+      "id": "frame_original_bgm_v1_162",
+      "decoded_pcm_sha256": "d862ea096885b6b665c23153fc98c9d1730000bfdfd10f9f0013f74a5ad17ead",
+      "peak_dbfs": -2.99,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0272
+    },
+    {
+      "id": "frame_original_bgm_v1_163",
+      "decoded_pcm_sha256": "f8e51a77c7d1426a3fbb5a2609cb2c03331c0f98ff09d0dd7a60ba6578f5acfa",
+      "peak_dbfs": -2.38,
+      "rms_dbfs": -17.95,
+      "quiet_fraction": 0.0256
+    },
+    {
+      "id": "frame_original_bgm_v1_164",
+      "decoded_pcm_sha256": "c54382a1067a395317dedaa86a10db2c1a8cfdc03edfde42f9eb147ed4bae310",
+      "peak_dbfs": -3.46,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0212
+    },
+    {
+      "id": "frame_original_bgm_v1_165",
+      "decoded_pcm_sha256": "5a5ebb4c95f48e9656e89803ed21d582636271b013df753e463f0f6fa9f95d60",
+      "peak_dbfs": -3.38,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0253
+    },
+    {
+      "id": "frame_original_bgm_v1_166",
+      "decoded_pcm_sha256": "f3b71fe790b370a76a708cc98781372a3db6d20b059daed9647a4cdb0b006998",
+      "peak_dbfs": -3.75,
+      "rms_dbfs": -17.86,
+      "quiet_fraction": 0.0272
+    },
+    {
+      "id": "frame_original_bgm_v1_167",
+      "decoded_pcm_sha256": "71e896d51a7eb82d4d0c66330ee641ffaa2a8fbec716b3c42751b407d17f1e3f",
+      "peak_dbfs": -3.12,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0312
+    },
+    {
+      "id": "frame_original_bgm_v1_168",
+      "decoded_pcm_sha256": "d939065281b8b951b6215ad1535f8b1ab5b4478a0cd2656ac37b8975db64960a",
+      "peak_dbfs": -2.9,
+      "rms_dbfs": -17.92,
+      "quiet_fraction": 0.034
+    },
+    {
+      "id": "frame_original_bgm_v1_169",
+      "decoded_pcm_sha256": "5095552595f6923796dde5874f4f15cc179ea4470f43abb59c8fa02fba12130f",
+      "peak_dbfs": -4.8,
+      "rms_dbfs": -17.84,
+      "quiet_fraction": 0.0215
+    },
+    {
+      "id": "frame_original_bgm_v1_170",
+      "decoded_pcm_sha256": "efb9af986c2f7db415316cab67248715803f7c6ec3cda7b122e60740b97f4c7e",
+      "peak_dbfs": -2.56,
+      "rms_dbfs": -17.92,
+      "quiet_fraction": 0.0343
+    },
+    {
+      "id": "frame_original_bgm_v1_171",
+      "decoded_pcm_sha256": "0e8f8a52b509387d5dfc90880d89a02c2600683029a5211a271be669062ae672",
+      "peak_dbfs": -2.35,
+      "rms_dbfs": -17.93,
+      "quiet_fraction": 0.0193
+    },
+    {
+      "id": "frame_original_bgm_v1_172",
+      "decoded_pcm_sha256": "2303243b8cedc126a3d19c280965cbc6b0c0ba0d15553a4d6e9878ea95a405db",
+      "peak_dbfs": -4.41,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0194
+    },
+    {
+      "id": "frame_original_bgm_v1_173",
+      "decoded_pcm_sha256": "d173b852e91d0bd0cf44ef5c974b9b07da12e5b120ac7378059296dcb864c544",
+      "peak_dbfs": -3.13,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0343
+    },
+    {
+      "id": "frame_original_bgm_v1_174",
+      "decoded_pcm_sha256": "6521ad3f3b79d339f1ea6358ba95033927be0c09cc61ecb3e0087d79b20fb1dd",
+      "peak_dbfs": -0.82,
+      "rms_dbfs": -18.35,
+      "quiet_fraction": 0.0201
+    },
+    {
+      "id": "frame_original_bgm_v1_175",
+      "decoded_pcm_sha256": "bf356e74cc3dccb4e8edc67d6dfd2d06d429fb4ba9c91e91487e9f6734085a64",
+      "peak_dbfs": -3.9,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0182
+    },
+    {
+      "id": "frame_original_bgm_v1_176",
+      "decoded_pcm_sha256": "a7959909f932e4c00410b7fb0305a8d34aad9e4050859c459576b8ebd0cddf6c",
+      "peak_dbfs": -4.28,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0204
+    },
+    {
+      "id": "frame_original_bgm_v1_177",
+      "decoded_pcm_sha256": "15b207adc333cbfc8bc052fed4a5037a9a4b8cc7627c56af01e654b5d37bcfb0",
+      "peak_dbfs": -3.89,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0251
+    },
+    {
+      "id": "frame_original_bgm_v1_178",
+      "decoded_pcm_sha256": "c6d185e005d5d84d4dccd067f1e76bd53ee79ef8e3aa6947ecf9c37b1e0ddbc5",
+      "peak_dbfs": -3.47,
+      "rms_dbfs": -17.87,
+      "quiet_fraction": 0.021
+    },
+    {
+      "id": "frame_original_bgm_v1_179",
+      "decoded_pcm_sha256": "a17b4348212298fcb430c4fced5e9262a24545629c06b441b9a0ded8ef20a7f6",
+      "peak_dbfs": -3.92,
+      "rms_dbfs": -19.01,
+      "quiet_fraction": 0.0676
+    },
+    {
+      "id": "frame_original_bgm_v1_180",
+      "decoded_pcm_sha256": "4bba381e9e1ccd2c902dd972b99b4bc00aa70a47e84384b6ccbe0fcc75f94eff",
+      "peak_dbfs": -3.63,
+      "rms_dbfs": -17.86,
+      "quiet_fraction": 0.0166
+    },
+    {
+      "id": "frame_original_bgm_v1_181",
+      "decoded_pcm_sha256": "6e4a67ceda091c5cee400caf33d1c4a50b7261bf506d6e46c329a52b2b6bed16",
+      "peak_dbfs": -3.4,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0245
+    },
+    {
+      "id": "frame_original_bgm_v1_182",
+      "decoded_pcm_sha256": "5cf2312d5d13d55b99d182fc1dd34bd29e14c7b4d5b557220a90dbb5619ec4ac",
+      "peak_dbfs": -4.36,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0179
+    },
+    {
+      "id": "frame_original_bgm_v1_183",
+      "decoded_pcm_sha256": "4889e9f72fe200e45428299b90ea8f145d29edc5f5a0c8b5092d00faf5d98e61",
+      "peak_dbfs": -2.18,
+      "rms_dbfs": -17.94,
+      "quiet_fraction": 0.0361
+    },
+    {
+      "id": "frame_original_bgm_v1_184",
+      "decoded_pcm_sha256": "47e271282e0b94f34e94e5f8774452f93b5836db0effcdc7247e7fd406553038",
+      "peak_dbfs": -3.99,
+      "rms_dbfs": -17.91,
+      "quiet_fraction": 0.0279
+    },
+    {
+      "id": "frame_original_bgm_v1_185",
+      "decoded_pcm_sha256": "7242d145e2ea2ff216d24300e390cd427b06a3bd5aba7348e9a5761d97fabcc9",
+      "peak_dbfs": -2.56,
+      "rms_dbfs": -17.97,
+      "quiet_fraction": 0.0755
+    },
+    {
+      "id": "frame_original_bgm_v1_186",
+      "decoded_pcm_sha256": "231079a27e210444040867ee9238971904858fca62d720baddb5a1a4b1168dae",
+      "peak_dbfs": -4.16,
+      "rms_dbfs": -17.87,
+      "quiet_fraction": 0.0245
+    },
+    {
+      "id": "frame_original_bgm_v1_187",
+      "decoded_pcm_sha256": "66dfdc3943f54e1daf7ad94a29fedcf0f3f36f4af1ef92aa8ae3e5e279cc345f",
+      "peak_dbfs": -2.99,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0233
+    },
+    {
+      "id": "frame_original_bgm_v1_188",
+      "decoded_pcm_sha256": "112b9d64b3459e1cc44737172036e1796ea62a4e5d0512014534c47b5e122d14",
+      "peak_dbfs": -2.72,
+      "rms_dbfs": -17.94,
+      "quiet_fraction": 0.0243
+    },
+    {
+      "id": "frame_original_bgm_v1_189",
+      "decoded_pcm_sha256": "0c427139aef062157dfa0d8db34e3c6d78b75d9ed868c7b694f4346f6ebf3ba0",
+      "peak_dbfs": -3.75,
+      "rms_dbfs": -17.88,
+      "quiet_fraction": 0.0194
+    },
+    {
+      "id": "frame_original_bgm_v1_190",
+      "decoded_pcm_sha256": "66b9d5fcb58d1a2f6ec7d1ce2c6943d6e90ec794f96cdbe6e179788fd3474edf",
+      "peak_dbfs": -3.38,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0187
+    },
+    {
+      "id": "frame_original_bgm_v1_191",
+      "decoded_pcm_sha256": "e56d16c678e81e92afd0a3470d1b64e5513fdfccae467c4fcbc6e14262ab7eaa",
+      "peak_dbfs": -1.44,
+      "rms_dbfs": -18.5,
+      "quiet_fraction": 0.0462
+    },
+    {
+      "id": "frame_original_bgm_v1_192",
+      "decoded_pcm_sha256": "20c6d70718103d4354e2fd94ee48f31fe524c87f884fc4e6fe2dbe4e058a42e5",
+      "peak_dbfs": -2.68,
+      "rms_dbfs": -17.92,
+      "quiet_fraction": 0.025
+    },
+    {
+      "id": "frame_original_bgm_v1_193",
+      "decoded_pcm_sha256": "7dca4f9722d67815a507d3660202479ef62f3f748b6dbd9381cdb38f87c0ad71",
+      "peak_dbfs": -2.8,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0253
+    },
+    {
+      "id": "frame_original_bgm_v1_194",
+      "decoded_pcm_sha256": "7fc3ec9b3b1d612f416cfb8a79e6abccc2bad048d35f86298e4fd1a1fe1c3636",
+      "peak_dbfs": -2.68,
+      "rms_dbfs": -17.92,
+      "quiet_fraction": 0.0239
+    },
+    {
+      "id": "frame_original_bgm_v1_195",
+      "decoded_pcm_sha256": "63a071270c9e61b87e59e42b2284204037f757efb2ff319956836654ffbd98d5",
+      "peak_dbfs": -1.46,
+      "rms_dbfs": -18.58,
+      "quiet_fraction": 0.0233
+    },
+    {
+      "id": "frame_original_bgm_v1_196",
+      "decoded_pcm_sha256": "056dd7eae0ec55fb53801ba400c98d6523603aac4215e8d84b9d0efa463091b5",
+      "peak_dbfs": -3.39,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0318
+    },
+    {
+      "id": "frame_original_bgm_v1_197",
+      "decoded_pcm_sha256": "7f520424330fa601d05b49a0660e08dec22a128ec1dde206cb4bbacdef01f92c",
+      "peak_dbfs": -2.48,
+      "rms_dbfs": -17.94,
+      "quiet_fraction": 0.0272
+    },
+    {
+      "id": "frame_original_bgm_v1_198",
+      "decoded_pcm_sha256": "44611cebc5ce595b4f2f9c52d4d770d28de2efe2778968c6ad960fbf689e347e",
+      "peak_dbfs": -3.3,
+      "rms_dbfs": -17.89,
+      "quiet_fraction": 0.0213
+    },
+    {
+      "id": "frame_original_bgm_v1_199",
+      "decoded_pcm_sha256": "6610e28c5f3a88ffb1d93ffa907cc08ea4b21e5354e6d82f777c54204c81b68b",
+      "peak_dbfs": -2.91,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0204
+    },
+    {
+      "id": "frame_original_bgm_v1_200",
+      "decoded_pcm_sha256": "718375da62e2a566820911e9de4df6a184b329d5dc7273d5767e8964e3016a77",
+      "peak_dbfs": -3.09,
+      "rms_dbfs": -17.9,
+      "quiet_fraction": 0.0258
+    }
+  ],
+  "nearest_coarse_feature_pairs": [
+    {
+      "a": "frame_original_bgm_v1_134",
+      "b": "frame_original_bgm_v1_163",
+      "feature_distance": 0.5254
+    },
+    {
+      "a": "frame_original_bgm_v1_122",
+      "b": "frame_original_bgm_v1_182",
+      "feature_distance": 0.5503
+    },
+    {
+      "a": "frame_original_bgm_v1_145",
+      "b": "frame_original_bgm_v1_163",
+      "feature_distance": 0.5582
+    },
+    {
+      "a": "frame_original_bgm_v1_110",
+      "b": "frame_original_bgm_v1_126",
+      "feature_distance": 0.5922
+    },
+    {
+      "a": "frame_original_bgm_v1_154",
+      "b": "frame_original_bgm_v1_180",
+      "feature_distance": 0.6442
+    },
+    {
+      "a": "frame_original_bgm_v1_142",
+      "b": "frame_original_bgm_v1_158",
+      "feature_distance": 0.6502
+    },
+    {
+      "a": "frame_original_bgm_v1_129",
+      "b": "frame_original_bgm_v1_154",
+      "feature_distance": 0.6643
+    },
+    {
+      "a": "frame_original_bgm_v1_124",
+      "b": "frame_original_bgm_v1_185",
+      "feature_distance": 0.6698
+    },
+    {
+      "a": "frame_original_bgm_v1_131",
+      "b": "frame_original_bgm_v1_197",
+      "feature_distance": 0.6734
+    },
+    {
+      "a": "frame_original_bgm_v1_108",
+      "b": "frame_original_bgm_v1_142",
+      "feature_distance": 0.6802
+    }
+  ]
+}
