@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.MultipleInputVideoGraph
 import androidx.media3.transformer.CompositionPlayer
 import androidx.media3.ui.PlayerView
 import androidx.compose.ui.viewinterop.AndroidView
@@ -804,16 +803,19 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             }.getOrNull()
         }
     }
-    val player = remember { CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build() }
-    DisposableEffect(player) {
-        val listener = object : Player.Listener { override fun onPlayerError(error: PlaybackException) {
-            builtAppearance = null; previewError = error.errorCodeName + ": " + error.message; playing = false; player.pause()
-        } }
-        player.addListener(listener)
-        onDispose { player.removeListener(listener); player.release() }
-    }
     val effective = if (mode == "Pan & Zoom" && bTime > aTime) draft.panZoom(aTime.toDouble(), bTime.toDouble(), aPose, bPose)
         else pendingTracking?.let { (id,result)->draft.copy(mosaicRegions=draft.mosaicRegions.map{ if(it.id==id)result.applyTo(it)else it }) } ?: draft
+    val previewProject=remember(project,clip.id,effective) { project.copy(clips=project.clips.map { if(it.id==clip.id)it.copy(appearance=effective)else it }) }
+    val multipleInputs=remember(previewProject.clips,previewProject.videoLayers){needsMultiplePreviewInputs(previewProject)}
+    val player=remember(clip.id,multipleInputs){createPreviewPlayer(context,multipleInputs)}
+    DisposableEffect(player) {
+        builtAppearance=null
+        val listener=object:Player.Listener{override fun onPlayerError(error:PlaybackException){
+            builtAppearance=null;previewError=error.errorCodeName+": "+error.message;playing=false;player.pause()
+        }}
+        player.addListener(listener)
+        onDispose{player.removeListener(listener);player.release()}
+    }
     val previewStart = when (mode) {
         "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
         "키프레임" -> start + clip.timeMap.localAt(keyTime.toDouble())
@@ -833,14 +835,13 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val latestPreviewStart = rememberUpdatedState(previewStart)
     val latestPlaying = rememberUpdatedState(playing)
     // Only changes to actual render inputs rebuild the graph, not changes to the cursor.
-    LaunchedEffect(project, clip.id, effective, animationPreviewRevision, retryPreview) {
+    LaunchedEffect(player, previewProject, animationPreviewRevision, retryPreview) {
         previewPreparing = true
         builtAppearance = null
         player.pause()
         try {
             delay(180)
-            val model = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = effective) else it })
-            player.setComposition(ProjectComposition.build(model, repository, preview = true),
+            player.setComposition(ProjectComposition.build(previewProject, repository, preview = true),
                 PreviewSeekPolicy.framePosition(latestPreviewStart.value, project.duration))
             player.prepare()
             builtAppearance = effective
@@ -850,7 +851,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         finally { previewPreparing = false }
     }
     // Rapid keyframe scrubs are conflated; an unchanged draft reuses the graph.
-    LaunchedEffect(playing, previewStart, previewEnd, previewPreparing, builtAppearance, effective) {
+    LaunchedEffect(player, playing, previewStart, previewEnd, previewPreparing, builtAppearance, effective) {
         if (previewPreparing || builtAppearance != effective) return@LaunchedEffect
         if (!playing) {
             player.pause()
@@ -892,7 +893,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 1.dp)) {
                 AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } },
-                    modifier = Modifier.fillMaxSize(), onRelease = { it.player = null })
+                    modifier = Modifier.fillMaxSize(), onRelease = { it.player = null },update={if(it.player!==player)it.player=player})
                 val aspects = anchorAspects
                 if (mode == "키프레임" && anchorVisible && !playing && aspects != null) {
                     val pose = draft.poseAt(keyTime.toDouble())
@@ -1461,9 +1462,8 @@ private fun ExportCompositionReview(project: EditProject, repository: ProjectRep
             }
             if (opened) {
                 val context = LocalContext.current
-                val player = remember(project.id) {
-                    CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build()
-                }
+                val multipleInputs=remember(project.clips,project.videoLayers){needsMultiplePreviewInputs(project)}
+                val player=remember(project.id,multipleInputs){createPreviewPlayer(context,multipleInputs)}
                 var failed by remember(player) { mutableStateOf(false) }
                 var ready by remember(player) { mutableStateOf(false) }
                 var playing by remember(player) { mutableStateOf(false) }
@@ -1487,10 +1487,10 @@ private fun ExportCompositionReview(project: EditProject, repository: ProjectRep
                 if (failed) Text(stringResource(R.string.parity_ui_preview_error), color = MaterialTheme.colorScheme.error)
                 else {
                     AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } },
-                        modifier = Modifier.fillMaxWidth().height(180.dp))
+                        modifier = Modifier.fillMaxWidth().height(180.dp),onRelease={it.player=null},update={if(it.player!==player)it.player=player})
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(enabled = ready || player.playbackState == Player.STATE_ENDED, onClick = {
-                            if (player.isPlaying) player.pause()
+                            if (player.playWhenReady && player.playbackState!=Player.STATE_ENDED) player.pause()
                             else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L); player.play() }
                         }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(if (playing) R.string.parity_stop else R.string.parity_preview)) }
                         if (!ready && player.playbackState != Player.STATE_ENDED) CircularProgressIndicator(Modifier.size(20.dp))

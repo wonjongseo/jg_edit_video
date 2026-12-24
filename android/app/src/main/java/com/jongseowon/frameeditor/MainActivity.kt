@@ -196,7 +196,8 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.transformer.CompositionPlayer
-import androidx.media3.effect.MultipleInputVideoGraph
+import com.jongseowon.frameeditor.media.createPreviewPlayer
+import com.jongseowon.frameeditor.media.needsMultiplePreviewInputs
 import com.jongseowon.frameeditor.media.ProjectComposition
 import com.jongseowon.frameeditor.model.*
 import androidx.media3.common.PlaybackException
@@ -922,19 +923,18 @@ internal fun EditorScreen(
         undoStack.clear(); undoStack.addAll(history.undo.takeLast(50))
         redoStack.clear(); redoStack.addAll(history.redo.takeLast(50))
     }
-    val player = remember(initialProject.id) {
-        CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build()
-    }
+    val multiplePreviewInputs = remember(project.clips,project.videoLayers) { needsMultiplePreviewInputs(project) }
+    val player = remember(initialProject.id,multiplePreviewInputs) { createPreviewPlayer(context,multiplePreviewInputs) }
     val selected = project.clips.firstOrNull { it.id == selectedId } ?: project.clips.firstOrNull()
     val index = remember(project.clips) { MainClipIndex(project.clips) }
     var previewClipId by remember(initialProject.id) { mutableStateOf(restoredClip?.id) }
     val previewClip = project.clips.firstOrNull { it.id == previewClipId } ?: selected
-    var preparedProject by remember { mutableStateOf<EditProject?>(null) }
+    var preparedProject by remember(player) { mutableStateOf<EditProject?>(null) }
     fun previewModel(value: EditProject) = value.copy(overlays = emptyList(), exportOptions = ExportOptions())
     val previewSeeks = remember(player) { PreviewSeekQueue() }
     val previewWatch = remember(player) { PreviewProgressWatch() }
     fun preparePreview(time: Double, resume: Boolean = false, coalesce: Boolean = false): Boolean {
-        if (exportSuspended) return false
+        if (exportSuspended || needsMultiplePreviewInputs(project)!=multiplePreviewInputs) return false
         val location = MainClipIndex(project.clips).locate(time) ?: return false
         val position = PreviewSeekPolicy.framePosition(location.time, project.duration)
         previewClipId = location.clip.id
@@ -944,8 +944,8 @@ internal fun EditorScreen(
                 previewSeeks.clear()
                 player.pause()
                 player.setComposition(ProjectComposition.build(model, repository, preview = true), position)
-                player.prepare()
                 preparedProject = model
+                player.prepare()
             } else if (coalesce) {
                 previewSeeks.offer(position)
             } else {
@@ -966,7 +966,7 @@ internal fun EditorScreen(
         previewWatch.reset()
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
             player.pause()
-            if (!previewSeeks.hasPending && preparedProject != null) {
+            if (!previewSeeks.hasPending && preparedProject != null && player.playbackState==Player.STATE_READY) {
                 val time = player.currentPosition / 1000.0
                 MainClipIndex(project.clips).locate(time)?.let { playhead = it.time.toFloat(); previewClipId = it.clip.id }
             }
@@ -974,7 +974,7 @@ internal fun EditorScreen(
         }
         val target = PreviewSeekPolicy.playStart(playhead.toDouble(),0.0,project.duration)
         playhead = target.toFloat()
-        preparePreview(target, resume = true)
+        if(preparePreview(target, resume = true)) player.play()
     }
 
     fun commit(updated: EditProject, recordUndo: Boolean = true): Boolean {
@@ -1000,7 +1000,7 @@ internal fun EditorScreen(
             if (location != null) {
                 playhead = location.time.toFloat()
             if (!textDialog) selectedId = location.clip.id
-                preparePreview(location.time)
+                if(needsMultiplePreviewInputs(updated)==multiplePreviewInputs) preparePreview(location.time)
             } else {
                 previewSeeks.clear(); previewClipId = null; preparedProject = null; playhead = 0f
                 player.stop()
@@ -1031,7 +1031,7 @@ internal fun EditorScreen(
             player.release()
         }
     }
-    LaunchedEffect(project.id, exportSuspended) {
+    LaunchedEffect(player, project.id, exportSuspended) {
         if (exportSuspended) {
             previewSeeks.clear(); player.pause(); player.stop(); preparedProject = null
         } else {
@@ -1039,11 +1039,22 @@ internal fun EditorScreen(
         }
     }
     DisposableEffect(player) {
+        showPause = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        isPlaying = player.isPlaying
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 showPause = player.playWhenReady && player.playbackState != Player.STATE_ENDED
             }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onPlaybackStateChanged(state:Int) {
+                if(state==Player.STATE_ENDED && !previewSeeks.hasPending) {
+                    MainClipIndex(project.clips).locate(project.duration)?.let {
+                        playhead=it.time.toFloat();previewClipId=it.clip.id
+                        if(!textDialog) selectedId=it.clip.id
+                    }
+                    player.pause()
+                }
+            }
             override fun onPlayerError(error: PlaybackException) {
                 showPause = false; isPlaying = false; previewSeeks.clear(); preparedProject = null
                 player.pause()
@@ -1053,7 +1064,7 @@ internal fun EditorScreen(
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    LaunchedEffect(project.clips, exportSuspended) {
+    LaunchedEffect(player,project.clips, exportSuspended) {
         while (!exportSuspended) {
             val pending = previewSeeks.take()
             if (pending != null) previewWatch.reset()
@@ -1168,7 +1179,7 @@ internal fun EditorScreen(
         generateSequence(context) { (it as? ContextWrapper)?.baseContext?.takeIf { next -> next !== it } }
             .filterIsInstance<LifecycleOwner>().firstOrNull()?.lifecycle
     }
-    DisposableEffect(dictation, lifecycle) {
+    DisposableEffect(dictation, lifecycle,player) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY) {
                 player.pause()
