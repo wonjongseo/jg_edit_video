@@ -10,4 +10,13 @@
     <string name="advanced_speed_smooth">Smooth</string>
     <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
     <string name="advanced_speed_notice">The curve is stored in source time. Other layers retain their positions.</string>
+    <string name="advanced_tracking_notice">Automatic tracking analyzes the selected source region (up to 120 seconds). Occlusion, fast motion and similar subjects may cause failure; review every frame.</string>
+    <string name="advanced_detect_faces">Detect faces</string>
+    <string name="advanced_tracking_no_face">No faces found.</string>
+    <string name="advanced_tracking_failed">Tracking failed. Adjust the region and try again.</string>
+    <string name="advanced_face_number">Face %1$d</string>
+    <string name="advanced_track_subject">Track subject</string>
+    <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d keys</string>
+    <string name="advanced_tracking_incomplete">Tracking stopped. This region is not applied outside the displayed range.</string>
+    <string name="advanced_approve_tracking">Approve review</string>
 </resources>

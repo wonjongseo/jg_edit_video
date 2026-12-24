@@ -10,4 +10,13 @@
     <string name="advanced_speed_smooth">滑らか</string>
     <string name="advanced_duration">%1$.2f秒 → %2$.2f秒</string>
     <string name="advanced_speed_notice">カーブは元の時間で保存されます。他のレイヤーの位置は維持されます。</string>
+    <string name="advanced_tracking_notice">自動追跡は元動画の選択範囲を解析します（最大120秒）。遮蔽や高速移動、似た被写体で失敗する場合があるため、全フレームを確認してください。</string>
+    <string name="advanced_detect_faces">顔を検出</string>
+    <string name="advanced_tracking_no_face">顔が見つかりません。</string>
+    <string name="advanced_tracking_failed">追跡できません。範囲を調整して再試行してください。</string>
+    <string name="advanced_face_number">顔 %1$d</string>
+    <string name="advanced_track_subject">被写体を自動追跡</string>
+    <string name="advanced_tracking_range">%1$.2f〜%2$.2f秒・%3$dキー</string>
+    <string name="advanced_tracking_incomplete">追跡が中断されました。表示範囲外にはこの範囲が適用されません。</string>
+    <string name="advanced_approve_tracking">レビューを承認</string>
 </resources>

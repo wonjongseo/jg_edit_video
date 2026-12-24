@@ -719,6 +719,13 @@ private fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change
 private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: String, cursor: Double,
                                  repository: ProjectRepository, dismiss: () -> Unit, save: (ClipAppearance, Boolean) -> Unit) {
     val context = LocalContext.current
+    val trackingScope=rememberCoroutineScope()
+    var trackingJob by remember(clip.id){mutableStateOf<Job?>(null)}
+    var trackingProgress by remember(clip.id){mutableFloatStateOf(0f)}
+    var trackingError by remember(clip.id){mutableStateOf<String?>(null)}
+    var trackingFaces by remember(clip.id){mutableStateOf<List<MosaicBox>>(emptyList())}
+    var pendingTracking by remember(clip.id){mutableStateOf<Pair<String,SubjectTrackResult>?>(null)}
+    DisposableEffect(clip.id){onDispose{trackingJob?.cancel()}}
     var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
     var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
@@ -754,7 +761,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         player.addListener(listener)
         onDispose { player.removeListener(listener); player.release() }
     }
-    val effective = if (mode == "Pan & Zoom" && bTime > aTime) draft.panZoom(aTime.toDouble(), bTime.toDouble(), aPose, bPose) else draft
+    val effective = if (mode == "Pan & Zoom" && bTime > aTime) draft.panZoom(aTime.toDouble(), bTime.toDouble(), aPose, bPose)
+        else pendingTracking?.let { (id,result)->draft.copy(mosaicRegions=draft.mosaicRegions.map{ if(it.id==id)result.applyTo(it)else it }) } ?: draft
     val previewStart = when (mode) {
         "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
         "키프레임" -> start + clip.timeMap.localAt(keyTime.toDouble())
@@ -878,20 +886,70 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     RangeControl(stringResource(R.string.parity_ui_mosaic), draft.mosaic, 0f..1f, percent = true) { draft = draft.copy(mosaic = it) }
                     HorizontalDivider()
                     Text(stringResource(R.string.parity_completion_regions),style=MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.parity_completion_manual_notice),style=MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.advanced_tracking_notice),style=MaterialTheme.typography.bodySmall)
+                    val working=trackingJob!=null
+                    if(working) {
+                        LinearProgressIndicator(progress={trackingProgress},modifier=Modifier.fillMaxWidth())
+                        TextButton(onClick={trackingJob?.cancel()}){Text(stringResource(R.string.parity_close))}
+                    }
+                    trackingError?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                    TextButton(enabled=!clip.isImage&&!working&&pendingTracking==null&&draft.mosaicRegions.size<8,onClick={
+                        val time=mosaicTime;playing=false;trackingError=null;trackingFaces=emptyList();trackingProgress=0f
+                        trackingJob=trackingScope.launch {
+                            try{trackingFaces=withContext(Dispatchers.IO){SubjectTracker.faces(repository.mediaFile(project,clip),time)}
+                                if(trackingFaces.isEmpty())trackingError=context.getString(R.string.advanced_tracking_no_face)
+                            }catch(e:CancellationException){throw e}catch(e:Exception){trackingError=e.message?:context.getString(R.string.advanced_tracking_failed)}
+                            finally{trackingJob=null}
+                        }
+                    }){Text(stringResource(R.string.advanced_detect_faces))}
+                    if(trackingFaces.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            trackingFaces.forEachIndexed { i,face ->
+                                TextButton(enabled=!working&&pendingTracking==null&&draft.mosaicRegions.size<8,onClick={
+                                    val region=MosaicRegion(start=clip.start,end=clip.end,box=face)
+                                    regionId=region.id;draft=draft.copy(mosaicRegions=draft.mosaicRegions+region);trackingFaces=emptyList();playing=false
+                                }){Text(stringResource(R.string.advanced_face_number,i+1))}
+                            }
+                        }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
                         draft.mosaicRegions.forEachIndexed { i, region ->
-                            FilterChip(selected=(regionId?:draft.mosaicRegions.lastOrNull()?.id)==region.id,onClick={regionId=region.id},label={Text((i+1).toString())})
+                            FilterChip(selected=(regionId?:draft.mosaicRegions.lastOrNull()?.id)==region.id,enabled=!working&&pendingTracking==null,onClick={regionId=region.id},label={Text((i+1).toString())})
                         }
-                        TextButton(enabled=draft.mosaicRegions.size<8,onClick={
+                        TextButton(enabled=draft.mosaicRegions.size<8&&!working&&pendingTracking==null,onClick={
                             val region=MosaicRegion(start=clip.start,end=clip.end)
                             regionId=region.id; draft=draft.copy(mosaicRegions=draft.mosaicRegions+region);playing=false
                         }) { Text(stringResource(R.string.parity_add)) }
                     }
                     val region=draft.mosaicRegions.firstOrNull { it.id==regionId }?:draft.mosaicRegions.lastOrNull()
                     if(region!=null) {
-                        fun update(value:MosaicRegion) { draft=draft.copy(mosaicRegions=draft.mosaicRegions.map { if(it.id==value.id)value else it });playing=false }
-                        val box=region.evaluator().boxAt(mosaicTime)
+                        fun update(value:MosaicRegion) { if(!working&&pendingTracking==null){draft=draft.copy(mosaicRegions=draft.mosaicRegions.map { if(it.id==value.id)value else it });playing=false} }
+                        TextButton(enabled=!clip.isImage&&!working&&pendingTracking==null&&clip.end-clip.start<=120.0,onClick={
+                            val seedTime=mosaicTime;val seed=region.evaluator().boxAt(seedTime)
+                            trackingError=null;trackingFaces=emptyList();trackingProgress=0f;playing=false
+                            trackingJob=trackingScope.launch{
+                                try {
+                                    val result=withContext(Dispatchers.IO){SubjectTracker.track(repository.mediaFile(project,clip),clip.start,clip.end,seedTime,seed){ value ->
+                                        withContext(Dispatchers.Main){trackingProgress=value}
+                                    }}
+                                    if(result.keys.size<2)trackingError=context.getString(R.string.advanced_tracking_failed)
+                                    else{pendingTracking=region.id to result;mosaicTime=result.keys.first().time}
+                                }catch(e:CancellationException){throw e}catch(e:Exception){trackingError=e.message?:context.getString(R.string.advanced_tracking_failed)}
+                                finally{trackingJob=null}
+                            }
+                        }){Text(stringResource(R.string.advanced_track_subject))}
+                        pendingTracking?.takeIf{it.first==region.id}?.second?.let{result->
+                            Text(stringResource(R.string.advanced_tracking_range,result.keys.first().time,result.keys.last().time,result.keys.size),style=MaterialTheme.typography.bodySmall)
+                            if(!result.complete)Text(stringResource(R.string.advanced_tracking_incomplete),color=MaterialTheme.colorScheme.error)
+                            Row(Modifier.horizontalScroll(rememberScrollState())){
+                                TextButton(onClick={mosaicTime=result.keys.first().time}){Text("⏮")}
+                                TextButton(onClick={mosaicTime=result.keys[result.keys.size/2].time}){Text("▶")}
+                                TextButton(onClick={mosaicTime=result.keys.last().time}){Text("⏭")}
+                                TextButton(onClick={draft=draft.copy(mosaicRegions=draft.mosaicRegions.map{if(it.id==region.id)result.applyTo(it)else it});pendingTracking=null;playing=false}){Text(stringResource(R.string.advanced_approve_tracking))}
+                                TextButton(onClick={pendingTracking=null;playing=false}){Text(stringResource(R.string.parity_close))}
+                            }
+                        }
+                        val box=(pendingTracking?.takeIf{it.first==region.id}?.second?.applyTo(region)?:region).evaluator().boxAt(mosaicTime)
                         fun changeBox(value:MosaicBox) { update(if(region.keys.isEmpty())region.copy(box=value.normalized())else region.withKey(mosaicTime,value)) }
                         RangeControl(stringResource(R.string.parity_completion_frame),mosaicTime.toFloat(),clip.start.toFloat()..maxOf(clip.start.toFloat()+.0001f,clip.end.toFloat())) {
                             mosaicTime=it.toDouble().coerceIn(clip.start,clip.end);playing=false
@@ -905,7 +963,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(enabled=region.keys.size<4096,onClick={update(region.withKey(mosaicTime,box))}) { Text(stringResource(R.string.android_shared_ui_038)) }
                             TextButton(enabled=region.keys.any { kotlin.math.abs(it.time-mosaicTime)<.001 },onClick={update(region.copy(box=box,keys=region.keys.filterNot { kotlin.math.abs(it.time-mosaicTime)<.001 }))}) { Text(stringResource(R.string.android_shared_ui_037)) }
-                            TextButton(onClick={draft=draft.copy(mosaicRegions=draft.mosaicRegions.filterNot { it.id==region.id });regionId=null;playing=false}) { Text(stringResource(R.string.parity_remove)) }
+                            TextButton(enabled=!working&&pendingTracking==null,onClick={draft=draft.copy(mosaicRegions=draft.mosaicRegions.filterNot { it.id==region.id });regionId=null;playing=false}) { Text(stringResource(R.string.parity_remove)) }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState())) { region.keys.forEach { key -> TextButton(onClick={mosaicTime=key.time.coerceIn(clip.start,clip.end);playing=false}) { Text("◆ %.2f".format(key.time)) } } }
                     }
@@ -1009,7 +1067,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
             }
         }
-    }, confirmButton = { TextButton(enabled = mode != "Pan & Zoom" || bTime > aTime, onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
+    }, confirmButton = { TextButton(enabled = trackingJob==null && pendingTracking==null && (mode != "Pan & Zoom" || bTime > aTime), onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
 }
 

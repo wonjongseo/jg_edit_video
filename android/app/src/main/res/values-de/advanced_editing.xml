@@ -10,4 +10,13 @@
     <string name="advanced_speed_smooth">Sanft</string>
     <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
     <string name="advanced_speed_notice">Die Kurve verwendet die Quellzeit. Andere Ebenen behalten ihre Position.</string>
+    <string name="advanced_tracking_notice">Die Verfolgung analysiert den gewählten Quellbereich (bis 120 s). Verdeckungen, schnelle Bewegungen und ähnliche Motive können zu Fehlern führen. Jedes Bild prüfen.</string>
+    <string name="advanced_detect_faces">Gesichter erkennen</string>
+    <string name="advanced_tracking_no_face">Keine Gesichter gefunden.</string>
+    <string name="advanced_tracking_failed">Verfolgung fehlgeschlagen. Bereich anpassen und erneut versuchen.</string>
+    <string name="advanced_face_number">Gesicht %1$d</string>
+    <string name="advanced_track_subject">Motiv verfolgen</string>
+    <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d Keyframes</string>
+    <string name="advanced_tracking_incomplete">Verfolgung gestoppt. Außerhalb des Bereichs wird diese Maske nicht angewendet.</string>
+    <string name="advanced_approve_tracking">Prüfung bestätigen</string>
 </resources>

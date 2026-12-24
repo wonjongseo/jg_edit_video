@@ -10,4 +10,13 @@
     <string name="advanced_speed_smooth">부드럽게</string>
     <string name="advanced_duration">%1$.2f초 → %2$.2f초</string>
     <string name="advanced_speed_notice">곡선은 원본 시간에 저장됩니다. 다른 레이어의 위치는 유지됩니다.</string>
+    <string name="advanced_tracking_notice">자동 추적은 원본의 선택 영역을 분석합니다(최대 120초). 가림·빠른 움직임·유사 피사체로 실패할 수 있어 모든 프레임을 검토하세요.</string>
+    <string name="advanced_detect_faces">얼굴 감지</string>
+    <string name="advanced_tracking_no_face">감지된 얼굴이 없습니다.</string>
+    <string name="advanced_tracking_failed">추적할 수 없습니다. 영역을 조절한 뒤 다시 시도하세요.</string>
+    <string name="advanced_face_number">얼굴 %1$d</string>
+    <string name="advanced_track_subject">피사체 자동 추적</string>
+    <string name="advanced_tracking_range">%1$.2f~%2$.2f초 · %3$d개 키</string>
+    <string name="advanced_tracking_incomplete">추적이 중단되었습니다. 표시된 범위 밖에는 이 영역이 적용되지 않습니다.</string>
+    <string name="advanced_approve_tracking">검토 승인</string>
 </resources>

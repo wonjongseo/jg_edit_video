@@ -10,4 +10,13 @@
     <string name="advanced_speed_smooth">Suave</string>
     <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
     <string name="advanced_speed_notice">La curva usa el tiempo de origen. Las otras capas conservan su posición.</string>
+    <string name="advanced_tracking_notice">El seguimiento analiza la zona seleccionada (hasta 120 s). Las oclusiones, el movimiento rápido y los sujetos parecidos pueden causar fallos; revisa cada fotograma.</string>
+    <string name="advanced_detect_faces">Detectar rostros</string>
+    <string name="advanced_tracking_no_face">No se encontraron rostros.</string>
+    <string name="advanced_tracking_failed">No se pudo seguir. Ajusta la zona y vuelve a intentar.</string>
+    <string name="advanced_face_number">Rostro %1$d</string>
+    <string name="advanced_track_subject">Seguir sujeto</string>
+    <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d claves</string>
+    <string name="advanced_tracking_incomplete">El seguimiento se detuvo. La zona no se aplica fuera del intervalo mostrado.</string>
+    <string name="advanced_approve_tracking">Aprobar revisión</string>
 </resources>

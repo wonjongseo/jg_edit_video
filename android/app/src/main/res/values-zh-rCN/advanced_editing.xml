@@ -10,4 +10,13 @@
     <string name="advanced_speed_smooth">平滑</string>
     <string name="advanced_duration">%1$.2f 秒 → %2$.2f 秒</string>
     <string name="advanced_speed_notice">曲线按源时间保存，其他图层位置保持不变。</string>
+    <string name="advanced_tracking_notice">自动跟踪分析选定的源区域（最长120秒）。遮挡、快速移动和相似主体可能导致失败，请检查每一帧。</string>
+    <string name="advanced_detect_faces">检测人脸</string>
+    <string name="advanced_tracking_no_face">未找到人脸。</string>
+    <string name="advanced_tracking_failed">跟踪失败，请调整区域重试。</string>
+    <string name="advanced_face_number">人脸 %1$d</string>
+    <string name="advanced_track_subject">自动跟踪主体</string>
+    <string name="advanced_tracking_range">%1$.2f–%2$.2f 秒 · %3$d 个关键帧</string>
+    <string name="advanced_tracking_incomplete">跟踪已停止，显示范围之外不会应用此区域。</string>
+    <string name="advanced_approve_tracking">审核通过</string>
 </resources>
