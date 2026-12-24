@@ -158,6 +158,27 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: media), bytes)
     }
 
+    func testSyncManualUploadWaitHasDeadlineAndResetsOnProgress() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var watch = ProjectSyncStallWatch(now: start, timeout: 120)
+        XCTAssertFalse(watch.expired(now: start.addingTimeInterval(119)))
+        XCTAssertTrue(watch.expired(now: start.addingTimeInterval(120)))
+        watch.progress(now: start.addingTimeInterval(119))
+        XCTAssertFalse(watch.expired(now: start.addingTimeInterval(120)))
+        XCTAssertTrue(watch.expired(now: start.addingTimeInterval(239)))
+    }
+
+    func testSyncRevisionDiscoveryMatchesDirectoryPathAndRejectsOtherFolders() {
+        let folder = URL(fileURLWithPath: "/tmp/FrameSyncV1/Revisions", isDirectory: true)
+        let alternate = URL(fileURLWithPath: folder.path, isDirectory: false)
+        let name = UUID().uuidString + ProjectSyncIO.suffix
+        let file = folder.appendingPathComponent(name)
+        XCTAssertTrue(ProjectSyncIO.isRevisionURL(file, in: folder))
+        XCTAssertTrue(ProjectSyncIO.isRevisionURL(file, in: alternate))
+        XCTAssertFalse(ProjectSyncIO.isRevisionURL(folder.appendingPathComponent("other.json"), in: folder))
+        XCTAssertFalse(ProjectSyncIO.isRevisionURL(folder.deletingLastPathComponent().appendingPathComponent(name), in: folder))
+    }
+
     func testSyncModeDefaultsLegacyLedgerAndPersistence() throws {
         var ledger = ProjectSyncLedger()
         ledger.enabled = true

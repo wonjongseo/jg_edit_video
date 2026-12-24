@@ -34,20 +34,27 @@ enum ProjectBackupCloud {
             (try? url.resourceValues(forKeys: [.isUbiquitousItemKey]).isUbiquitousItem) == true
     }
 
-    static func uploaded(_ url: URL) throws -> Bool {
-        let values = try? url.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey, .ubiquitousItemUploadingErrorKey])
-        if let error = values?.ubiquitousItemUploadingError { throw error }
-        return values?.ubiquitousItemIsUploaded == true
+    // NSMetadataQuery returns promised URLs: normal resource values may not exist yet.
+    // Never reuse cached upload/download metadata across polling iterations.
+    private static func cloudValues(_ url: URL, keys: Set<URLResourceKey>, promised: Bool) throws -> URLResourceValues {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        if promised { return try fresh.promisedItemResourceValues(forKeys: keys) }
+        return try fresh.resourceValues(forKeys: keys)
+    }
+
+    static func uploaded(_ url: URL, promised: Bool = false) throws -> Bool {
+        try syncUploadState(url, promised: promised) == .uploaded
     }
 
     // 실제 iCloud 파일의 상태만 읽습니다. 준비 완료/시스템 전송 중/전송 대기를 구분합니다.
-    static func syncUploadState(_ url: URL) throws -> ProjectSyncUploadState {
+    static func syncUploadState(_ url: URL, promised: Bool = false) throws -> ProjectSyncUploadState {
         try Task.checkCancellation()
-        let values = try? url.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey,
-            .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey])
-        if let error = values?.ubiquitousItemUploadingError { throw error }
-        if values?.ubiquitousItemIsUploaded == true { return .uploaded }
-        if values?.ubiquitousItemIsUploading == true { return .uploading }
+        let values = try cloudValues(url, keys: [.ubiquitousItemIsUploadedKey,
+            .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey], promised: promised)
+        if let error = values.ubiquitousItemUploadingError { throw error }
+        if values.ubiquitousItemIsUploaded == true { return .uploaded }
+        if values.ubiquitousItemIsUploading == true { return .uploading }
         return .waiting
     }
 
@@ -79,7 +86,7 @@ enum ProjectBackupCloud {
         if let failure { throw failure }
     }
 
-    static func read(_ url: URL, maximumBytes: Int) throws -> Data {
+    static func read(_ url: URL, maximumBytes: Int, promised: Bool = false) throws -> Data {
         try Task.checkCancellation()
         let manager = FileManager.default
         // 파일이 클라우드에만 있으면 해당 항목 다운로드를 요청하고 실제 준비 상태를 확인합니다.
@@ -87,7 +94,14 @@ enum ProjectBackupCloud {
         var requested = false
         while true {
             try Task.checkCancellation()
-            let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey])
+            let values: URLResourceValues?
+            do {
+                values = try cloudValues(url, keys: [.ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey], promised: promised)
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain &&
+                (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError) {
+                // The OS may not have materialized a placeholder yet; request the download.
+                values = nil
+            }
             if let error = values?.ubiquitousItemDownloadingError { throw error }
             if values?.ubiquitousItemDownloadingStatus == .current ||
                 (values?.ubiquitousItemDownloadingStatus == nil && manager.fileExists(atPath: url.path)) { break }
@@ -594,7 +608,7 @@ final class ProjectBackupCoordinator: ObservableObject {
                 try Task.checkCancellation()
                 do {
                     // 목록에서 아직 manifest가 다운로드되지 않았다면 내려받은 뒤 표시.
-                    let value = try ProjectBackupIO.decodeManifest(ProjectBackupCloud.read(url, maximumBytes: ProjectBackupIO.manifestLimit))
+                    let value = try ProjectBackupIO.decodeManifest(ProjectBackupCloud.read(url, maximumBytes: ProjectBackupIO.manifestLimit, promised: true))
                     guard ProjectBackupCloud.snapshotURL(value, root: root).lastPathComponent == url.lastPathComponent else { throw ProjectBackupError.invalid }
                     items.append(value)
                 } catch is CancellationError { throw CancellationError() }
