@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_privacy_title">Datenschutz</string>
+    <string name="frame_privacy_body">FRAME kopiert ausgewählte Fotos, Videos und Audio in lokale Projekte. Das Mikrofon wird bei einer angeforderten Aufnahme oder Spracheingabe verwendet. Automatische Untertitel nutzen lokale Modelle; Übersetzungsmodelle können heruntergeladen werden. Die Datenverarbeitung der Sprachausgabe hängt von der gewählten Engine ab. Das Löschen eines Projekts entfernt lokale Kopien, nicht die Originale. ZIP-Sicherungen und Exporte bleiben am gewählten Speicherort. Die automatische Cloud-Sicherung ist deaktiviert.</string>
+</resources>

@@ -40,6 +40,14 @@ jobs:
         run: gradle --no-daemon :app:bundleRelease
       - name: Verify release bundle assets and configuration
         run: python3 android/scripts/verify_release_bundle.py android/app/build/outputs/bundle/release/app-release.aab
+      - name: Upload unsigned release candidate and unit reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: frame-unsigned-release-candidate
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: error
   android-runtime:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -64,7 +72,7 @@ jobs:
       - name: Test real Android GPU, bundled audio, persistence and MP4 output
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
           arch: x86_64
           target: google_apis
           profile: pixel_6

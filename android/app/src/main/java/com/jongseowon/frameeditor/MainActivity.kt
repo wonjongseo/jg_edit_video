@@ -247,6 +247,7 @@ private fun FrameApp() {
     var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", false)) }
     var showPreferences by remember { mutableStateOf(false) }
     var showToolOrder by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
     var toolOrder by remember { mutableStateOf(AndroidToolOrder.decode(preferences.getString(AndroidToolOrder.PREFERENCE_KEY, null))) }
     var snapStrength by remember { mutableStateOf(runCatching { SnapStrength.valueOf(preferences.getString("keyframeSnap", "NORMAL") ?: "NORMAL") }.getOrDefault(SnapStrength.NORMAL)) }
     val initialProjects = remember(repository) { runCatching { repository.projects() } }
@@ -413,7 +414,17 @@ private fun FrameApp() {
                 onTemplate = { showCreationRatio = true },
                 onOpen = { current = it },
                 onRename = { renameProject = it; renameText = it.name },
-                onDuplicate = { project -> runCatching { repository.duplicate(project) }.onSuccess { projects.add(0, it) }.onFailure { error = it.message } },
+                onDuplicate = { project ->
+                    if (!importing && !backupBusy) {
+                        importing = true
+                        scope.launch {
+                            try { val copy = withContext(Dispatchers.IO) { repository.duplicate(project) }; projects.add(0, copy) }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { error = e.message ?: "Project copy failed" }
+                            finally { importing = false }
+                        }
+                    }
+                },
                 onDelete = { deleteProject = it },
                 onBackup = { if(!backupBusy) { pendingBackup=it;backupPicker.launch(it.name+".frame.zip") } },
                 onRestore = { if(!backupBusy)restorePicker.launch(arrayOf("application/zip","application/octet-stream","application/x-zip-compressed")) },
@@ -542,12 +553,18 @@ private fun FrameApp() {
                 }
                 TextButton(onClick = { showPreferences = false; showTutorialCenter = true }) { Text(stringResource(R.string.tutorial_title)) }
                 TextButton(onClick = { showPreferences = false; settingsFromCenter = false; showTutorialSettings = true }) { Text(stringResource(R.string.tutorial_settings)) }
+                TextButton(onClick = { showPreferences = false; showPrivacy = true }) { Text(stringResource(R.string.frame_privacy_title)) }
                 Text(stringResource(R.string.parity_ui_snap))
                 Row(Modifier.horizontalScroll(rememberScrollState())) { SnapStrength.entries.forEach { strength ->
                     androidx.compose.material3.FilterChip(selected = snapStrength == strength, onClick = { snapStrength = strength; preferences.edit().putString("keyframeSnap", strength.name).apply() }, label = { Text(stringResource(when(strength) { SnapStrength.OFF -> R.string.parity_ui_off; SnapStrength.WEAK -> R.string.parity_ui_weak; SnapStrength.NORMAL -> R.string.parity_ui_normal; SnapStrength.STRONG -> R.string.parity_ui_strong })) })
                 } }
             } }, confirmButton = { TextButton(onClick = { showPreferences = false }) { Text(stringResource(R.string.android_shared_ui_027)) } },
         )
+        if (showPrivacy) AndroidEditorWorkspace(onDismissRequest = { showPrivacy = false; showPreferences = true },
+            title = { Text(stringResource(R.string.frame_privacy_title)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.frame_privacy_body)); Text("FRAME "+BuildConfig.VERSION_NAME, color=SecondaryText)
+            } }, confirmButton = { TextButton(onClick = { showPrivacy = false; showPreferences = true }) { Text(stringResource(R.string.android_shared_ui_027)) } })
         if (showToolOrder) AndroidToolOrderDialog(toolOrder, onChange = { order ->
             toolOrder = order
             preferences.edit().putString(AndroidToolOrder.PREFERENCE_KEY, order.encode()).apply()

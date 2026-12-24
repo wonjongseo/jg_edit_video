@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_privacy_title">隐私</string>
+    <string name="frame_privacy_body">FRAME 将选定的照片、视频和音频复制到本地项目中进行编辑。仅在请求录音或语音输入时使用麦克风。自动字幕使用设备端识别模型；翻译模型可能从互联网下载。系统语音合成的数据处理取决于所选语音引擎。删除项目会删除本地副本，不会删除原始媒体。ZIP 备份和导出文件保留在您选择的位置。应用自动云备份已禁用。</string>
+</resources>
