@@ -6,6 +6,12 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.os.Bundle
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -51,13 +57,14 @@ private fun loadSharedSounds(context:Context,kind:String):List<SharedSound> {
 
 @Composable
 internal fun SharedAudioLibraryDialog(project:EditProject,repository:ProjectRepository,cursor:Double,
-                                     dismiss:()->Unit,onAdded:(AudioLayer)->Unit) {
+                                     dismiss:()->Unit,onAdded:(AudioLayer)->Unit,initialKind:String="music",initialFavorites:Boolean=false) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val prefs=remember { context.getSharedPreferences("frame_audio_library",Context.MODE_PRIVATE) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites",emptySet()).orEmpty().toSet()) }
-    var kind by remember { mutableStateOf("music") }
-    var onlyFavorites by remember { mutableStateOf(false) }
+    var kind by remember { mutableStateOf(initialKind) }
+    var onlyFavorites by remember { mutableStateOf(initialFavorites) }
+    var category by remember(kind) { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var sounds by remember { mutableStateOf<List<SharedSound>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -72,30 +79,31 @@ internal fun SharedAudioLibraryDialog(project:EditProject,repository:ProjectRepo
         try{sounds=withContext(Dispatchers.IO){loadSharedSounds(context,kind)}}catch(e:CancellationException){throw e}
         catch(_:Exception){failure=true;sounds=emptyList()}finally{loading=false}
     }
-    val visible=remember(sounds,query,onlyFavorites,favorites){sounds.filter {
-        (!onlyFavorites||it.id in favorites)&&query.trim().split(Regex("\\s+")).all { token ->
+    val categories=remember(sounds){sounds.map { it.category }.distinct()}
+    val visible=remember(sounds,query,onlyFavorites,favorites,category){sounds.filter {
+        (category==null||it.category==category)&&(!onlyFavorites||it.id in favorites)&&query.trim().split(Regex("\\s+")).all { token ->
             token.isBlank()||(listOf(it.title,it.category,it.id)+it.keywords).any { text->text.contains(token,true) }
         }
     }}
-    AlertDialog(onDismissRequest={if(!busy)dismiss()},title={Text(stringResource(R.string.parity_audio_library))},
+    AndroidEditorWorkspace(onDismissRequest={if(!busy)dismiss()},title={Text(stringResource(if(onlyFavorites)R.string.parity_favorites else if(kind=="music")R.string.parity_music else R.string.parity_sounds))},
         text={
-            Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-                Row {
+            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected=kind=="music",onClick={kind="music"},label={Text(stringResource(R.string.parity_music))})
-                    Spacer(Modifier.width(6.dp))
                     FilterChip(selected=kind=="effects",onClick={kind="effects"},label={Text(stringResource(R.string.parity_sounds))})
+                    FilterChip(selected=onlyFavorites,onClick={onlyFavorites=!onlyFavorites},label={Text(stringResource(R.string.parity_favorites))})
                 }
-                FilterChip(selected=onlyFavorites,onClick={onlyFavorites=!onlyFavorites},label={Text(stringResource(R.string.parity_favorites))})
-                OutlinedTextField(value=query,onValueChange={query=it},singleLine=true,label={Text(stringResource(R.string.parity_audio_search))})
+                OutlinedTextField(value=query,onValueChange={query=it},singleLine=true,modifier=Modifier.fillMaxWidth(),leadingIcon={Icon(Icons.Rounded.Search,null)},label={Text(stringResource(R.string.parity_audio_search))})
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    categories.forEach { item -> FilterChip(selected=category==item,onClick={category=if(category==item)null else item},label={Text(item)}) }
+                }
                 if(loading||busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(failure)Text(stringResource(R.string.parity_audio_error),color=MaterialTheme.colorScheme.error)
-                LazyColumn(Modifier.heightIn(max=320.dp)){
+                LazyColumn(Modifier.weight(1f).fillMaxWidth()){
                     items(visible,key={it.id}){ sound ->
-                        Column(Modifier.fillMaxWidth().padding(vertical=5.dp)){
-                            Text(sound.title,style=MaterialTheme.typography.titleSmall)
-                            Text(sound.category,style=MaterialTheme.typography.bodySmall)
-                            Row(verticalAlignment=Alignment.CenterVertically){
-                                TextButton(enabled=!busy,onClick={
+                        Column(Modifier.fillMaxWidth()){
+                            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                                IconButton(enabled=!busy,onClick={
                                     if(playing==sound.id)stop() else {
                                         stop()
                                         try{
@@ -106,13 +114,16 @@ internal fun SharedAudioLibraryDialog(project:EditProject,repository:ProjectRepo
                                             playing=sound.id;player.prepareAsync()
                                         }catch(_:Exception){stop();failure=true}
                                     }
-                                }){Text(stringResource(if(playing==sound.id)R.string.parity_stop else R.string.parity_preview))}
-                                TextButton(onClick={
+                                }){Icon(if(playing==sound.id)Icons.Rounded.Stop else Icons.Rounded.PlayArrow,stringResource(if(playing==sound.id)R.string.parity_stop else R.string.parity_preview),tint=MaterialTheme.colorScheme.primary)}
+                                Column(Modifier.weight(1f).padding(horizontal=4.dp)) {
+                                    Text(sound.title,style=MaterialTheme.typography.titleSmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    Text(sound.category,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick={
                                     favorites=if(sound.id in favorites)favorites-sound.id else favorites+sound.id
                                     prefs.edit().putStringSet("favorites",favorites).apply()
-                                }){Text(if(sound.id in favorites)"★" else "☆")}
-                                Spacer(Modifier.weight(1f))
-                                TextButton(enabled=!busy,onClick={
+                                }){Icon(if(sound.id in favorites)Icons.Rounded.Star else Icons.Rounded.StarBorder,stringResource(R.string.parity_favorites),tint=MaterialTheme.colorScheme.primary)}
+                                IconButton(enabled=!busy,onClick={
                                     stop();busy=true;failure=false
                                     scope.launch {
                                         val file=repository.assetFile(project,"audio_${UUID.randomUUID()}.m4a")
@@ -126,7 +137,7 @@ internal fun SharedAudioLibraryDialog(project:EditProject,repository:ProjectRepo
                                         }catch(e:CancellationException){throw e}catch(_:Exception){failure=true}
                                         finally{if(!committed)file.delete();busy=false}
                                     }
-                                }){Text(stringResource(R.string.parity_add))}
+                                }){Icon(Icons.Rounded.Add,stringResource(R.string.parity_add),tint=MaterialTheme.colorScheme.primary)}
                             }
                             HorizontalDivider()
                         }
@@ -169,14 +180,14 @@ internal fun VoiceGenerationDialog(project:EditProject,repository:ProjectReposit
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
-    AlertDialog(onDismissRequest={if(!busy)dismiss()},title={Text(stringResource(R.string.parity_voice_generate))},
-        text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    AndroidEditorWorkspace(onDismissRequest={if(!busy)dismiss()},title={Text(stringResource(R.string.parity_voice_generate))},
+        text={Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             var expanded by remember{mutableStateOf(false)}
             Box{TextButton(onClick={expanded=true},enabled=!busy){Text(Locale.forLanguageTag(language).getDisplayName(Locale.forLanguageTag(language)))}
                 DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
                     languages.forEach{tag->DropdownMenuItem(text={Text(Locale.forLanguageTag(tag).getDisplayName(Locale.forLanguageTag(tag)))},onClick={language=tag;expanded=false})}
                 }}
-            OutlinedTextField(value=text,onValueChange={text=it.take(2000)},enabled=!busy,label={Text(stringResource(R.string.parity_voice_text))},minLines=3,maxLines=6)
+            OutlinedTextField(value=text,onValueChange={text=it.take(2000)},enabled=!busy,modifier=Modifier.fillMaxWidth(),label={Text(stringResource(R.string.parity_voice_text))},minLines=3,maxLines=6)
             Text(stringResource(R.string.parity_voice_offline),style=MaterialTheme.typography.bodySmall)
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(failure)Text(stringResource(R.string.parity_voice_error),color=MaterialTheme.colorScheme.error)
