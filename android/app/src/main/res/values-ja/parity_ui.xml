@@ -17,4 +17,12 @@
     <string name="parity_ui_weak">弱</string>
     <string name="parity_ui_normal">標準</string>
     <string name="parity_ui_strong">強</string>
+    <string name="parity_ui_text">テキスト</string>
+    <string name="parity_ui_mosaic">モザイク</string>
+    <string name="parity_ui_full_frame_mosaic">画面全体のモザイク・顔や物体の追跡には非対応です。</string>
+    <string name="parity_ui_filter_none">なし</string>
+    <string name="parity_ui_filter_mono">モノクロ</string>
+    <string name="parity_ui_filter_warm">暖色</string>
+    <string name="parity_ui_filter_cool">寒色</string>
+    <string name="parity_ui_filter_negative">反転</string>
 </resources>

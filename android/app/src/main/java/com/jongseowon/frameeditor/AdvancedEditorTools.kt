@@ -59,7 +59,7 @@ internal fun AdvancedEditorTools(
     pause: () -> Unit, commit: (EditProject) -> Unit, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
     onExport: (EditProject) -> Unit, exportRequested: Boolean, closeExport: () -> Unit,
     requestedAudio: String?, clearAudioRequest: () -> Unit, requestedPip: String?, clearPipRequest: () -> Unit,
-    basicTool: (String) -> Unit, onImport: () -> Unit,
+    basicTool: (String) -> Unit, onImport: () -> Unit, onText: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -184,10 +184,13 @@ internal fun AdvancedEditorTools(
             when (entry) {
                 AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); onText() }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
                         AndroidToolbarTool.EFFECTS -> "효과"
+                        AndroidToolbarTool.FILTER -> "필터"
+                        AndroidToolbarTool.MOSAIC -> "모자이크"
                         AndroidToolbarTool.VOLUME -> "음량"
                         AndroidToolbarTool.ANIMATION -> "애니메이션"
                         AndroidToolbarTool.TRANSITION -> "화면전환"
@@ -216,7 +219,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.KEYFRAMES -> AndroidTutorialTopic.MOTION
                             AndroidToolbarTool.CAPTIONS, AndroidToolbarTool.TRANSLATION, AndroidToolbarTool.SMART -> AndroidTutorialTopic.SMART
                             AndroidToolbarTool.STICKER -> AndroidTutorialTopic.STICKERS
-                            AndroidToolbarTool.EFFECTS -> AndroidTutorialTopic.EFFECTS
+                            AndroidToolbarTool.EFFECTS, AndroidToolbarTool.FILTER, AndroidToolbarTool.MOSAIC -> AndroidTutorialTopic.EFFECTS
                             else -> AndroidTutorialTopic.VIDEO
                         }
                         pause(); basicTool(""); tool = name
@@ -225,6 +228,8 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
                             AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AndroidEditorToolTile(entry, selected?.isToolApplied(name) == true)
+                            AndroidToolbarTool.FILTER -> AndroidEditorToolTile(entry, selected?.appearance?.filter?.let { it != "none" } == true)
+                            AndroidToolbarTool.MOSAIC -> AndroidEditorToolTile(entry, (selected?.appearance?.mosaic ?: 0f) > 0f)
                             AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> AndroidEditorToolTile(entry)
                             else -> AndroidEditorToolTile(entry)
                         }
@@ -313,7 +318,7 @@ internal fun AdvancedEditorTools(
             },confirmButton={TextButton(onClick={commit(project.copy(canvasRatio=ratio));tool=null}){Text(stringResource(R.string.parity_apply))}},
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
-        "크기", "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "크기", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
                 commit(project.applyVideoEffects(clip, appearance, all)); tool = null
             })
@@ -523,6 +528,9 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.SPEED -> Icons.Rounded.Speed
     AndroidToolbarTool.ADD -> Icons.Rounded.Add
     AndroidToolbarTool.EFFECTS -> Icons.Rounded.AutoAwesome
+    AndroidToolbarTool.FILTER -> Icons.Rounded.FilterAlt
+    AndroidToolbarTool.MOSAIC -> Icons.Rounded.GridOn
+    AndroidToolbarTool.TEXT -> Icons.Rounded.TextFields
     AndroidToolbarTool.VOLUME -> Icons.Rounded.VolumeUp
     AndroidToolbarTool.ANIMATION -> Icons.Rounded.Animation
     AndroidToolbarTool.TRANSITION -> Icons.Rounded.SwapHoriz
@@ -593,6 +601,27 @@ private fun RangeControl(label: String, value: Float, range: ClosedFloatingPoint
                 TextButton(onClick={resetValue?.let { typed=(it*multiplier).toString() }}) { Text(stringResource(R.string.android_shared_ui_034)) }
                 TextButton(onClick={numeric=false}) { Text(stringResource(R.string.android_shared_ui_035)) }
             } })
+    }
+}
+
+@Composable
+private fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
+    // The selected filter is rendered by the existing composition preview.
+    val choices = listOf("none" to R.string.parity_ui_filter_none, "mono" to R.string.parity_ui_filter_mono,
+        "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative)
+    choices.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { (id, label) ->
+                OutlinedCard(onClick = { choose(id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (id == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(label), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (id == selected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
     }
 }
 
@@ -717,6 +746,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)
+                    "필터" -> draft.copy(filter = "none")
+                    "모자이크" -> draft.copy(mosaic = 0f)
                     "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
@@ -744,7 +775,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     HorizontalDivider()
                     when(effectPage) {
                         0 -> AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
-                        1 -> ChoiceRow(listOf("none" to "없음","mono" to "흑백","warm" to "따뜻함","cool" to "차가움","negative" to "반전"), draft.filter) { draft = draft.copy(filter = it) }
+                        1 -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }
                         2 -> {
                             RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
                             RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
@@ -754,6 +785,11 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                             Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.android_shared_ui_033)); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
                         }
                     }
+                }
+                "필터" -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }
+                "모자이크" -> {
+                    Text(stringResource(R.string.parity_ui_full_frame_mosaic), style = MaterialTheme.typography.bodySmall)
+                    RangeControl(stringResource(R.string.parity_ui_mosaic), draft.mosaic, 0f..1f, percent = true) { draft = draft.copy(mosaic = it) }
                 }
                 "음량" -> {
                     Text("선택 영상의 원본 소리만 조절합니다. 별도 오디오 트랙은 유지됩니다.", fontSize = 11.sp)
@@ -830,6 +866,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
         "크기" -> R.string.android_shared_ui_036
         "효과" -> R.string.tool_order_effects
+        "필터" -> R.string.parity_ui_filter
+        "모자이크" -> R.string.parity_ui_mosaic
         "음량" -> R.string.tool_order_volume
         "애니메이션" -> R.string.tool_order_animation
         "화면전환" -> R.string.tool_order_transition

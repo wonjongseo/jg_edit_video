@@ -17,4 +17,12 @@
     <string name="parity_ui_weak">약함</string>
     <string name="parity_ui_normal">보통</string>
     <string name="parity_ui_strong">강함</string>
+    <string name="parity_ui_text">텍스트</string>
+    <string name="parity_ui_mosaic">모자이크</string>
+    <string name="parity_ui_full_frame_mosaic">전체 화면 모자이크 · 얼굴 및 물체 추적은 지원하지 않습니다.</string>
+    <string name="parity_ui_filter_none">없음</string>
+    <string name="parity_ui_filter_mono">흑백</string>
+    <string name="parity_ui_filter_warm">따뜻함</string>
+    <string name="parity_ui_filter_cool">차가움</string>
+    <string name="parity_ui_filter_negative">반전</string>
 </resources>

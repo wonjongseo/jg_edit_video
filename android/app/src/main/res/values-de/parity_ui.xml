@@ -17,4 +17,12 @@
     <string name="parity_ui_weak">Schwach</string>
     <string name="parity_ui_normal">Normal</string>
     <string name="parity_ui_strong">Stark</string>
+    <string name="parity_ui_text">Text</string>
+    <string name="parity_ui_mosaic">Mosaik</string>
+    <string name="parity_ui_full_frame_mosaic">Vollbildmosaik; Gesichts- und Objektverfolgung werden nicht unterstützt.</string>
+    <string name="parity_ui_filter_none">Keine</string>
+    <string name="parity_ui_filter_mono">Monochrom</string>
+    <string name="parity_ui_filter_warm">Warm</string>
+    <string name="parity_ui_filter_cool">Kühl</string>
+    <string name="parity_ui_filter_negative">Negativ</string>
 </resources>
