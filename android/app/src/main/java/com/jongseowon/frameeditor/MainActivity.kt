@@ -697,7 +697,7 @@ private fun HomeActionTile(modifier: Modifier, title: String, icon: androidx.com
 }
 
 @Composable
-private fun CreationRatioWorkspace(onClose: () -> Unit, onChoose: (String) -> Unit) {
+internal fun CreationRatioWorkspace(onClose: () -> Unit, onChoose: (String) -> Unit) {
     var ratio by rememberSaveable { mutableStateOf("source") }
     AndroidEditorWorkspace(onDismissRequest = onClose, title = { Text(stringResource(R.string.parity_ui_ratio_template)) },
         text = {
@@ -2070,6 +2070,7 @@ private fun trimClip(project: EditProject, clip: EditClip, playhead: Float, lead
     val clipStart = project.clips.take(index).sumOf(EditClip::duration)
     val localTime = (playhead - clipStart).toDouble()
     if (localTime <= 0.05 || localTime >= clip.duration - 0.05) return null
+    if (clip.end - clip.start < 0.1) return null
     val sourceTime = (clip.start + localTime * clip.speed).coerceIn(clip.start + 0.05, clip.end - 0.05)
     val updated = if (leading) clip.copy(start = sourceTime) else clip.copy(end = sourceTime)
     return project.copy(clips = project.clips.toMutableList().apply { this[index] = updated })

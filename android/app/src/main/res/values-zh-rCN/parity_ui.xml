@@ -25,4 +25,8 @@
     <string name="parity_ui_filter_warm">暖色</string>
     <string name="parity_ui_filter_cool">冷色</string>
     <string name="parity_ui_filter_negative">反色</string>
+    <string name="parity_ui_preview_error">无法播放预览，仍可使用导出设置。</string>
+    <string name="parity_ui_preview_review">720p 合成检查预览，实际编码质量可能不同。</string>
+    <string name="parity_ui_dictation_unavailable">不支持设备端语音识别，请使用键盘。</string>
+    <string name="parity_ui_mic_permission">请在设置中允许麦克风访问。</string>
 </resources>

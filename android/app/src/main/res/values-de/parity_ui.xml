@@ -25,4 +25,8 @@
     <string name="parity_ui_filter_warm">Warm</string>
     <string name="parity_ui_filter_cool">Kühl</string>
     <string name="parity_ui_filter_negative">Negativ</string>
+    <string name="parity_ui_preview_error">Vorschau nicht verfügbar. Exporteinstellungen bleiben verfügbar.</string>
+    <string name="parity_ui_preview_review">720p-Kompositionsvorschau; die Ausgabequalität kann abweichen.</string>
+    <string name="parity_ui_dictation_unavailable">Lokale Spracherkennung nicht verfügbar. Bitte die Tastatur verwenden.</string>
+    <string name="parity_ui_mic_permission">Mikrofonzugriff in den Einstellungen erlauben.</string>
 </resources>

@@ -25,4 +25,8 @@
     <string name="parity_ui_filter_warm">Cálido</string>
     <string name="parity_ui_filter_cool">Frío</string>
     <string name="parity_ui_filter_negative">Negativo</string>
+    <string name="parity_ui_preview_error">Vista previa no disponible. Los ajustes de exportación siguen disponibles.</string>
+    <string name="parity_ui_preview_review">Revisión de composición a 720p; la calidad codificada puede diferir.</string>
+    <string name="parity_ui_dictation_unavailable">El reconocimiento de voz local no está disponible. Usa el teclado.</string>
+    <string name="parity_ui_mic_permission">Permite el acceso al micrófono en Ajustes.</string>
 </resources>

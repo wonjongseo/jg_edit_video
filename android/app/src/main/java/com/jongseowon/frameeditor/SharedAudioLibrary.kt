@@ -7,7 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.content.ContextWrapper
+import androidx.lifecycle.LifecycleOwner
 import com.jongseowon.frameeditor.media.TextDictationController
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
@@ -199,16 +200,19 @@ internal fun VoiceGenerationDialog(project:EditProject,repository:ProjectReposit
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (permissionPending) {
             permissionPending = false
-            if (granted) beginVoiceInput() else failure = true
+            if (granted) beginVoiceInput() else dictationError=context.getString(R.string.parity_ui_mic_permission)
         }
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycle = remember(context) {
+        generateSequence(context) { (it as? ContextWrapper)?.baseContext?.takeIf { next -> next !== it } }
+            .filterIsInstance<LifecycleOwner>().firstOrNull()?.lifecycle
+    }
     DisposableEffect(dictation, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) { permissionPending = false; dictation.cancel() }
+            if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY) { permissionPending = false; dictation.cancel() }
         }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); dictation.cancel() }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer); permissionPending = false; dictation.cancel() }
     }
     AndroidEditorWorkspace(onDismissRequest={if(!busy){permissionPending=false;dictation.cancel();dismiss()}},title={Text(stringResource(R.string.parity_voice_generate))},
         text={Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -221,7 +225,7 @@ internal fun VoiceGenerationDialog(project:EditProject,repository:ProjectReposit
                 OutlinedTextField(value=text,onValueChange={text=it.take(2000)},enabled=!busy&&!dictation.busy&&!permissionPending,modifier=Modifier.weight(1f),label={Text(stringResource(R.string.parity_voice_text))},minLines=3,maxLines=6)
                 IconButton(enabled=!busy&&!permissionPending&&dictation.phase!=TextDictationController.Phase.FINISHING,onClick={
                     if (dictation.busy) dictation.stop()
-                    else if (!dictation.isSupported()) failure=true
+                    else if (!dictation.isSupported()) dictationError=context.getString(R.string.parity_ui_dictation_unavailable)
                     else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) beginVoiceInput()
                     else {permissionPending=true;microphone.launch(Manifest.permission.RECORD_AUDIO)}
                 }) { Icon(if(dictation.busy)Icons.Rounded.Stop else Icons.Rounded.Mic,stringResource(if(dictation.busy)R.string.parity_stop else R.string.android_shared_ui_029),tint=MaterialTheme.colorScheme.primary) }

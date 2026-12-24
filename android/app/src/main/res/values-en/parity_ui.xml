@@ -25,4 +25,8 @@
     <string name="parity_ui_filter_warm">Warm</string>
     <string name="parity_ui_filter_cool">Cool</string>
     <string name="parity_ui_filter_negative">Negative</string>
+    <string name="parity_ui_preview_error">Preview unavailable. Export settings remain available.</string>
+    <string name="parity_ui_preview_review">720p composition review; encoded output quality may differ.</string>
+    <string name="parity_ui_dictation_unavailable">On-device speech recognition is unavailable. Use the keyboard.</string>
+    <string name="parity_ui_mic_permission">Allow microphone access in Settings.</string>
 </resources>

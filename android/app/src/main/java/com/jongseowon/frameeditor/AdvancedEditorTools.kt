@@ -245,7 +245,10 @@ internal fun AdvancedEditorTools(
             Text(String.format(Locale.US, "%.1f%% · 원본 보존", reverseProgress*100),fontSize = 12.sp)
         }
     }, confirmButton = { TextButton(onClick = { reverseJob?.cancel() }) { Text(stringResource(R.string.android_shared_ui_035)) } })
-    if (exportRequested) ExportSettings(project.exportOptions, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
+    if (exportRequested) {
+        LaunchedEffect(Unit) { pause() }
+        ExportSettings(project, repository, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
+    }
     when (val active = tool) {
         "역재생" -> selected?.let { clip ->
             var settings by remember(clip.id,reverseRetry) { mutableStateOf(reverseRetry ?: ReverseVideoSettings()) }
@@ -605,7 +608,7 @@ private fun RangeControl(label: String, value: Float, range: ClosedFloatingPoint
 }
 
 @Composable
-private fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
+internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
     // The selected filter is rendered by the existing composition preview.
     val choices = listOf("none" to R.string.parity_ui_filter_none, "mono" to R.string.parity_ui_filter_mono,
         "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative)
@@ -996,14 +999,14 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
 }
 
 @Composable
-private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: (ExportOptions) -> Unit) {
-    var options by remember { mutableStateOf(initial) }
-    // Keep the existing ExportOptions semantics; no HDR, fixed FPS, or
-    // preview capability is advertised until the corresponding engine exists.
+private fun ExportSettings(project: EditProject, repository: ProjectRepository, dismiss: () -> Unit, export: (ExportOptions) -> Unit) {
+    var options by remember(project.id) { mutableStateOf(project.exportOptions) }
+    // Review is 720p and uses the original-media composition, including overlays.
+    // It is not an encoded output sample or a promise of identical codec/FPS quality.
     androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = dismiss, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Rounded.Close, stringResource(R.string.android_shared_ui_035))
@@ -1015,6 +1018,7 @@ private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: 
                 HorizontalDivider()
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ExportCompositionReview(project, repository)
                     ExportOptionRow("해상도 (짧은 변)", listOf("720" to "720p", "1080" to "1080p", "2160" to "4K"), options.height.toString()) {
                         options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12)
                     }
@@ -1050,6 +1054,62 @@ private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: 
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
                     Text(stringResource(R.string.android_shared_ui_002))
                 }
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun ExportCompositionReview(project: EditProject, repository: ProjectRepository) {
+    var opened by remember(project.id) { mutableStateOf(false) }
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.editor_preview), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                IconButton(onClick = { opened = !opened }) {
+                    Icon(if (opened) Icons.Rounded.Close else Icons.Rounded.PlayArrow,
+                        stringResource(if (opened) R.string.parity_close else R.string.parity_preview))
+                }
+            }
+            if (opened) {
+                val context = LocalContext.current
+                val player = remember(project.id) {
+                    CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build()
+                }
+                var failed by remember(player) { mutableStateOf(false) }
+                var ready by remember(player) { mutableStateOf(false) }
+                var playing by remember(player) { mutableStateOf(false) }
+                DisposableEffect(player) {
+                    val listener = object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) { failed = true; playing = false }
+                        override fun onPlaybackStateChanged(state: Int) { ready = state == Player.STATE_READY }
+                        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+                    }
+                    player.addListener(listener)
+                    onDispose { player.removeListener(listener); player.release() }
+                }
+                LaunchedEffect(player, project) {
+                    try {
+                        val review = project.copy(exportOptions = project.exportOptions.copy(height = 720, fpsLimit = 0))
+                        player.setComposition(ProjectComposition.build(review, repository, preview = false), 0L)
+                        player.prepare()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { failed = true }
+                }
+                if (failed) Text(stringResource(R.string.parity_ui_preview_error), color = MaterialTheme.colorScheme.error)
+                else {
+                    AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } },
+                        modifier = Modifier.fillMaxWidth().height(180.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(enabled = ready || player.playbackState == Player.STATE_ENDED, onClick = {
+                            if (player.isPlaying) player.pause()
+                            else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L); player.play() }
+                        }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(if (playing) R.string.parity_stop else R.string.parity_preview)) }
+                        if (!ready && player.playbackState != Player.STATE_ENDED) CircularProgressIndicator(Modifier.size(20.dp))
+                    }
+                }
+                Text(stringResource(R.string.parity_ui_preview_review), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
