@@ -175,3 +175,13 @@ object ProjectCanvasRatios {
         return if(r>=1)even(shortSide*r) to even(shortSide.toDouble()) else even(shortSide.toDouble()) to even(shortSide/r)
     }
 }
+
+/** Split independent text/sticker layers without changing the underlying timeline. */
+fun TextOverlay.splitAt(time:Double):Pair<TextOverlay,TextOverlay>? {
+    if(!time.isFinite() || time<=start+.05 || time>=end-.05) return null
+    val pose=poseAt(time)
+    val leftKeys=if(keyframes.isEmpty())emptyList() else (keyframes.filter { it.time<time-.001 }+TextKeyframe(time,pose)).sortedBy { it.time }
+    val rightKeys=if(keyframes.isEmpty())emptyList() else (listOf(TextKeyframe(time,pose))+keyframes.filter { it.time>time+.001 }).sortedBy { it.time }
+    return copy(end=time,keyframes=leftKeys,animationOut="none") to
+        copy(id=UUID.randomUUID().toString().uppercase(),start=time,keyframes=rightKeys,animationIn="none")
+}

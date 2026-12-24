@@ -226,6 +226,101 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         File(root, "history_${project.id}.json").delete()
     }
 
+    /** Snapshot only the currently referenced media, never cache or other projects. */
+    @Synchronized fun writeBackup(project: EditProject, destination: java.io.OutputStream) {
+        val saved = projects().firstOrNull { it.id == project.id } ?: error("Project not found")
+        val names = backupAssets(saved)
+        require(names.size <= 4096)
+        val manifest = JSONObject().put("format","frame-project-backup").put("version",1).put("project",encode(saved))
+            .toString().toByteArray(Charsets.UTF_8)
+        require(manifest.size <= 16*1024*1024)
+        val files = names.map { assetFile(saved,it).also { file -> require(file.isFile && file.length()>0) { "Missing media: ${file.name}" } } }
+        require(files.sumOf { it.length() } <= 20L*1024*1024*1024)
+        java.util.zip.ZipOutputStream(destination).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("project.json"));zip.write(manifest);zip.closeEntry()
+            for(file in files) {
+                zip.putNextEntry(java.util.zip.ZipEntry("media/"+file.name))
+                file.inputStream().buffered().use { it.copyTo(zip) };zip.closeEntry()
+            }
+        }
+    }
+
+    /** Validate and extract in a new project directory. Publish index only after every asset succeeds. */
+    @Synchronized fun restoreBackup(source: java.io.InputStream): EditProject {
+        val id = UUID.randomUUID().toString().uppercase()
+        val staging = File(root,id)
+        check(staging.mkdir())
+        val names=mutableSetOf<String>()
+        var model: EditProject?=null
+        var total=0L
+        val cap=minOf(20L*1024*1024*1024,(root.usableSpace-64L*1024*1024).coerceAtLeast(0L))
+        val buffer=ByteArray(64*1024)
+        try {
+            java.util.zip.ZipInputStream(source.buffered()).use { zip ->
+                while(true) {
+                    val entry=zip.nextEntry?:break
+                    require(!entry.isDirectory && names.add(entry.name) && names.size<=4097) { "Invalid or duplicate archive entry" }
+                    if(entry.name=="project.json") {
+                        val bytes=java.io.ByteArrayOutputStream()
+                        while(true) {
+                            val n=zip.read(buffer);if(n<0)break
+                            require(bytes.size()+n<=16*1024*1024) { "Backup manifest too large" };bytes.write(buffer,0,n)
+                        }
+                        val json=JSONObject(bytes.toString("UTF-8"))
+                        require(json.getString("format")=="frame-project-backup" && json.getInt("version")==1)
+                        val projectJson=json.getJSONObject("project")
+                        require(projectJson.optInt("schemaVersion",1)==1)
+                        model=decode(projectJson).also { validateBackupModel(it) }
+                    } else {
+                        require(entry.name.startsWith("media/"))
+                        val name=entry.name.removePrefix("media/")
+                        require(validBackupName(name))
+                        val output=File(staging,name)
+                        check(output.createNewFile())
+                        output.outputStream().buffered().use { stream ->
+                            while(true) {
+                                val n=zip.read(buffer);if(n<0)break
+                                total+=n;require(total<=cap) { "Backup too large or insufficient storage" }
+                                stream.write(buffer,0,n)
+                            }
+                        }
+                        require(output.length()>0)
+                    }
+                    zip.closeEntry()
+                }
+            }
+            val imported=requireNotNull(model) { "Missing project manifest" }
+            val expected=backupAssets(imported)
+            require(staging.listFiles().orEmpty().map { it.name }.toSet()==expected) { "Backup media mismatch" }
+            val now=Instant.now().toString()
+            return imported.copy(id=id,createdAt=now,modifiedAt=now,proxySources=emptySet()).also(::save)
+        } catch(e:Throwable) { staging.deleteRecursively();throw e }
+    }
+
+    private fun validBackupName(name:String):Boolean = name.isNotBlank() && name.length<=240 &&
+        name!="." && name!=".." && name.none { it=='/' || it=='\\\\' || it.code<32 } && File(name).name==name
+
+    private fun backupAssets(project:EditProject):Set<String> = buildSet {
+        project.clips.forEach { add(it.fileName) };project.videoLayers.forEach { add(it.clip.fileName) }
+        project.audio.forEach { add(it.fileName) };project.overlays.mapNotNull { it.imageFile }.forEach { add(it) }
+    }.also { require(it.all(::validBackupName)) }
+
+    private fun validateBackupModel(project:EditProject) {
+        require(project.clips.isNotEmpty() && project.clips.size<=4096 && project.overlays.size<=4096 && project.audio.size<=4096 && project.videoLayers.size<=4096)
+        val clips=project.clips+project.videoLayers.map { it.clip }
+        require(clips.all { it.start.isFinite() && it.end.isFinite() && it.sourceDuration.isFinite() && it.speed.isFinite() &&
+            it.start>=0 && it.end>it.start && it.end<=it.sourceDuration+.01 && it.speed in .25..10.0 })
+        require(project.duration.isFinite() && project.duration>0)
+        require(project.audio.all { it.start.isFinite() && it.sourceStart.isFinite() && it.sourceEnd.isFinite() && it.sourceDuration.isFinite() &&
+            it.start>=0 && it.sourceStart>=0 && it.sourceEnd>it.sourceStart && it.sourceEnd<=it.sourceDuration+.01 })
+        require(project.overlays.all { it.start.isFinite() && it.end.isFinite() && it.end>it.start && it.start>=0 })
+        require(project.videoLayers.all { it.start.isFinite() && it.start>=0 })
+        require(project.clips.map { it.id }.distinct().size==project.clips.size)
+        require(project.overlays.map { it.id }.distinct().size==project.overlays.size)
+        require(project.audio.map { it.id }.distinct().size==project.audio.size)
+        require(project.videoLayers.map { it.id }.distinct().size==project.videoLayers.size)
+    }
+
     fun rename(project: EditProject, name: String) = save(project.copy(name = name.trim().ifBlank { "새 프로젝트" }))
 
     private fun writeAtomic(destination: File, content: String) {

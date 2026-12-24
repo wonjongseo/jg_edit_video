@@ -208,6 +208,7 @@ object ProjectComposition {
             "negative" -> effects.add(RgbFilter.createInvertedFilter())
             "warm" -> effects.add(RgbAdjustment.Builder().setRedScale(1.12f).setBlueScale(.82f).build())
             "cool" -> effects.add(RgbAdjustment.Builder().setRedScale(.85f).setBlueScale(1.12f).build())
+            else -> AndroidColorPresets.matrix(a.filter)?.let { matrix -> effects.add(RgbMatrix { _, _ -> matrix.copyOf() }) }
         }
         if (a.brightness != 0f) effects.add(Brightness(a.brightness.coerceIn(-1f, 1f)))
         if (a.contrast != 0f) effects.add(Contrast(a.contrast.coerceIn(-1f, 1f)))

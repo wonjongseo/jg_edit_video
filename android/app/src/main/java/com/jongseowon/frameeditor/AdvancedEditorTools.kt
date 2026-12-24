@@ -611,7 +611,19 @@ private fun RangeControl(label: String, value: Float, range: ClosedFloatingPoint
 internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
     // The selected filter is rendered by the existing composition preview.
     val choices = listOf("none" to R.string.parity_ui_filter_none, "mono" to R.string.parity_ui_filter_mono,
-        "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative)
+        "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative,
+        "sepia" to R.string.parity_completion_filter_sepia,
+        "faded" to R.string.parity_completion_filter_faded,
+        "vivid" to R.string.parity_completion_filter_vivid,
+        "noir" to R.string.parity_completion_filter_noir,
+        "vintage" to R.string.parity_completion_filter_vintage,
+        "cinema" to R.string.parity_completion_filter_cinema,
+        "soft" to R.string.parity_completion_filter_soft,
+        "blue" to R.string.parity_completion_filter_blue,
+        "green" to R.string.parity_completion_filter_green,
+        "rose" to R.string.parity_completion_filter_rose,
+        "gold" to R.string.parity_completion_filter_gold,
+        "silver" to R.string.parity_completion_filter_silver)
     choices.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (id, label) ->
