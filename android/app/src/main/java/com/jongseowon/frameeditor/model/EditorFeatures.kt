@@ -52,6 +52,7 @@ data class ClipAppearance(
     val animationLoop: String = "none",
     val videoEffects: List<AndroidClipEffect> = emptyList(),
     val fillCanvas: Boolean = false,
+    val mosaicRegions: List<MosaicRegion> = emptyList(),
 ) {
     fun poseAt(source: Double): ClipPose {
         return motionEvaluator().poseAt(source)
@@ -108,7 +109,7 @@ fun EditClip.isToolApplied(tool: String): Boolean {
     return when (tool) {
         "속도" -> abs(speed - 1.0) > .000001
         "효과" -> a.videoEffects.any { it.amount > 0f && it.sourceStart < end && it.sourceEnd > start } || a.filter != "none" || a.brightness != 0f || a.contrast != 0f ||
-            a.blur != 0f || a.mosaic != 0f || a.mirror || a.pose.rotation != 0f
+            a.blur != 0f || a.mosaic != 0f || a.mosaicRegions.isNotEmpty() || a.mirror || a.pose.rotation != 0f
         "음량" -> a.volume != 1f || a.fadeIn != 0.0 || a.fadeOut != 0.0
         "애니메이션" -> listOf(a.animationIn, a.animationOut, a.animationLoop).any { it != "none" }
         "화면전환" -> a.transition != "none"
@@ -156,6 +157,14 @@ fun EditClip.reversed(fileName: String, mediaDuration: Double): EditClip {
     val panB = appearance.panZoomEnd?.let(::mapped)
     return copy(fileName=fileName,start=0.0,end=duration.coerceAtMost(mediaDuration),speed=1.0,
         sourceDuration=mediaDuration,derivedEditLabel="역재생", appearance=appearance.copy(
+            mosaicRegions=appearance.mosaicRegions.mapNotNull { region ->
+                val lo=maxOf(start,region.start); val hi=minOf(end,region.end)
+                if(hi<=lo) null else {
+                    val evaluator=region.evaluator()
+                    val times=(listOf(lo,hi)+region.keys.map { it.time }.filter { it in lo..hi }).distinct()
+                    region.copy(start=mapped(hi),end=mapped(lo),keys=times.map { MosaicRegionKey(mapped(it),evaluator.boxAt(it)) }.sortedBy { it.time })
+                }
+            },
             videoEffects=appearance.videoEffects.mapNotNull { entry ->
                 val lo=maxOf(start,entry.sourceStart); val hi=minOf(end,entry.sourceEnd)
                 if(hi<=lo) null else entry.copy(sourceStart=mapped(hi),sourceEnd=mapped(lo))

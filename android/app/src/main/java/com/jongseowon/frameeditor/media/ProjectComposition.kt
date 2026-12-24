@@ -213,6 +213,7 @@ object ProjectComposition {
         if (a.contrast != 0f) effects.add(Contrast(a.contrast.coerceIn(-1f, 1f)))
         if (a.blur > 0f) effects.add(GaussianBlur(a.blur.coerceIn(.1f, 15f)))
         if (a.mosaic > 0f) effects.add(MosaicEffect(a.mosaic))
+        a.mosaicRegions.take(8).filter { it.end > clip.start && it.start < clip.end && it.strength > 0f }.forEach { effects.add(MosaicEffect(it.strength,it,clip.start,clip.speed)) }
         // The same ordered stack is used in CompositionPlayer and Transformer.
         for (entry in a.videoEffects) {
             if (entry.kind !in AndroidVideoEffects.ids || entry.sourceEnd <= clip.start || entry.sourceStart >= clip.end) continue

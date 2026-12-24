@@ -11,13 +11,20 @@ internal object EditorFeatureCodec {
         json?.optDouble("y", 0.0)?.toFloat() ?: 0f, json?.optDouble("scale", 1.0)?.toFloat() ?: 1f,
         json?.optDouble("rotation", 0.0)?.toFloat() ?: 0f,
         json?.optDouble("anchorX", .5)?.toFloat() ?: .5f, json?.optDouble("anchorY", .5)?.toFloat() ?: .5f)
+    private fun box(value: MosaicBox) = JSONObject().put("x",value.x).put("y",value.y).put("width",value.width).put("height",value.height)
+    private fun box(value: JSONObject?) = MosaicBox(value?.optDouble("x",.5)?.toFloat()?:.5f,
+        value?.optDouble("y",.5)?.toFloat()?:.5f,value?.optDouble("width",.4)?.toFloat()?:.4f,value?.optDouble("height",.4)?.toFloat()?:.4f).normalized()
     fun appearance(value: ClipAppearance) = JSONObject().apply {
         put("pose", pose(value.pose))
         put("keys", JSONArray().apply { value.keys.forEach { put(JSONObject().put("time", it.sourceTime).put("pose", pose(it.pose)).put("easing",it.easing)) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
         put("fillCanvas",value.fillCanvas)
         put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
-        put("blur", value.blur); put("mosaic", value.mosaic); put("mirror", value.mirror); put("mask", value.mask)
+        put("blur", value.blur); put("mosaic", value.mosaic);
+        put("mosaicRegions",JSONArray().apply { value.mosaicRegions.forEach { region -> put(JSONObject()
+            .put("id",region.id).put("start",region.start).put("end",region.end).put("box",box(region.box))
+            .put("strength",region.strength).put("ellipse",region.ellipse)
+            .put("keys",JSONArray().apply { region.keys.forEach { key -> put(JSONObject().put("time",key.time).put("box",box(key.box))) } })) } }) put("mirror", value.mirror); put("mask", value.mask)
         put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds); put("animationLoop", value.animationLoop)
         put("transition", value.transition); put("transitionSeconds", value.transitionSeconds)
         put("volume", value.volume); put("fadeIn", value.fadeIn); put("fadeOut", value.fadeOut)
@@ -45,6 +52,16 @@ internal object EditorFeatureCodec {
             volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0),
             animationLoop = json.optString("animationLoop","none"),
             fillCanvas = json.optBoolean("fillCanvas"),
+            mosaicRegions = json.optJSONArray("mosaicRegions")?.objects()?.take(8)?.mapNotNull { region ->
+                val start=region.optDouble("start");val end=region.optDouble("end")
+                if(!start.isFinite()||!end.isFinite()||end<=start) null else MosaicRegion(
+                    id=region.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }, start=start,end=end,
+                    box=box(region.optJSONObject("box")), strength=region.optDouble("strength",.9).takeIf { it.isFinite() }?.coerceIn(0.0,1.0)?.toFloat()?:.9f,
+                    ellipse=region.optBoolean("ellipse",true), keys=region.optJSONArray("keys")?.objects()?.take(4096)?.mapNotNull { key ->
+                        val time=key.optDouble("time")
+                        if(time.isFinite()&&time in start..end) MosaicRegionKey(time,box(key.optJSONObject("box"))) else null
+                    }?.sortedBy { it.time }?:emptyList())
+            }?:emptyList(),
             videoEffects = json.optJSONArray("videoEffects")?.objects()?.mapNotNull { e ->
                 val start = e.optDouble("start")
                 val end = e.optDouble("end")

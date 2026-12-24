@@ -229,7 +229,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
                             AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AndroidEditorToolTile(entry, selected?.isToolApplied(name) == true)
                             AndroidToolbarTool.FILTER -> AndroidEditorToolTile(entry, selected?.appearance?.filter?.let { it != "none" } == true)
-                            AndroidToolbarTool.MOSAIC -> AndroidEditorToolTile(entry, (selected?.appearance?.mosaic ?: 0f) > 0f)
+                            AndroidToolbarTool.MOSAIC -> AndroidEditorToolTile(entry, selected?.appearance?.let { it.mosaic > 0f || it.mosaicRegions.isNotEmpty() } == true)
                             AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> AndroidEditorToolTile(entry)
                             else -> AndroidEditorToolTile(entry)
                         }
@@ -643,6 +643,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
     var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
+    var regionId by remember(clip.id) { mutableStateOf<String?>(null) }
+    var mosaicTime by remember(clip.id) { mutableDoubleStateOf((clip.start+(cursor-(MainClipIndex(project.clips).start(clip.id)?:0.0))*clip.speed).coerceIn(clip.start,clip.end)) }
     val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
     var aTime by remember { mutableFloatStateOf((clip.appearance.panZoomStart ?: clip.start).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var bTime by remember { mutableFloatStateOf((clip.appearance.panZoomEnd ?: clip.end).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
@@ -677,6 +679,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val previewStart = when (mode) {
         "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
         "키프레임" -> start + (keyTime - clip.start) / clip.speed
+        "모자이크" -> (start + (mosaicTime-clip.start)/clip.speed).coerceIn(start,(start+clip.duration-.001).coerceAtLeast(start))
         "애니메이션" -> when (animationPreviewPart) {
             "시작" -> (start - minOf(2.0,project.clips.getOrNull(project.clips.indexOf(clip)-1)?.duration ?: 0.0)).coerceAtLeast(0.0)
             "종료" -> start+clip.duration-minOf(draft.animationSeconds,clip.duration/2)
@@ -750,8 +753,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 TextButton(onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)
                     "필터" -> draft.copy(filter = "none")
-                    "모자이크" -> draft.copy(mosaic = 0f)
-                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
+                    "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
+                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mosaicRegions = emptyList(), mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
                     "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
@@ -791,8 +794,42 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
                 "필터" -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }
                 "모자이크" -> {
-                    Text(stringResource(R.string.parity_ui_full_frame_mosaic), style = MaterialTheme.typography.bodySmall)
+
+                    Text(stringResource(R.string.parity_completion_mosaic_full), style = MaterialTheme.typography.titleSmall)
                     RangeControl(stringResource(R.string.parity_ui_mosaic), draft.mosaic, 0f..1f, percent = true) { draft = draft.copy(mosaic = it) }
+                    HorizontalDivider()
+                    Text(stringResource(R.string.parity_completion_regions),style=MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.parity_completion_manual_notice),style=MaterialTheme.typography.bodySmall)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+                        draft.mosaicRegions.forEachIndexed { i, region ->
+                            FilterChip(selected=(regionId?:draft.mosaicRegions.lastOrNull()?.id)==region.id,onClick={regionId=region.id},label={Text((i+1).toString())})
+                        }
+                        TextButton(enabled=draft.mosaicRegions.size<8,onClick={
+                            val region=MosaicRegion(start=clip.start,end=clip.end)
+                            regionId=region.id; draft=draft.copy(mosaicRegions=draft.mosaicRegions+region);playing=false
+                        }) { Text(stringResource(R.string.parity_add)) }
+                    }
+                    val region=draft.mosaicRegions.firstOrNull { it.id==regionId }?:draft.mosaicRegions.lastOrNull()
+                    if(region!=null) {
+                        fun update(value:MosaicRegion) { draft=draft.copy(mosaicRegions=draft.mosaicRegions.map { if(it.id==value.id)value else it });playing=false }
+                        val box=region.evaluator().boxAt(mosaicTime)
+                        fun changeBox(value:MosaicBox) { update(if(region.keys.isEmpty())region.copy(box=value.normalized())else region.withKey(mosaicTime,value)) }
+                        RangeControl(stringResource(R.string.parity_completion_frame),mosaicTime.toFloat(),clip.start.toFloat()..maxOf(clip.start.toFloat()+.0001f,clip.end.toFloat())) {
+                            mosaicTime=it.toDouble().coerceIn(clip.start,clip.end);playing=false
+                        }
+                        ChoiceRow(listOf("ellipse" to stringResource(R.string.parity_completion_ellipse),"rectangle" to stringResource(R.string.parity_completion_rectangle)),if(region.ellipse)"ellipse" else "rectangle") { update(region.copy(ellipse=it=="ellipse")) }
+                        RangeControl("X",box.x,0f..1f,percent=true) { changeBox(box.copy(x=it)) }
+                        RangeControl("Y",box.y,0f..1f,percent=true) { changeBox(box.copy(y=it)) }
+                        RangeControl(stringResource(R.string.parity_completion_width),box.width,.05f..1f,percent=true) { changeBox(box.copy(width=it)) }
+                        RangeControl(stringResource(R.string.parity_completion_height),box.height,.05f..1f,percent=true) { changeBox(box.copy(height=it)) }
+                        RangeControl(stringResource(R.string.parity_intensity, (region.strength*100).toInt()),region.strength,.05f..1f,percent=true) { update(region.copy(strength=it)) }
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            TextButton(enabled=region.keys.size<4096,onClick={update(region.withKey(mosaicTime,box))}) { Text(stringResource(R.string.android_shared_ui_038)) }
+                            TextButton(enabled=region.keys.any { kotlin.math.abs(it.time-mosaicTime)<.001 },onClick={update(region.copy(box=box,keys=region.keys.filterNot { kotlin.math.abs(it.time-mosaicTime)<.001 }))}) { Text(stringResource(R.string.android_shared_ui_037)) }
+                            TextButton(onClick={draft=draft.copy(mosaicRegions=draft.mosaicRegions.filterNot { it.id==region.id });regionId=null;playing=false}) { Text(stringResource(R.string.parity_remove)) }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState())) { region.keys.forEach { key -> TextButton(onClick={mosaicTime=key.time.coerceIn(clip.start,clip.end);playing=false}) { Text("◆ %.2f".format(key.time)) } } }
+                    }
                 }
                 "음량" -> {
                     Text("선택 영상의 원본 소리만 조절합니다. 별도 오디오 트랙은 유지됩니다.", fontSize = 11.sp)
