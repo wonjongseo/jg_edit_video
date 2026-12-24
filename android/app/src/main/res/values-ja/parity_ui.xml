@@ -8,4 +8,13 @@
     <string name="parity_ui_zoom_out">ズームアウト</string>
     <string name="parity_ui_pan_left">左に移動</string>
     <string name="parity_ui_pan_right">右に移動</string>
+    <string name="parity_ui_ratio_template">比率テンプレート</string>
+    <string name="parity_ui_continue_editing">編集を続ける</string>
+    <string name="parity_ui_clip_tools">クリップ選択時に編集ツールを自動表示</string>
+    <string name="parity_ui_clip_tools_hint">オフの場合はクリップを選択してから編集ボタンを押します。</string>
+    <string name="parity_ui_snap">キーフレームのスナップ感度</string>
+    <string name="parity_ui_off">オフ</string>
+    <string name="parity_ui_weak">弱</string>
+    <string name="parity_ui_normal">標準</string>
+    <string name="parity_ui_strong">強</string>
 </resources>

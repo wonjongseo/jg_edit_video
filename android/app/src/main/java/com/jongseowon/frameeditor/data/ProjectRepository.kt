@@ -145,13 +145,13 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         }
     } ?: emptyList()
 
-    fun importProject(context: Context, uris: List<Uri>): EditProject {
+    fun importProject(context: Context, uris: List<Uri>, canvasRatio: String = "source"): EditProject {
         val id = UUID.randomUUID().toString().uppercase()
         val folder = File(root, id)
         try {
             val clips = importClips(context, id, uris)
             val now = Instant.now().toString()
-            return EditProject(id = id, createdAt = now, modifiedAt = now, clips = clips).also(::save)
+            return EditProject(id = id, createdAt = now, modifiedAt = now, clips = clips, canvasRatio = ProjectCanvasRatios.normalized(canvasRatio)).also(::save)
         } catch (error: Throwable) { folder.deleteRecursively(); throw error }
     }
 

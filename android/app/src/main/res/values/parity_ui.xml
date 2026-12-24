@@ -8,4 +8,13 @@
     <string name="parity_ui_zoom_out">줌 아웃</string>
     <string name="parity_ui_pan_left">왼쪽 이동</string>
     <string name="parity_ui_pan_right">오른쪽 이동</string>
+    <string name="parity_ui_ratio_template">비율 템플릿</string>
+    <string name="parity_ui_continue_editing">이어서 편집</string>
+    <string name="parity_ui_clip_tools">클립 선택 시 편집 도구 자동 표시</string>
+    <string name="parity_ui_clip_tools_hint">끄면 클립 선택만 하고 편집 버튼을 눌러 도구를 엽니다.</string>
+    <string name="parity_ui_snap">키프레임 스냅 감도</string>
+    <string name="parity_ui_off">끄기</string>
+    <string name="parity_ui_weak">약함</string>
+    <string name="parity_ui_normal">보통</string>
+    <string name="parity_ui_strong">강함</string>
 </resources>

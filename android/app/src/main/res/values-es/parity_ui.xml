@@ -8,4 +8,13 @@
     <string name="parity_ui_zoom_out">Alejar</string>
     <string name="parity_ui_pan_left">Mover a la izquierda</string>
     <string name="parity_ui_pan_right">Mover a la derecha</string>
+    <string name="parity_ui_ratio_template">Plantillas de proporción</string>
+    <string name="parity_ui_continue_editing">Continuar editando</string>
+    <string name="parity_ui_clip_tools">Abrir herramientas al seleccionar un clip</string>
+    <string name="parity_ui_clip_tools_hint">Si se desactiva, selecciona el clip y toca Editar para abrir las herramientas.</string>
+    <string name="parity_ui_snap">Intensidad del ajuste de fotogramas clave</string>
+    <string name="parity_ui_off">Desactivado</string>
+    <string name="parity_ui_weak">Débil</string>
+    <string name="parity_ui_normal">Normal</string>
+    <string name="parity_ui_strong">Fuerte</string>
 </resources>

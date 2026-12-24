@@ -8,4 +8,13 @@
     <string name="parity_ui_zoom_out">Zoom arrière</string>
     <string name="parity_ui_pan_left">Déplacer à gauche</string>
     <string name="parity_ui_pan_right">Déplacer à droite</string>
+    <string name="parity_ui_ratio_template">Modèles de format</string>
+    <string name="parity_ui_continue_editing">Reprendre le montage</string>
+    <string name="parity_ui_clip_tools">Ouvrir les outils à la sélection d’un clip</string>
+    <string name="parity_ui_clip_tools_hint">Si désactivé, sélectionnez le clip puis touchez Modifier pour ouvrir les outils.</string>
+    <string name="parity_ui_snap">Intensité du magnétisme des images clés</string>
+    <string name="parity_ui_off">Désactivé</string>
+    <string name="parity_ui_weak">Faible</string>
+    <string name="parity_ui_normal">Normal</string>
+    <string name="parity_ui_strong">Fort</string>
 </resources>

@@ -8,4 +8,13 @@
     <string name="parity_ui_zoom_out">Zoom out</string>
     <string name="parity_ui_pan_left">Pan left</string>
     <string name="parity_ui_pan_right">Pan right</string>
+    <string name="parity_ui_ratio_template">Aspect ratio templates</string>
+    <string name="parity_ui_continue_editing">Continue editing</string>
+    <string name="parity_ui_clip_tools">Open tools when selecting a clip</string>
+    <string name="parity_ui_clip_tools_hint">When off, select the clip, then tap Edit to open tools.</string>
+    <string name="parity_ui_snap">Keyframe snap strength</string>
+    <string name="parity_ui_off">Off</string>
+    <string name="parity_ui_weak">Weak</string>
+    <string name="parity_ui_normal">Normal</string>
+    <string name="parity_ui_strong">Strong</string>
 </resources>

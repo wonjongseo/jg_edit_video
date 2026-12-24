@@ -137,6 +137,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Tune
@@ -267,6 +268,8 @@ private fun FrameApp() {
     var deleteProject by remember { mutableStateOf<EditProject?>(null) }
     val scope = rememberCoroutineScope()
     var importing by remember { mutableStateOf(false) }
+    var showCreationRatio by rememberSaveable { mutableStateOf(false) }
+    var pendingCreationRatio by rememberSaveable { mutableStateOf("source") }
     var savingExport by remember { mutableStateOf(false) }
     var tutorialRevision by remember { mutableIntStateOf(0) }
     var showTutorialWelcome by remember { mutableStateOf(false) }
@@ -312,22 +315,24 @@ private fun FrameApp() {
         kotlinx.coroutines.delay(6500)
         if (tutorialTip == tip) tutorialTip = null
     }
-    LaunchedEffect(tutorialRevision, current, showPreferences, showTutorialCenter, showTutorialSettings, practiceSandbox, importing) {
+    LaunchedEffect(tutorialRevision, current, showPreferences, showTutorialCenter, showTutorialSettings, practiceSandbox, importing, showCreationRatio) {
         if (current == null && practiceSandbox == null && !showPreferences && !showTutorialCenter &&
-            !showTutorialSettings && !importing && !practiceLoading &&
+            !showTutorialSettings && !importing && !practiceLoading && !showCreationRatio &&
             preferences.getBoolean(AndroidTutorialPreferences.AUTO_INTRO, true) &&
             !preferences.getBoolean(AndroidTutorialPreferences.INTRO_SEEN, false)) {
             welcomeFromCenter = false; showTutorialWelcome = true
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val creationRatio = pendingCreationRatio
+        pendingCreationRatio = "source"
         if (uris.isNotEmpty() && !importing && practiceSandbox == null) {
             val existing = current
             importing = true
             scope.launch {
                 try {
                     val updated = withContext(Dispatchers.IO) {
-                        if (existing == null) repository.importProject(context, uris)
+                        if (existing == null) repository.importProject(context, uris, creationRatio)
                         else existing.copy(clips = existing.clips + repository.importClips(context, existing.id, uris))
                     }
                     if (existing == null) projects.add(0, updated)
@@ -370,7 +375,8 @@ private fun FrameApp() {
                 tutorialsVisible = showTutorialHome,
                 onTutorials = { showTutorialCenter = true },
                 onPreferences = { showPreferences = true },
-                onCreate = { picker.launch(arrayOf("video/*", "image/*")) },
+                onCreate = { pendingCreationRatio = "source"; picker.launch(arrayOf("video/*", "image/*")) },
+                onTemplate = { showCreationRatio = true },
                 onOpen = { current = it },
                 onRename = { renameProject = it; renameText = it.name },
                 onDuplicate = { project -> runCatching { repository.duplicate(project) }.onSuccess { projects.add(0, it) }.onFailure { error = it.message } },
@@ -479,25 +485,30 @@ private fun FrameApp() {
         })
         if (practiceLoading) AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.tutorial_practice)) },
             text = { CircularProgressIndicator() }, confirmButton = {})
+        if (showCreationRatio) CreationRatioWorkspace(onClose = { showCreationRatio = false }, onChoose = { ratio ->
+            pendingCreationRatio = ratio
+            showCreationRatio = false
+            picker.launch(arrayOf("video/*", "image/*"))
+        })
         if (showPreferences) AndroidEditorWorkspace(
             onDismissRequest = { showPreferences = false }, title = { Text(stringResource(R.string.android_shared_ui_040)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("클립 선택 시 편집 도구 자동 표시", modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.parity_ui_clip_tools), modifier = Modifier.weight(1f))
                     androidx.compose.material3.Switch(checked = clipTapOpensTools, onCheckedChange = {
                         clipTapOpensTools = it
                         preferences.edit().putBoolean("clipTapOpensTools", it).apply()
                     })
                 }
-                Text("끄면 클립 선택만 하고 편집 버튼을 눌러 도구를 엽니다.", color = SecondaryText, fontSize = 12.sp)
+                Text(stringResource(R.string.parity_ui_clip_tools_hint), color = SecondaryText, fontSize = 12.sp)
                 TextButton(onClick = { showPreferences = false; showToolOrder = true }) {
                     Text(context.getString(R.string.tool_order_title))
                 }
                 TextButton(onClick = { showPreferences = false; showTutorialCenter = true }) { Text(stringResource(R.string.tutorial_title)) }
                 TextButton(onClick = { showPreferences = false; settingsFromCenter = false; showTutorialSettings = true }) { Text(stringResource(R.string.tutorial_settings)) }
-                Text("키프레임 스냅 감도")
+                Text(stringResource(R.string.parity_ui_snap))
                 Row(Modifier.horizontalScroll(rememberScrollState())) { SnapStrength.entries.forEach { strength ->
-                    androidx.compose.material3.FilterChip(selected = snapStrength == strength, onClick = { snapStrength = strength; preferences.edit().putString("keyframeSnap", strength.name).apply() }, label = { Text(when(strength) { SnapStrength.OFF -> "끄기"; SnapStrength.WEAK -> "약함"; SnapStrength.NORMAL -> "보통"; SnapStrength.STRONG -> "강함" }) })
+                    androidx.compose.material3.FilterChip(selected = snapStrength == strength, onClick = { snapStrength = strength; preferences.edit().putString("keyframeSnap", strength.name).apply() }, label = { Text(stringResource(when(strength) { SnapStrength.OFF -> R.string.parity_ui_off; SnapStrength.WEAK -> R.string.parity_ui_weak; SnapStrength.NORMAL -> R.string.parity_ui_normal; SnapStrength.STRONG -> R.string.parity_ui_strong })) })
                 } }
             } }, confirmButton = { TextButton(onClick = { showPreferences = false }) { Text(stringResource(R.string.android_shared_ui_027)) } },
         )
@@ -577,7 +588,7 @@ private fun FrameApp() {
 @Composable
 private fun HomeScreen(
     projects: List<EditProject>, repository: ProjectRepository, tutorialsVisible: Boolean, onTutorials: () -> Unit,
-    onPreferences: () -> Unit, onCreate: () -> Unit, onOpen: (EditProject) -> Unit,
+    onPreferences: () -> Unit, onCreate: () -> Unit, onTemplate: () -> Unit, onOpen: (EditProject) -> Unit,
     onRename: (EditProject) -> Unit, onDuplicate: (EditProject) -> Unit, onDelete: (EditProject) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -602,15 +613,28 @@ private fun HomeScreen(
                     Icon(Icons.Rounded.Settings, stringResource(R.string.home_settings), tint = MainText)
                 }
             }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Accent)
-                .clickable(onClick = onCreate).heightIn(min = 104.dp).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(Icons.Rounded.Add, null, tint = AccentForeground, modifier = Modifier.size(28.dp))
-                Text(stringResource(R.string.home_new), color = AccentForeground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            if (configuration.fontScale >= 1.5f) {
+                HomeActionTile(Modifier.fillMaxWidth(), stringResource(R.string.home_new), Icons.Rounded.Add, true, onCreate)
+                HomeActionTile(Modifier.fillMaxWidth(), stringResource(R.string.parity_ui_ratio_template), Icons.Rounded.GridView, false, onTemplate)
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeActionTile(Modifier.weight(1f), stringResource(R.string.home_new), Icons.Rounded.Add, true, onCreate)
+                HomeActionTile(Modifier.weight(1f), stringResource(R.string.parity_ui_ratio_template), Icons.Rounded.GridView, false, onTemplate)
             }
         }
         LazyColumn(Modifier.weight(1f).widthIn(max = 1100.dp).fillMaxWidth().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (query.isBlank()) projects.maxByOrNull { it.modifiedAt }?.let { recent ->
+                item(key = "recent:" + recent.id) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.parity_ui_continue_editing), color = MainText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HomeSurface)
+                            .clickable { onOpen(recent) }.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ProjectCover(recent, repository, Modifier.fillMaxWidth().aspectRatio(2f))
+                            Text(recent.name, color = MainText, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.home_recent), color = MainText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -660,6 +684,45 @@ private fun HomeScreen(
             item { Spacer(Modifier.height(30.dp)) }
         }
     }
+}
+
+@Composable
+private fun HomeActionTile(modifier: Modifier, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, primary: Boolean, action: () -> Unit) {
+    val foreground = if (primary) AccentForeground else MainText
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(if (primary) Accent else HomeSurface)
+        .clickable(onClick = action).heightIn(min = 104.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Icon(icon, null, tint = foreground, modifier = Modifier.size(28.dp))
+        Text(title, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun CreationRatioWorkspace(onClose: () -> Unit, onChoose: (String) -> Unit) {
+    var ratio by rememberSaveable { mutableStateOf("source") }
+    AndroidEditorWorkspace(onDismissRequest = onClose, title = { Text(stringResource(R.string.parity_ui_ratio_template)) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ProjectCanvasRatios.choices.entries.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (id, value) ->
+                            androidx.compose.material3.OutlinedCard(onClick = { ratio = id }, modifier = Modifier.weight(1f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, if (ratio == id) Accent else Elevated)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) {
+                                        val aspect = (value ?: 16.0 / 9).toFloat()
+                                        Box(Modifier.width((54f * minOf(aspect, 1f)).dp).height((54f / maxOf(aspect, 1f)).dp)
+                                            .border(2.dp, if (ratio == id) Accent else SecondaryText, RoundedCornerShape(4.dp)))
+                                    }
+                                    Text(if (id == "source") stringResource(R.string.parity_original) else id, color = MainText)
+                                }
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { onChoose(ratio) }) { Text(stringResource(R.string.tutorial_next)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.android_shared_ui_035)) } })
 }
 
 @Composable

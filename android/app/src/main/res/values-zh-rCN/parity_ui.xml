@@ -8,4 +8,13 @@
     <string name="parity_ui_zoom_out">缩小</string>
     <string name="parity_ui_pan_left">向左移动</string>
     <string name="parity_ui_pan_right">向右移动</string>
+    <string name="parity_ui_ratio_template">比例模板</string>
+    <string name="parity_ui_continue_editing">继续编辑</string>
+    <string name="parity_ui_clip_tools">选择片段时自动显示编辑工具</string>
+    <string name="parity_ui_clip_tools_hint">关闭后，选择片段，再点按编辑打开工具。</string>
+    <string name="parity_ui_snap">关键帧吸附强度</string>
+    <string name="parity_ui_off">关闭</string>
+    <string name="parity_ui_weak">弱</string>
+    <string name="parity_ui_normal">标准</string>
+    <string name="parity_ui_strong">强</string>
 </resources>

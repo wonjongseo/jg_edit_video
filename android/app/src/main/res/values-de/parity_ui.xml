@@ -8,4 +8,13 @@
     <string name="parity_ui_zoom_out">Herauszoomen</string>
     <string name="parity_ui_pan_left">Nach links schwenken</string>
     <string name="parity_ui_pan_right">Nach rechts schwenken</string>
+    <string name="parity_ui_ratio_template">Seitenverhältnis-Vorlagen</string>
+    <string name="parity_ui_continue_editing">Weiter bearbeiten</string>
+    <string name="parity_ui_clip_tools">Werkzeuge bei Clip-Auswahl öffnen</string>
+    <string name="parity_ui_clip_tools_hint">Wenn deaktiviert, Clip auswählen und dann Bearbeiten antippen.</string>
+    <string name="parity_ui_snap">Keyframe-Einraststärke</string>
+    <string name="parity_ui_off">Aus</string>
+    <string name="parity_ui_weak">Schwach</string>
+    <string name="parity_ui_normal">Normal</string>
+    <string name="parity_ui_strong">Stark</string>
 </resources>
