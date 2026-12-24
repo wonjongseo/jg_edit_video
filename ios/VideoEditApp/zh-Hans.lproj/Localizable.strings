@@ -3379,3 +3379,5 @@
 "ui.camcorder_show_time" = "显示时间";
 "ui.camcorder_timestamp" = "日期和时间";
 "ui.camcorder_noise" = "噪点强度";
+"ui.reuse_video_mix_audio" = "保留原视频 · 混合音频";
+"ui.encoder_input_wait" = "编码器输入等待 %.2f 秒";

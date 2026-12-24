@@ -3379,3 +3379,5 @@
 "ui.camcorder_show_time" = "시간 표시";
 "ui.camcorder_timestamp" = "날짜 및 시간";
 "ui.camcorder_noise" = "노이즈 강도";
+"ui.reuse_video_mix_audio" = "원본 영상 유지 · 오디오 믹스";
+"ui.encoder_input_wait" = "인코더 입력 대기 %.2f초";

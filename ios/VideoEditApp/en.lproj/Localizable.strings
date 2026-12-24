@@ -3379,3 +3379,5 @@
 "ui.camcorder_show_time" = "Show time";
 "ui.camcorder_timestamp" = "Date and time";
 "ui.camcorder_noise" = "Noise intensity";
+"ui.reuse_video_mix_audio" = "Original video · mixed audio";
+"ui.encoder_input_wait" = "Encoder input wait %.2f s";

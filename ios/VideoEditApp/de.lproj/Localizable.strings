@@ -3379,3 +3379,5 @@
 "ui.camcorder_show_time" = "Uhrzeit anzeigen";
 "ui.camcorder_timestamp" = "Datum und Uhrzeit";
 "ui.camcorder_noise" = "Rauschstärke";
+"ui.reuse_video_mix_audio" = "Originalvideo · gemischtes Audio";
+"ui.encoder_input_wait" = "Wartezeit am Encodereingang %.2f s";

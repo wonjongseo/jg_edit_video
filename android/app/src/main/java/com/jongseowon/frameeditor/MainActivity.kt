@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
@@ -129,6 +130,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -1380,9 +1382,15 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
             .clickable(onClick = onSelect),
     ) {
         Row(Modifier.fillMaxSize()) {
-            repeat(count) { index ->
-                val sourceTime = clip.start + (clip.end - clip.start) * (index + 0.5) / count
-                ClipThumbnail(media, sourceTime, Modifier.weight(1f).fillMaxHeight(), clip.isImage, clip.appearance.pose.rotation, clip.appearance.mirror)
+            val times = remember(clip.start, clip.end, count, clip.isImage) {
+                List(count) { index ->
+                    if (clip.isImage) 0L else
+                        ((clip.start + (clip.end - clip.start) * (index + 0.5) / count) * 1_000_000).toLong().coerceAtLeast(0L)
+                }
+            }
+            val frames = clipThumbnails(media, times, clip.isImage)
+            for (time in times) {
+                ClipThumbnail(frames[time], Modifier.weight(1f).fillMaxHeight(), clip.appearance.pose.rotation, clip.appearance.mirror)
             }
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -1399,37 +1407,55 @@ private val clipFrameCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024)
 }
 
 @Composable
-private fun ClipThumbnail(media: File, sourceTime: Double, modifier: Modifier, isImage: Boolean = false, rotation: Float = 0f, mirrored: Boolean = false) {
-    val timeUs = if (isImage) 0L else (sourceTime * 1_000_000).toLong().coerceAtLeast(0L)
-    val key = "${media.absolutePath}|${media.lastModified()}|$timeUs"
-    var bitmap by remember(key) { mutableStateOf(clipFrameCache.get(key)) }
-    LaunchedEffect(key) {
-        if (bitmap == null && Build.VERSION.SDK_INT >= 27) {
-            bitmap = withContext(Dispatchers.IO) {
-                clipFrameGate.withPermit {
-                    clipFrameCache.get(key) ?: run {
-                        if (isImage) {
-                            val info = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            android.graphics.BitmapFactory.decodeFile(media.absolutePath, info)
-                            val sample = generateSequence(1) { it * 2 }.first { maxOf(info.outWidth, info.outHeight) / it <= 256 }
-                            android.graphics.BitmapFactory.decodeFile(media.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })?.also { clipFrameCache.put(key, it) }
+private fun clipThumbnails(media: File, times: List<Long>, isImage: Boolean): Map<Long, Bitmap> {
+    val fileKey = "${media.absolutePath}|${media.lastModified()}|${media.length()}|$isImage"
+    val frames = remember(fileKey, times) {
+        mutableStateMapOf<Long, Bitmap>().apply {
+            for (time in times) clipFrameCache.get("$fileKey|$time")?.let { put(time, it) }
+        }
+    }
+    LaunchedEffect(fileKey, times) {
+        if (Build.VERSION.SDK_INT < 27 || times.all { it in frames }) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            clipFrameGate.withPermit {
+                var retriever: MediaMetadataRetriever? = null
+                try {
+                    for (time in times.distinct()) {
+                        ensureActive()
+                        val key = "$fileKey|$time"
+                        val bitmap = clipFrameCache.get(key) ?: if (isImage) {
+                            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeFile(media.absolutePath, options)
+                            options.inSampleSize = generateSequence(1) { it * 2 }.first { maxOf(options.outWidth, options.outHeight) / it <= 256 }
+                            options.inJustDecodeBounds = false
+                            android.graphics.BitmapFactory.decodeFile(media.absolutePath, options)
                         } else {
-                            val retriever = MediaMetadataRetriever()
-                            try {
+                            if (retriever == null) {
+                                retriever = MediaMetadataRetriever()
                                 retriever.setDataSource(media.absolutePath)
-                                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 120)
-                                    ?.also { clipFrameCache.put(key, it) }
-                            } catch (_: RuntimeException) {
-                                null
-                            } finally {
-                                runCatching { retriever.release() }
                             }
+                            retriever.getScaledFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 120)
+                        }
+                        if (bitmap != null) {
+                            clipFrameCache.put(key, bitmap)
+                            withContext(Dispatchers.Main.immediate) { frames[time] = bitmap }
                         }
                     }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: RuntimeException) {
+                    // 읽을 수 없는 원본에는 기존 자리 표시자를 유지한다.
+                } finally {
+                    runCatching { retriever?.release() }
                 }
             }
         }
     }
+    return frames
+}
+
+@Composable
+private fun ClipThumbnail(bitmap: Bitmap?, modifier: Modifier, rotation: Float, mirrored: Boolean) {
     BoxWithConstraints(modifier.background(Elevated).clipToBounds(), contentAlignment = Alignment.Center) {
         bitmap?.let { frame ->
             val radians = Math.toRadians(rotation.toDouble())

@@ -591,7 +591,7 @@ struct ExportSheet: View {
     private func render() async {
         adGate.reset()
         do {
-            let url = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate, settings: settings, sourceAnalysis: analysis)
+            let url = try await exporter.export(project: project, library: library, quality: selectedQuality, frameRate: selectedFrameRate, settings: settings, sourceAnalysis: analysis, sharedSources: exportPreview.sources)
             guard !Task.isCancelled else { return }
             adGate.rendered()
             outputURL = url
@@ -632,6 +632,7 @@ struct ExportSheet: View {
 // 별도의 저해상도 실제 합성. 편집기 플레이어와 출력을 공유하거나 원본만 재생하지 않습니다.
 @MainActor
 final class ExportPlaybackSession: ObservableObject {
+    let sources = CompositionBuilder.SourceCache()
     let player = AVPlayer()
     @Published private(set) var ready = false
     @Published private(set) var loading = false
@@ -655,7 +656,7 @@ final class ExportPlaybackSession: ObservableObject {
             do {
                 let result = try await CompositionBuilder.make(project: project, library: library,
                     quality: .p720, includeOverlays: true, frameRate: 30,
-                    forceCustomVideoComposition: true, exportColor: .sdr)
+                    forceCustomVideoComposition: true, exportColor: .sdr, sharedSources: self.sources)
                 try Task.checkCancellation()
                 guard self.generation == request else { return }
                 let item = AVPlayerItem(asset: result.composition)

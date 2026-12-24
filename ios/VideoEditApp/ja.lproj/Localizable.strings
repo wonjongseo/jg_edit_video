@@ -3379,3 +3379,5 @@
 "ui.camcorder_show_time" = "時刻を表示";
 "ui.camcorder_timestamp" = "日付と時刻";
 "ui.camcorder_noise" = "ノイズ強度";
+"ui.reuse_video_mix_audio" = "元の映像を保持・音声をミックス";
+"ui.encoder_input_wait" = "エンコーダー入力待ち %.2f秒";

@@ -107,6 +107,43 @@ struct CompositionPreparationCadence {
 }
 
 enum CompositionBuilder {
+    struct SourceMetadata {
+        let asset: AVURLAsset
+        let tracks: [AVAssetTrack]
+        let video: AVAssetTrack
+        let range: CMTimeRange
+        let size: CGSize
+        let transform: CGAffineTransform
+        let hdr: Bool
+    }
+
+    // 내보내기 화면 수명 안에서 완료한 원본 메타데이터만 제한적으로 재사용한다.
+    @MainActor final class SourceCache {
+        struct Stamp: Equatable {
+            let size: Int
+            let modified: Date
+            let identifier: AnyHashable
+        }
+        private var entries: [URL: (Stamp, SourceMetadata)] = [:]
+
+        func stamp(for url: URL) -> Stamp? {
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .fileResourceIdentifierKey]),
+                  let size = values.fileSize, let modified = values.contentModificationDate,
+                  let identifier = values.fileResourceIdentifier as? AnyHashable else { return nil }
+            return Stamp(size: size, modified: modified, identifier: identifier)
+        }
+
+        func lookup(_ url: URL, stamp: Stamp) -> SourceMetadata? {
+            guard let entry = entries[url], entry.0 == stamp else { return nil }
+            return entry.1
+        }
+
+        func store(_ value: SourceMetadata, for url: URL, stamp: Stamp) {
+            guard entries.count < 64 || entries[url] != nil else { return }
+            entries[url] = (stamp, value)
+        }
+    }
+
     // 홈 커버와 실제 합성이 동일한 회전·크롭·캔버스 좌표를 사용합니다.
     static func mainFrameGeometry(clip: EditClip, naturalSize: CGSize, preferredTransform: CGAffineTransform,
                                   renderSize: CGSize) throws -> (CGAffineTransform, CGRect?) {
@@ -239,7 +276,7 @@ enum CompositionBuilder {
     @MainActor
     static func make(project: EditProject, library: ProjectLibrary, quality: ExportQuality, includeOverlays: Bool = false, frameRate: Int = 30, forceCustomVideoComposition: Bool = false, usePreviewProxies: Bool = false,
                      soloAudioCueID: UUID? = nil, preparationProgress: ((String) -> Void)? = nil,
-                     exportTelemetry: ExportRenderTelemetry? = nil, exportColor: ExportColorMode? = nil, outputPlan: ExportPlan? = nil) async throws -> CompositionResult {
+                     exportTelemetry: ExportRenderTelemetry? = nil, exportColor: ExportColorMode? = nil, outputPlan: ExportPlan? = nil, sharedSources: SourceCache? = nil) async throws -> CompositionResult {
         try Task.checkCancellation()
         guard outputPlan != nil || [24, 25, 30, 50, 60].contains(frameRate) else { throw ExportError.unsupportedFrameRate }
         let usableClips = try validatedClips(project.clips)
@@ -250,19 +287,15 @@ enum CompositionBuilder {
             throw CompositionError.missingMedia(firstClip.fileName)
         }
         // 합성 한 번에 같은 원본의 트랙/메타데이터를 한 번만 준비합니다.
-        struct SourceMetadata {
-            let asset: AVURLAsset
-            let tracks: [AVAssetTrack]
-            let video: AVAssetTrack
-            let range: CMTimeRange
-            let size: CGSize
-            let transform: CGAffineTransform
-            let hdr: Bool
-        }
         var sourceCache: [URL: SourceMetadata] = [:]
         func metadata(_ url: URL, file: String) async throws -> SourceMetadata {
             if let cached = sourceCache[url] { return cached }
             try Task.checkCancellation()
+            let stamp = sharedSources?.stamp(for: url)
+            if let stamp, let value = sharedSources?.lookup(url, stamp: stamp) {
+                sourceCache[url] = value
+                return value
+            }
             let asset = AVURLAsset(url: url)
             let tracks = try await asset.load(.tracks)
             guard let video = tracks.first(where: { $0.mediaType == .video }) else {
@@ -275,6 +308,7 @@ enum CompositionBuilder {
             try Task.checkCancellation()
             let value = SourceMetadata(asset: asset, tracks: tracks, video: video, range: range, size: size, transform: transform, hdr:hdr)
             sourceCache[url] = value
+            if let stamp { sharedSources?.store(value, for: url, stamp: stamp) }
             return value
         }
         var checkedProxies = Set<URL>()

@@ -49,10 +49,11 @@ enum ExportSourceAnalyzer {
         let projectID = project.id, duration = project.duration
         let rotation = first.rotationDegrees ?? 0
         let unchanged = isUnedited(project)
+        let unchangedVideo = hasUneditedVideo(project)
         let clipStart = first.start, clipEnd = first.end
         let task = Task.detached(priority: .utility) {
             try await scan(projectID: projectID, main: main, pip: pip, extraAudio: extraAudio,
-                           duration: duration, rotation: rotation, unchanged: unchanged,
+                           duration: duration, rotation: rotation, unchanged: unchanged, unchangedVideo: unchangedVideo,
                            clipStart: clipStart, clipEnd: clipEnd)
         }
         return try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
@@ -71,8 +72,23 @@ enum ExportSourceAnalyzer {
         return neutral == clip
     }
 
+    // 오디오와 관련된 필드만 제외한다. 새 시각 속성은 기본 클립과의 비교로 보호한다.
+    static func hasUneditedVideo(_ project: EditProject) -> Bool {
+        guard project.clips.count == 1 else { return false }
+        var video = project
+        video.cues = nil
+        video.musicFile = nil
+        video.musicStart = nil
+        video.clips[0].volume = nil
+        video.clips[0].originalAudioDetached = nil
+        video.clips[0].originalAudioSettings = nil
+        video.clips[0].compoundAudioGain = nil
+        video.clips[0].compoundAudioMuted = nil
+        return isUnedited(video)
+    }
+
     private static func scan(projectID: UUID, main: [Request], pip: [Request], extraAudio: [URL], duration: Double,
-                             rotation: Double, unchanged: Bool, clipStart: Double, clipEnd: Double) async throws -> ExportSourceAnalysis {
+                             rotation: Double, unchanged: Bool, unchangedVideo: Bool, clipStart: Double, clipEnd: Double) async throws -> ExportSourceAnalysis {
         var cache: [URL: Metadata] = [:]
         var samples: [ExportSourceSample] = []
         var sourceFPS: Double?
@@ -84,7 +100,7 @@ enum ExportSourceAnalyzer {
             let meta: Metadata
             if let cached = cache[request.url] { meta = cached }
             else {
-                meta = try await read(request.url, file: request.file, checkTransfer: unchanged && request.url == main.first?.url)
+                meta = try await read(request.url, file: request.file, checkTransfer: unchangedVideo && request.url == main.first?.url)
                 cache[request.url] = meta
             }
             if !request.pip, !request.still, let fps = meta.fps { sourceFPS = max(sourceFPS ?? fps, fps) }
@@ -113,16 +129,18 @@ enum ExportSourceAnalyzer {
             bytes = next
         }
         let tolerance = max(0.001, 0.5 / (first.fps ?? 30))
-        let fullSource = unchanged && abs(clipStart - first.start) < tolerance &&
+        let fullVideo = unchangedVideo && abs(clipStart - first.start) < tolerance &&
             abs(clipEnd - (first.start + first.duration)) < tolerance && abs(first.start) < tolerance &&
             abs(first.assetDuration - first.duration) < tolerance
+        let fullSource = unchanged && fullVideo
         return ExportSourceAnalysis(projectID: projectID, firstSize: first.size, firstRotation: rotation,
             sourceFPS: sourceFPS, sourceCodec: first.codec, sourceColor: first.color, samples: samples,
             hasAudio: hasAudio, audioReference: audioReference,
             sourceBytes: allKnown && bytes > 0 ? bytes : nil, sourceCount: urls.count, duration: duration,
             originalURL: fullSource ? firstRequest.url : nil,
             originalTransfer: fullSource ? first.transfer : .none, originalDuration: fullSource ? first.duration : nil,
-            originalFileBytes: fullSource ? first.bytes : nil, incompleteBitrate: incomplete)
+            originalFileBytes: fullSource ? first.bytes : nil, incompleteBitrate: incomplete,
+            reusableVideoURL: fullVideo && !unchanged && first.transfer != .none ? firstRequest.url : nil)
     }
 
     private static func fileBytes(_ url: URL) -> Int64? {

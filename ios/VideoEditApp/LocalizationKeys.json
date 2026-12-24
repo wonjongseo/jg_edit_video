@@ -13114,5 +13114,13 @@
   "ui.camcorder_noise": {
     "key": "ui.camcorder_noise",
     "member": "camcorderNoise"
+  },
+  "원본 영상 유지 · 오디오 믹스": {
+    "key": "ui.reuse_video_mix_audio",
+    "member": "reuseVideoMixAudio"
+  },
+  "인코더 입력 대기 %.2f초": {
+    "key": "ui.encoder_input_wait",
+    "member": "encoderInputWait"
   }
 }

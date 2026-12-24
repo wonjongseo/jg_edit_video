@@ -241,6 +241,7 @@ struct ExportSourceAnalysis: Sendable {
     let originalDuration: Double?
     let originalFileBytes: Int64?
     let incompleteBitrate: Bool
+    var reusableVideoURL: URL? = nil
 }
 
 struct ExportPlan: Equatable, Sendable {
@@ -258,6 +259,7 @@ struct ExportPlan: Equatable, Sendable {
     let expandsResolution: Bool
     let recommendedVideoBitrate: Int? // 직접 지정/목표 크기 비교용 균형 값
     let bitrateLimit: ExportBitrateLimit?
+    var reusableVideoURL: URL? = nil
 
     static func bytes(duration: Double, videoBitrate: Int, audioBitrate: Int, overhead: Double = 0.02) -> Int64? {
         guard duration.isFinite, duration > 0, videoBitrate >= 0, audioBitrate >= 0,
@@ -363,6 +365,8 @@ struct ExportPlan: Equatable, Sendable {
         return ExportPlan(size: size, fps: fps, frameDuration: frameDuration, duration: duration, videoBitrate: bitrate,
             audioBitrate: audio, estimatedBytes: estimate, sourceBytes: analysis.sourceBytes, transfer: .none, sourceURL: nil,
             targetBytes: target, expandsResolution: expands,
-            recommendedVideoBitrate: recommended, bitrateLimit: limit)
+            recommendedVideoBitrate: recommended, bitrateLimit: limit,
+            reusableVideoURL: originalChoice && sameGeometry && sameFPS && settings.codec == analysis.sourceCodec &&
+                settings.color == analysis.sourceColor ? analysis.reusableVideoURL : nil)
     }
 }

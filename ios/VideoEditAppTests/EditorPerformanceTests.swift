@@ -3084,6 +3084,51 @@ final class EditorPerformanceTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: output), try Data(contentsOf: source))
             XCTAssertEqual(exporter.benchmark.bytes, try XCTUnwrap(analysis.sourceBytes))
         }
+        // 연속된 압축 샘플의 바이트와 시각 및 독립 음원 트랙을 실제 MP4에서 대조한다.
+        var mixed = project
+        let audioURL = library.projectFile("silence.caf", projectID: mixed.id)
+        let pcm = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: 48000))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+        samples.update(repeating: 0, count: Int(buffer.frameLength))
+        do {
+            let file = try AVAudioFile(forWriting: audioURL, settings: pcm.settings)
+            try file.write(from: buffer)
+        }
+        mixed.cues = [AudioCue(file: "silence.caf", label: "QA", start: 0, length: 1, kind: "import")]
+        let mixedURL = try await exporter.export(project: mixed, library: library, quality: nil,
+                                                  frameRate: 0, settings: settings, sourceAnalysis: analysis)
+        defer { try? FileManager.default.removeItem(at: mixedURL) }
+        XCTAssertTrue(exporter.benchmark.reusedVideoSamples)
+        func compressedSamples(_ url: URL) async throws -> ([Data], [CMTime]) {
+            let asset = AVURLAsset(url: url)
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let reader = try AVAssetReader(asset: asset)
+            let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(tracks.first), outputSettings: nil)
+            reader.add(output)
+            XCTAssertTrue(reader.startReading())
+            var bytes: [Data] = []
+            var timestamps: [CMTime] = []
+            while let sample = output.copyNextSampleBuffer() {
+                // 압축 데이터가 없는 세그먼트 경계 표식은 영상 패킷에 포함되지 않는다.
+                if CMSampleBufferGetNumSamples(sample) == 0 && CMSampleBufferGetTotalSampleSize(sample) == 0 { continue }
+                let block = try XCTUnwrap(CMSampleBufferGetDataBuffer(sample))
+                bytes.append(try block.dataBytes())
+                timestamps.append(CMSampleBufferGetPresentationTimeStamp(sample))
+            }
+            XCTAssertEqual(reader.status, .completed)
+            return (bytes, timestamps)
+        }
+        let before = try await compressedSamples(source)
+        let after = try await compressedSamples(mixedURL)
+        XCTAssertFalse(before.0.isEmpty)
+        XCTAssertEqual(before.0, after.0)
+        XCTAssertEqual(before.1, after.1)
+        let mixedAudio = try await AVURLAsset(url: mixedURL).loadTracks(withMediaType: .audio)
+        XCTAssertEqual(mixedAudio.count, 1)
+        mixed.clips[0].brightness = 0.3
+        XCTAssertFalse(ExportSourceAnalyzer.hasUneditedVideo(mixed))
         let reencoded = try await exporter.export(project: project, library: library, quality: .p480, frameRate: 24,
                                                   settings: .init(megabitsPerSecond: 0.5, mode: .manual),
                                                   sourceAnalysis: analysis)
