@@ -87,13 +87,16 @@ assert "putString(AndroidToolOrder.PREFERENCE_KEY, order.encode())" in main
 assert main.count("AdvancedEditorTools(project, selected, playhead, repository, toolOrder") == 2
 assert main.count("toolPanel(project, selected, activeTool, toolOrder") == 2
 assert "toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT)" in main
-assert "toolOrder.items(AndroidToolOrderGroup.VIDEO)" in main
+assert "if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
+assert "items.forEach { entry ->" in advanced
+assert "onBasicAction(entry)" in advanced
+assert main.count('contextual = activeTool == "편집"') + main.count('contextual=activeTool=="편집"') == 2
 assert "toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
 assert "detectDragGestures" in android_order and "change.consume()" in android_order
 assert "draft.replacing(active, null)" in android_order
 android_defaults = {
-    "GLOBAL": "EDIT SPEED ADD TEXT EFFECTS FILTER MOSAIC VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE AUDIO STICKER PIP SMART PROXY CAPTIONS TRANSLATION CANVAS FIT_SIZE CAPTURE DRAWING MULTICAM FREEZE",
-    "VIDEO": "TRIM_START SPLIT TRIM_END DUPLICATE DELETE",
+    "GLOBAL": "EDIT AUDIO TEXT STICKER PIP EFFECTS FILTER CANVAS ADD CAPTURE DRAWING SPEED MOSAIC VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE SMART PROXY CAPTIONS TRANSLATION FIT_SIZE MULTICAM FREEZE",
+    "VIDEO": "SPLIT SPEED TRIM_START TRIM_END DUPLICATE PAN_ZOOM FIT_SIZE REVERSE FREEZE ANIMATION MASK MOSAIC EFFECTS FILTER TRANSITION DELETE",
     "TEXT": "INPUT STYLE COLOR FONT ALIGNMENT ANIMATION KEYFRAMES TIME",
     "STICKER": "ADJUST ANIMATION KEYFRAMES TIME",
 }
@@ -101,7 +104,7 @@ for group, ids in android_defaults.items():
     line = next(line for line in android_order.splitlines() if line.strip().startswith(group + "(R.string.tool_order_group_"))
     assert re.findall(r"AndroidToolbarTool\.(\w+)", line) == ids.split()
     assert len(ids.split()) == len(set(ids.split()))
-refs = set(re.findall(r"R.string.(tool_order_\w+)", android_order + main))
+refs = set(re.findall(r"R.string.(tool_order_\w+)", android_order + main + advanced))
 for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
     keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "tool_order.xml").getroot()}
     assert refs == keys.keys() and all(keys.values()), locale

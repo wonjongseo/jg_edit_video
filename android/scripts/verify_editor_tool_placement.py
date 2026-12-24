@@ -14,5 +14,5 @@ for mode, block in (("landscape", landscape), ("portrait", portrait)):
     for item in order:
         assert block.count(item) == 1, (mode, item)
     assert [block.index(item) for item in order] == sorted(block.index(item) for item in order), mode
-    assert "Modifier.weight(1f)" in block if mode == "landscape" else "Modifier.fillMaxWidth().weight(0.75f)" in block
+    assert "Modifier.weight(1f)" in block if mode == "landscape" else "Modifier.fillMaxWidth().weight(1f-previewFraction)" in block
 print("Android portrait and landscape: transport, tools, timeline order passed")
