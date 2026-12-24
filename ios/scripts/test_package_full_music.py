@@ -89,7 +89,8 @@ class FullMusicPackagingTests(unittest.TestCase):
         self.assertTrue(all(track in TRACKS for track in document["tracks"]))
         lite_root = ROOT / "VideoEditApp/ResourcesLite/BuiltInMusic"
         lite = json.loads((lite_root / "catalog.json").read_text(encoding="utf-8"))
-        self.assertEqual([row["id"] for row in lite["tracks"]], [f"frame_original_bgm_v1_{i:02}" for i in (1, 5, 7, 11, 15)])
+        numbers = (101, 106, 116, 126, 136) if ORIGINAL.get("edition") == "original_studio_100" else (1, 5, 7, 11, 15)
+        self.assertEqual([row["id"] for row in lite["tracks"]], [f"frame_original_bgm_v1_{i:02}" for i in numbers])
         verify_music(lite_root, lite)
 
 
