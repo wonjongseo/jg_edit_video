@@ -298,7 +298,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     }
 
     private fun validBackupName(name:String):Boolean = name.isNotBlank() && name.length<=240 &&
-        name!="." && name!=".." && name.none { it=='/' || it=='\\\\' || it.code<32 } && File(name).name==name
+        name!="." && name!=".." && name.none { it=='/' || it=='\\' || it.code<32 } && File(name).name==name
 
     private fun backupAssets(project:EditProject):Set<String> = buildSet {
         project.clips.forEach { add(it.fileName) };project.videoLayers.forEach { add(it.clip.fileName) }

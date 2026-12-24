@@ -126,7 +126,13 @@ assert 'AndroidToolbarTool.FILTER -> "필터"' in advanced
 assert 'AndroidToolbarTool.MOSAIC -> "모자이크"' in advanced
 assert 'AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }' in advanced
 assert 'draft = draft.copy(mosaic = it)' in advanced
-assert 'parity_ui_full_frame_mosaic' in advanced
+assert 'parity_completion_mosaic_full' in advanced
+assert 'parity_completion_manual_notice' in advanced
+assert 'draft.copy(mosaicRegions=' in advanced
+codec = (kotlin / "data/EditorFeatureCodec.kt").read_text()
+composition = (kotlin / "media/ProjectComposition.kt").read_text()
+assert 'put("mosaicRegions"' in codec and 'mosaicRegions = json.optJSONArray' in codec
+assert 'a.mosaicRegions.take(8)' in composition and 'MosaicEffect(it.strength,it,clip.start,clip.speed)' in composition
 parity_refs = set(re.findall(r"R.string.(parity_ui_\w+)", android_order + main + advanced + (kotlin / "SharedAudioLibrary.kt").read_text()))
 for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
     keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "parity_ui.xml").getroot()}
