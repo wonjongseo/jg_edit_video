@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TimelineViewportTest {
+    @Test fun gestureArbitrationDoesNotTurnScrollIntoReorder(){
+        assertEquals(TimelineGestureIntent.PENDING,timelineGestureIntent(2f,1f,8f,900,500,true))
+        assertEquals(TimelineGestureIntent.PAN,timelineGestureIntent(20f,2f,8f,100,500,true))
+        assertEquals(TimelineGestureIntent.VERTICAL,timelineGestureIntent(2f,20f,8f,100,500,true))
+        assertEquals(TimelineGestureIntent.HOLD,timelineGestureIntent(20f,2f,8f,600,500,true))
+        assertEquals(TimelineGestureIntent.PAN,timelineGestureIntent(20f,2f,8f,600,500,false))
+    }
+    @Test fun nonOverlappingLayersShareRowsWithoutChangingInput(){
+        val input=listOf(TimelineInterval("first",0.0,2.0),TimelineInterval("overlap",1.0,4.0),TimelineInterval("next",2.0,5.0))
+        val rows=packTimelineRows(input)
+        assertEquals(listOf("first","next"),rows[0].map{it.value})
+        assertEquals(listOf("overlap"),rows[1].map{it.value})
+        assertEquals(listOf("first","overlap","next"),input.map{it.value})
+    }
     @Test fun allLanesShareTimeAndCenterAtEveryZoom() {
         for(scale in listOf(20.0,34.0,136.0)) {
             val v=TimelineViewport(600.0,scale,320.0,105.0)

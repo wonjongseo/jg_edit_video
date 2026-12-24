@@ -695,3 +695,14 @@
 - Media3 1.9.2→1.11.1 안정 릴리스, 독립 스트림 진행 기능 활성화. 일반 순차 영상/사진 및 오디오 전용 추가 트랙에는 기본 단일 영상 그래프, 실제 PIP/겹치는 페이드·디졸브가 있는 경우에만 다중 영상 그래프. 메인/상세/출력 검토 공유. 그래프 종류가 바뀔 때 플레이어와 효과 생명주기 갱신. 기존 효과/오디오를 제거하지 않음.
 - 종료 이벤트에서 커서 확정, 준비 이후 재생 명시, 재생 테스트의 단계별 실패 메시지 및 그래프 선택 단위 테스트 추가. 기존 실제 재생 테스트의 기준은 완화하지 않음.
 - 근거: https://github.com/androidx/media/issues/3058 및 https://github.com/androidx/media/issues/3019, https://developer.android.com/media/media3/transformer/compositionplayer . 사용자 기기의 직접 원인은 로그 없이 확정할 수 없고 이 커밋의 CI 및 실기기 성공은 아직 미확인.
+
+
+## 2026-12-24 — Android 타임라인 상호작용 회귀 수정
+
+- 기준 main f4171d4: Apple EditorTimeline.swift의 selectMainTimelineClip/clearTimelineSelection, 공통 시간축, lane grouping 및 EditorTimelineLayout.swift의 홀드/팬 분리와 대조.
+- 선택과 재생 커서 분리: 일반 재생/스크럽/클립 선택 시 다른 상태를 자동 변경하지 않음. 메인 클립 탭은 선택만, 빈 곳은 선택 해제, 눈금 탭은 탐색. 전역 도구는 선택 없을 때 커서의 클립을 사용.
+- 안정적인 행 단위 제스처 처리: 가로 팬/세로 스크롤/핀치/홀드 이동을 하나의 상태 머신에서 판정. 움직이는 클립 자체가 제스처를 소유하지 않음. 핀치 누적 배율, 메인 클립 드래그 자동 스크롤 보존. 선택과 탐색이 서로의 좌표를 바꾸지 않음.
+- 같은 유형의 겹치지 않는 텍스트/스티커/오디오/PIP를 한 표시 행에 배치. 저장 모델과 합성 순서 변경 없음. 메인 클립 보이는 구간 색인, 작은 시간 라벨, 선택 테두리 유지.
+- 테스트: TimelineViewportTest에 제스처 판정·행 배치 추가. AndroidTimelineGestureTest는 실제 타임라인 탭/스와이프/눈금 탐색 및 선택 유지·이동 미발생 검증. 단말 및 최종 CI 미확인.
+- 별도 잔여: 실제 트림 핸들, 전환 버튼, 트랙 잠금/숨김/이름/수동 순서 및 행 간 이동, iOS와 정확한 시각·관성 스크롤·전체 맞춤 동등성 미완료. 이번 작업은 전 기능 출시 승인 아님.
+- 기준 main의 Android 빌드와 static-regression 성공, AndroidEditorPlaybackTest는 첫 재생 및 클립 경계 이후 종료 후 재재생 단계에서 실패(cursor=3.0). 재재생 문제를 해결 완료로 기록하지 않음. 신규 브랜치의 최종 CI 별도 확인.
