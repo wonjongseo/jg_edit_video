@@ -619,3 +619,11 @@
 - 저장: 비율·PIP·자막·번역·프록시·분석의 저장 실패 시 화면을 임의로 닫지 않음. 오디오/PIP 가져오기·녹음·음원·TTS의 저장 실패 시 새 자산 정리, 분할/삭제/원본 오디오 분리의 선택 상태는 저장 성공 후 변경.
 - 신규 테스트: PreviewSeekPolicyTest(최신 탐색/종료/재생 범위/정체 복구), AndroidEditorPlaybackTest(실제 EditorScreen/CompositionPlayer 2클립 재생·일시정지·프레임 이동·경계 통과·종료·재재생). 기존 main CI가 통과했더라도 이 신규 테스트 및 실제 기기 재생을 보장하지 않는다.
 - 전체 기능 구현/검증 현황은 android/ANDROID_FUNCTIONAL_AUDIT.md 참조. Apple 앱 코드는 변경하지 않음. Android 완전 동등성/출시 승인 보류.
+
+
+## 2026-12-24 — Android 재생 버튼 무반응 (P0)
+
+- 기존 main 9cf3842 및 직전 브랜치의 실제 EditorScreen 재생 계측 테스트 실패(30초 timeout). 이전 수정은 해결 검증되지 않았음.
+- Media3 1.9.2→1.11.1 안정 릴리스, 독립 스트림 진행 기능 활성화. 일반 순차 영상/사진 및 오디오 전용 추가 트랙에는 기본 단일 영상 그래프, 실제 PIP/겹치는 페이드·디졸브가 있는 경우에만 다중 영상 그래프. 메인/상세/출력 검토 공유. 그래프 종류가 바뀔 때 플레이어와 효과 생명주기 갱신. 기존 효과/오디오를 제거하지 않음.
+- 종료 이벤트에서 커서 확정, 준비 이후 재생 명시, 재생 테스트의 단계별 실패 메시지 및 그래프 선택 단위 테스트 추가. 기존 실제 재생 테스트의 기준은 완화하지 않음.
+- 근거: https://github.com/androidx/media/issues/3058 및 https://github.com/androidx/media/issues/3019, https://developer.android.com/media/media3/transformer/compositionplayer . 사용자 기기의 직접 원인은 로그 없이 확정할 수 없고 이 커밋의 CI 및 실기기 성공은 아직 미확인.
