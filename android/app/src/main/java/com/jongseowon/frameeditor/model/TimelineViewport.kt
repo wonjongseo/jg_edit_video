@@ -23,3 +23,21 @@ data class TimelineViewport(val duration: Double, val pps: Double, val width: Do
                 .firstOrNull { it*pps>=62*density } ?: 3600.0
     }
 }
+
+internal enum class TimelineGestureIntent { PENDING, PAN, VERTICAL, HOLD, PINCH }
+internal fun timelineGestureIntent(dx:Float,dy:Float,slop:Float,elapsed:Long,holdTimeout:Long,canHold:Boolean):TimelineGestureIntent {
+    if(kotlin.math.max(kotlin.math.abs(dx),kotlin.math.abs(dy))<=slop)return TimelineGestureIntent.PENDING
+    if(canHold && elapsed>=holdTimeout)return TimelineGestureIntent.HOLD
+    return if(kotlin.math.abs(dx)>kotlin.math.abs(dy))TimelineGestureIntent.PAN else TimelineGestureIntent.VERTICAL
+}
+
+/** Reuse nonoverlapping slots of the same kind, without changing persisted composition order. */
+internal data class TimelineInterval<T>(val value:T,val start:Double,val end:Double)
+internal fun <T> packTimelineRows(items:List<TimelineInterval<T>>):List<List<TimelineInterval<T>>> {
+    val rows=mutableListOf<MutableList<TimelineInterval<T>>>()
+    for(item in items.filter{it.end>it.start}.sortedBy{it.start}){
+        val row=rows.firstOrNull{it.last().end<=item.start}?:mutableListOf<TimelineInterval<T>>().also{rows.add(it)}
+        row.add(item)
+    }
+    return rows
+}
