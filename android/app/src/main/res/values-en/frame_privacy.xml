@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_privacy_title">Privacy</string>
+    <string name="frame_privacy_body">FRAME copies selected photos, videos and audio into local projects for editing. The microphone is used when you request recording or voice input. Automatic captions use on-device recognition models; translation models may be downloaded from the internet. System text-to-speech data handling depends on your selected voice engine. Deleting a project removes its local copies, not your original media. ZIP backups and exports remain at the destination you select. Automatic app cloud backup is disabled.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_privacy_title">Confidentialité</string>
+    <string name="frame_privacy_body">FRAME copie les photos, vidéos et sons sélectionnés dans des projets locaux. Le microphone est utilisé lorsque vous demandez un enregistrement ou une saisie vocale. Les sous-titres automatiques utilisent des modèles locaux ; les modèles de traduction peuvent être téléchargés. Le traitement de la synthèse vocale dépend du moteur choisi. Supprimer un projet efface ses copies locales, pas les originaux. Les sauvegardes ZIP et les exports restent à leur emplacement choisi. La sauvegarde automatique dans le cloud est désactivée.</string>
+</resources>

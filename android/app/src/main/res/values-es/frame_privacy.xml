@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_privacy_title">Privacidad</string>
+    <string name="frame_privacy_body">FRAME copia las fotos, los vídeos y el audio seleccionados en proyectos locales. El micrófono se usa al solicitar grabación o entrada de voz. Los subtítulos automáticos utilizan modelos locales; los modelos de traducción pueden descargarse de Internet. El tratamiento de datos de la síntesis de voz depende del motor elegido. Eliminar un proyecto borra las copias locales, no los originales. Las copias ZIP y exportaciones permanecen en el destino elegido. La copia automática en la nube está desactivada.</string>
+</resources>

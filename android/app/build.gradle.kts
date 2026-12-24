@@ -17,7 +17,22 @@ val syncFrameAudio by tasks.registering(Sync::class) {
         require(rootProject.file("../ios/VideoEditApp/BuiltInSounds/catalog.json").isFile)
     }
 }
+// Optional upload key, supplied locally via environment variables. Never store credentials in Git.
+val signingVariables = listOf("FRAME_UPLOAD_KEYSTORE", "FRAME_UPLOAD_STORE_PASSWORD", "FRAME_UPLOAD_KEY_ALIAS", "FRAME_UPLOAD_KEY_PASSWORD")
+val signingValues = signingVariables.associateWith { providers.environmentVariable(it).orNull }
+val hasUploadKey = signingValues.values.all { !it.isNullOrBlank() }
+require(hasUploadKey || signingValues.values.all { it.isNullOrBlank() }) { "Incomplete FRAME upload signing configuration" }
 android {
+    if (hasUploadKey) {
+        signingConfigs.create("frameUpload") {
+            storeFile = file(requireNotNull(signingValues["FRAME_UPLOAD_KEYSTORE"]))
+            require(storeFile?.isFile == true) { "FRAME upload keystore is missing" }
+            storePassword = signingValues["FRAME_UPLOAD_STORE_PASSWORD"]
+            keyAlias = signingValues["FRAME_UPLOAD_KEY_ALIAS"]
+            keyPassword = signingValues["FRAME_UPLOAD_KEY_PASSWORD"]
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("frameUpload")
+    }
     sourceSets.getByName("main").assets.srcDir(sharedAudioDir)
     androidResources { noCompress += "m4a" }
     namespace = "com.jongseowon.frameeditor"
@@ -26,9 +41,9 @@ android {
     defaultConfig {
         applicationId = "com.jongseowon.frameeditor"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 36
+        versionCode = providers.gradleProperty("frameVersionCode").orElse("1").get().toInt().also { require(it > 0) }
+        versionName = providers.gradleProperty("frameVersionName").orElse("1.0.0").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -247,6 +247,7 @@ private fun FrameApp() {
     var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", false)) }
     var showPreferences by remember { mutableStateOf(false) }
     var showToolOrder by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
     var toolOrder by remember { mutableStateOf(AndroidToolOrder.decode(preferences.getString(AndroidToolOrder.PREFERENCE_KEY, null))) }
     var snapStrength by remember { mutableStateOf(runCatching { SnapStrength.valueOf(preferences.getString("keyframeSnap", "NORMAL") ?: "NORMAL") }.getOrDefault(SnapStrength.NORMAL)) }
     val initialProjects = remember(repository) { runCatching { repository.projects() } }
@@ -371,7 +372,8 @@ private fun FrameApp() {
                     }
                     if (existing == null) projects.add(0, updated)
                     current = updated
-                } catch (failure: Exception) { error = failure.message ?: "미디어를 가져오지 못했습니다." }
+                } catch (failure: CancellationException) { throw failure }
+                catch (failure: Exception) { error = failure.message ?: "미디어를 가져오지 못했습니다." }
                 finally { importing = false }
             }
         }
@@ -413,7 +415,17 @@ private fun FrameApp() {
                 onTemplate = { showCreationRatio = true },
                 onOpen = { current = it },
                 onRename = { renameProject = it; renameText = it.name },
-                onDuplicate = { project -> runCatching { repository.duplicate(project) }.onSuccess { projects.add(0, it) }.onFailure { error = it.message } },
+                onDuplicate = { project ->
+                    if (!importing && !backupBusy) {
+                        importing = true
+                        scope.launch {
+                            try { val copy = withContext(Dispatchers.IO) { repository.duplicate(project) }; projects.add(0, copy) }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { error = e.message ?: "Project copy failed" }
+                            finally { importing = false }
+                        }
+                    }
+                },
                 onDelete = { deleteProject = it },
                 onBackup = { if(!backupBusy) { pendingBackup=it;backupPicker.launch(it.name+".frame.zip") } },
                 onRestore = { if(!backupBusy)restorePicker.launch(arrayOf("application/zip","application/octet-stream","application/x-zip-compressed")) },
@@ -542,12 +554,18 @@ private fun FrameApp() {
                 }
                 TextButton(onClick = { showPreferences = false; showTutorialCenter = true }) { Text(stringResource(R.string.tutorial_title)) }
                 TextButton(onClick = { showPreferences = false; settingsFromCenter = false; showTutorialSettings = true }) { Text(stringResource(R.string.tutorial_settings)) }
+                TextButton(onClick = { showPreferences = false; showPrivacy = true }) { Text(stringResource(R.string.frame_privacy_title)) }
                 Text(stringResource(R.string.parity_ui_snap))
                 Row(Modifier.horizontalScroll(rememberScrollState())) { SnapStrength.entries.forEach { strength ->
                     androidx.compose.material3.FilterChip(selected = snapStrength == strength, onClick = { snapStrength = strength; preferences.edit().putString("keyframeSnap", strength.name).apply() }, label = { Text(stringResource(when(strength) { SnapStrength.OFF -> R.string.parity_ui_off; SnapStrength.WEAK -> R.string.parity_ui_weak; SnapStrength.NORMAL -> R.string.parity_ui_normal; SnapStrength.STRONG -> R.string.parity_ui_strong })) })
                 } }
             } }, confirmButton = { TextButton(onClick = { showPreferences = false }) { Text(stringResource(R.string.android_shared_ui_027)) } },
         )
+        if (showPrivacy) AndroidEditorWorkspace(onDismissRequest = { showPrivacy = false; showPreferences = true },
+            title = { Text(stringResource(R.string.frame_privacy_title)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.frame_privacy_body)); Text("FRAME "+BuildConfig.VERSION_NAME, color=SecondaryText)
+            } }, confirmButton = { TextButton(onClick = { showPrivacy = false; showPreferences = true }) { Text(stringResource(R.string.android_shared_ui_027)) } })
         if (showToolOrder) AndroidToolOrderDialog(toolOrder, onChange = { order ->
             toolOrder = order
             preferences.edit().putString(AndroidToolOrder.PREFERENCE_KEY, order.encode()).apply()
@@ -1110,12 +1128,12 @@ private fun EditorScreen(
         pendingDictationTarget = null; dictation.cancel(); dictationError = null
         showDictationLanguages = false
         val final = draftOverlay?.copy(text = textDraft.trim())
-        if (save && final != null && (final.text.isNotBlank() || final.imageFile != null)) {
+        if (save && final != null && (final.text.isNotBlank() || final.imageFile != null || final.drawing != null)) {
             // 기존 텍스트의 레이어 순서를 그대로 유지합니다.
             val overlays = if (project.overlays.any { it.id == final.id })
                 project.overlays.map { if (it.id == final.id) final else it }
             else project.overlays + final
-            commit(project.copy(overlays = overlays))
+            if (!commit(project.copy(overlays = overlays))) return
         }
         textDialog = false
         draftOverlay = null
@@ -1520,7 +1538,7 @@ private fun EditorScreen(
                     val i = project.clips.indexOf(clip)
                     if (i >= 0) commit(project.copy(clips = project.clips.toMutableList().apply { add(i + 1, clip.copy(id = java.util.UUID.randomUUID().toString().uppercase())) }))
                 } }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
-                    selected?.let { clip -> commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
+                    selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
                 }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
                     val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
@@ -1569,7 +1587,7 @@ private fun EditorScreen(
                     val i = project.clips.indexOf(clip)
                     if (i >= 0) commit(project.copy(clips = project.clips.toMutableList().apply { add(i + 1, clip.copy(id = java.util.UUID.randomUUID().toString().uppercase())) }))
                 } }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
-            selected?.let { clip -> commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
+            selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
         }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
                     val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
@@ -2166,7 +2184,7 @@ private fun toolPanel(
                         AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentForeground)) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text(stringResource(R.string.android_shared_ui_012), fontSize = 10.sp) }
                         AndroidToolbarTool.TRIM_END -> Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
                         AndroidToolbarTool.DUPLICATE -> IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
-                        AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
+                        AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null && project.clips.size > 1) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
                         else -> Unit
                     }
                 }

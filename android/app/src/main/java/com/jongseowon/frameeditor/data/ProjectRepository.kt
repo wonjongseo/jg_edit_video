@@ -87,7 +87,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     }
 
     fun assetFile(project: EditProject, name: String): File {
-        require(File(name).name == name && name != "." && name != "..")
+        require(validBackupName(name))
+        require(validBackupName(project.id))
         return File(File(root, project.id), name)
     }
 
@@ -103,7 +104,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     fun audioAsset(project: EditProject, file: File, start: Double): AudioLayer {
         val retriever = MediaMetadataRetriever()
-        val duration = try { retriever.setDataSource(file.absolutePath); (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0 } finally { retriever.release() }
+        val duration = try { retriever.setDataSource(file.absolutePath); require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes") { "The selected file has no audio track." }; (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0 } finally { retriever.release() }
         require(duration > 0 && start < project.duration) { "재생 가능한 오디오가 아닙니다." }
         return AudioLayer(fileName = file.name, name = file.name, sourceDuration = duration, sourceEnd = minOf(duration, project.duration - start), start = start)
     }
@@ -174,6 +175,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
                 val retriever = MediaMetadataRetriever()
                 val duration = try {
                     retriever.setDataSource(destination.absolutePath)
+                    require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") { "The selected file has no video track." }
                     (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
                 } finally { retriever.release() }
                 require(duration > 0) { "재생 가능한 영상을 선택해 주세요." }
@@ -306,11 +308,11 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     }.also { require(it.all(::validBackupName)) }
 
     private fun validateBackupModel(project:EditProject) {
-        require(project.clips.isNotEmpty() && project.clips.size<=4096 && project.overlays.size<=4096 && project.audio.size<=4096 && project.videoLayers.size<=4096)
+        require(project.clips.size<=4096 && project.overlays.size<=4096 && project.audio.size<=4096 && project.videoLayers.size<=4096)
         val clips=project.clips+project.videoLayers.map { it.clip }
         require(clips.all { it.start.isFinite() && it.end.isFinite() && it.sourceDuration.isFinite() && it.speed.isFinite() &&
             it.start>=0 && it.end>it.start && it.end<=it.sourceDuration+.01 && it.speed in .25..10.0 })
-        require(project.duration.isFinite() && project.duration>0)
+        require(project.duration.isFinite() && project.duration>=0)
         require(project.audio.all { it.start.isFinite() && it.sourceStart.isFinite() && it.sourceEnd.isFinite() && it.sourceDuration.isFinite() &&
             it.start>=0 && it.sourceStart>=0 && it.sourceEnd>it.sourceStart && it.sourceEnd<=it.sourceDuration+.01 })
         require(project.overlays.all { it.start.isFinite() && it.end.isFinite() && it.end>it.start && it.start>=0 })

@@ -442,7 +442,7 @@ internal fun AdvancedEditorTools(
                 }
             }, confirmButton = { TextButton(onClick = {
                 if (recorder != null) stopRecording(true)
-                else draft?.let { a -> commit(project.copy(audio = project.audio.map { if (it.id == a.id) a else it })) }
+                else if (draft?.let { a -> commit(project.copy(audio = project.audio.map { if (it.id == a.id) a else it })) } == false) return@TextButton
                 tool = null
             }) { Text(stringResource(R.string.android_shared_ui_049)) } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
         }
