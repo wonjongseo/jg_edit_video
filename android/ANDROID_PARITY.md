@@ -157,3 +157,11 @@
 
 - Align the standard Android editor with the Apple workspace: primary and contextual editing tools are placed before the timeline in portrait and landscape. Existing preview, playback, dialogs, selection, tool ordering and timeline sizing/handlers are retained. The separate text/sticker editor is unchanged.
 - Static ordering check: `python3 android/scripts/verify_editor_tool_placement.py`. Android build/emulator and physical-device visual checks remain separate.
+
+
+## 2026-12-24 — Shared timeline viewport and clip motion workspace
+
+- Standard timeline now uses one project-time scale for ruler, main video and text/sticker/audio/PIP lanes, with a centered cursor, shared horizontal scrub, pinch zoom, visible-slice thumbnail rendering, key markers and fixed track labels. Preserve long-press clip reorder/edge scrolling and layer time moves. Existing project schema and rendering are unchanged.
+- Main video keyframe workspace: property/key/curve tabs, previous/next navigation, preview key strip, explicit add/delete, auto-add switch, local playback-time scrubbing mapped to source time, and copy/paste. New labels in seven locales.
+- Remaining: independent property tracks and opacity for main clip motion, iOS-equivalent waveform tracks/visibility/lock/rename/trim/row reordering and layer collision logic, separate text/audio/PIP keyframe workspace parity, exact visual comparison, device performance and existing advanced tool parity. This is not complete Apple UI/functional equivalence.
+- Unit regression: TimelineViewportTest. Device visual/runtime and CI results are separate.

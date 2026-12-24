@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_key_previous">Fotograma clave anterior</string>
+    <string name="frame_key_next">Fotograma clave siguiente</string>
+    <string name="frame_auto_key">Añadir claves automáticamente</string>
+    <string name="frame_auto_key_off">Añade una clave si la opción automática está desactivada.</string>
+    <string name="frame_copy_pose">Copiar valores actuales</string>
+</resources>

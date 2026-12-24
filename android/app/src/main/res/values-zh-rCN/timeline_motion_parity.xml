@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_key_previous">上一个关键帧</string>
+    <string name="frame_key_next">下一个关键帧</string>
+    <string name="frame_auto_key">自动添加关键帧</string>
+    <string name="frame_auto_key_off">关闭自动添加时请先添加关键帧。</string>
+    <string name="frame_copy_pose">复制当前值</string>
+</resources>
