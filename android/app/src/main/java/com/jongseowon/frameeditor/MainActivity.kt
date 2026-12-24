@@ -73,6 +73,17 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -167,19 +178,23 @@ import java.util.Locale
 import java.util.ArrayDeque
 import kotlin.math.abs
 
-private val Background = Color(0xFF0A0B0D)
-private val SurfaceColor = Color(0xFF181A1F)
-private val Elevated = Color(0xFF22252C)
-private val Accent = Color(0xFFB5F36B)
-private val MainText = Color(0xFFF5F6F7)
-private val SecondaryText = Color(0xFF9A9DA7)
+// Match the Apple Theme.swift dark palette; home uses its separate studio palette.
+private val Background = Color(0xFF0E0D16)
+private val SurfaceColor = Color(0xFF1A1826)
+private val Elevated = Color(0xFF29263B)
+private val Accent = Color(0xFFBAA8FF)
+private val AccentForeground = Color(0xFF170D2E)
+private val MainText = Color.White
+private val SecondaryText = Color(0xFF999EAB)
+private val HomeBackground = Color(0xFF121212)
+private val HomeSurface = Color(0xFF212121)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.rgb(10, 11, 13)
-        window.navigationBarColor = android.graphics.Color.rgb(10, 11, 13)
+        window.statusBarColor = android.graphics.Color.rgb(14, 13, 22)
+        window.navigationBarColor = android.graphics.Color.rgb(14, 13, 22)
         window.decorView.systemUiVisibility = 0
         setContent { FrameApp() }
     }
@@ -307,7 +322,7 @@ private fun FrameApp() {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(background = Background, surface = SurfaceColor, primary = Accent, onPrimary = Color(0xFF11130C), onBackground = MainText, onSurface = MainText)) {
+    MaterialTheme(colorScheme = darkColorScheme(background = Background, surface = SurfaceColor, primary = Accent, onPrimary = AccentForeground, onBackground = MainText, onSurface = MainText)) {
         Surface(Modifier.fillMaxSize().background(Background).safeDrawingPadding(), color = Background) {
             val editingProject = practiceProject ?: current
             val isPracticeEditor = practiceSandbox != null
@@ -318,6 +333,7 @@ private fun FrameApp() {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
             if (editingProject == null) HomeScreen(
                 projects = projects,
+                repository = repository,
                 tutorialsVisible = showTutorialHome,
                 onTutorials = { showTutorialCenter = true },
                 onPreferences = { showPreferences = true },
@@ -527,91 +543,140 @@ private fun FrameApp() {
 
 @Composable
 private fun HomeScreen(
-    projects: List<EditProject>, tutorialsVisible: Boolean, onTutorials: () -> Unit,
+    projects: List<EditProject>, repository: ProjectRepository, tutorialsVisible: Boolean, onTutorials: () -> Unit,
     onPreferences: () -> Unit, onCreate: () -> Unit, onOpen: (EditProject) -> Unit,
     onRename: (EditProject) -> Unit, onDuplicate: (EditProject) -> Unit, onDelete: (EditProject) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var newestFirst by remember { mutableStateOf(true) }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Spacer(Modifier.height(18.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Text("F R A M E", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f)); TextButton(onClick = onPreferences) { Text(stringResource(R.string.home_settings)) } }; Spacer(Modifier.height(10.dp)); Text(stringResource(R.string.home_headline), color = MainText, fontSize = 29.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold) }
-        item {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Accent).clickable(onClick = onCreate).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x3393C84E)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Color(0xFF12150E), modifier = Modifier.size(34.dp)) }
-                Spacer(Modifier.width(16.dp)); Column(Modifier.weight(1f)) { Text(stringResource(R.string.home_new), color = Color(0xFF10130D), fontSize = 18.sp, fontWeight = FontWeight.Bold); Text(stringResource(R.string.home_select_media), color = Color(0xFF485438), fontSize = 12.sp) }
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = Color(0xFF10130D))
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE) }
+    var listLayout by remember { mutableStateOf(prefs.getBoolean("homeListLayout", false)) }
+    val configuration = LocalConfiguration.current
+    val list = listLayout || configuration.screenWidthDp < 340 || configuration.fontScale >= 1.5f
+    val columns = (configuration.screenWidthDp / 185).coerceIn(2, 5)
+    val shown = projects.filter { it.name.contains(query, true) }.let {
+        if (newestFirst) it.sortedByDescending(EditProject::modifiedAt) else it.sortedBy { p -> p.name.lowercase(Locale.ROOT) }
+    }
+    Column(Modifier.fillMaxSize().background(HomeBackground), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 1100.dp).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.CenterFocusStrong, null, tint = Accent, modifier = Modifier.size(26.dp))
+                Text("FRAME", color = MainText, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onPreferences, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Rounded.Settings, stringResource(R.string.home_settings), tint = MainText)
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Accent)
+                .clickable(onClick = onCreate).heightIn(min = 104.dp).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Icon(Icons.Rounded.Add, null, tint = AccentForeground, modifier = Modifier.size(28.dp))
+                Text(stringResource(R.string.home_new), color = AccentForeground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (tutorialsVisible) item {
-            TextButton(onClick = onTutorials, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.tutorial_title)) }
+        LazyColumn(Modifier.weight(1f).widthIn(max = 1100.dp).fillMaxWidth().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.home_recent), color = MainText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (projects.isNotEmpty()) {
+                        IconButton(onClick = { newestFirst = !newestFirst }, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Rounded.Sort, stringResource(if (newestFirst) R.string.home_newest else R.string.home_name_order), tint = SecondaryText)
+                        }
+                        IconButton(onClick = { listLayout = !listLayout; prefs.edit().putBoolean("homeListLayout", listLayout).apply() },
+                            enabled = configuration.screenWidthDp >= 340 && configuration.fontScale < 1.5f, modifier = Modifier.size(44.dp)) {
+                            Icon(if (list) Icons.Rounded.ViewList else Icons.Rounded.GridView, stringResource(R.string.home_recent), tint = SecondaryText)
+                        }
+                    }
+                }
+            }
+            if (projects.isNotEmpty()) item {
+                androidx.compose.material3.OutlinedTextField(value = query, onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp),
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = SecondaryText) },
+                    placeholder = { Text(stringResource(R.string.home_search), fontSize = 14.sp) })
+            }
+            if (projects.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Rounded.Movie, null, tint = SecondaryText, modifier = Modifier.size(44.dp))
+                    Text(stringResource(R.string.home_empty), color = MainText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.home_empty_hint), color = SecondaryText, fontSize = 14.sp, textAlign = TextAlign.Center)
+                    TextButton(onClick = onCreate) { Text(stringResource(R.string.home_choose_video), color = Accent) }
+                }
+            } else if (shown.isEmpty()) item { Text(stringResource(R.string.home_no_results), Modifier.fillMaxWidth().padding(vertical = 24.dp), color = SecondaryText) }
+            else if (list) items(shown, key = { "list:" + it.id }) { project ->
+                ProjectCard(project, repository, true, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) })
+            } else items(shown.chunked(columns), key = { row -> "grid:" + row.first().id }) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { project ->
+                        key(project.id) {
+                            Box(Modifier.weight(1f)) {
+                                ProjectCard(project, repository, false, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) })
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            if (tutorialsVisible) item {
+                HorizontalDivider(color = Elevated)
+                TextButton(onClick = onTutorials, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) { Text(stringResource(R.string.tutorial_title), color = SecondaryText) }
+            }
+            item { Spacer(Modifier.height(30.dp)) }
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.home_recent), color = MainText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); if (projects.isNotEmpty()) TextButton(onClick = { newestFirst = !newestFirst }) { Text(stringResource(if (newestFirst) R.string.home_newest else R.string.home_name_order), color = SecondaryText) } }
-        }
-        if (projects.isNotEmpty()) item { androidx.compose.material3.OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.home_search)) }) }
-        val shown = projects.filter { it.name.contains(query, true) }.let { if (newestFirst) it else it.sortedBy(EditProject::name) }
-        if (projects.isEmpty()) item { EmptyState(onCreate) }
-        else if (shown.isEmpty()) item { Text(stringResource(R.string.home_no_results), Modifier.fillMaxWidth().padding(vertical = 30.dp), color = SecondaryText) }
-        items(shown, key = EditProject::id) { project ->
-            ProjectCard(project, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) })
-        }
-        item { Spacer(Modifier.height(30.dp)) }
     }
 }
 
 @Composable
-private fun EmptyState(onCreate: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(SurfaceColor).padding(vertical = 42.dp, horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(44.dp)); Text(stringResource(R.string.home_empty), color = MainText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.home_empty_hint), color = SecondaryText, fontSize = 13.sp)
-        TextButton(onClick = onCreate) { Text(stringResource(R.string.home_choose_video), color = Accent, fontWeight = FontWeight.Bold) }
+private fun ProjectCover(project: EditProject, repository: ProjectRepository, modifier: Modifier) {
+    val clip = project.clips.firstOrNull()
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(HomeSurface)) {
+        if (clip != null) {
+            val media = repository.mediaFile(project, clip)
+            val times = remember(clip.start) { listOf((clip.start * 1_000_000).toLong().coerceAtLeast(0L)) }
+            val frame = clipThumbnails(media, times, clip.isImage)[times.first()]
+            ClipThumbnail(frame, Modifier.fillMaxSize(), clip.appearance.pose.rotation, clip.appearance.mirror)
+        } else Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.align(Alignment.Center).size(28.dp))
+        Text(project.duration.timeLabel(), Modifier.align(Alignment.BottomEnd).padding(6.dp)
+            .clip(CircleShape).background(Color.Black.copy(alpha = .58f)).padding(6.dp),
+            color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
 @Composable
-private fun ProjectCard(project: EditProject, onClick: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectCard(project: EditProject, repository: ProjectRepository, list: Boolean, onClick: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SurfaceColor),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f).clickable(onClick = onClick).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(72.dp).clip(RoundedCornerShape(15.dp)).background(Elevated), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(25.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold)
-                Text(pluralStringResource(R.plurals.home_clip_count, project.clips.size, project.clips.size, project.duration.timeLabel()), color = SecondaryText, fontSize = 12.sp)
-                Text(project.modifiedAt.take(10), color = SecondaryText, fontSize = 11.sp)
-            }
+    val info: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(project.name, color = MainText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = if (list) 2 else 1, overflow = TextOverflow.Ellipsis)
+            Text(pluralStringResource(R.plurals.home_clip_count, project.clips.size, project.clips.size, project.duration.timeLabel()), color = SecondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(project.modifiedAt.take(10), color = SecondaryText, fontSize = 11.sp)
         }
-        Box(Modifier.padding(end = 4.dp)) {
-            IconButton(onClick = { menu = true }) {
-                Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.home_project_menu, project.name), tint = SecondaryText)
+    }
+    val options: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.home_project_menu, project.name), tint = SecondaryText)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.home_rename)) },
-                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                    onClick = { menu = false; onRename() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.home_duplicate)) },
-                    leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
-                    onClick = { menu = false; onDuplicate() },
-                )
+                DropdownMenuItem(text = { Text(stringResource(R.string.home_rename)) }, onClick = { menu = false; onRename() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.home_duplicate)) }, onClick = { menu = false; onDuplicate() })
                 HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.home_delete), color = MaterialTheme.colorScheme.error) },
-                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                    onClick = { menu = false; onDelete() },
-                )
+                DropdownMenuItem(text = { Text(stringResource(R.string.home_delete), color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete() })
             }
         }
+    }
+    if (list) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HomeSurface).clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ProjectCover(project, repository, Modifier.width(104.dp).aspectRatio(16f/9))
+        info(Modifier.weight(1f))
+        options()
+    } else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(HomeSurface).clickable(onClick = onClick).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProjectCover(project, repository, Modifier.fillMaxWidth().aspectRatio(16f/9))
+        Row(verticalAlignment = Alignment.CenterVertically) { info(Modifier.weight(1f)); options() }
     }
 }
 
@@ -1286,7 +1351,6 @@ private fun EditorScreen(
                         if (!commit(next.applyTo(project), false)) { undoStack.removeLast(); redoStack.addLast(next) }
                     }
                 }, onExport = { requestExport = true })
-                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
                 timelinePanel(project, repository, selectedId, zoom, playhead, landscape = true, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
@@ -1296,6 +1360,7 @@ private fun EditorScreen(
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     modifier = Modifier.weight(1f).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
+                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
                 toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
                     selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
                 }, onDuplicate = { selected?.let { clip ->
@@ -1335,7 +1400,6 @@ private fun EditorScreen(
         }, onExport = { requestExport = true })
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(1.35f), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         playbackControls(player, showPause, playhead, project, previewClip, onSeek = seekToTimeline)
-        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
         timelinePanel(project, repository, selectedId, zoom, playhead, landscape = false, onDragBegin = { player.pause() }, onZoom = { zoom = it }, onSelect = { id -> selectTimelineClip(id) }, onMove = { id, delta ->
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
@@ -1345,6 +1409,7 @@ private fun EditorScreen(
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
             modifier = Modifier.fillMaxWidth().weight(0.75f).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport)
         toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
         }, onDuplicate = { selected?.let { clip ->
@@ -1485,8 +1550,8 @@ private fun editorHeader(
         Column(Modifier.weight(1f)) { Text(project.name, color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1); Text(stringResource(R.string.editor_saved), color = SecondaryText, fontSize = 10.sp) }
         IconButton(onClick = onUndo, enabled = undoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Undo, stringResource(R.string.editor_undo), tint = if (undoStack.isNotEmpty()) MainText else SecondaryText) }
         IconButton(onClick = onRedo, enabled = redoStack.isNotEmpty(), modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Redo, stringResource(R.string.editor_redo), tint = if (redoStack.isNotEmpty()) MainText else SecondaryText) }
-        TextButton(onClick = onPreferences, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) { Text(stringResource(R.string.home_settings), fontSize = 11.sp) }
-        Button(onClick = onExport, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF12150E))) { Text(stringResource(R.string.editor_export), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+        IconButton(onClick = onPreferences, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Settings, stringResource(R.string.home_settings), tint = MainText) }
+        Button(onClick = onExport, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentForeground)) { Text(stringResource(R.string.editor_export), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -1642,18 +1707,18 @@ private fun playbackControls(
     selected: EditClip?,
     onSeek: (Float) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${playhead.toDouble().timeLabel()} / ${project.duration.timeLabel()}", color = SecondaryText, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1)
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = { if (project.duration > 0) onSeek(((playhead - 1f / 30f) / project.duration).toFloat()) }, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Replay, "뒤로", tint = MainText) }
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        IconButton(onClick = { if (project.duration > 0) onSeek(((playhead - 1f / 30f) / project.duration).toFloat()) }, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.SkipPrevious, "뒤로", tint = MainText) }
         IconButton(onClick = { if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
             player.pause()
         } else {
             if (project.duration > 0 && playhead >= project.duration - 0.02) onSeek(0f)
             player.play()
         } }, modifier = Modifier.size(48.dp)) { Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "재생/일시정지", tint = Accent, modifier = Modifier.size(28.dp)) }
-        IconButton(onClick = { if (project.duration > 0) onSeek(((playhead + 1f / 30f) / project.duration).toFloat()) }, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "앞으로", tint = MainText) }
-        Text("${String.format(Locale.US, "%.2g", selected?.speed ?: 1.0)}×", color = SecondaryText, fontSize = 11.sp)
+        IconButton(onClick = { if (project.duration > 0) onSeek(((playhead + 1f / 30f) / project.duration).toFloat()) }, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.SkipNext, "앞으로", tint = MainText) }
+        }
+        Text("${playhead.toDouble().timeLabel()} / ${project.duration.timeLabel()}", color = SecondaryText, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
     }
 }
 
@@ -1944,7 +2009,7 @@ private fun toolPanel(
                 toolOrder.items(AndroidToolOrderGroup.VIDEO).forEach { entry ->
                     when (entry) {
                         AndroidToolbarTool.TRIM_START -> Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
-                        AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11130C))) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text(stringResource(R.string.android_shared_ui_012), fontSize = 10.sp) }
+                        AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentForeground)) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text(stringResource(R.string.android_shared_ui_012), fontSize = 10.sp) }
                         AndroidToolbarTool.TRIM_END -> Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
                         AndroidToolbarTool.DUPLICATE -> IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
                         AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }

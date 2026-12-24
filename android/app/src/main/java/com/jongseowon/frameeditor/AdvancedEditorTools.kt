@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,13 +178,13 @@ internal fun AdvancedEditorTools(
     DisposableEffect(Unit) { onDispose { recorder?.let { runCatching { it.stop() }; it.release() }; recordingFile?.delete() } }
     LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; tool = "오디오"; clearAudioRequest() } }
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         toolOrder.items(AndroidToolOrderGroup.GLOBAL).forEach { entry ->
             val highlight = Modifier.tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
-                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight, enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { Text(stringResource(entry.titleRes), fontSize = 12.sp) }
-                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight, enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AppliedToolText(stringResource(entry.titleRes), selected?.isToolApplied("속도") == true) }
-                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, onClick = onImport) { Text(stringResource(entry.titleRes), fontSize = 12.sp) }
+                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
                         AndroidToolbarTool.EFFECTS -> "효과"
@@ -202,7 +207,7 @@ internal fun AdvancedEditorTools(
                         else -> return@forEach
                     }
                     val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS)
-                    TextButton(modifier = highlight, enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
+                    TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         pendingTutorialTip = when (entry) {
@@ -219,9 +224,9 @@ internal fun AdvancedEditorTools(
                         when (entry) {
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
-                            AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AppliedToolText(stringResource(entry.titleRes), selected?.isToolApplied(name) == true)
-                            AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> Text(stringResource(entry.titleRes),fontSize=12.sp)
-                            else -> Text(stringResource(entry.titleRes), fontSize = 12.sp)
+                            AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AndroidEditorToolTile(entry, selected?.isToolApplied(name) == true)
+                            AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> AndroidEditorToolTile(entry)
+                            else -> AndroidEditorToolTile(entry)
                         }
                     }
                 }
@@ -449,6 +454,46 @@ internal fun AdvancedEditorTools(
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
             if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
         }) }
+    }
+}
+
+// The tool tile is purely presentational: the existing command, tutorial and
+// enablement routes above remain the source of truth.
+private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when (entry) {
+    AndroidToolbarTool.EDIT -> Icons.Rounded.ContentCut
+    AndroidToolbarTool.SPEED -> Icons.Rounded.Speed
+    AndroidToolbarTool.ADD -> Icons.Rounded.Add
+    AndroidToolbarTool.EFFECTS -> Icons.Rounded.AutoAwesome
+    AndroidToolbarTool.VOLUME -> Icons.Rounded.VolumeUp
+    AndroidToolbarTool.ANIMATION -> Icons.Rounded.Animation
+    AndroidToolbarTool.TRANSITION -> Icons.Rounded.SwapHoriz
+    AndroidToolbarTool.MASK -> Icons.Rounded.CropSquare
+    AndroidToolbarTool.PAN_ZOOM -> Icons.Rounded.ZoomIn
+    AndroidToolbarTool.KEYFRAMES -> Icons.Rounded.Diamond
+    AndroidToolbarTool.REVERSE -> Icons.Rounded.Replay
+    AndroidToolbarTool.AUDIO -> Icons.Rounded.MusicNote
+    AndroidToolbarTool.STICKER -> Icons.Rounded.EmojiEmotions
+    AndroidToolbarTool.PIP -> Icons.Rounded.PictureInPictureAlt
+    AndroidToolbarTool.SMART -> Icons.Rounded.AutoFixHigh
+    AndroidToolbarTool.PROXY -> Icons.Rounded.HighQuality
+    AndroidToolbarTool.CAPTIONS -> Icons.Rounded.Subtitles
+    AndroidToolbarTool.TRANSLATION -> Icons.Rounded.Translate
+    AndroidToolbarTool.CANVAS -> Icons.Rounded.AspectRatio
+    AndroidToolbarTool.FIT_SIZE -> Icons.Rounded.FitScreen
+    else -> Icons.Rounded.Tune
+}
+
+@Composable
+private fun AndroidEditorToolTile(entry: AndroidToolbarTool, applied: Boolean = false) {
+    val color = if (applied) MaterialTheme.colorScheme.primary else LocalContentColor.current
+    Column(Modifier.fillMaxWidth().then(if (applied) Modifier.semantics { stateDescription = "✓" } else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+            Icon(androidEditorToolIcon(entry), null, tint = color, modifier = Modifier.size(22.dp))
+            if (applied) Icon(Icons.Rounded.Check, null, tint = color, modifier = Modifier.align(Alignment.TopEnd).size(10.dp))
+        }
+        Text(stringResource(entry.titleRes), fontSize = 11.sp, lineHeight = 12.sp,
+            color = color, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -807,24 +852,82 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
 @Composable
 private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: (ExportOptions) -> Unit) {
     var options by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("내보내기 설정") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text(stringResource(R.string.parity_quality))
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                listOf("small" to R.string.parity_small, "balanced" to R.string.parity_balanced, "high" to R.string.parity_high).forEach { (tier, label) ->
-                    TextButton(onClick = { options = options.qualityPreset(tier) }) { Text(stringResource(label)) }
+    // Keep the existing ExportOptions semantics; no HDR, fixed FPS, or
+    // preview capability is advertised until the corresponding engine exists.
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = dismiss, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Rounded.Close, stringResource(R.string.android_shared_ui_035))
+                    }
+                    Text(stringResource(R.string.editor_export), modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center, fontSize = 17.sp)
+                    Spacer(Modifier.size(44.dp))
+                }
+                HorizontalDivider()
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ExportOptionRow("해상도 (짧은 변)", listOf("720" to "720p", "1080" to "1080p", "2160" to "4K"), options.height.toString()) {
+                        options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12)
+                    }
+                    ExportOptionRow("프레임 속도 상한 (원본보다 높이지 않음)", listOf("0" to "원본", "24" to "24", "30" to "30", "60" to "60"), options.fpsLimit.toString()) {
+                        options = options.copy(fpsLimit = it.toInt())
+                    }
+                    ExportOptionRow(stringResource(R.string.parity_codec), listOf("h264" to "H.264", "hevc" to "H.265 / HEVC"), options.codec) {
+                        options = options.copy(codec = it)
+                    }
+                    HorizontalDivider()
+                    Text(stringResource(R.string.parity_quality), fontSize = 16.sp)
+                    listOf(Triple("small", R.string.parity_small, Icons.Rounded.Compress),
+                        Triple("balanced", R.string.parity_balanced, Icons.Rounded.Tune),
+                        Triple("high", R.string.parity_high, Icons.Rounded.HighQuality)).forEach { (tier, label, icon) ->
+                        val target = options.qualityPreset(tier)
+                        val selected = options == target
+                        OutlinedCard(onClick = { options = target }, modifier = Modifier.fillMaxWidth(),
+                            border = androidx.compose.foundation.BorderStroke(1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                                Text(stringResource(label), Modifier.weight(1f), fontSize = 14.sp)
+                                if (selected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                    RangeControl("Mbps", options.bitrateMbps.toFloat(), 4f..80f) { options = options.copy(bitrateMbps = it.toInt()) }
+                    Text("기기의 인코더가 선택한 설정을 지원하지 않으면 내보내기가 실패할 수 있습니다.", fontSize = 11.sp)
+                }
+                HorizontalDivider()
+                Button(onClick = { export(options) }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 48.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+                    Text(stringResource(R.string.android_shared_ui_002))
                 }
             }
-            Text(stringResource(R.string.parity_codec))
-            ChoiceRow(listOf("h264" to "H.264", "hevc" to "H.265 / HEVC"), options.codec) { options = options.copy(codec = it) }
-            Text("해상도 (짧은 변)")
-            ChoiceRow(listOf("720" to "720p","1080" to "1080p","2160" to "4K"), options.height.toString()) { options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12) }
-            Text("프레임 속도 상한 (원본보다 높이지 않음)")
-            ChoiceRow(listOf("0" to "원본","24" to "24","30" to "30","60" to "60"), options.fpsLimit.toString()) { options = options.copy(fpsLimit = it.toInt()) }
-            RangeControl("Mbps", options.bitrateMbps.toFloat(), 4f..80f) { options = options.copy(bitrateMbps = it.toInt()) }
-            Text("기기의 인코더가 선택한 설정을 지원하지 않으면 내보내기가 실패할 수 있습니다.", fontSize = 11.sp)
         }
-    }, confirmButton = { TextButton(onClick = { export(options) }) { Text(stringResource(R.string.android_shared_ui_002)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
+    }
+}
+
+@Composable
+private fun ExportOptionRow(label: String, choices: List<Pair<String, String>>, value: String, choose: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), fontSize = 13.sp)
+        Box {
+            TextButton(onClick = { expanded = true }) {
+                Text(choices.firstOrNull { it.first == value }?.second ?: value, fontSize = 13.sp)
+                Icon(Icons.Rounded.ArrowDropDown, null)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                choices.forEach { (id, title) ->
+                    DropdownMenuItem(text = { Text(title) }, onClick = { expanded = false; choose(id) },
+                        trailingIcon = if (id == value) { { Icon(Icons.Rounded.Check, null) } } else null)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -843,7 +946,7 @@ private fun AudioWaveform(file: File, from: Double, to: Double) {
         val max = envelope.maxOf { it.rms }.coerceAtLeast(.001)
         envelope.forEachIndexed { i, bin ->
             val h = (bin.rms / max * size.height / 2).toFloat().coerceAtLeast(.5f)
-            drawLine(androidx.compose.ui.graphics.Color(0xFFB5F36B), androidx.compose.ui.geometry.Offset(i*dx, size.height/2-h),
+            drawLine(androidx.compose.ui.graphics.Color(0xFFBAA8FF), androidx.compose.ui.geometry.Offset(i*dx, size.height/2-h),
                 androidx.compose.ui.geometry.Offset(i*dx, size.height/2+h), strokeWidth = dx.coerceAtLeast(1f))
         }
     }
