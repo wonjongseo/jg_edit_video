@@ -23,3 +23,24 @@ internal object PreviewSeekPolicy {
         if (!time.isFinite() || time < lower || time >= upper - minOf(.02, (upper-lower)/2)) lower else time
     fun needsSeek(current: Long, target: Long) = kotlin.math.abs(current-target) > 2L
 }
+
+/** Bounded recovery even when the decoder reports READY but its clock is frozen. */
+internal class PreviewProgressWatch(private val timeoutMs:Long=12_000) {
+    private var anchor:Long?=null
+    private var since=0L
+    private var recovered=false
+    enum class Action { NONE, RETRY, FAIL }
+    fun reset(){anchor=null;since=0;recovered=false}
+    fun observe(now:Long,position:Long):Action {
+        val previous=anchor
+        if(previous==null){anchor=position;since=now;return Action.NONE}
+        if(kotlin.math.abs(position-previous)>=250){
+            anchor=position;since=now;recovered=false;return Action.NONE
+        }
+        if(now-since<timeoutMs)return Action.NONE
+        since=now;anchor=position
+        if(recovered)return Action.FAIL
+        recovered=true
+        return Action.RETRY
+    }
+}

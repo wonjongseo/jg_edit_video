@@ -52,6 +52,7 @@ import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.MainClipIndex
 import com.jongseowon.frameeditor.model.PreviewSeekQueue
 import com.jongseowon.frameeditor.model.PreviewSeekPolicy
+import com.jongseowon.frameeditor.model.PreviewProgressWatch
 import com.jongseowon.frameeditor.model.poseAt
 import com.jongseowon.frameeditor.model.withKey
 import com.jongseowon.frameeditor.model.moveBy
@@ -931,6 +932,7 @@ internal fun EditorScreen(
     var preparedProject by remember { mutableStateOf<EditProject?>(null) }
     fun previewModel(value: EditProject) = value.copy(overlays = emptyList(), exportOptions = ExportOptions())
     val previewSeeks = remember(player) { PreviewSeekQueue() }
+    val previewWatch = remember(player) { PreviewProgressWatch() }
     fun preparePreview(time: Double, resume: Boolean = false, coalesce: Boolean = false): Boolean {
         if (exportSuspended) return false
         val location = MainClipIndex(project.clips).locate(time) ?: return false
@@ -961,6 +963,7 @@ internal fun EditorScreen(
     }
     fun togglePreviewPlayback() {
         if (exportSuspended || project.duration <= 0) return
+        previewWatch.reset()
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
             player.pause()
             if (!previewSeeks.hasPending && preparedProject != null) {
@@ -976,6 +979,7 @@ internal fun EditorScreen(
 
     fun commit(updated: EditProject, recordUndo: Boolean = true): Boolean {
         if (updated == project) return true
+        previewWatch.reset()
         player.pause()
         try { repository.save(updated) }
         catch (e: Exception) { onError(e.message ?: "프로젝트 저장 실패"); return false }
@@ -1052,6 +1056,7 @@ internal fun EditorScreen(
     LaunchedEffect(project.clips, exportSuspended) {
         while (!exportSuspended) {
             val pending = previewSeeks.take()
+            if (pending != null) previewWatch.reset()
             if (pending != null && preparedProject != null) {
                 try {
                     if (PreviewSeekPolicy.needsSeek(player.currentPosition, pending) || player.playbackState == Player.STATE_ENDED)
@@ -1070,6 +1075,25 @@ internal fun EditorScreen(
                 }
                 if (ended) player.pause()
             }
+            if (preparedProject != null && player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+                when(previewWatch.observe(android.os.SystemClock.elapsedRealtime(),player.currentPosition)) {
+                    PreviewProgressWatch.Action.NONE -> Unit
+                    PreviewProgressWatch.Action.RETRY -> {
+                        // Preserve the project-time cursor and all effects/audio; never silently substitute the raw video.
+                        val retryAt=playhead.toDouble()
+                        player.pause()
+                        player.stop()
+                        preparedProject=null
+                        preparePreview(retryAt,resume=true)
+                    }
+                    PreviewProgressWatch.Action.FAIL -> {
+                        player.pause()
+                        preparedProject=null
+                        player.stop()
+                        onError("미리보기 재생이 멈췄습니다. 다시 재생해 주세요. (PREVIEW_STALLED)")
+                    }
+                }
+            } else previewWatch.reset()
             kotlinx.coroutines.delay(33)
         }
     }

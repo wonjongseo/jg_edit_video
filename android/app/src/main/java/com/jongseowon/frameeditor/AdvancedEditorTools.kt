@@ -109,7 +109,8 @@ internal fun AdvancedEditorTools(
                         repository.audioAsset(base, imported, start)
                     }
                     check(latest.value == base) { "프로젝트가 변경되었습니다. 다시 가져와 주세요." }
-                    commit(base.copy(audio = base.audio + layer)); audioId = layer.id; tool = "오디오"
+                    if (commit(base.copy(audio = base.audio + layer))) { audioId = layer.id; tool = "오디오" }
+                    else file?.delete()
                 } catch (e: Exception) { file?.delete(); onError(e.message ?: "오디오를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
             }
@@ -151,7 +152,8 @@ internal fun AdvancedEditorTools(
                     clip = imported
                     check(latest.value == base) { "프로젝트가 변경되었습니다." }
                     val layer = VideoLayer(clip = imported.copy(end = minOf(imported.end, start.let { base.duration - it })), start = start)
-                    commit(base.copy(videoLayers = base.videoLayers + layer)); videoId = layer.id; tool = "PIP"
+                    if (commit(base.copy(videoLayers = base.videoLayers + layer))) { videoId = layer.id; tool = "PIP" }
+                    else repository.mediaFile(base, imported).delete()
                 } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(e.message ?: "PIP를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
             }
@@ -183,7 +185,7 @@ internal fun AdvancedEditorTools(
         }
         val base = latest.value
         runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
-            commit(base.copy(audio = base.audio + it)); audioId = it.id
+            if (commit(base.copy(audio = base.audio + it))) audioId = it.id else file.delete()
         }.onFailure { file.delete(); onError(it.message ?: "녹음을 저장하지 못했습니다.") }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -356,7 +358,7 @@ internal fun AdvancedEditorTools(
                         }
                     }
                 }
-            },confirmButton={TextButton(onClick={commit(project.copy(canvasRatio=ratio));tool=null}){Text(stringResource(R.string.parity_apply))}},
+            },confirmButton={TextButton(onClick={if(commit(project.copy(canvasRatio=ratio)))tool=null}){Text(stringResource(R.string.parity_apply))}},
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
         "크기", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
@@ -454,13 +456,13 @@ internal fun AdvancedEditorTools(
                             TextButton(onClick = {
                                 val split = a.split(playhead.toDouble())
                                 if (split == null) onError("재생 커서를 오디오 안쪽에 놓아 주세요.")
-                                else { commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) })); audioId = split.first.id }
+                                else if (commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) }))) audioId = split.first.id
                             }) { Text(stringResource(R.string.android_shared_ui_012)) }
                             TextButton(onClick = {
                                 val updated = project.copy(audio = project.audio.map { if (it.id == a.id) a else it }).duplicateAudio(a.id)
                                 if (updated.audio.size == project.audio.size) onError("복제할 시간 공간이 부족합니다.") else commit(updated)
                             }) { Text(stringResource(R.string.android_shared_ui_011)) }
-                            TextButton(onClick = { commit(project.copy(audio = project.audio.filterNot { it.id == a.id })); audioId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
+                            TextButton(onClick = { if(commit(project.copy(audio = project.audio.filterNot { it.id == a.id }))) audioId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                         }
                     }
                     selected?.let { clip -> TextButton(onClick = {
@@ -468,8 +470,8 @@ internal fun AdvancedEditorTools(
                         val detached = AudioLayer(fileName = clip.fileName, name = "원본 오디오", sourceDuration = clip.sourceDuration,
                             sourceStart = clip.start, sourceEnd = clip.end, start = start, speed=clip.speed.coerceIn(.25,4.0),volume=clip.appearance.volume,fadeIn=clip.appearance.fadeIn,fadeOut=clip.appearance.fadeOut)
                         if (clip.speedCurve != null || clip.speed > 4.0 || clip.isImage || clip.appearance.volume<=0f) { onError("소리가 있는 0.25~4배속 영상에서 분리해 주세요."); return@TextButton }
-                        commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
-                            audio = project.audio + detached)); audioId = detached.id
+                        if(commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
+                            audio = project.audio + detached))) audioId = detached.id
                     }) { Text("선택 영상 오디오 분리") } }
                 }
             }, confirmButton = { TextButton(onClick = {
@@ -482,12 +484,14 @@ internal fun AdvancedEditorTools(
             initialKind=if(active=="효과음 목록")"effects" else "music",initialFavorites=active=="즐겨찾기 목록",
             dismiss={tool="오디오"},onAdded={ layer ->
             if(latest.value==project) {
-                commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
+                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;tool="오디오"}
+                else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
         "음성 생성" -> VoiceGenerationDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={layer ->
             if(latest.value==project) {
-                commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
+                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;tool="오디오"}
+                else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
         "PIP" -> {
@@ -528,14 +532,14 @@ internal fun AdvancedEditorTools(
                         }
                         AppliedToolText(stringResource(R.string.android_shared_ui_013), layer?.opacity?.let { it != 1f } == true)
                         RangeControl("불투명도", v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
-                        TextButton(onClick = { commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id })); videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
+                        TextButton(onClick = { if(commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id }))) videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                     }
                 }
-            }, confirmButton = { TextButton(onClick = { draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) }; tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
+            }, confirmButton = { TextButton(onClick = { if(draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) } != false) tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
                 dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
-        "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> commit(updated); tool = null })
-        "번역" -> TranslationDialog(project, { tool = null }, { updated -> commit(updated); tool = null })
+        "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> if(commit(updated))tool = null })
+        "번역" -> TranslationDialog(project, { tool = null }, { updated -> if(commit(updated))tool = null })
         "프레임 캡처" -> FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError)
         "그리기" -> {
             val existing=project.overlays.firstOrNull { it.id==drawingId && it.drawing!=null }
@@ -546,9 +550,10 @@ internal fun AdvancedEditorTools(
                 if(latest.value!=project){onError("Project changed");false}else commit(updated).also { if(it)tool=null }
             }
         }
-        "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> commit(updated); tool = null }) }
+        "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> if(commit(updated))tool = null }) }
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
-            if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
+            if (latest.value == project) { if(commit(updated))tool = null }
+            else onError("분석 후 프로젝트가 변경되었습니다.")
         }) }
     }
 }

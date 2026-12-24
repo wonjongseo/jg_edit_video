@@ -12,6 +12,18 @@ class PreviewSeekPolicyTest {
         assertNull(q.take())
         q.offer(24);q.clear();assertNull(q.take())
     }
+    @Test fun stalledPlaybackRetriesOnceAndDoesNotLoop() {
+        val watch=PreviewProgressWatch(1000)
+        assertEquals(PreviewProgressWatch.Action.NONE,watch.observe(0,400))
+        assertEquals(PreviewProgressWatch.Action.RETRY,watch.observe(1000,400))
+        assertEquals(PreviewProgressWatch.Action.FAIL,watch.observe(2000,400))
+        watch.reset()
+        assertEquals(PreviewProgressWatch.Action.NONE,watch.observe(3000,400))
+        assertEquals(PreviewProgressWatch.Action.NONE,watch.observe(3999,700))
+        assertEquals(PreviewProgressWatch.Action.RETRY,watch.observe(4999,700))
+        assertEquals(PreviewProgressWatch.Action.NONE,watch.observe(5000,1000))
+        assertEquals(PreviewProgressWatch.Action.RETRY,watch.observe(6000,1000))
+    }
     @Test fun endIsNotDecodedAsEosAndRestartRespectsRange() {
         assertEquals(2999L,PreviewSeekPolicy.framePosition(3.0,3.0))
         assertEquals(0L,PreviewSeekPolicy.framePosition(-1.0,3.0))
