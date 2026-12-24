@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">速度曲线</string>
+    <string name="advanced_back_to_edit">返回编辑</string>
+    <string name="advanced_speed_rise">加速</string>
+    <string name="advanced_speed_fall">减速</string>
+    <string name="advanced_speed_pulse">脉冲</string>
+    <string name="advanced_speed_reset">重置</string>
+    <string name="advanced_speed_linear">线性</string>
+    <string name="advanced_speed_smooth">平滑</string>
+    <string name="advanced_duration">%1$.2f 秒 → %2$.2f 秒</string>
+    <string name="advanced_speed_notice">曲线按源时间保存，其他图层位置保持不变。</string>
+</resources>

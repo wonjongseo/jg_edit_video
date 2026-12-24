@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">速度カーブ</string>
+    <string name="advanced_back_to_edit">編集に戻る</string>
+    <string name="advanced_speed_rise">加速</string>
+    <string name="advanced_speed_fall">減速</string>
+    <string name="advanced_speed_pulse">パルス</string>
+    <string name="advanced_speed_reset">リセット</string>
+    <string name="advanced_speed_linear">直線</string>
+    <string name="advanced_speed_smooth">滑らか</string>
+    <string name="advanced_duration">%1$.2f秒 → %2$.2f秒</string>
+    <string name="advanced_speed_notice">カーブは元の時間で保存されます。他のレイヤーの位置は維持されます。</string>
+</resources>

@@ -43,8 +43,8 @@ import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:Double,modifier:Modifier,
-                         onView:(PlayerView?,Boolean)->Unit,onError:(String)->Unit,overlay:@Composable (Float)->Unit={}) {
+internal fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:Double,modifier:Modifier,
+                         onView:(PlayerView?,Boolean)->Unit,onError:(String)->Unit,showControls:Boolean=false,overlay:@Composable (Float)->Unit={}) {
     val context=LocalContext.current
     val onReady by rememberUpdatedState(onView)
     val onFailure by rememberUpdatedState(onError)
@@ -77,7 +77,7 @@ private fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:D
         if(aspect!=null && maxWidth>0.dp && maxHeight>0.dp) {
             val w=minOf(maxWidth,maxHeight*aspect);val h=w/aspect
             Box(Modifier.size(w,h)) {
-                AndroidView(factory={ctx->PlayerView(ctx).apply { this.player=player;useController=false;view=this }},
+                AndroidView(factory={ctx->PlayerView(ctx).apply { this.player=player;useController=showControls;view=this }},
                     update={it.player=player; if(view!==it)view=it},modifier=Modifier.fillMaxSize())
                 overlay(aspect)
             }

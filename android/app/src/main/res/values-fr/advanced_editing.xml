@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">Courbe de vitesse</string>
+    <string name="advanced_back_to_edit">Retour au montage</string>
+    <string name="advanced_speed_rise">Accélérer</string>
+    <string name="advanced_speed_fall">Ralentir</string>
+    <string name="advanced_speed_pulse">Pulsation</string>
+    <string name="advanced_speed_reset">Réinitialiser</string>
+    <string name="advanced_speed_linear">Linéaire</string>
+    <string name="advanced_speed_smooth">Lisse</string>
+    <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
+    <string name="advanced_speed_notice">La courbe est stockée dans le temps source. Les autres calques gardent leur position.</string>
+</resources>

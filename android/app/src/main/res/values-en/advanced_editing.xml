@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">Speed curve</string>
+    <string name="advanced_back_to_edit">Back to editing</string>
+    <string name="advanced_speed_rise">Accelerate</string>
+    <string name="advanced_speed_fall">Decelerate</string>
+    <string name="advanced_speed_pulse">Pulse</string>
+    <string name="advanced_speed_reset">Reset</string>
+    <string name="advanced_speed_linear">Linear</string>
+    <string name="advanced_speed_smooth">Smooth</string>
+    <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
+    <string name="advanced_speed_notice">The curve is stored in source time. Other layers retain their positions.</string>
+</resources>

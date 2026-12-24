@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">Curva de velocidad</string>
+    <string name="advanced_back_to_edit">Volver a editar</string>
+    <string name="advanced_speed_rise">Acelerar</string>
+    <string name="advanced_speed_fall">Desacelerar</string>
+    <string name="advanced_speed_pulse">Pulso</string>
+    <string name="advanced_speed_reset">Restablecer</string>
+    <string name="advanced_speed_linear">Lineal</string>
+    <string name="advanced_speed_smooth">Suave</string>
+    <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
+    <string name="advanced_speed_notice">La curva usa el tiempo de origen. Las otras capas conservan su posición.</string>
+</resources>

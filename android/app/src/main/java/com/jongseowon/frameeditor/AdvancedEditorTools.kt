@@ -186,7 +186,7 @@ internal fun AdvancedEditorTools(
             val highlight = Modifier.tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
                 AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
-                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { if(practiceProgress!=null || selected?.isImage==true){onTutorialTip(AndroidTutorialTopic.VIDEO);basicTool("속도")}else{pause();basicTool("");tool="속도 곡선"} }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
                 AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); onText() }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
@@ -256,6 +256,11 @@ internal fun AdvancedEditorTools(
         ExportSettings(project, repository, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     }
     when (val active = tool) {
+        "속도 곡선" -> selected?.let { clip ->
+            SpeedCurveWorkspace(project,clip,repository,{tool=null},onError) { updated ->
+                if(commit(project.copy(clips=project.clips.map { if(it.id==clip.id)updated else it }))){tool=null;true}else false
+            }
+        }
         "역재생" -> selected?.let { clip ->
             var settings by remember(clip.id,reverseRetry) { mutableStateOf(reverseRetry ?: ReverseVideoSettings()) }
             AndroidEditorWorkspace(onDismissRequest = { tool = null },title = { Text(stringResource(R.string.android_shared_ui_024)) },text = {

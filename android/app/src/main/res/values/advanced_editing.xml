@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">속도 곡선</string>
+    <string name="advanced_back_to_edit">편집으로 돌아가기</string>
+    <string name="advanced_speed_rise">가속</string>
+    <string name="advanced_speed_fall">감속</string>
+    <string name="advanced_speed_pulse">펄스</string>
+    <string name="advanced_speed_reset">초기화</string>
+    <string name="advanced_speed_linear">선형</string>
+    <string name="advanced_speed_smooth">부드럽게</string>
+    <string name="advanced_duration">%1$.2f초 → %2$.2f초</string>
+    <string name="advanced_speed_notice">곡선은 원본 시간에 저장됩니다. 다른 레이어의 위치는 유지됩니다.</string>
+</resources>

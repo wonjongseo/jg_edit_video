@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">Geschwindigkeitskurve</string>
+    <string name="advanced_back_to_edit">Zurück zur Bearbeitung</string>
+    <string name="advanced_speed_rise">Beschleunigen</string>
+    <string name="advanced_speed_fall">Verlangsamen</string>
+    <string name="advanced_speed_pulse">Puls</string>
+    <string name="advanced_speed_reset">Zurücksetzen</string>
+    <string name="advanced_speed_linear">Linear</string>
+    <string name="advanced_speed_smooth">Sanft</string>
+    <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
+    <string name="advanced_speed_notice">Die Kurve verwendet die Quellzeit. Andere Ebenen behalten ihre Position.</string>
+</resources>
