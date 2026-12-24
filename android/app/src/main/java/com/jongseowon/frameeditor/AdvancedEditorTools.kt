@@ -642,7 +642,21 @@ internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
         "rose" to R.string.parity_completion_filter_rose,
         "gold" to R.string.parity_completion_filter_gold,
         "silver" to R.string.parity_completion_filter_silver)
-    choices.chunked(2).forEach { row ->
+    val context=LocalContext.current
+    var category by remember { mutableStateOf(SharedColorGrades.get(selected)?.category ?: "basic") }
+    val categories=remember { SharedColorGrades.entries.map { it.category }.distinct() }
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected=category=="basic",onClick={category="basic"},label={Text(stringResource(R.string.parity_ui_filter_none))})
+        categories.forEach { item ->
+            val label=context.resources.getIdentifier("parity_grade_category_"+item,"string",context.packageName)
+            FilterChip(selected=category==item,onClick={category=item},label={Text(if(label!=0)stringResource(label)else item)})
+        }
+    }
+    val visible=if(category=="basic") choices else SharedColorGrades.entries.filter { it.category==category }.mapNotNull { entry ->
+        val label=context.resources.getIdentifier("parity_"+entry.id,"string",context.packageName)
+        if(label!=0)entry.id to label else null
+    }
+    visible.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (id, label) ->
                 OutlinedCard(onClick = { choose(id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
