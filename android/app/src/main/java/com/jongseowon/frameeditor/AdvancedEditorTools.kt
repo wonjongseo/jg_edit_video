@@ -71,6 +71,7 @@ internal fun AdvancedEditorTools(
     requestedAudio: String?, clearAudioRequest: () -> Unit, requestedPip: String?, clearPipRequest: () -> Unit,
     basicTool: (String) -> Unit, onImport: () -> Unit, onText: () -> Unit,
     requestedDrawing: String? = null, clearDrawingRequest: () -> Unit = {},
+    contextual:Boolean=false,onBasicAction:(AndroidToolbarTool)->Unit={},requestedMotion:Boolean=false,clearMotionRequest:()->Unit={},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -191,14 +192,20 @@ internal fun AdvancedEditorTools(
     DisposableEffect(Unit) { onDispose { recorder?.let { runCatching { it.stop() }; it.release() }; recordingFile?.delete() } }
     LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; tool = "오디오"; clearAudioRequest() } }
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        toolOrder.items(AndroidToolOrderGroup.GLOBAL).forEach { entry ->
+    LaunchedEffect(requestedMotion){if(requestedMotion){pause();tool="키프레임";clearMotionRequest()}}
+    Row(Modifier.fillMaxWidth().height(62.dp),verticalAlignment=Alignment.CenterVertically){
+        if(contextual)IconButton(onClick={basicTool("")},modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val items=if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)
+        items.forEach { entry ->
             val highlight = Modifier.tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
-                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
-                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { if(practiceProgress!=null || selected?.isImage==true){onTutorialTip(AndroidTutorialTopic.VIDEO);basicTool("속도")}else{pause();basicTool("");tool="속도 곡선"} }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
-                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); onText() }) { AndroidEditorToolTile(entry) }
-                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.SPLIT,AndroidToolbarTool.TRIM_START,AndroidToolbarTool.TRIM_END,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.DELETE ->
+                    TextButton(modifier=highlight.width(62.dp).height(56.dp),contentPadding=PaddingValues(2.dp),enabled=selected!=null&&(entry!=AndroidToolbarTool.DELETE||project.clips.size>1),onClick={onBasicAction(entry)}){AndroidEditorToolTile(entry)}
+                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { if(practiceProgress!=null || selected?.isImage==true){onTutorialTip(AndroidTutorialTopic.VIDEO);basicTool("속도")}else{pause();basicTool("");tool="속도 곡선"} }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); onText() }) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
                         AndroidToolbarTool.EFFECTS -> "효과"
@@ -227,7 +234,7 @@ internal fun AdvancedEditorTools(
                         else -> return@forEach
                     }
                     val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE, AndroidToolbarTool.MULTICAM)
-                    TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
+                    TextButton(modifier = highlight.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART, AndroidToolbarTool.FREEZE) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
@@ -255,6 +262,7 @@ internal fun AdvancedEditorTools(
                 }
             }
         }
+    }
     }
     if (mediaBusy) AlertDialog(onDismissRequest = {}, title = { Text("미디어 가져오는 중") }, text = { CircularProgressIndicator() }, confirmButton = {})
     if (reverseJob != null) AlertDialog(onDismissRequest = {}, title = { Text("역재생 영상 생성 중") }, text = {
@@ -597,6 +605,11 @@ internal fun AndroidEditorWorkspace(
 // The tool tile is purely presentational: the existing command, tutorial and
 // enablement routes above remain the source of truth.
 private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when (entry) {
+    AndroidToolbarTool.SPLIT -> Icons.Rounded.ContentCut
+    AndroidToolbarTool.TRIM_START -> Icons.Rounded.FirstPage
+    AndroidToolbarTool.TRIM_END -> Icons.Rounded.LastPage
+    AndroidToolbarTool.DUPLICATE -> Icons.Rounded.ContentCopy
+    AndroidToolbarTool.DELETE -> Icons.Rounded.Delete
     AndroidToolbarTool.EDIT -> Icons.Rounded.ContentCut
     AndroidToolbarTool.SPEED -> Icons.Rounded.Speed
     AndroidToolbarTool.ADD -> Icons.Rounded.Add
