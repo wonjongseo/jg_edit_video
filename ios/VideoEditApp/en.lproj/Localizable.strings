@@ -146,6 +146,7 @@
 "ui.apply_caption_formatting_in_bulk" = "Apply caption formatting in bulk";
 "ui.apply_current_tab_settings_and_changes_from_other_tabs_to_selected_clip_71dc5b" = "Apply current tab settings and changes from other tabs to selected clips. Aspect ratio applies to the entire project.";
 "ui.apply_gradient" = "Apply gradient";
+"ui.apply_project_text_position" = "Apply to all";
 "ui.apply_range" = "Apply range";
 "ui.apply_style_to_other_captions" = "Apply style to other captions";
 "ui.apply_template" = "Apply template";
@@ -760,6 +761,10 @@
 "ui.delete_from_all_devices" = "Delete from all devices";
 "ui.delete_key" = " Delete key";
 "ui.delete_main_clip" = "Delete main clip";
+"ui.delete_photo_original_also" = "Also delete the original from Photos";
+"ui.delete_photo_original_not_deleted" = "Removed from the project; the Photos original was not deleted.";
+"ui.delete_photo_original_unavailable" = "The original cannot be safely identified or is used by another clip. Only the project clip will be removed.";
+"ui.delete_photo_original_warning" = "Confirm deletion of the original video in Photos separately. Undo in FRAME cannot restore the Photos original.";
 "ui.delete_preset" = "Delete preset";
 "ui.delete_project" = "Delete project";
 "ui.delete_sticker" = "Delete sticker";
@@ -1839,6 +1844,7 @@
 "ui.project_changed_analyze_again" = "Project changed. Analyze again.";
 "ui.project_changed_during_analysis_analyze_again" = "Project changed during analysis. Analyze again.";
 "ui.project_changed_during_tracking_results_were_not_applied" = "Project changed during tracking. Results were not applied.";
+"ui.project_default_text_position" = "Save position";
 "ui.project_file_saved" = "Project file saved.";
 "ui.project_files_are_written_directly_to_the_selected_folder_airdrop_shar_6b4e96" = "Project files are written directly to the selected folder. AirDrop sharing requires temporary storage on the device.";
 "ui.project_menu" = "Project menu";
@@ -1979,6 +1985,7 @@
 "ui.reset_curves" = "Reset curves";
 "ui.reset_editing_performance_log" = "Reset editing performance log";
 "ui.reset_position_and_scale" = "Reset position and scale";
+"ui.reset_project_text_position" = "Reset position";
 "ui.reset_size" = "Reset size";
 "ui.reset_this_clip_s_keyframes" = "Reset this clip's keyframes?";
 "ui.reset_this_item" = "Reset this item";
@@ -2678,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "Up to 50 MB · 300 GIF frames";
 "ui.use_audio_from_device" = "Use audio from device";
 "ui.use_automatic_backup" = "Use automatic backup";
+"ui.use_deletion_choice_as_default" = "Use as default";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "Use only for previously imported still photos, not ordinary videos.";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "Use only when setting separate X/Y key times and interpolation. Not needed for normal positioning.";
 "ui.use_source_settings" = "Use source settings";

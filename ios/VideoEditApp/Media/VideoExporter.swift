@@ -247,9 +247,16 @@ final class VideoExporter: ObservableObject {
         try? manager.createDirectory(at: directory, withIntermediateDirectories: true)
         // 이전 비정상 종료 파일만 정리. 다른 임시 파일, 원본 및 프로젝트는 건드리지 않습니다.
         Self.removeAbandonedExports(in: directory)
+        let backgroundWork = FrameContinuedWork(title: AppString.exportVideo.localized, gpu: true,
+            progress: { [weak self] in self?.progress }, cancel: { [weak self] in
+                guard let self, self.isExporting, self.exportID == currentID else { return }
+                self.backgroundExpired = true
+                self.cancel()
+            })
         #if !targetEnvironment(macCatalyst)
         let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
+        if !backgroundWork.isProtected {
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "FRAME export cleanup") { [weak self] in // l10n-ignore: 내보내기 백그라운드 작업 식별자
             Task { @MainActor in
                 guard let self, self.isExporting, self.exportID == currentID else { return }
@@ -257,6 +264,7 @@ final class VideoExporter: ObservableObject {
                 self.cancel()
                 self.endBackgroundTask()
             }
+        }
         }
         #endif
         var output: URL?
@@ -317,6 +325,8 @@ final class VideoExporter: ObservableObject {
             }
         }
         defer {
+            if succeeded { backgroundWork.succeed() }
+            backgroundWork.finish()
             polling.cancel()
             preparationTask?.cancel(); preparationTask = nil
             analysisTask?.cancel(); analysisTask = nil

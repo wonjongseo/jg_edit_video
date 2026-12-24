@@ -4,6 +4,7 @@ import AVFoundation
 import PhotosUI
 import Photos
 import UniformTypeIdentifiers
+import UIKit
 
 @MainActor
 final class ProjectLibrary: ObservableObject {
@@ -391,6 +392,12 @@ final class ProjectLibrary: ObservableObject {
         } catch { try? FileManager.default.removeItem(at: folder); throw error }
     }
 
+    private func photoLibraryVideoSource(_ identifier: String?) -> PhotoLibraryVideoSource? {
+        guard let identifier, !identifier.isEmpty,
+              let device = UIDevice.current.identifierForVendor?.uuidString else { return nil }
+        return PhotoLibraryVideoSource(localIdentifier: identifier, deviceIdentifier: device)
+    }
+
     func importClips(fromAssets assets: [PHAsset], projectID: UUID) async throws -> [EditClip] {
         let folder = root.appendingPathComponent(projectID.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -423,7 +430,9 @@ final class ProjectLibrary: ObservableObject {
                         created.append(dest)
                         // 선택한 사진 보관함 영상은 이미 임시 복사본이므로 이동해 추가 공간을 점유하지 않습니다.
                         try FileManager.default.moveItem(at: temp, to: dest)
-                        clips.append(EditClip(fileName: name, sourceDuration: range.end.seconds, start: range.start.seconds, end: range.end.seconds, stillImage: false))
+                        var clip = EditClip(fileName: name, sourceDuration: range.end.seconds, start: range.start.seconds, end: range.end.seconds, stillImage: false)
+                        clip.photoLibrarySource = photoLibraryVideoSource(asset.localIdentifier)
+                        clips.append(clip)
                     } else {
                         let name = "clip_\(UUID().uuidString).mp4"
                         let dest = folder.appendingPathComponent(name)
@@ -475,7 +484,9 @@ final class ProjectLibrary: ObservableObject {
                     let movieDestination = folder.appendingPathComponent(movieName)
                     createdFiles.append(movieDestination)
                     try FileManager.default.moveItem(at: source, to: movieDestination)
-                    clips.append(EditClip(fileName: movieName, sourceDuration: duration, start: start, end: duration, stillImage: false))
+                    var clip = EditClip(fileName: movieName, sourceDuration: duration, start: start, end: duration, stillImage: false)
+                    clip.photoLibrarySource = photoLibraryVideoSource(item.itemIdentifier)
+                    clips.append(clip)
                 } else {
                     guard let imageData = try await item.loadTransferable(type: Data.self) else {
                         throw ProjectError.cannotReadSelectedMedia

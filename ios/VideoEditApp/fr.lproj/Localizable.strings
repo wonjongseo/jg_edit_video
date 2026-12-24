@@ -146,6 +146,7 @@
 "ui.apply_caption_formatting_in_bulk" = "Appliquer le format aux sous-titres";
 "ui.apply_current_tab_settings_and_changes_from_other_tabs_to_selected_clip_71dc5b" = "Applique les réglages de cet onglet et les modifications des autres aux clips sélectionnés. Le format s’applique à tout le projet.";
 "ui.apply_gradient" = "Appliquer le dégradé";
+"ui.apply_project_text_position" = "Appliquer à tous";
 "ui.apply_range" = "Plage d’application";
 "ui.apply_style_to_other_captions" = "Appliquer le style aux autres sous-titres";
 "ui.apply_template" = "Appliquer le modèle";
@@ -760,6 +761,10 @@
 "ui.delete_from_all_devices" = "Supprimer de tous les appareils";
 "ui.delete_key" = " Supprimer une clé";
 "ui.delete_main_clip" = "Supprimer le clip principal";
+"ui.delete_photo_original_also" = "Supprimer aussi l’original de Photos";
+"ui.delete_photo_original_not_deleted" = "Supprimé du projet ; l’original de Photos n’a pas été supprimé.";
+"ui.delete_photo_original_unavailable" = "L’original ne peut pas être identifié de manière sûre ou est utilisé par un autre clip. Seul le clip du projet sera supprimé.";
+"ui.delete_photo_original_warning" = "Confirmez séparément la suppression de la vidéo originale dans Photos. Annuler dans FRAME ne restaure pas l’original de Photos.";
 "ui.delete_preset" = "Supprimer le préréglage";
 "ui.delete_project" = "Supprimer le projet";
 "ui.delete_sticker" = "Supprimer l’autocollant";
@@ -1839,6 +1844,7 @@
 "ui.project_changed_analyze_again" = "Le projet a changé. Réanalysez.";
 "ui.project_changed_during_analysis_analyze_again" = "Le projet a changé pendant l’analyse. Réanalysez.";
 "ui.project_changed_during_tracking_results_were_not_applied" = "Le projet a changé pendant le suivi. Résultats non appliqués.";
+"ui.project_default_text_position" = "Mémoriser position";
 "ui.project_file_saved" = "Fichier de projet enregistré.";
 "ui.project_files_are_written_directly_to_the_selected_folder_airdrop_shar_6b4e96" = "Les fichiers sont écrits directement dans le dossier choisi. Le partage AirDrop nécessite un espace temporaire sur l’appareil.";
 "ui.project_menu" = "Menu du projet";
@@ -1979,6 +1985,7 @@
 "ui.reset_curves" = "Réinitialiser les courbes";
 "ui.reset_editing_performance_log" = "Réinitialiser le journal de performance";
 "ui.reset_position_and_scale" = "Réinitialiser position et échelle";
+"ui.reset_project_text_position" = "Réinitialiser position";
 "ui.reset_size" = "Rétablir la taille";
 "ui.reset_this_clip_s_keyframes" = "Réinitialiser les images clés de ce clip ?";
 "ui.reset_this_item" = "Réinitialiser cet élément";
@@ -2678,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "50 Mo max. · 300 images GIF";
 "ui.use_audio_from_device" = "Utiliser le son de l’appareil";
 "ui.use_automatic_backup" = "Utiliser la sauvegarde automatique";
+"ui.use_deletion_choice_as_default" = "Utiliser par défaut";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "Uniquement pour les anciennes photos fixes importées, pas pour les vidéos ordinaires.";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "À utiliser uniquement pour définir séparément les temps et l’interpolation de X/Y. Inutile pour un déplacement normal.";
 "ui.use_source_settings" = "Utiliser les réglages source";

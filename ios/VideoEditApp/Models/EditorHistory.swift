@@ -91,6 +91,7 @@ struct EditorSnapshot: Codable, Equatable {
     var timelineTrackOrder: [String]? = nil
     var timelineTrackNames: [String: String]? = nil
     var recentTemplateID: String? = nil
+    var defaultTextPosition: ProjectTextPosition? = nil
     var name: String
 }
 

@@ -23,7 +23,7 @@ enum EditorToolOrderGroup: String, CaseIterable, Identifiable, Hashable {
 enum EditorToolbarExtra: String, Hashable {
     case selectedVideoDelete, photoDuration, multiSelect, editCompoundMembers, compoundDelete, addText, splitText, duplicate, delete, more
     case autoCaptions, translateCaptions, manageTranslationGroups, importSrt, exportSrt, autoCaptionsAndTranslation
-    case changeSticker, transformSticker, animateSticker, trackSticker, bringToFront
+    case changeSticker, splitSticker, transformSticker, animateSticker, trackSticker, bringToFront
     case splitDrawing, editDrawing, drawingOrder, drawingKeyframes
     case splitAudio, speedAudio, volumeAudio, fadeAudio, unlink, relink, voiceNoise, alignAudio
     case addPip, layout, manageLayers
@@ -79,7 +79,7 @@ enum EditorToolOrderCatalog {
                         extra(.importSrt, .importSrt, "square.and.arrow.down"),
                         extra(.exportSrt, .exportSrt, "square.and.arrow.up")],
         .text: Array(textTools.prefix(1)) + [extra(.splitText, .split, "scissors")] + Array(textTools.dropFirst()) + [duplicate, delete, more],
-        .sticker: [extra(.changeSticker, .change, "face.smiling"),
+        .sticker: [extra(.changeSticker, .change, "face.smiling"), extra(.splitSticker, .split, "scissors"),
                    extra(.transformSticker, .transform, "arrow.up.left.and.arrow.down.right"),
                    extra(.animateSticker, .animation, "sparkles"),
                    extra(.trackSticker, .subjectTracking, "viewfinder"), duplicate,

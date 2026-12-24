@@ -1,0 +1,22 @@
+# Android build & cache
+.gradle/
+**/build/
+**/local.properties
+**/.cxx/
+**/.externalNativeBuild/
+*.apk
+*.aab
+
+# Android Studio
+.idea/
+*.iml
+
+# Xcode
+**/xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# macOS
+.DS_Store
+# Kotlin cache
+.kotlin/

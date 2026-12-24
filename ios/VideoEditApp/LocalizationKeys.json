@@ -447,6 +447,10 @@
     "key": "ui.choose_an_image_or_gif_no_larger_than50_mb",
     "member": "chooseAnImageOrGifNoLargerThan50Mb"
   },
+  "60fps 프레임 블렌드": {
+    "key": "editor.p1.frame_blend",
+    "member": "p1FrameBlend"
+  },
   "6자리 HEX 색상 코드 (예: #FF6347)": {
     "key": "ui.value6_digit_hex_color_code_e_g_ff6347",
     "member": "value6DigitHexColorCodeEGFf6347"
@@ -490,6 +494,10 @@
   "A+ 만점": {
     "key": "ui.a_grade",
     "member": "aGrade"
+  },
+  "AI 음성 소음 제거": {
+    "key": "editor.p1.a_i_noise",
+    "member": "p1AINoise"
   },
   "AVPlayer.pause() 반환: %@": {
     "key": "ui.avplayer_pause_returned_value",
@@ -542,6 +550,10 @@
   "GIF는 최대 300프레임까지 가져올 수 있습니다.": {
     "key": "ui.gif_imports_support_up_to300_frames",
     "member": "gifImportsSupportUpTo300Frames"
+  },
+  "HDR": {
+    "key": "export.color.hdr",
+    "member": "exportHDR"
   },
   "HDR HLG (10-bit)": {
     "key": "ui.hdr_hlg10_bit",
@@ -663,6 +675,10 @@
     "key": "ui.rrggbb",
     "member": "rrggbb"
   },
+  "SDR": {
+    "key": "export.color.sdr",
+    "member": "exportSDR"
+  },
   "SDR 원본을 HDR로 변환해도 원본에 없는 밝기나 색상 정보가 복원되지는 않습니다.": {
     "key": "ui.converting_sdr_to_hdr_cannot_restore_brightness_or_color_information_m_0ed2d5",
     "member": "convertingSdrToHdrCannotRestoreBrightnessOrColorInformationM_0ed2d5"
@@ -731,6 +747,590 @@
     "key": "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23",
     "member": "useOnlyWhenSettingSeparateXYKeyTimesAndInterpolationNotNeede_ce8b23"
   },
+  "editor.compound_ux.compound_audio": {
+    "key": "editor.compound_ux.compound_audio",
+    "member": "compoundAudio"
+  },
+  "editor.compound_ux.compound_audio_detach_hint": {
+    "key": "editor.compound_ux.compound_audio_detach_hint",
+    "member": "compoundAudioDetachHint"
+  },
+  "editor.compound_ux.compound_audio_reconnect_hint": {
+    "key": "editor.compound_ux.compound_audio_reconnect_hint",
+    "member": "compoundAudioReconnectHint"
+  },
+  "editor.compound_ux.compound_more_scope": {
+    "key": "editor.compound_ux.compound_more_scope",
+    "member": "compoundMoreScope"
+  },
+  "editor.compound_ux.multicam_analyze": {
+    "key": "editor.compound_ux.multicam_analyze",
+    "member": "multicamAnalyze"
+  },
+  "editor.compound_ux.multicam_apply_failed": {
+    "key": "editor.compound_ux.multicam_apply_failed",
+    "member": "multicamApplyFailed"
+  },
+  "editor.compound_ux.multicam_audio_hint": {
+    "key": "editor.compound_ux.multicam_audio_hint",
+    "member": "multicamAudioHint"
+  },
+  "editor.compound_ux.multicam_audio_mismatch": {
+    "key": "editor.compound_ux.multicam_audio_mismatch",
+    "member": "multicamAudioMismatch"
+  },
+  "editor.compound_ux.multicam_checking": {
+    "key": "editor.compound_ux.multicam_checking",
+    "member": "multicamChecking"
+  },
+  "editor.compound_ux.multicam_manual_hint": {
+    "key": "editor.compound_ux.multicam_manual_hint",
+    "member": "multicamManualHint"
+  },
+  "editor.compound_ux.multicam_no_audio": {
+    "key": "editor.compound_ux.multicam_no_audio",
+    "member": "multicamNoAudio"
+  },
+  "editor.compound_ux.multicam_no_overlap": {
+    "key": "editor.compound_ux.multicam_no_overlap",
+    "member": "multicamNoOverlap"
+  },
+  "editor.compound_ux.multicam_no_reference": {
+    "key": "editor.compound_ux.multicam_no_reference",
+    "member": "multicamNoReference"
+  },
+  "editor.compound_ux.multicam_no_timecode": {
+    "key": "editor.compound_ux.multicam_no_timecode",
+    "member": "multicamNoTimecode"
+  },
+  "editor.compound_ux.multicam_purpose": {
+    "key": "editor.compound_ux.multicam_purpose",
+    "member": "multicamPurpose"
+  },
+  "editor.compound_ux.multicam_read_failed": {
+    "key": "editor.compound_ux.multicam_read_failed",
+    "member": "multicamReadFailed"
+  },
+  "editor.compound_ux.multicam_review": {
+    "key": "editor.compound_ux.multicam_review",
+    "member": "multicamReview"
+  },
+  "editor.compound_ux.multicam_same_source": {
+    "key": "editor.compound_ux.multicam_same_source",
+    "member": "multicamSameSource"
+  },
+  "editor.compound_ux.multicam_select_two_four": {
+    "key": "editor.compound_ux.multicam_select_two_four",
+    "member": "multicamSelectTwoFour"
+  },
+  "editor.compound_ux.multicam_short_audio": {
+    "key": "editor.compound_ux.multicam_short_audio",
+    "member": "multicamShortAudio"
+  },
+  "editor.compound_ux.multicam_timecode_mismatch": {
+    "key": "editor.compound_ux.multicam_timecode_mismatch",
+    "member": "multicamTimecodeMismatch"
+  },
+  "editor.compound_ux.multicam_unedited_sources": {
+    "key": "editor.compound_ux.multicam_unedited_sources",
+    "member": "multicamUneditedSources"
+  },
+  "editor.mac.layout.automatic": {
+    "key": "editor.mac.layout.automatic",
+    "member": "macWorkspaceAutomatic"
+  },
+  "editor.mac.layout.desktop": {
+    "key": "editor.mac.layout.desktop",
+    "member": "macWorkspaceDesktop"
+  },
+  "editor.mac.layout.hint": {
+    "key": "editor.mac.layout.hint",
+    "member": "macWorkspaceLayoutHint"
+  },
+  "editor.mac.layout.horizontal": {
+    "key": "editor.mac.layout.horizontal",
+    "member": "macWorkspaceHorizontal"
+  },
+  "editor.mac.layout.title": {
+    "key": "editor.mac.layout.title",
+    "member": "macWorkspaceLayout"
+  },
+  "editor.mosaic.actual_boundary": {
+    "key": "editor.mosaic.actual_boundary",
+    "member": "mosaicActualBoundary"
+  },
+  "editor.mosaic.all_style_hint": {
+    "key": "editor.mosaic.all_style_hint",
+    "member": "mosaicAllStyleHint"
+  },
+  "editor.mosaic.all_targets": {
+    "key": "editor.mosaic.all_targets",
+    "member": "mosaicAllTargets"
+  },
+  "editor.mosaic.analysis_complete": {
+    "key": "editor.mosaic.analysis_complete",
+    "member": "mosaicAnalysisComplete"
+  },
+  "editor.mosaic.analysis_needs_review": {
+    "key": "editor.mosaic.analysis_needs_review",
+    "member": "mosaicAnalysisNeedsReview"
+  },
+  "editor.mosaic.analyze": {
+    "key": "editor.mosaic.analyze",
+    "member": "mosaicAnalyze"
+  },
+  "editor.mosaic.approve_review": {
+    "key": "editor.mosaic.approve_review",
+    "member": "mosaicApproveReview"
+  },
+  "editor.mosaic.approve_review_hint": {
+    "key": "editor.mosaic.approve_review_hint",
+    "member": "mosaicApproveReviewHint"
+  },
+  "editor.mosaic.approve_short": {
+    "key": "editor.mosaic.approve_short",
+    "member": "mosaicApproveShort"
+  },
+  "editor.mosaic.approved_summary": {
+    "key": "editor.mosaic.approved_summary",
+    "member": "mosaicApprovedSummary"
+  },
+  "editor.mosaic.auto_detect": {
+    "key": "editor.mosaic.auto_detect",
+    "member": "mosaicAutoDetect"
+  },
+  "editor.mosaic.auto_hint": {
+    "key": "editor.mosaic.auto_hint",
+    "member": "mosaicAutoHint"
+  },
+  "editor.mosaic.auto_replace": {
+    "key": "editor.mosaic.auto_replace",
+    "member": "mosaicAutoReplace"
+  },
+  "editor.mosaic.correct": {
+    "key": "editor.mosaic.correct",
+    "member": "mosaicCorrect"
+  },
+  "editor.mosaic.correction_hint": {
+    "key": "editor.mosaic.correction_hint",
+    "member": "mosaicCorrectionHint"
+  },
+  "editor.mosaic.direct_frame_hint": {
+    "key": "editor.mosaic.direct_frame_hint",
+    "member": "mosaicDirectFrameHint"
+  },
+  "editor.mosaic.direct_frame_timeline": {
+    "key": "editor.mosaic.direct_frame_timeline",
+    "member": "mosaicDirectFrameTimeline"
+  },
+  "editor.mosaic.ellipse": {
+    "key": "editor.mosaic.ellipse",
+    "member": "mosaicEllipse"
+  },
+  "editor.mosaic.existing_coverage": {
+    "key": "editor.mosaic.existing_coverage",
+    "member": "mosaicExistingCoverage"
+  },
+  "editor.mosaic.frame_absent": {
+    "key": "editor.mosaic.frame_absent",
+    "member": "mosaicFrameAbsent"
+  },
+  "editor.mosaic.frame_absent_hint": {
+    "key": "editor.mosaic.frame_absent_hint",
+    "member": "mosaicFrameAbsentHint"
+  },
+  "editor.mosaic.frame_absent_short": {
+    "key": "editor.mosaic.frame_absent_short",
+    "member": "mosaicFrameAbsentShort"
+  },
+  "editor.mosaic.frame_copy_previous": {
+    "key": "editor.mosaic.frame_copy_previous",
+    "member": "mosaicFrameCopyPrevious"
+  },
+  "editor.mosaic.frame_copy_short": {
+    "key": "editor.mosaic.frame_copy_short",
+    "member": "mosaicFrameCopyShort"
+  },
+  "editor.mosaic.frame_correction": {
+    "key": "editor.mosaic.frame_correction",
+    "member": "mosaicFrameCorrection"
+  },
+  "editor.mosaic.frame_correction_hint": {
+    "key": "editor.mosaic.frame_correction_hint",
+    "member": "mosaicFrameCorrectionHint"
+  },
+  "editor.mosaic.frame_correction_short": {
+    "key": "editor.mosaic.frame_correction_short",
+    "member": "mosaicFrameCorrectionShort"
+  },
+  "editor.mosaic.frame_discard_hint": {
+    "key": "editor.mosaic.frame_discard_hint",
+    "member": "mosaicFrameDiscardHint"
+  },
+  "editor.mosaic.frame_interpolate": {
+    "key": "editor.mosaic.frame_interpolate",
+    "member": "mosaicFrameInterpolate"
+  },
+  "editor.mosaic.frame_interpolate_hint": {
+    "key": "editor.mosaic.frame_interpolate_hint",
+    "member": "mosaicFrameInterpolateHint"
+  },
+  "editor.mosaic.frame_interpolate_short": {
+    "key": "editor.mosaic.frame_interpolate_short",
+    "member": "mosaicFrameInterpolateShort"
+  },
+  "editor.mosaic.frame_loading_short": {
+    "key": "editor.mosaic.frame_loading_short",
+    "member": "mosaicFrameLoadingShort"
+  },
+  "editor.mosaic.frame_position": {
+    "key": "editor.mosaic.frame_position",
+    "member": "mosaicFramePosition"
+  },
+  "editor.mosaic.frame_recheck": {
+    "key": "editor.mosaic.frame_recheck",
+    "member": "mosaicFrameRecheck"
+  },
+  "editor.mosaic.frame_remove": {
+    "key": "editor.mosaic.frame_remove",
+    "member": "mosaicFrameRemove"
+  },
+  "editor.mosaic.frame_remove_short": {
+    "key": "editor.mosaic.frame_remove_short",
+    "member": "mosaicFrameRemoveShort"
+  },
+  "editor.mosaic.frame_save": {
+    "key": "editor.mosaic.frame_save",
+    "member": "mosaicFrameSave"
+  },
+  "editor.mosaic.frame_save_short": {
+    "key": "editor.mosaic.frame_save_short",
+    "member": "mosaicFrameSaveShort"
+  },
+  "editor.mosaic.frame_saved": {
+    "key": "editor.mosaic.frame_saved",
+    "member": "mosaicFrameSaved"
+  },
+  "editor.mosaic.frame_saved_ranges": {
+    "key": "editor.mosaic.frame_saved_ranges",
+    "member": "mosaicFrameSavedRanges"
+  },
+  "editor.mosaic.frame_time": {
+    "key": "editor.mosaic.frame_time",
+    "member": "mosaicFrameTime"
+  },
+  "editor.mosaic.frame_unsaved": {
+    "key": "editor.mosaic.frame_unsaved",
+    "member": "mosaicFrameUnsaved"
+  },
+  "editor.mosaic.gap_summary": {
+    "key": "editor.mosaic.gap_summary",
+    "member": "mosaicGapSummary"
+  },
+  "editor.mosaic.interpolation_hint": {
+    "key": "editor.mosaic.interpolation_hint",
+    "member": "frameInterpolationHint"
+  },
+  "editor.mosaic.manual": {
+    "key": "editor.mosaic.manual",
+    "member": "mosaicManual"
+  },
+  "editor.mosaic.manual_hint": {
+    "key": "editor.mosaic.manual_hint",
+    "member": "mosaicManualHint"
+  },
+  "editor.mosaic.mark_offscreen": {
+    "key": "editor.mosaic.mark_offscreen",
+    "member": "mosaicMarkOffscreen"
+  },
+  "editor.mosaic.mark_offscreen_hint": {
+    "key": "editor.mosaic.mark_offscreen_hint",
+    "member": "mosaicMarkOffscreenHint"
+  },
+  "editor.mosaic.navigate_gap": {
+    "key": "editor.mosaic.navigate_gap",
+    "member": "mosaicNavigateGap"
+  },
+  "editor.mosaic.navigate_short": {
+    "key": "editor.mosaic.navigate_short",
+    "member": "mosaicNavigateShort"
+  },
+  "editor.mosaic.pending": {
+    "key": "editor.mosaic.pending",
+    "member": "mosaicPending"
+  },
+  "editor.mosaic.preview_uncertain": {
+    "key": "editor.mosaic.preview_uncertain",
+    "member": "mosaicUncertainPreview"
+  },
+  "editor.mosaic.protected": {
+    "key": "editor.mosaic.protected",
+    "member": "mosaicProtected"
+  },
+  "editor.mosaic.range_end": {
+    "key": "editor.mosaic.range_end",
+    "member": "mosaicRangeEnd"
+  },
+  "editor.mosaic.range_start": {
+    "key": "editor.mosaic.range_start",
+    "member": "mosaicRangeStart"
+  },
+  "editor.mosaic.rectangle": {
+    "key": "editor.mosaic.rectangle",
+    "member": "mosaicRectangle"
+  },
+  "editor.mosaic.reset_hint": {
+    "key": "editor.mosaic.reset_hint",
+    "member": "mosaicResetHint"
+  },
+  "editor.mosaic.retry_gap": {
+    "key": "editor.mosaic.retry_gap",
+    "member": "mosaicRetryGap"
+  },
+  "editor.mosaic.retry_short": {
+    "key": "editor.mosaic.retry_short",
+    "member": "mosaicRetryShort"
+  },
+  "editor.mosaic.review_absence": {
+    "key": "editor.mosaic.review_absence",
+    "member": "mosaicReviewAbsence"
+  },
+  "editor.mosaic.review_play": {
+    "key": "editor.mosaic.review_play",
+    "member": "mosaicReviewPlay"
+  },
+  "editor.mosaic.review_position": {
+    "key": "editor.mosaic.review_position",
+    "member": "mosaicReviewPosition"
+  },
+  "editor.mosaic.review_required": {
+    "key": "editor.mosaic.review_required",
+    "member": "mosaicReviewRequired"
+  },
+  "editor.mosaic.review_scope": {
+    "key": "editor.mosaic.review_scope",
+    "member": "mosaicReviewScope"
+  },
+  "editor.mosaic.reviewed": {
+    "key": "editor.mosaic.reviewed",
+    "member": "mosaicReviewed"
+  },
+  "editor.mosaic.reviewed_hint": {
+    "key": "editor.mosaic.reviewed_hint",
+    "member": "mosaicReviewedHint"
+  },
+  "editor.mosaic.revoke_reviews": {
+    "key": "editor.mosaic.revoke_reviews",
+    "member": "mosaicRevokeReviews"
+  },
+  "editor.mosaic.revoke_short": {
+    "key": "editor.mosaic.revoke_short",
+    "member": "mosaicRevokeShort"
+  },
+  "editor.mosaic.selected_style_hint": {
+    "key": "editor.mosaic.selected_style_hint",
+    "member": "mosaicSelectedStyleHint"
+  },
+  "editor.mosaic.selected_target": {
+    "key": "editor.mosaic.selected_target",
+    "member": "mosaicSelectedTarget"
+  },
+  "editor.mosaic.shape": {
+    "key": "editor.mosaic.shape",
+    "member": "mosaicShape"
+  },
+  "editor.mosaic.show_original": {
+    "key": "editor.mosaic.show_original",
+    "member": "mosaicShowOriginal"
+  },
+  "editor.mosaic.target": {
+    "key": "editor.mosaic.target",
+    "member": "mosaicTarget"
+  },
+  "editor.mosaic.target_limit": {
+    "key": "editor.mosaic.target_limit",
+    "member": "mosaicTargetLimit"
+  },
+  "editor.mosaic.targets": {
+    "key": "editor.mosaic.targets",
+    "member": "mosaicTargets"
+  },
+  "editor.p1.alignment_hint": {
+    "key": "editor.p1.alignment_hint",
+    "member": "p1AlignmentHint"
+  },
+  "editor.p1.average_nits": {
+    "key": "editor.p1.average_nits",
+    "member": "p1AverageNits"
+  },
+  "editor.p1.clear_reframe_keys": {
+    "key": "editor.p1.clear_reframe_keys",
+    "member": "p1ClearReframeKeys"
+  },
+  "editor.p1.compound_appearance": {
+    "key": "editor.p1.compound_appearance",
+    "member": "p1CompoundAppearance"
+  },
+  "editor.p1.hdr_chroma_scope": {
+    "key": "editor.p1.hdr_chroma_scope",
+    "member": "p1HDRChromaScope"
+  },
+  "editor.p1.hdr_code_scope": {
+    "key": "editor.p1.hdr_code_scope",
+    "member": "p1HDRCodeScope"
+  },
+  "editor.p1.hdr_pq10": {
+    "key": "editor.p1.hdr_pq10",
+    "member": "p1HDRPQ10"
+  },
+  "editor.p1.hdr_pq_description": {
+    "key": "editor.p1.hdr_pq_description",
+    "member": "p1HDRPQDescription"
+  },
+  "editor.p1.hdr_scope_unavailable": {
+    "key": "editor.p1.hdr_scope_unavailable",
+    "member": "p1HDRScopeUnavailable"
+  },
+  "editor.p1.hlg_nits_scope": {
+    "key": "editor.p1.hlg_nits_scope",
+    "member": "p1HLGNitsScope"
+  },
+  "editor.p1.inspect_frame": {
+    "key": "editor.p1.inspect_frame",
+    "member": "p1InspectFrame"
+  },
+  "editor.p1.inspect_frame_hint": {
+    "key": "editor.p1.inspect_frame_hint",
+    "member": "p1InspectFrameHint"
+  },
+  "editor.p1.interpolation_curve": {
+    "key": "editor.p1.interpolation_curve",
+    "member": "p1InterpolationCurve"
+  },
+  "editor.p1.mosaic_analyzing": {
+    "key": "editor.p1.mosaic_analyzing",
+    "member": "p1MosaicAnalyzing"
+  },
+  "editor.p1.mosaic_elapsed": {
+    "key": "editor.p1.mosaic_elapsed",
+    "member": "p1MosaicElapsed"
+  },
+  "editor.p1.mosaic_finishing": {
+    "key": "editor.p1.mosaic_finishing",
+    "member": "p1MosaicFinishing"
+  },
+  "editor.p1.mosaic_padding": {
+    "key": "editor.p1.mosaic_padding",
+    "member": "p1MosaicPadding"
+  },
+  "editor.p1.mosaic_resume": {
+    "key": "editor.p1.mosaic_resume",
+    "member": "p1MosaicResume"
+  },
+  "editor.p1.mosaic_resume_hint": {
+    "key": "editor.p1.mosaic_resume_hint",
+    "member": "p1MosaicResumeHint"
+  },
+  "editor.p1.mosaic_retrying": {
+    "key": "editor.p1.mosaic_retrying",
+    "member": "p1MosaicRetrying"
+  },
+  "editor.p1.mosaic_settings": {
+    "key": "editor.p1.mosaic_settings",
+    "member": "p1MosaicSettings"
+  },
+  "editor.p1.mosaic_stalled": {
+    "key": "editor.p1.mosaic_stalled",
+    "member": "p1MosaicStalled"
+  },
+  "editor.p1.mosaic_strength": {
+    "key": "editor.p1.mosaic_strength",
+    "member": "p1MosaicStrength"
+  },
+  "editor.p1.mosaic_timing": {
+    "key": "editor.p1.mosaic_timing",
+    "member": "p1MosaicTiming"
+  },
+  "editor.p1.multicam_monitor": {
+    "key": "editor.p1.multicam_monitor",
+    "member": "p1MulticamMonitor"
+  },
+  "editor.p1.multiple_targets_hint": {
+    "key": "editor.p1.multiple_targets_hint",
+    "member": "p1MultipleTargetsHint"
+  },
+  "editor.p1.no_gaps": {
+    "key": "editor.p1.no_gaps",
+    "member": "p1NoGaps"
+  },
+  "editor.p1.optical_flow": {
+    "key": "editor.p1.optical_flow",
+    "member": "p1OpticalFlow"
+  },
+  "editor.p1.peak_nits": {
+    "key": "editor.p1.peak_nits",
+    "member": "p1PeakNits"
+  },
+  "editor.p1.perspective": {
+    "key": "editor.p1.perspective",
+    "member": "p1Perspective"
+  },
+  "editor.p1.pq_nits_scope": {
+    "key": "editor.p1.pq_nits_scope",
+    "member": "p1PQNitsScope"
+  },
+  "editor.p1.reframe_key": {
+    "key": "editor.p1.reframe_key",
+    "member": "p1ReframeKey"
+  },
+  "editor.p1.reframe_key_hint": {
+    "key": "editor.p1.reframe_key_hint",
+    "member": "p1ReframeKeyHint"
+  },
+  "editor.p1.reframe_key_list": {
+    "key": "editor.p1.reframe_key_list",
+    "member": "p1ReframeKeyList"
+  },
+  "editor.p1.reframe_target_hint": {
+    "key": "editor.p1.reframe_target_hint",
+    "member": "p1ReframeTargetHint"
+  },
+  "editor.p1.review_gaps": {
+    "key": "editor.p1.review_gaps",
+    "member": "p1ReviewGaps"
+  },
+  "editor.p1.rolling_shutter": {
+    "key": "editor.p1.rolling_shutter",
+    "member": "p1RollingShutter"
+  },
+  "editor.p1.speech_pair": {
+    "key": "editor.p1.speech_pair",
+    "member": "p1SpeechPair"
+  },
+  "editor.p1.stabilization_crop": {
+    "key": "editor.p1.stabilization_crop",
+    "member": "p1StabilizationCrop"
+  },
+  "editor.p1.stabilization_hint": {
+    "key": "editor.p1.stabilization_hint",
+    "member": "p1StabilizationHint"
+  },
+  "editor.p1.stabilization_settings": {
+    "key": "editor.p1.stabilization_settings",
+    "member": "p1StabilizationSettings"
+  },
+  "editor.p1.sync_timecode": {
+    "key": "editor.p1.sync_timecode",
+    "member": "p1SyncTimecode"
+  },
+  "editor.p1.trim_compound": {
+    "key": "editor.p1.trim_compound",
+    "member": "p1TrimCompound"
+  },
+  "editor.p1.ungroup_style_warning": {
+    "key": "editor.p1.ungroup_style_warning",
+    "member": "p1UngroupStyleWarning"
+  },
   "iCloud 동기화를 사용할 수 없습니다.": {
     "key": "ui.icloud_sync_is_unavailable",
     "member": "icloudSyncIsUnavailable"
@@ -770,6 +1370,650 @@
   "iPhone 설정 > 일반 > 키보드에서 원하는 언어의 키보드를 추가하고 받아쓰기를 활성화해 보세요. FRAME 설정에서는 음성 인식 권한을 확인할 수 있습니다. 키보드를 추가해도 오프라인 인식이 지원된다는 보장은 없습니다. 앱으로 돌아오면 언어 목록을 다시 확인합니다.": {
     "key": "ui.in_iphone_settings_general_keyboard_add_the_desired_keyboard_and_enabl_49c52f",
     "member": "inIphoneSettingsGeneralKeyboardAddTheDesiredKeyboardAndEnabl_49c52f"
+  },
+  "ui.camcorder_noise": {
+    "key": "ui.camcorder_noise",
+    "member": "camcorderNoise"
+  },
+  "ui.camcorder_show_date": {
+    "key": "ui.camcorder_show_date",
+    "member": "camcorderShowDate"
+  },
+  "ui.camcorder_show_time": {
+    "key": "ui.camcorder_show_time",
+    "member": "camcorderShowTime"
+  },
+  "ui.camcorder_timestamp": {
+    "key": "ui.camcorder_timestamp",
+    "member": "camcorderTimestamp"
+  },
+  "ui.camcorder_vhs": {
+    "key": "ui.camcorder_vhs",
+    "member": "camcorderVHS"
+  },
+  "ui.camcorder_vhs_detail": {
+    "key": "ui.camcorder_vhs_detail",
+    "member": "camcorderVHSDetail"
+  },
+  "ui.caption_apply_partial": {
+    "key": "ui.caption_apply_partial",
+    "member": "captionApplyPartial"
+  },
+  "ui.caption_failed_ranges": {
+    "key": "ui.caption_failed_ranges",
+    "member": "captionFailedRanges"
+  },
+  "ui.caption_partial_failure": {
+    "key": "ui.caption_partial_failure",
+    "member": "captionPartialFailure"
+  },
+  "ui.caption_retry_failed_ranges": {
+    "key": "ui.caption_retry_failed_ranges",
+    "member": "captionRetryFailedRanges"
+  },
+  "ui.capture_format": {
+    "key": "ui.capture_format",
+    "member": "captureFormat"
+  },
+  "ui.capture_time": {
+    "key": "ui.capture_time",
+    "member": "captureTime"
+  },
+  "ui.collapse_track_controls": {
+    "key": "ui.collapse_track_controls",
+    "member": "collapseTrackControls"
+  },
+  "ui.debug_only_label": {
+    "key": "ui.debug_only_label",
+    "member": "debugOnlyLabel"
+  },
+  "ui.drag_select_media": {
+    "key": "ui.drag_select_media",
+    "member": "dragSelectMedia"
+  },
+  "ui.draw_arrow": {
+    "key": "ui.draw_arrow",
+    "member": "drawArrow"
+  },
+  "ui.draw_brush": {
+    "key": "ui.draw_brush",
+    "member": "drawBrush"
+  },
+  "ui.draw_clear": {
+    "key": "ui.draw_clear",
+    "member": "drawClear"
+  },
+  "ui.draw_ellipse": {
+    "key": "ui.draw_ellipse",
+    "member": "drawEllipse"
+  },
+  "ui.draw_erase_stroke": {
+    "key": "ui.draw_erase_stroke",
+    "member": "drawEraseStroke"
+  },
+  "ui.draw_eraser": {
+    "key": "ui.draw_eraser",
+    "member": "drawEraser"
+  },
+  "ui.draw_eyedropper": {
+    "key": "ui.draw_eyedropper",
+    "member": "drawEyedropper"
+  },
+  "ui.draw_highlighter": {
+    "key": "ui.draw_highlighter",
+    "member": "drawHighlighter"
+  },
+  "ui.draw_limit": {
+    "key": "ui.draw_limit",
+    "member": "drawLimit"
+  },
+  "ui.draw_line": {
+    "key": "ui.draw_line",
+    "member": "drawLine"
+  },
+  "ui.draw_neon": {
+    "key": "ui.draw_neon",
+    "member": "drawNeon"
+  },
+  "ui.draw_pen": {
+    "key": "ui.draw_pen",
+    "member": "drawPen"
+  },
+  "ui.draw_rectangle": {
+    "key": "ui.draw_rectangle",
+    "member": "drawRectangle"
+  },
+  "ui.draw_reveal": {
+    "key": "ui.draw_reveal",
+    "member": "drawReveal"
+  },
+  "ui.draw_width": {
+    "key": "ui.draw_width",
+    "member": "drawWidth"
+  },
+  "ui.expand_track_controls": {
+    "key": "ui.expand_track_controls",
+    "member": "expandTrackControls"
+  },
+  "ui.fade_handles_hint": {
+    "key": "ui.fade_handles_hint",
+    "member": "fadeHandlesHint"
+  },
+  "ui.frame_capture": {
+    "key": "ui.frame_capture",
+    "member": "frameCapture"
+  },
+  "ui.freehand_drawing": {
+    "key": "ui.freehand_drawing",
+    "member": "freehandDrawing"
+  },
+  "ui.hide_track_content": {
+    "key": "ui.hide_track_content",
+    "member": "hideTrackContent"
+  },
+  "ui.lock_track": {
+    "key": "ui.lock_track",
+    "member": "lockTrack"
+  },
+  "ui.mixed_track_state": {
+    "key": "ui.mixed_track_state",
+    "member": "mixedTrackState"
+  },
+  "ui.mute_track": {
+    "key": "ui.mute_track",
+    "member": "muteTrack"
+  },
+  "ui.pan_zoom_combined": {
+    "key": "ui.pan_zoom_combined",
+    "member": "panZoomCombined"
+  },
+  "ui.pan_zoom_custom_curve_hint": {
+    "key": "ui.pan_zoom_custom_curve_hint",
+    "member": "panZoomCustomCurveHint"
+  },
+  "ui.pan_zoom_custom_intensity_hint": {
+    "key": "ui.pan_zoom_custom_intensity_hint",
+    "member": "panZoomCustomIntensityHint"
+  },
+  "ui.pan_zoom_down_left": {
+    "key": "ui.pan_zoom_down_left",
+    "member": "panZoomDownLeft"
+  },
+  "ui.pan_zoom_down_right": {
+    "key": "ui.pan_zoom_down_right",
+    "member": "panZoomDownRight"
+  },
+  "ui.pan_zoom_empty_presets": {
+    "key": "ui.pan_zoom_empty_presets",
+    "member": "panZoomEmptyPresets"
+  },
+  "ui.pan_zoom_exchange_endpoints": {
+    "key": "ui.pan_zoom_exchange_endpoints",
+    "member": "panZoomExchangeEndpoints"
+  },
+  "ui.pan_zoom_gentle": {
+    "key": "ui.pan_zoom_gentle",
+    "member": "panZoomGentle"
+  },
+  "ui.pan_zoom_normal": {
+    "key": "ui.pan_zoom_normal",
+    "member": "panZoomNormal"
+  },
+  "ui.pan_zoom_preset_limit": {
+    "key": "ui.pan_zoom_preset_limit",
+    "member": "panZoomPresetLimit"
+  },
+  "ui.pan_zoom_remove": {
+    "key": "ui.pan_zoom_remove",
+    "member": "panZoomRemove"
+  },
+  "ui.pan_zoom_removed_hint": {
+    "key": "ui.pan_zoom_removed_hint",
+    "member": "panZoomRemovedHint"
+  },
+  "ui.pan_zoom_save_current": {
+    "key": "ui.pan_zoom_save_current",
+    "member": "panZoomSaveCurrent"
+  },
+  "ui.pan_zoom_strong": {
+    "key": "ui.pan_zoom_strong",
+    "member": "panZoomStrong"
+  },
+  "ui.pan_zoom_up_left": {
+    "key": "ui.pan_zoom_up_left",
+    "member": "panZoomUpLeft"
+  },
+  "ui.pan_zoom_up_right": {
+    "key": "ui.pan_zoom_up_right",
+    "member": "panZoomUpRight"
+  },
+  "ui.pan_zoom_zoom_in_down": {
+    "key": "ui.pan_zoom_zoom_in_down",
+    "member": "panZoomZoomInDown"
+  },
+  "ui.pan_zoom_zoom_in_left": {
+    "key": "ui.pan_zoom_zoom_in_left",
+    "member": "panZoomZoomInLeft"
+  },
+  "ui.pan_zoom_zoom_in_right": {
+    "key": "ui.pan_zoom_zoom_in_right",
+    "member": "panZoomZoomInRight"
+  },
+  "ui.pan_zoom_zoom_in_up": {
+    "key": "ui.pan_zoom_zoom_in_up",
+    "member": "panZoomZoomInUp"
+  },
+  "ui.pan_zoom_zoom_out_down": {
+    "key": "ui.pan_zoom_zoom_out_down",
+    "member": "panZoomZoomOutDown"
+  },
+  "ui.pan_zoom_zoom_out_left": {
+    "key": "ui.pan_zoom_zoom_out_left",
+    "member": "panZoomZoomOutLeft"
+  },
+  "ui.pan_zoom_zoom_out_right": {
+    "key": "ui.pan_zoom_zoom_out_right",
+    "member": "panZoomZoomOutRight"
+  },
+  "ui.pan_zoom_zoom_out_up": {
+    "key": "ui.pan_zoom_zoom_out_up",
+    "member": "panZoomZoomOutUp"
+  },
+  "ui.preview_settings": {
+    "key": "ui.preview_settings",
+    "member": "previewSettings"
+  },
+  "ui.replace_photo_selection_with_files": {
+    "key": "ui.replace_photo_selection_with_files",
+    "member": "replacePhotoSelectionWithFiles"
+  },
+  "ui.reset_tool_order": {
+    "key": "ui.reset_tool_order",
+    "member": "resetToolOrder"
+  },
+  "ui.retrying_caption_range": {
+    "key": "ui.retrying_caption_range",
+    "member": "retryingCaptionRange"
+  },
+  "ui.show_track_content": {
+    "key": "ui.show_track_content",
+    "member": "showTrackContent"
+  },
+  "ui.subject_tracking_lost_at": {
+    "key": "ui.subject_tracking_lost_at",
+    "member": "subjectTrackingLostAt"
+  },
+  "ui.subject_tracking_read_failed_at": {
+    "key": "ui.subject_tracking_read_failed_at",
+    "member": "subjectTrackingReadFailedAt"
+  },
+  "ui.subject_tracking_stalled_at": {
+    "key": "ui.subject_tracking_stalled_at",
+    "member": "subjectTrackingStalledAt"
+  },
+  "ui.subject_tracking_worker_stopping": {
+    "key": "ui.subject_tracking_worker_stopping",
+    "member": "subjectTrackingWorkerStopping"
+  },
+  "ui.timeline_display_settings": {
+    "key": "ui.timeline_display_settings",
+    "member": "timelineDisplaySettings"
+  },
+  "ui.timeline_focus_mode": {
+    "key": "ui.timeline_focus_mode",
+    "member": "timelineFocusMode"
+  },
+  "ui.timeline_group_display": {
+    "key": "ui.timeline_group_display",
+    "member": "timelineGroupDisplay"
+  },
+  "ui.timeline_track_height": {
+    "key": "ui.timeline_track_height",
+    "member": "timelineTrackHeight"
+  },
+  "ui.timeline_zoom_controls": {
+    "key": "ui.timeline_zoom_controls",
+    "member": "timelineZoomControls"
+  },
+  "ui.tool_order": {
+    "key": "ui.tool_order",
+    "member": "toolOrder"
+  },
+  "ui.tool_order_hint": {
+    "key": "ui.tool_order_hint",
+    "member": "toolOrderHint"
+  },
+  "ui.track_controls": {
+    "key": "ui.track_controls",
+    "member": "trackControls"
+  },
+  "ui.tracking_region_size": {
+    "key": "ui.tracking_region_size",
+    "member": "trackingRegionSize"
+  },
+  "ui.tracking_selection_guide": {
+    "key": "ui.tracking_selection_guide",
+    "member": "trackingSelectionGuide"
+  },
+  "ui.tutorial_audio": {
+    "key": "ui.tutorial_audio",
+    "member": "tutorialAudio"
+  },
+  "ui.tutorial_audio_detail": {
+    "key": "ui.tutorial_audio_detail",
+    "member": "tutorialAudioDetail"
+  },
+  "ui.tutorial_auto_intro": {
+    "key": "ui.tutorial_auto_intro",
+    "member": "tutorialAutoIntro"
+  },
+  "ui.tutorial_basic": {
+    "key": "ui.tutorial_basic",
+    "member": "tutorialBasic"
+  },
+  "ui.tutorial_canvas": {
+    "key": "ui.tutorial_canvas",
+    "member": "tutorialCanvas"
+  },
+  "ui.tutorial_close": {
+    "key": "ui.tutorial_close",
+    "member": "tutorialClose"
+  },
+  "ui.tutorial_completed": {
+    "key": "ui.tutorial_completed",
+    "member": "tutorialCompleted"
+  },
+  "ui.tutorial_done": {
+    "key": "ui.tutorial_done",
+    "member": "tutorialDone"
+  },
+  "ui.tutorial_effects": {
+    "key": "ui.tutorial_effects",
+    "member": "tutorialEffects"
+  },
+  "ui.tutorial_exit_note": {
+    "key": "ui.tutorial_exit_note",
+    "member": "tutorialExitNote"
+  },
+  "ui.tutorial_export": {
+    "key": "ui.tutorial_export",
+    "member": "tutorialExport"
+  },
+  "ui.tutorial_guide_color": {
+    "key": "ui.tutorial_guide_color",
+    "member": "tutorialGuideColor"
+  },
+  "ui.tutorial_guide_interpolation": {
+    "key": "ui.tutorial_guide_interpolation",
+    "member": "tutorialGuideInterpolation"
+  },
+  "ui.tutorial_guide_merge": {
+    "key": "ui.tutorial_guide_merge",
+    "member": "tutorialGuideMerge"
+  },
+  "ui.tutorial_guide_minimize": {
+    "key": "ui.tutorial_guide_minimize",
+    "member": "tutorialGuideMinimize"
+  },
+  "ui.tutorial_guide_mosaic": {
+    "key": "ui.tutorial_guide_mosaic",
+    "member": "tutorialGuideMosaic"
+  },
+  "ui.tutorial_guide_multicam": {
+    "key": "ui.tutorial_guide_multicam",
+    "member": "tutorialGuideMulticam"
+  },
+  "ui.tutorial_guide_noise": {
+    "key": "ui.tutorial_guide_noise",
+    "member": "tutorialGuideNoise"
+  },
+  "ui.tutorial_guide_reframe": {
+    "key": "ui.tutorial_guide_reframe",
+    "member": "tutorialGuideReframe"
+  },
+  "ui.tutorial_guide_reorder": {
+    "key": "ui.tutorial_guide_reorder",
+    "member": "tutorialGuideReorder"
+  },
+  "ui.tutorial_guide_stabilize": {
+    "key": "ui.tutorial_guide_stabilize",
+    "member": "tutorialGuideStabilize"
+  },
+  "ui.tutorial_guide_ungroup": {
+    "key": "ui.tutorial_guide_ungroup",
+    "member": "tutorialGuideUngroup"
+  },
+  "ui.tutorial_guide_zoom": {
+    "key": "ui.tutorial_guide_zoom",
+    "member": "tutorialGuideZoom"
+  },
+  "ui.tutorial_help_audio": {
+    "key": "ui.tutorial_help_audio",
+    "member": "tutorialHelpAudio"
+  },
+  "ui.tutorial_help_basic": {
+    "key": "ui.tutorial_help_basic",
+    "member": "tutorialHelpBasic"
+  },
+  "ui.tutorial_help_canvas": {
+    "key": "ui.tutorial_help_canvas",
+    "member": "tutorialHelpCanvas"
+  },
+  "ui.tutorial_help_effects": {
+    "key": "ui.tutorial_help_effects",
+    "member": "tutorialHelpEffects"
+  },
+  "ui.tutorial_help_export": {
+    "key": "ui.tutorial_help_export",
+    "member": "tutorialHelpExport"
+  },
+  "ui.tutorial_help_layers": {
+    "key": "ui.tutorial_help_layers",
+    "member": "tutorialHelpLayers"
+  },
+  "ui.tutorial_help_motion": {
+    "key": "ui.tutorial_help_motion",
+    "member": "tutorialHelpMotion"
+  },
+  "ui.tutorial_help_preferences": {
+    "key": "ui.tutorial_help_preferences",
+    "member": "tutorialHelpPreferences"
+  },
+  "ui.tutorial_help_smart": {
+    "key": "ui.tutorial_help_smart",
+    "member": "tutorialHelpSmart"
+  },
+  "ui.tutorial_help_stickers": {
+    "key": "ui.tutorial_help_stickers",
+    "member": "tutorialHelpStickers"
+  },
+  "ui.tutorial_help_text": {
+    "key": "ui.tutorial_help_text",
+    "member": "tutorialHelpText"
+  },
+  "ui.tutorial_help_timeline": {
+    "key": "ui.tutorial_help_timeline",
+    "member": "tutorialHelpTimeline"
+  },
+  "ui.tutorial_help_video": {
+    "key": "ui.tutorial_help_video",
+    "member": "tutorialHelpVideo"
+  },
+  "ui.tutorial_help_video_android": {
+    "key": "ui.tutorial_help_video_android",
+    "member": "tutorialHelpVideoAndroid"
+  },
+  "ui.tutorial_highlight": {
+    "key": "ui.tutorial_highlight",
+    "member": "tutorialHighlight"
+  },
+  "ui.tutorial_home": {
+    "key": "ui.tutorial_home",
+    "member": "tutorialHome"
+  },
+  "ui.tutorial_intro_editor": {
+    "key": "ui.tutorial_intro_editor",
+    "member": "tutorialIntroEditor"
+  },
+  "ui.tutorial_intro_project": {
+    "key": "ui.tutorial_intro_project",
+    "member": "tutorialIntroProject"
+  },
+  "ui.tutorial_layers": {
+    "key": "ui.tutorial_layers",
+    "member": "tutorialLayers"
+  },
+  "ui.tutorial_motion": {
+    "key": "ui.tutorial_motion",
+    "member": "tutorialMotion"
+  },
+  "ui.tutorial_motion_detail": {
+    "key": "ui.tutorial_motion_detail",
+    "member": "tutorialMotionDetail"
+  },
+  "ui.tutorial_next": {
+    "key": "ui.tutorial_next",
+    "member": "tutorialNext"
+  },
+  "ui.tutorial_practice": {
+    "key": "ui.tutorial_practice",
+    "member": "tutorialPractice"
+  },
+  "ui.tutorial_practice_complete": {
+    "key": "ui.tutorial_practice_complete",
+    "member": "tutorialPracticeComplete"
+  },
+  "ui.tutorial_practice_error": {
+    "key": "ui.tutorial_practice_error",
+    "member": "tutorialPracticeError"
+  },
+  "ui.tutorial_practice_note": {
+    "key": "ui.tutorial_practice_note",
+    "member": "tutorialPracticeNote"
+  },
+  "ui.tutorial_preferences": {
+    "key": "ui.tutorial_preferences",
+    "member": "tutorialPreferences"
+  },
+  "ui.tutorial_preferences_android_detail": {
+    "key": "ui.tutorial_preferences_android_detail",
+    "member": "tutorialPreferencesAndroidDetail"
+  },
+  "ui.tutorial_preferences_detail": {
+    "key": "ui.tutorial_preferences_detail",
+    "member": "tutorialPreferencesDetail"
+  },
+  "ui.tutorial_previous": {
+    "key": "ui.tutorial_previous",
+    "member": "tutorialPrevious"
+  },
+  "ui.tutorial_reset": {
+    "key": "ui.tutorial_reset",
+    "member": "tutorialReset"
+  },
+  "ui.tutorial_reset_note": {
+    "key": "ui.tutorial_reset_note",
+    "member": "tutorialResetNote"
+  },
+  "ui.tutorial_settings": {
+    "key": "ui.tutorial_settings",
+    "member": "tutorialSettings"
+  },
+  "ui.tutorial_skip": {
+    "key": "ui.tutorial_skip",
+    "member": "tutorialSkip"
+  },
+  "ui.tutorial_smart": {
+    "key": "ui.tutorial_smart",
+    "member": "tutorialSmart"
+  },
+  "ui.tutorial_step": {
+    "key": "ui.tutorial_step",
+    "member": "tutorialStep"
+  },
+  "ui.tutorial_step_android_keys": {
+    "key": "ui.tutorial_step_android_keys",
+    "member": "tutorialStepAndroidKeys"
+  },
+  "ui.tutorial_step_curve": {
+    "key": "ui.tutorial_step_curve",
+    "member": "tutorialStepCurve"
+  },
+  "ui.tutorial_step_key": {
+    "key": "ui.tutorial_step_key",
+    "member": "tutorialStepKey"
+  },
+  "ui.tutorial_step_key_two": {
+    "key": "ui.tutorial_step_key_two",
+    "member": "tutorialStepKeyTwo"
+  },
+  "ui.tutorial_step_motion_value": {
+    "key": "ui.tutorial_step_motion_value",
+    "member": "tutorialStepMotionValue"
+  },
+  "ui.tutorial_step_scrub": {
+    "key": "ui.tutorial_step_scrub",
+    "member": "tutorialStepScrub"
+  },
+  "ui.tutorial_step_speed": {
+    "key": "ui.tutorial_step_speed",
+    "member": "tutorialStepSpeed"
+  },
+  "ui.tutorial_step_split": {
+    "key": "ui.tutorial_step_split",
+    "member": "tutorialStepSplit"
+  },
+  "ui.tutorial_step_text": {
+    "key": "ui.tutorial_step_text",
+    "member": "tutorialStepText"
+  },
+  "ui.tutorial_stickers": {
+    "key": "ui.tutorial_stickers",
+    "member": "tutorialStickers"
+  },
+  "ui.tutorial_text": {
+    "key": "ui.tutorial_text",
+    "member": "tutorialText"
+  },
+  "ui.tutorial_text_detail": {
+    "key": "ui.tutorial_text_detail",
+    "member": "tutorialTextDetail"
+  },
+  "ui.tutorial_timeline": {
+    "key": "ui.tutorial_timeline",
+    "member": "tutorialTimeline"
+  },
+  "ui.tutorial_tips": {
+    "key": "ui.tutorial_tips",
+    "member": "tutorialTips"
+  },
+  "ui.tutorial_title": {
+    "key": "ui.tutorial_title",
+    "member": "tutorialTitle"
+  },
+  "ui.tutorial_video": {
+    "key": "ui.tutorial_video",
+    "member": "tutorialVideo"
+  },
+  "ui.tutorial_video_detail": {
+    "key": "ui.tutorial_video_detail",
+    "member": "tutorialVideoDetail"
+  },
+  "ui.tutorial_welcome": {
+    "key": "ui.tutorial_welcome",
+    "member": "tutorialWelcome"
+  },
+  "ui.unlock_track": {
+    "key": "ui.unlock_track",
+    "member": "unlockTrack"
+  },
+  "ui.unmute_track": {
+    "key": "ui.unmute_track",
+    "member": "unmuteTrack"
+  },
+  "ui.waveform_display": {
+    "key": "ui.waveform_display",
+    "member": "waveformDisplay"
   },
   "−1 프레임": {
     "key": "ui.value1_frame_8ec1bb",
@@ -1155,6 +2399,10 @@
     "key": "ui.advanced_value_and_rate_graphs",
     "member": "advancedValueAndRateGraphs"
   },
+  "고급 내보내기 설정": {
+    "key": "ui.ux_advanced_settings",
+    "member": "uxAdvancedSettings"
+  },
   "고급 영상 조절": {
     "key": "ui.advanced_video_adjustments",
     "member": "advancedVideoAdjustments"
@@ -1166,6 +2414,10 @@
   "고급 편집": {
     "key": "ui.advanced_editing",
     "member": "advancedEditing"
+  },
+  "고급 편집 도구": {
+    "key": "editor.p1.advanced_tools",
+    "member": "p1AdvancedTools"
   },
   "고딕": {
     "key": "ui.sans_serif",
@@ -1210,6 +2462,10 @@
   "곡선 초기화": {
     "key": "ui.reset_curves",
     "member": "resetCurves"
+  },
+  "곡선 출력값": {
+    "key": "ui.ux_curve_output",
+    "member": "uxCurveOutput"
   },
   "곡선 텍스트": {
     "key": "ui.curved_text",
@@ -1667,6 +2923,10 @@
     "key": "ui.restore_defaults",
     "member": "restoreDefaults"
   },
+  "기본값으로 사용": {
+    "key": "ui.use_deletion_choice_as_default",
+    "member": "useDeletionChoiceAsDefault"
+  },
   "기쁨": {
     "key": "ui.joy",
     "member": "joy"
@@ -1703,6 +2963,10 @@
     "key": "ui.existing_keyframes_and_the_selected_effect_are_applied_together",
     "member": "existingKeyframesAndTheSelectedEffectAreAppliedTogether"
   },
+  "기존 텍스트에도 위치 적용": {
+    "key": "ui.apply_project_text_position",
+    "member": "applyProjectTextPosition"
+  },
   "기존 프로젝트 선택": {
     "key": "ui.select_existing_projects",
     "member": "selectExistingProjects"
@@ -1738,6 +3002,10 @@
   "길게 누르고 좌우로 드래그하여 클립 이동, 파형 탭으로 선택": {
     "key": "ui.hold_and_drag_sideways_to_move_clip_tap_waveform_to_select",
     "member": "holdAndDragSidewaysToMoveClipTapWaveformToSelect"
+  },
+  "길게 눌러 미디어 순서 변경": {
+    "key": "ui.ux_reorder_media",
+    "member": "uxReorderMedia"
   },
   "길이": {
     "key": "ui.duration",
@@ -1935,6 +3203,10 @@
     "key": "ui.close_export",
     "member": "closeExport"
   },
+  "내보내기 설정을 엽니다.": {
+    "key": "editor.mac.tooltip.export",
+    "member": "macTooltipExport"
+  },
   "내보내기 시작": {
     "key": "ui.start_export",
     "member": "startExport"
@@ -1970,6 +3242,10 @@
   "내보낼 영상 클립이 없습니다.": {
     "key": "ui.no_video_clips_to_export",
     "member": "noVideoClipsToExport"
+  },
+  "내부 클립 편집": {
+    "key": "editor.p1.edit_members",
+    "member": "p1EditMembers"
   },
   "내용": {
     "key": "ui.content",
@@ -2227,6 +3503,10 @@
     "key": "ui.next",
     "member": "next"
   },
+  "다음 검토 구간": {
+    "key": "ui.ux_next_range",
+    "member": "uxNextRange"
+  },
   "다음 새 프로젝트에 자동 적용됩니다.": {
     "key": "ui.automatically_applies_to_the_next_new_project",
     "member": "automaticallyAppliesToTheNextNewProject"
@@ -2254,6 +3534,10 @@
   "다음 프레임": {
     "key": "ui.next_frame",
     "member": "nextFrame"
+  },
+  "다음 프레임으로 이동합니다.": {
+    "key": "editor.mac.tooltip.next_frame",
+    "member": "macTooltipNextFrame"
   },
   "다이아": {
     "key": "ui.diamond_498390",
@@ -2343,6 +3627,10 @@
     "key": "ui.target",
     "member": "target"
   },
+  "대상 설정": {
+    "key": "ui.ux_target_settings",
+    "member": "uxTargetSettings"
+  },
   "대화": {
     "key": "ui.conversation",
     "member": "conversation"
@@ -2366,6 +3654,10 @@
   "데이지": {
     "key": "ui.daisy",
     "member": "daisy"
+  },
+  "데이터 관리": {
+    "key": "ui.settings_data_management",
+    "member": "settingsDataManagement"
   },
   "데이터 블록": {
     "key": "ui.data_blocks",
@@ -2542,6 +3834,10 @@
   "동기화에 필요한 저장 공간이 부족합니다.": {
     "key": "ui.not_enough_storage_space_to_sync",
     "member": "notEnoughStorageSpaceToSync"
+  },
+  "동기화하지 못했습니다. 같은 장면의 시작점을 맞춘 후 수동 동기화를 사용하세요.": {
+    "key": "editor.p1.sync_failed",
+    "member": "p1SyncFailed"
   },
   "동물": {
     "key": "ui.animals",
@@ -2819,6 +4115,10 @@
     "key": "ui.layer_details_editing_area",
     "member": "layerDetailsEditingArea"
   },
+  "레이어 순서": {
+    "key": "ui.compositing_order",
+    "member": "compositingOrder"
+  },
   "레이어 전용": {
     "key": "ui.layer_only",
     "member": "layerOnly"
@@ -2963,6 +4263,10 @@
     "key": "ui.masking_tape",
     "member": "maskingTape"
   },
+  "마우스 툴팁": {
+    "key": "editor.mac.tooltip.tooltips",
+    "member": "macPointerTooltips"
+  },
   "마음에 드는 색감과 보정값을 저장해 다른 프로젝트에서 사용하세요.": {
     "key": "ui.save_your_favorite_colors_and_adjustments_to_use_in_other_projects",
     "member": "saveYourFavoriteColorsAndAdjustmentsToUseInOtherProjects"
@@ -3002,6 +4306,10 @@
   "마지막 음성 인식 중…": {
     "key": "ui.finalizing_speech_recognition",
     "member": "finalizingSpeechRecognition"
+  },
+  "마지막 편집 작업을 실행 취소합니다.": {
+    "key": "editor.mac.tooltip.undo",
+    "member": "macTooltipUndo"
   },
   "마지막 확인": {
     "key": "ui.last_checked",
@@ -3118,6 +4426,14 @@
   "먼지와 세로 긁힘이 지나가요": {
     "key": "ui.dust_and_vertical_scratches_pass_by",
     "member": "dustAndVerticalScratchesPassBy"
+  },
+  "멀티캠 기준 음성": {
+    "key": "editor.p1.multicam_reference",
+    "member": "p1MulticamReference"
+  },
+  "멀티캠 만들기": {
+    "key": "editor.p1.multicam",
+    "member": "p1Multicam"
   },
   "멋짐": {
     "key": "ui.cool_7f6bdd",
@@ -3266,6 +4582,10 @@
   "목도리": {
     "key": "ui.scarf",
     "member": "scarf"
+  },
+  "목록 확대": {
+    "key": "ui.catalog_expand_list",
+    "member": "catalogExpandList"
   },
   "목록에서 재생 버튼을 눌러주세요": {
     "key": "ui.tap_play_in_the_list",
@@ -3498,6 +4818,14 @@
   "미리보기 준비 중…": {
     "key": "ui.preparing_preview_328741",
     "member": "preparingPreview_328741"
+  },
+  "미리보기 크기 복원": {
+    "key": "ui.catalog_restore_preview",
+    "member": "catalogRestorePreview"
+  },
+  "미리보기를 다시 시도하세요. 문제가 계속되면 원본 미디어가 있는지 확인하세요.": {
+    "key": "ui.ux_preview_recovery",
+    "member": "uxPreviewRecovery"
   },
   "미리보기에 이동 경로 표시": {
     "key": "ui.show_motion_path_in_preview",
@@ -4027,6 +5355,14 @@
     "key": "ui.estimated_new_length",
     "member": "estimatedNewLength"
   },
+  "변경된 속성만 보기": {
+    "key": "ui.ux_changed_properties",
+    "member": "uxChangedProperties"
+  },
+  "변경된 속성이 없습니다.": {
+    "key": "ui.ux_no_changed_properties",
+    "member": "uxNoChangedProperties"
+  },
   "변형": {
     "key": "ui.transform",
     "member": "transform"
@@ -4066,6 +5402,14 @@
   "병아리": {
     "key": "ui.chick",
     "member": "chick"
+  },
+  "병합 클립": {
+    "key": "editor.p1.compound",
+    "member": "p1Compound"
+  },
+  "병합 해제": {
+    "key": "editor.p1.ungroup",
+    "member": "p1Ungroup"
   },
   "보라": {
     "key": "ui.purple",
@@ -4191,13 +5535,25 @@
     "key": "ui.detached_original_audio",
     "member": "detachedOriginalAudio"
   },
+  "분석 가능한 피사체를 발견하지 못했습니다.": {
+    "key": "editor.p1.no_subject",
+    "member": "p1NoSubject"
+  },
   "분석 결과": {
     "key": "ui.analysis_results",
     "member": "analysisResults"
   },
+  "분석 결과 검토": {
+    "key": "ui.ux_review_results",
+    "member": "uxReviewResults"
+  },
   "분석 기반 편집": {
     "key": "ui.analysis_based_editing",
     "member": "analysisBasedEditing"
+  },
+  "분석 단계": {
+    "key": "ui.ux_analysis",
+    "member": "uxAnalysis"
   },
   "분석 시작": {
     "key": "ui.start_analysis",
@@ -4611,6 +5967,10 @@
     "key": "ui.saving_to_photos",
     "member": "savingToPhotos"
   },
+  "사진 앱에서 원본 영상 삭제를 별도로 확인합니다. FRAME의 실행 취소로 사진 앱 원본을 복원할 수 없습니다.": {
+    "key": "ui.delete_photo_original_warning",
+    "member": "deletePhotoOriginalWarning"
+  },
   "사진 클립 생성 실패: %@": {
     "key": "ui.could_not_create_photo_clip_value",
     "member": "couldNotCreatePhotoClipValue"
@@ -4630,6 +5990,10 @@
   "사진이 표시될 시간을 초 단위로 입력하세요.": {
     "key": "ui.enter_how_long_the_photo_should_appear_in_seconds",
     "member": "enterHowLongThePhotoShouldAppearInSeconds"
+  },
+  "사진첩 원본도 함께 삭제": {
+    "key": "ui.delete_photo_original_also",
+    "member": "deletePhotoOriginalAlso"
   },
   "삭제": {
     "key": "ui.delete",
@@ -5099,6 +6463,14 @@
     "key": "ui.loop_selected_keys",
     "member": "loopSelectedKeys"
   },
+  "선택 항목을 복제합니다.": {
+    "key": "editor.mac.tooltip.duplicate",
+    "member": "macTooltipDuplicate"
+  },
+  "선택 항목을 삭제합니다.": {
+    "key": "editor.mac.tooltip.delete",
+    "member": "macTooltipDelete"
+  },
   "선택 해제": {
     "key": "ui.deselect",
     "member": "deselect"
@@ -5118,6 +6490,10 @@
   "선택하지 않은 프로젝트는 이 기기에만 유지됩니다.": {
     "key": "ui.unselected_projects_remain_on_this_device_only",
     "member": "unselectedProjectsRemainOnThisDeviceOnly"
+  },
+  "선택한 2~4개 영상을 공통 촬영 구간 하나로 동기화합니다. 타임라인 길이가 줄어듭니다.": {
+    "key": "editor.p1.multicam_description",
+    "member": "p1MulticamDescription"
   },
   "선택한 A/B 구도로 돌아가기": {
     "key": "ui.return_to_selected_a_b_framing",
@@ -5203,6 +6579,10 @@
     "key": "ui.value_captions_selected",
     "member": "valueCaptionsSelected"
   },
+  "선택한 자막 적용": {
+    "key": "ui.ux_apply_selected_captions",
+    "member": "uxApplySelectedCaptions"
+  },
   "선택한 전환 샘플 자동 재생": {
     "key": "ui.auto_play_selected_transition_sample",
     "member": "autoPlaySelectedTransitionSample"
@@ -5226,6 +6606,10 @@
   "선택한 키 → 다음 키": {
     "key": "ui.selected_key_next_key",
     "member": "selectedKeyNextKey"
+  },
+  "선택한 키프레임": {
+    "key": "ui.ux_selected_key",
+    "member": "uxSelectedKey"
   },
   "선택한 키프레임을 복사했습니다.": {
     "key": "ui.selected_keyframes_copied",
@@ -5254,6 +6638,10 @@
   "설정 열기": {
     "key": "ui.open_settings",
     "member": "openSettings"
+  },
+  "설정 초기화": {
+    "key": "ui.settings_reset_category",
+    "member": "settingsResetCategory"
   },
   "설정에서 마이크 접근을 허용해 주세요.": {
     "key": "ui.allow_microphone_access_in_settings",
@@ -5495,6 +6883,10 @@
     "key": "ui.handwriting",
     "member": "handwriting"
   },
+  "손떨림 보정": {
+    "key": "editor.p1.stabilization",
+    "member": "p1Stabilization"
+  },
   "손에 든 카메라처럼 흔들려요": {
     "key": "ui.shakes_like_a_handheld_camera",
     "member": "shakesLikeAHandheldCamera"
@@ -5678,6 +7070,10 @@
   "스티커 표시 구간 변경": {
     "key": "ui.change_sticker_display_range",
     "member": "changeStickerDisplayRange"
+  },
+  "스페이스": {
+    "key": "editor.mac.tooltip.space",
+    "member": "macTooltipSpace"
   },
   "스포트라이트": {
     "key": "ui.spotlight",
@@ -5863,6 +7259,10 @@
     "key": "ui.silver_screen",
     "member": "silverScreen"
   },
+  "실습": {
+    "key": "ui.settings_tutorial_practice",
+    "member": "settingsTutorialPractice"
+  },
   "실시간 미리보기": {
     "key": "ui.live_preview",
     "member": "livePreview"
@@ -5878,6 +7278,10 @@
   "실행 취소": {
     "key": "ui.undo_ce7064",
     "member": "undo_ce7064"
+  },
+  "실행 취소한 편집 작업을 다시 적용합니다.": {
+    "key": "editor.mac.tooltip.redo",
+    "member": "macTooltipRedo"
   },
   "심장 박동": {
     "key": "ui.heartbeat_07ce2b",
@@ -6087,6 +7491,10 @@
     "key": "ui.amber_light",
     "member": "amberLight"
   },
+  "앱 내장 · 오프라인": {
+    "key": "ui.built_in_offline_audio",
+    "member": "builtInOfflineAudio"
+  },
   "앱 내장 · 직접 합성한 음원": {
     "key": "ui.built_in_synthesized_audio",
     "member": "builtInSynthesizedAudio"
@@ -6191,6 +7599,14 @@
     "key": "ui.no_language_information",
     "member": "noLanguageInformation"
   },
+  "얼굴 블러": {
+    "key": "editor.p1.mosaic_blur",
+    "member": "p1MosaicBlur"
+  },
+  "얼굴 자동 모자이크": {
+    "key": "editor.p1.auto_mosaic",
+    "member": "p1AutoMosaic"
+  },
   "업무 노트북": {
     "key": "ui.work_laptop",
     "member": "workLaptop"
@@ -6218,6 +7634,10 @@
   "여러 세로 조각으로 교체": {
     "key": "ui.replace_in_vertical_strips",
     "member": "replaceInVerticalStrips"
+  },
+  "여러 클립 선택": {
+    "key": "editor.p1.multi_select",
+    "member": "p1MultiSelect"
   },
   "여우": {
     "key": "ui.fox",
@@ -6378,6 +7798,10 @@
   "영상 삭제": {
     "key": "ui.delete_video",
     "member": "deleteVideo"
+  },
+  "영상 선택 시 편집 도구 자동 열기": {
+    "key": "ui.settings_auto_open_clip_tools",
+    "member": "settingsAutoOpenClipTools"
   },
   "영상 선택하기": {
     "key": "ui.choose_video",
@@ -6690,6 +8114,10 @@
   "오디오 음량 조절": {
     "key": "ui.adjust_audio_volume",
     "member": "adjustAudioVolume"
+  },
+  "오디오 자동 동기화": {
+    "key": "editor.p1.sync_audio",
+    "member": "p1SyncAudio"
   },
   "오디오 재생을 시작하지 못했습니다: %@": {
     "key": "ui.could_not_start_audio_playback_value",
@@ -7191,6 +8619,10 @@
     "key": "ui.not_enough_space_to_duplicate_audio_after_the_source_move_other_clips_or_2cd058",
     "member": "notEnoughSpaceToDuplicateAudioAfterTheSourceMoveOtherClipsOr_2cd058"
   },
+  "원본 벡터스코프 (SDR)": {
+    "key": "editor.p1.vectorscope",
+    "member": "p1Vectorscope"
+  },
   "원본 복사 (재인코딩 없음)": {
     "key": "ui.copy_original_no_re_encoding",
     "member": "copyOriginalNoReEncoding"
@@ -7198,6 +8630,10 @@
   "원본 비율": {
     "key": "ui.original_aspect_ratio",
     "member": "originalAspectRatio"
+  },
+  "원본 색 공간 및 전송 특성": {
+    "key": "editor.p1.source_color_tags",
+    "member": "p1SourceColorTags"
   },
   "원본 색을 반전해 네거티브로 표현": {
     "key": "ui.inverts_original_colors_for_a_negative_look",
@@ -7331,6 +8767,10 @@
     "key": "ui.source_resolution",
     "member": "sourceResolution"
   },
+  "원본 휘도 파형 (SDR)": {
+    "key": "editor.p1.luma_waveform",
+    "member": "p1LumaWaveform"
+  },
   "원본과 번역 함께 표시": {
     "key": "ui.show_both_original_and_translation",
     "member": "showBothOriginalAndTranslation"
@@ -7354,6 +8794,10 @@
   "원본을 보존하며 편집 데이터를 준비하고 있습니다.": {
     "key": "ui.preparing_edit_data_while_preserving_originals",
     "member": "preparingEditDataWhilePreservingOriginals"
+  },
+  "원본을 안전하게 식별할 수 없거나 다른 클립에서 사용 중입니다. 프로젝트에서만 삭제합니다.": {
+    "key": "ui.delete_photo_original_unavailable",
+    "member": "deletePhotoOriginalUnavailable"
   },
   "원이 닫히며 장면 교체": {
     "key": "ui.replace_as_a_circle_closes",
@@ -7627,6 +9071,10 @@
     "key": "ui.add_and_configure_speech_languages",
     "member": "addAndConfigureSpeechLanguages"
   },
+  "음성 이름 검색": {
+    "key": "ui.ux_search_voices",
+    "member": "uxSearchVoices"
+  },
   "음성 인식 권한 확인 중…": {
     "key": "ui.checking_speech_recognition_permission",
     "member": "checkingSpeechRecognitionPermission"
@@ -7662,6 +9110,10 @@
   "음성 입력 중지": {
     "key": "ui.stop_voice_input",
     "member": "stopVoiceInput"
+  },
+  "음성 제거 잔여음 (실험적)": {
+    "key": "editor.p1.speech_residual",
+    "member": "p1SpeechResidual"
   },
   "음성·소음": {
     "key": "ui.voice_noise",
@@ -7807,6 +9259,10 @@
     "key": "ui.the_entire_clip_does_not_fit_here_move_the_playhead_to_an_empty_part_of_the_d08b0d",
     "member": "theEntireClipDoesNotFitHereMoveThePlayheadToAnEmptyPartOfThe_d08b0d"
   },
+  "이 카테고리의 설정만 기본값으로 되돌립니다. 프로젝트와 저장된 자료는 유지합니다.": {
+    "key": "ui.settings_reset_category_hint",
+    "member": "settingsResetCategoryHint"
+  },
   "이 클립의 키프레임을 초기화할까요?": {
     "key": "ui.reset_this_clip_s_keyframes",
     "member": "resetThisClipSKeyframes"
@@ -7883,6 +9339,10 @@
     "key": "ui.previous",
     "member": "previous"
   },
+  "이전 검토 구간": {
+    "key": "ui.ux_previous_range",
+    "member": "uxPreviousRange"
+  },
   "이전 동기화 버전": {
     "key": "ui.previous_synced_versions",
     "member": "previousSyncedVersions"
@@ -7914,6 +9374,10 @@
   "이전 프레임": {
     "key": "ui.previous_frame",
     "member": "previousFrame"
+  },
+  "이전 프레임으로 이동합니다.": {
+    "key": "editor.mac.tooltip.previous_frame",
+    "member": "macTooltipPreviousFrame"
   },
   "이전에 가져온 정지 사진에만 사용하세요. 일반 동영상에는 적용하지 마세요.": {
     "key": "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos",
@@ -8111,6 +9575,10 @@
     "key": "ui.auto_detect",
     "member": "autoDetect"
   },
+  "자동 감지는 얼굴을 놓칠 수 있습니다. 내보내기 전 전체 영상을 확인하세요.": {
+    "key": "editor.p1.review_mosaic",
+    "member": "p1ReviewMosaic"
+  },
   "자동 동기화 (권장)": {
     "key": "ui.automatic_sync_recommended",
     "member": "automaticSyncRecommended"
@@ -8154,6 +9622,10 @@
   "자동 압축은 원본과 출력 해상도·FPS·코덱·색상에 맞춰 비트레이트를 조절합니다.": {
     "key": "ui.automatic_compression_adjusts_bitrate_to_the_source_and_output_resolu_92376d",
     "member": "automaticCompressionAdjustsBitrateToTheSourceAndOutputResolu_92376d"
+  },
+  "자동 영상 비율 변환": {
+    "key": "editor.p1.auto_reframe",
+    "member": "p1AutoReframe"
   },
   "자동 자막": {
     "key": "ui.auto_captions",
@@ -8250,6 +9722,10 @@
   "자막 내용": {
     "key": "ui.caption_text",
     "member": "captionText"
+  },
+  "자막 내용 검색": {
+    "key": "ui.ux_search_captions",
+    "member": "uxSearchCaptions"
   },
   "자막 번역": {
     "key": "ui.translate_captions",
@@ -8387,6 +9863,10 @@
     "key": "ui.play",
     "member": "play"
   },
+  "재생 또는 일시정지합니다.": {
+    "key": "editor.mac.tooltip.play",
+    "member": "macTooltipPlay"
+  },
   "재생 속도": {
     "key": "ui.playback_speed",
     "member": "playbackSpeed"
@@ -8430,6 +9910,10 @@
   "재생 헤드부터 표시": {
     "key": "ui.show_from_playhead",
     "member": "showFromPlayhead"
+  },
+  "재생 헤드에서 카메라 전환": {
+    "key": "editor.p1.switch_camera",
+    "member": "p1SwitchCamera"
   },
   "재생할 수 있는 영상 또는 사진을 가져오지 못했습니다.": {
     "key": "ui.could_not_import_a_playable_video_or_photo",
@@ -8555,6 +10039,10 @@
     "key": "ui.select_all",
     "member": "selectAll"
   },
+  "전체 설정": {
+    "key": "ui.settings_all",
+    "member": "settingsAll"
+  },
   "전체 영상": {
     "key": "ui.entire_video",
     "member": "entireVideo"
@@ -8662,6 +10150,10 @@
   "정밀 seek 완료: %@": {
     "key": "ui.precise_seek_completed_value",
     "member": "preciseSeekCompletedValue"
+  },
+  "정밀 값 입력": {
+    "key": "ui.ux_precise_values",
+    "member": "uxPreciseValues"
   },
   "정밀 위치·확대 설정": {
     "key": "ui.precise_position_and_zoom",
@@ -9059,6 +10551,10 @@
     "key": "ui.latency_is_measured_within_the_app_physical_input_to_callback_delay_act_43e844",
     "member": "latencyIsMeasuredWithinTheAppPhysicalInputToCallbackDelayAct_43e844"
   },
+  "지원": {
+    "key": "ui.settings_support",
+    "member": "settingsSupport"
+  },
   "지원 언어 다시 확인": {
     "key": "ui.recheck_supported_languages",
     "member": "recheckSupportedLanguages"
@@ -9215,6 +10711,10 @@
     "key": "ui.import_your_first_video_to_tell_your_story",
     "member": "importYourFirstVideoToTellYourStory"
   },
+  "첫 프레임에서 숨길 피사체를 탭하거나 영역을 드래그하세요. 추적 실패 구간은 전체 화면을 가립니다.": {
+    "key": "editor.p1.pick_target_hint",
+    "member": "p1PickTargetHint"
+  },
   "청록": {
     "key": "ui.teal",
     "member": "teal"
@@ -9359,6 +10859,10 @@
     "key": "ui.memories_4cd2b5",
     "member": "memories_4cd2b5"
   },
+  "추적 영역만 조절하며 레이어 크기는 유지합니다.": {
+    "key": "ui.ux_tracking_size_unchanged",
+    "member": "uxTrackingSizeUnchanged"
+  },
   "추적 중 프로젝트가 변경되어 결과를 적용하지 않았습니다.": {
     "key": "ui.project_changed_during_tracking_results_were_not_applied",
     "member": "projectChangedDuringTrackingResultsWereNotApplied"
@@ -9467,6 +10971,10 @@
     "key": "ui.camera",
     "member": "camera"
   },
+  "카메라 %lld": {
+    "key": "editor.p1.camera",
+    "member": "p1Camera"
+  },
   "카메라 촬영 가이드 표시": {
     "key": "ui.displays_camera_shooting_guides",
     "member": "displaysCameraShootingGuides"
@@ -9474,6 +10982,10 @@
   "카메라가 빠르게 흔들려요": {
     "key": "ui.the_camera_shakes_rapidly",
     "member": "theCameraShakesRapidly"
+  },
+  "카메라를 전환할 구간으로 재생 헤드를 이동하세요.": {
+    "key": "editor.p1.move_playhead",
+    "member": "p1MovePlayhead"
   },
   "카세트": {
     "key": "ui.cassette",
@@ -9558,6 +11070,10 @@
   "캠핑": {
     "key": "ui.camping",
     "member": "camping"
+  },
+  "커서 위치에 따른 영상 자동 선택": {
+    "key": "ui.settings_cursor_select_clip",
+    "member": "settingsCursorSelectClip"
   },
   "커피": {
     "key": "ui.coffee",
@@ -9803,6 +11319,10 @@
     "key": "ui.outside_the_clip_range_or_overlaps_a_key_of_the_same_property",
     "member": "outsideTheClipRangeOrOverlapsAKeyOfTheSameProperty"
   },
+  "클립 병합": {
+    "key": "editor.p1.merge",
+    "member": "p1Merge"
+  },
   "클립 복제": {
     "key": "ui.duplicate_clip",
     "member": "duplicateClip"
@@ -9955,6 +11475,10 @@
     "key": "ui.timeline_order",
     "member": "timelineOrder"
   },
+  "타임라인 이동 또는 재생 정지 시 메인 영상을 자동 선택합니다. 상세 편집 및 다른 레이어 선택 중에는 선택을 유지합니다.": {
+    "key": "ui.settings_cursor_select_hint",
+    "member": "settingsCursorSelectHint"
+  },
   "타임라인 축소": {
     "key": "ui.zoom_out_timeline",
     "member": "zoomOutTimeline"
@@ -9970,6 +11494,14 @@
   "타임라인에 적용": {
     "key": "ui.apply_to_timeline",
     "member": "applyToTimeline"
+  },
+  "타임라인에 포커스가 있을 때 사용할 수 있습니다.": {
+    "key": "editor.mac.tooltip.timeline_focus",
+    "member": "macTooltipTimelineFocus"
+  },
+  "타임라인에서 연속된 클립을 탭하세요. 원본과 내부 편집은 유지됩니다.": {
+    "key": "editor.p1.select_adjacent",
+    "member": "p1SelectAdjacent"
   },
   "타임라인으로 돌아가기": {
     "key": "ui.back_to_timeline",
@@ -10187,6 +11719,10 @@
     "key": "ui.two_tone_lighting",
     "member": "twoToneLighting"
   },
+  "툴팁 표시 대기 시간": {
+    "key": "editor.mac.tooltip.delay",
+    "member": "macTooltipDelay"
+  },
   "트랙": {
     "key": "ui.track",
     "member": "track"
@@ -10254,6 +11790,10 @@
   "파랑": {
     "key": "ui.blue_5751d6",
     "member": "blue_5751d6"
+  },
+  "파생 영상 생성 전 자동 추적 및 손떨림 보정을 해제하세요.": {
+    "key": "editor.p1.needs_clear_tracking",
+    "member": "p1NeedsClearTracking"
   },
   "파스텔": {
     "key": "ui.pastel",
@@ -10422,6 +11962,10 @@
   "편집": {
     "key": "ui.edit",
     "member": "edit"
+  },
+  "편집 도구": {
+    "key": "ui.settings_editing_tools",
+    "member": "settingsEditingTools"
   },
   "편집 도구 스크롤 위치 기억": {
     "key": "ui.remember_tool_scroll_position",
@@ -10599,6 +12143,14 @@
     "key": "ui.fresh",
     "member": "fresh"
   },
+  "프레임 보간": {
+    "key": "editor.p1.frame_interpolation",
+    "member": "p1FrameInterpolation"
+  },
+  "프레임 블렌드는 60fps 미만의 SDR 영상만 지원합니다.": {
+    "key": "editor.p1.blend_unsupported",
+    "member": "p1BlendUnsupported"
+  },
   "프레임 속도": {
     "key": "ui.frame_rate",
     "member": "frameRate"
@@ -10614,6 +12166,14 @@
   "프로젝트 검색": {
     "key": "ui.search_projects",
     "member": "searchProjects"
+  },
+  "프로젝트 기본 텍스트 위치 초기화": {
+    "key": "ui.reset_project_text_position",
+    "member": "resetProjectTextPosition"
+  },
+  "프로젝트 기본 텍스트 위치로 지정": {
+    "key": "ui.project_default_text_position",
+    "member": "projectDefaultTextPosition"
   },
   "프로젝트 더보기": {
     "key": "ui.more_project_options",
@@ -10751,6 +12311,10 @@
     "key": "ui.listen_in_project",
     "member": "listenInProject"
   },
+  "프로젝트에서 삭제했지만 사진첩 원본은 삭제하지 않았습니다.": {
+    "key": "ui.delete_photo_original_not_deleted",
+    "member": "deletePhotoOriginalNotDeleted"
+  },
   "프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 사진과 영상은 유지됩니다.": {
     "key": "ui.delete_the_project_and_copied_media_original_photos_and_videos_are_kept",
     "member": "deleteTheProjectAndCopiedMediaOriginalPhotosAndVideosAreKept"
@@ -10815,6 +12379,10 @@
     "key": "ui.auto_subject_cutout",
     "member": "autoSubjectCutout"
   },
+  "피사체 직접 선택": {
+    "key": "editor.p1.pick_target",
+    "member": "p1PickTarget"
+  },
   "피사체 추적": {
     "key": "ui.subject_tracking",
     "member": "subjectTracking"
@@ -10830,6 +12398,10 @@
   "피치": {
     "key": "ui.peach_477906",
     "member": "peach_477906"
+  },
+  "픽셀 모자이크": {
+    "key": "editor.p1.mosaic_pixels",
+    "member": "p1MosaicPixels"
   },
   "픽셀 블록이 커졌다 작아져요": {
     "key": "ui.pixel_blocks_grow_then_shrink",
@@ -11031,10 +12603,6 @@
     "key": "ui.blend_bb07fb",
     "member": "blend_bb07fb"
   },
-  "레이어 순서": {
-    "key": "ui.compositing_order",
-    "member": "compositingOrder"
-  },
   "합성 요청 %d회 · 평균 %.2fms · p50 ≤ %.1fms · p95 ≤ %.1fms · 최대 %.2fms": {
     "key": "ui.value_composition_requests_mean_value_ms_p50_value_ms_p95_value_ms_max_value_ms",
     "member": "valueCompositionRequestsMeanValueMsP50ValueMsP95ValueMsMaxValueMs"
@@ -11223,6 +12791,10 @@
     "key": "ui.records_from_the_current_play_position_video_pauses_during_recording_w_4622b7",
     "member": "recordsFromTheCurrentPlayPositionVideoPausesDuringRecordingW_4622b7"
   },
+  "현재 재생 위치에서 선택 항목을 분할합니다.": {
+    "key": "editor.mac.tooltip.split",
+    "member": "macTooltipSplit"
+  },
   "현재 재생 위치의 프레임을 정지 영상으로 삽입합니다.": {
     "key": "ui.inserts_the_current_playback_frame_as_a_still_video",
     "member": "insertsTheCurrentPlaybackFrameAsAStillVideo"
@@ -11246,6 +12818,10 @@
   "현재 키프레임 삭제": {
     "key": "ui.delete_current_keyframe",
     "member": "deleteCurrentKeyframe"
+  },
+  "현재 트림 시작점 기준 동기화": {
+    "key": "editor.p1.sync_manual",
+    "member": "p1SyncManual"
   },
   "현재 프로젝트의 원본 소리는 이미 타임라인에 있어요. 그 클립을 선택하고 연결 해제하면 별도로 편집할 수 있습니다.": {
     "key": "ui.original_audio_is_already_on_the_timeline_select_that_clip_and_unlink_it_3cde93",
@@ -11570,1550 +13146,6 @@
   "히어로": {
     "key": "ui.hero",
     "member": "hero"
-  },
-  "ui.drag_select_media": {
-    "key": "ui.drag_select_media",
-    "member": "dragSelectMedia"
-  },
-  "ui.replace_photo_selection_with_files": {
-    "key": "ui.replace_photo_selection_with_files",
-    "member": "replacePhotoSelectionWithFiles"
-  },
-  "ui.retrying_caption_range": {
-    "key": "ui.retrying_caption_range",
-    "member": "retryingCaptionRange"
-  },
-  "ui.caption_failed_ranges": {
-    "key": "ui.caption_failed_ranges",
-    "member": "captionFailedRanges"
-  },
-  "ui.caption_partial_failure": {
-    "key": "ui.caption_partial_failure",
-    "member": "captionPartialFailure"
-  },
-  "ui.caption_retry_failed_ranges": {
-    "key": "ui.caption_retry_failed_ranges",
-    "member": "captionRetryFailedRanges"
-  },
-  "ui.caption_apply_partial": {
-    "key": "ui.caption_apply_partial",
-    "member": "captionApplyPartial"
-  },
-  "ui.debug_only_label": {
-    "key": "ui.debug_only_label",
-    "member": "debugOnlyLabel"
-  },
-  "ui.tool_order": {
-    "key": "ui.tool_order",
-    "member": "toolOrder"
-  },
-  "ui.tool_order_hint": {
-    "key": "ui.tool_order_hint",
-    "member": "toolOrderHint"
-  },
-  "ui.reset_tool_order": {
-    "key": "ui.reset_tool_order",
-    "member": "resetToolOrder"
-  },
-  "ui.tutorial_audio": {
-    "key": "ui.tutorial_audio",
-    "member": "tutorialAudio"
-  },
-  "ui.tutorial_auto_intro": {
-    "key": "ui.tutorial_auto_intro",
-    "member": "tutorialAutoIntro"
-  },
-  "ui.tutorial_basic": {
-    "key": "ui.tutorial_basic",
-    "member": "tutorialBasic"
-  },
-  "ui.tutorial_close": {
-    "key": "ui.tutorial_close",
-    "member": "tutorialClose"
-  },
-  "ui.tutorial_completed": {
-    "key": "ui.tutorial_completed",
-    "member": "tutorialCompleted"
-  },
-  "ui.tutorial_done": {
-    "key": "ui.tutorial_done",
-    "member": "tutorialDone"
-  },
-  "ui.tutorial_exit_note": {
-    "key": "ui.tutorial_exit_note",
-    "member": "tutorialExitNote"
-  },
-  "ui.tutorial_export": {
-    "key": "ui.tutorial_export",
-    "member": "tutorialExport"
-  },
-  "ui.tutorial_help_audio": {
-    "key": "ui.tutorial_help_audio",
-    "member": "tutorialHelpAudio"
-  },
-  "ui.tutorial_help_basic": {
-    "key": "ui.tutorial_help_basic",
-    "member": "tutorialHelpBasic"
-  },
-  "ui.tutorial_help_export": {
-    "key": "ui.tutorial_help_export",
-    "member": "tutorialHelpExport"
-  },
-  "ui.tutorial_help_layers": {
-    "key": "ui.tutorial_help_layers",
-    "member": "tutorialHelpLayers"
-  },
-  "ui.tutorial_help_motion": {
-    "key": "ui.tutorial_help_motion",
-    "member": "tutorialHelpMotion"
-  },
-  "ui.tutorial_help_preferences": {
-    "key": "ui.tutorial_help_preferences",
-    "member": "tutorialHelpPreferences"
-  },
-  "ui.tutorial_help_smart": {
-    "key": "ui.tutorial_help_smart",
-    "member": "tutorialHelpSmart"
-  },
-  "ui.tutorial_help_text": {
-    "key": "ui.tutorial_help_text",
-    "member": "tutorialHelpText"
-  },
-  "ui.tutorial_help_timeline": {
-    "key": "ui.tutorial_help_timeline",
-    "member": "tutorialHelpTimeline"
-  },
-  "ui.tutorial_help_video": {
-    "key": "ui.tutorial_help_video",
-    "member": "tutorialHelpVideo"
-  },
-  "ui.tutorial_help_video_android": {
-    "key": "ui.tutorial_help_video_android",
-    "member": "tutorialHelpVideoAndroid"
-  },
-  "ui.tutorial_highlight": {
-    "key": "ui.tutorial_highlight",
-    "member": "tutorialHighlight"
-  },
-  "ui.tutorial_home": {
-    "key": "ui.tutorial_home",
-    "member": "tutorialHome"
-  },
-  "ui.tutorial_intro_editor": {
-    "key": "ui.tutorial_intro_editor",
-    "member": "tutorialIntroEditor"
-  },
-  "ui.tutorial_intro_project": {
-    "key": "ui.tutorial_intro_project",
-    "member": "tutorialIntroProject"
-  },
-  "ui.tutorial_layers": {
-    "key": "ui.tutorial_layers",
-    "member": "tutorialLayers"
-  },
-  "ui.tutorial_motion": {
-    "key": "ui.tutorial_motion",
-    "member": "tutorialMotion"
-  },
-  "ui.tutorial_next": {
-    "key": "ui.tutorial_next",
-    "member": "tutorialNext"
-  },
-  "ui.tutorial_practice": {
-    "key": "ui.tutorial_practice",
-    "member": "tutorialPractice"
-  },
-  "ui.tutorial_practice_complete": {
-    "key": "ui.tutorial_practice_complete",
-    "member": "tutorialPracticeComplete"
-  },
-  "ui.tutorial_practice_error": {
-    "key": "ui.tutorial_practice_error",
-    "member": "tutorialPracticeError"
-  },
-  "ui.tutorial_practice_note": {
-    "key": "ui.tutorial_practice_note",
-    "member": "tutorialPracticeNote"
-  },
-  "ui.tutorial_preferences": {
-    "key": "ui.tutorial_preferences",
-    "member": "tutorialPreferences"
-  },
-  "ui.tutorial_previous": {
-    "key": "ui.tutorial_previous",
-    "member": "tutorialPrevious"
-  },
-  "ui.tutorial_reset": {
-    "key": "ui.tutorial_reset",
-    "member": "tutorialReset"
-  },
-  "ui.tutorial_reset_note": {
-    "key": "ui.tutorial_reset_note",
-    "member": "tutorialResetNote"
-  },
-  "ui.tutorial_settings": {
-    "key": "ui.tutorial_settings",
-    "member": "tutorialSettings"
-  },
-  "ui.tutorial_skip": {
-    "key": "ui.tutorial_skip",
-    "member": "tutorialSkip"
-  },
-  "ui.tutorial_smart": {
-    "key": "ui.tutorial_smart",
-    "member": "tutorialSmart"
-  },
-  "ui.tutorial_step": {
-    "key": "ui.tutorial_step",
-    "member": "tutorialStep"
-  },
-  "ui.tutorial_step_android_keys": {
-    "key": "ui.tutorial_step_android_keys",
-    "member": "tutorialStepAndroidKeys"
-  },
-  "ui.tutorial_step_curve": {
-    "key": "ui.tutorial_step_curve",
-    "member": "tutorialStepCurve"
-  },
-  "ui.tutorial_step_key": {
-    "key": "ui.tutorial_step_key",
-    "member": "tutorialStepKey"
-  },
-  "ui.tutorial_step_key_two": {
-    "key": "ui.tutorial_step_key_two",
-    "member": "tutorialStepKeyTwo"
-  },
-  "ui.tutorial_step_scrub": {
-    "key": "ui.tutorial_step_scrub",
-    "member": "tutorialStepScrub"
-  },
-  "ui.tutorial_step_speed": {
-    "key": "ui.tutorial_step_speed",
-    "member": "tutorialStepSpeed"
-  },
-  "ui.tutorial_step_split": {
-    "key": "ui.tutorial_step_split",
-    "member": "tutorialStepSplit"
-  },
-  "ui.tutorial_step_text": {
-    "key": "ui.tutorial_step_text",
-    "member": "tutorialStepText"
-  },
-  "ui.tutorial_text": {
-    "key": "ui.tutorial_text",
-    "member": "tutorialText"
-  },
-  "ui.tutorial_timeline": {
-    "key": "ui.tutorial_timeline",
-    "member": "tutorialTimeline"
-  },
-  "ui.tutorial_tips": {
-    "key": "ui.tutorial_tips",
-    "member": "tutorialTips"
-  },
-  "ui.tutorial_title": {
-    "key": "ui.tutorial_title",
-    "member": "tutorialTitle"
-  },
-  "ui.tutorial_video": {
-    "key": "ui.tutorial_video",
-    "member": "tutorialVideo"
-  },
-  "ui.tutorial_welcome": {
-    "key": "ui.tutorial_welcome",
-    "member": "tutorialWelcome"
-  },
-  "ui.tutorial_stickers": {
-    "key": "ui.tutorial_stickers",
-    "member": "tutorialStickers"
-  },
-  "ui.tutorial_help_stickers": {
-    "key": "ui.tutorial_help_stickers",
-    "member": "tutorialHelpStickers"
-  },
-  "ui.tutorial_effects": {
-    "key": "ui.tutorial_effects",
-    "member": "tutorialEffects"
-  },
-  "ui.tutorial_help_effects": {
-    "key": "ui.tutorial_help_effects",
-    "member": "tutorialHelpEffects"
-  },
-  "ui.tutorial_canvas": {
-    "key": "ui.tutorial_canvas",
-    "member": "tutorialCanvas"
-  },
-  "ui.tutorial_help_canvas": {
-    "key": "ui.tutorial_help_canvas",
-    "member": "tutorialHelpCanvas"
-  },
-  "ui.tutorial_preferences_detail": {
-    "key": "ui.tutorial_preferences_detail",
-    "member": "tutorialPreferencesDetail"
-  },
-  "ui.tutorial_preferences_android_detail": {
-    "key": "ui.tutorial_preferences_android_detail",
-    "member": "tutorialPreferencesAndroidDetail"
-  },
-  "ui.tutorial_motion_detail": {
-    "key": "ui.tutorial_motion_detail",
-    "member": "tutorialMotionDetail"
-  },
-  "ui.tutorial_video_detail": {
-    "key": "ui.tutorial_video_detail",
-    "member": "tutorialVideoDetail"
-  },
-  "ui.tutorial_text_detail": {
-    "key": "ui.tutorial_text_detail",
-    "member": "tutorialTextDetail"
-  },
-  "ui.tutorial_audio_detail": {
-    "key": "ui.tutorial_audio_detail",
-    "member": "tutorialAudioDetail"
-  },
-  "ui.tutorial_step_motion_value": {
-    "key": "ui.tutorial_step_motion_value",
-    "member": "tutorialStepMotionValue"
-  },
-  "60fps 프레임 블렌드": {
-    "key": "editor.p1.frame_blend",
-    "member": "p1FrameBlend"
-  },
-  "AI 음성 소음 제거": {
-    "key": "editor.p1.a_i_noise",
-    "member": "p1AINoise"
-  },
-  "고급 편집 도구": {
-    "key": "editor.p1.advanced_tools",
-    "member": "p1AdvancedTools"
-  },
-  "내부 클립 편집": {
-    "key": "editor.p1.edit_members",
-    "member": "p1EditMembers"
-  },
-  "동기화하지 못했습니다. 같은 장면의 시작점을 맞춘 후 수동 동기화를 사용하세요.": {
-    "key": "editor.p1.sync_failed",
-    "member": "p1SyncFailed"
-  },
-  "멀티캠 기준 음성": {
-    "key": "editor.p1.multicam_reference",
-    "member": "p1MulticamReference"
-  },
-  "멀티캠 만들기": {
-    "key": "editor.p1.multicam",
-    "member": "p1Multicam"
-  },
-  "병합 클립": {
-    "key": "editor.p1.compound",
-    "member": "p1Compound"
-  },
-  "병합 해제": {
-    "key": "editor.p1.ungroup",
-    "member": "p1Ungroup"
-  },
-  "분석 가능한 피사체를 발견하지 못했습니다.": {
-    "key": "editor.p1.no_subject",
-    "member": "p1NoSubject"
-  },
-  "선택한 2~4개 영상을 공통 촬영 구간 하나로 동기화합니다. 타임라인 길이가 줄어듭니다.": {
-    "key": "editor.p1.multicam_description",
-    "member": "p1MulticamDescription"
-  },
-  "손떨림 보정": {
-    "key": "editor.p1.stabilization",
-    "member": "p1Stabilization"
-  },
-  "얼굴 블러": {
-    "key": "editor.p1.mosaic_blur",
-    "member": "p1MosaicBlur"
-  },
-  "얼굴 자동 모자이크": {
-    "key": "editor.p1.auto_mosaic",
-    "member": "p1AutoMosaic"
-  },
-  "여러 클립 선택": {
-    "key": "editor.p1.multi_select",
-    "member": "p1MultiSelect"
-  },
-  "오디오 자동 동기화": {
-    "key": "editor.p1.sync_audio",
-    "member": "p1SyncAudio"
-  },
-  "원본 벡터스코프 (SDR)": {
-    "key": "editor.p1.vectorscope",
-    "member": "p1Vectorscope"
-  },
-  "원본 색 공간 및 전송 특성": {
-    "key": "editor.p1.source_color_tags",
-    "member": "p1SourceColorTags"
-  },
-  "원본 휘도 파형 (SDR)": {
-    "key": "editor.p1.luma_waveform",
-    "member": "p1LumaWaveform"
-  },
-  "음성 제거 잔여음 (실험적)": {
-    "key": "editor.p1.speech_residual",
-    "member": "p1SpeechResidual"
-  },
-  "자동 감지는 얼굴을 놓칠 수 있습니다. 내보내기 전 전체 영상을 확인하세요.": {
-    "key": "editor.p1.review_mosaic",
-    "member": "p1ReviewMosaic"
-  },
-  "자동 영상 비율 변환": {
-    "key": "editor.p1.auto_reframe",
-    "member": "p1AutoReframe"
-  },
-  "재생 헤드에서 카메라 전환": {
-    "key": "editor.p1.switch_camera",
-    "member": "p1SwitchCamera"
-  },
-  "첫 프레임에서 숨길 피사체를 탭하거나 영역을 드래그하세요. 추적 실패 구간은 전체 화면을 가립니다.": {
-    "key": "editor.p1.pick_target_hint",
-    "member": "p1PickTargetHint"
-  },
-  "카메라 %lld": {
-    "key": "editor.p1.camera",
-    "member": "p1Camera"
-  },
-  "카메라를 전환할 구간으로 재생 헤드를 이동하세요.": {
-    "key": "editor.p1.move_playhead",
-    "member": "p1MovePlayhead"
-  },
-  "클립 병합": {
-    "key": "editor.p1.merge",
-    "member": "p1Merge"
-  },
-  "타임라인에서 연속된 클립을 탭하세요. 원본과 내부 편집은 유지됩니다.": {
-    "key": "editor.p1.select_adjacent",
-    "member": "p1SelectAdjacent"
-  },
-  "파생 영상 생성 전 자동 추적 및 손떨림 보정을 해제하세요.": {
-    "key": "editor.p1.needs_clear_tracking",
-    "member": "p1NeedsClearTracking"
-  },
-  "프레임 보간": {
-    "key": "editor.p1.frame_interpolation",
-    "member": "p1FrameInterpolation"
-  },
-  "프레임 블렌드는 60fps 미만의 SDR 영상만 지원합니다.": {
-    "key": "editor.p1.blend_unsupported",
-    "member": "p1BlendUnsupported"
-  },
-  "피사체 직접 선택": {
-    "key": "editor.p1.pick_target",
-    "member": "p1PickTarget"
-  },
-  "픽셀 모자이크": {
-    "key": "editor.p1.mosaic_pixels",
-    "member": "p1MosaicPixels"
-  },
-  "현재 트림 시작점 기준 동기화": {
-    "key": "editor.p1.sync_manual",
-    "member": "p1SyncManual"
-  },
-  "editor.p1.mosaic_settings": {
-    "key": "editor.p1.mosaic_settings",
-    "member": "p1MosaicSettings"
-  },
-  "editor.p1.mosaic_strength": {
-    "key": "editor.p1.mosaic_strength",
-    "member": "p1MosaicStrength"
-  },
-  "editor.p1.mosaic_padding": {
-    "key": "editor.p1.mosaic_padding",
-    "member": "p1MosaicPadding"
-  },
-  "editor.p1.review_gaps": {
-    "key": "editor.p1.review_gaps",
-    "member": "p1ReviewGaps"
-  },
-  "editor.p1.no_gaps": {
-    "key": "editor.p1.no_gaps",
-    "member": "p1NoGaps"
-  },
-  "editor.p1.reframe_target_hint": {
-    "key": "editor.p1.reframe_target_hint",
-    "member": "p1ReframeTargetHint"
-  },
-  "editor.p1.multiple_targets_hint": {
-    "key": "editor.p1.multiple_targets_hint",
-    "member": "p1MultipleTargetsHint"
-  },
-  "editor.p1.hdr_code_scope": {
-    "key": "editor.p1.hdr_code_scope",
-    "member": "p1HDRCodeScope"
-  },
-  "editor.p1.hdr_chroma_scope": {
-    "key": "editor.p1.hdr_chroma_scope",
-    "member": "p1HDRChromaScope"
-  },
-  "editor.p1.hdr_scope_unavailable": {
-    "key": "editor.p1.hdr_scope_unavailable",
-    "member": "p1HDRScopeUnavailable"
-  },
-  "editor.p1.multicam_monitor": {
-    "key": "editor.p1.multicam_monitor",
-    "member": "p1MulticamMonitor"
-  },
-  "editor.p1.trim_compound": {
-    "key": "editor.p1.trim_compound",
-    "member": "p1TrimCompound"
-  },
-  "editor.p1.speech_pair": {
-    "key": "editor.p1.speech_pair",
-    "member": "p1SpeechPair"
-  },
-  "editor.p1.optical_flow": {
-    "key": "editor.p1.optical_flow",
-    "member": "p1OpticalFlow"
-  },
-  "editor.p1.compound_appearance": {
-    "key": "editor.p1.compound_appearance",
-    "member": "p1CompoundAppearance"
-  },
-  "editor.p1.ungroup_style_warning": {
-    "key": "editor.p1.ungroup_style_warning",
-    "member": "p1UngroupStyleWarning"
-  },
-  "editor.p1.interpolation_curve": {
-    "key": "editor.p1.interpolation_curve",
-    "member": "p1InterpolationCurve"
-  },
-  "editor.p1.reframe_key": {
-    "key": "editor.p1.reframe_key",
-    "member": "p1ReframeKey"
-  },
-  "editor.p1.reframe_key_list": {
-    "key": "editor.p1.reframe_key_list",
-    "member": "p1ReframeKeyList"
-  },
-  "editor.p1.clear_reframe_keys": {
-    "key": "editor.p1.clear_reframe_keys",
-    "member": "p1ClearReframeKeys"
-  },
-  "editor.p1.reframe_key_hint": {
-    "key": "editor.p1.reframe_key_hint",
-    "member": "p1ReframeKeyHint"
-  },
-  "editor.p1.alignment_hint": {
-    "key": "editor.p1.alignment_hint",
-    "member": "p1AlignmentHint"
-  },
-  "editor.p1.stabilization_settings": {
-    "key": "editor.p1.stabilization_settings",
-    "member": "p1StabilizationSettings"
-  },
-  "editor.p1.stabilization_crop": {
-    "key": "editor.p1.stabilization_crop",
-    "member": "p1StabilizationCrop"
-  },
-  "editor.p1.perspective": {
-    "key": "editor.p1.perspective",
-    "member": "p1Perspective"
-  },
-  "editor.p1.rolling_shutter": {
-    "key": "editor.p1.rolling_shutter",
-    "member": "p1RollingShutter"
-  },
-  "editor.p1.stabilization_hint": {
-    "key": "editor.p1.stabilization_hint",
-    "member": "p1StabilizationHint"
-  },
-  "editor.p1.hdr_pq10": {
-    "key": "editor.p1.hdr_pq10",
-    "member": "p1HDRPQ10"
-  },
-  "editor.p1.hdr_pq_description": {
-    "key": "editor.p1.hdr_pq_description",
-    "member": "p1HDRPQDescription"
-  },
-  "editor.p1.pq_nits_scope": {
-    "key": "editor.p1.pq_nits_scope",
-    "member": "p1PQNitsScope"
-  },
-  "editor.p1.hlg_nits_scope": {
-    "key": "editor.p1.hlg_nits_scope",
-    "member": "p1HLGNitsScope"
-  },
-  "editor.p1.peak_nits": {
-    "key": "editor.p1.peak_nits",
-    "member": "p1PeakNits"
-  },
-  "editor.p1.average_nits": {
-    "key": "editor.p1.average_nits",
-    "member": "p1AverageNits"
-  },
-  "editor.p1.sync_timecode": {
-    "key": "editor.p1.sync_timecode",
-    "member": "p1SyncTimecode"
-  },
-  "editor.p1.inspect_frame": {
-    "key": "editor.p1.inspect_frame",
-    "member": "p1InspectFrame"
-  },
-  "editor.p1.inspect_frame_hint": {
-    "key": "editor.p1.inspect_frame_hint",
-    "member": "p1InspectFrameHint"
-  },
-  "editor.p1.mosaic_stalled": {
-    "key": "editor.p1.mosaic_stalled",
-    "member": "p1MosaicStalled"
-  },
-  "editor.p1.mosaic_resume": {
-    "key": "editor.p1.mosaic_resume",
-    "member": "p1MosaicResume"
-  },
-  "editor.p1.mosaic_analyzing": {
-    "key": "editor.p1.mosaic_analyzing",
-    "member": "p1MosaicAnalyzing"
-  },
-  "editor.p1.mosaic_retrying": {
-    "key": "editor.p1.mosaic_retrying",
-    "member": "p1MosaicRetrying"
-  },
-  "editor.p1.mosaic_finishing": {
-    "key": "editor.p1.mosaic_finishing",
-    "member": "p1MosaicFinishing"
-  },
-  "editor.p1.mosaic_timing": {
-    "key": "editor.p1.mosaic_timing",
-    "member": "p1MosaicTiming"
-  },
-  "editor.p1.mosaic_elapsed": {
-    "key": "editor.p1.mosaic_elapsed",
-    "member": "p1MosaicElapsed"
-  },
-  "editor.p1.mosaic_resume_hint": {
-    "key": "editor.p1.mosaic_resume_hint",
-    "member": "p1MosaicResumeHint"
-  },
-  "ui.tutorial_guide_ungroup": {
-    "key": "ui.tutorial_guide_ungroup",
-    "member": "tutorialGuideUngroup"
-  },
-  "ui.tutorial_guide_minimize": {
-    "key": "ui.tutorial_guide_minimize",
-    "member": "tutorialGuideMinimize"
-  },
-  "ui.tutorial_guide_mosaic": {
-    "key": "ui.tutorial_guide_mosaic",
-    "member": "tutorialGuideMosaic"
-  },
-  "ui.tutorial_guide_multicam": {
-    "key": "ui.tutorial_guide_multicam",
-    "member": "tutorialGuideMulticam"
-  },
-  "ui.tutorial_guide_stabilize": {
-    "key": "ui.tutorial_guide_stabilize",
-    "member": "tutorialGuideStabilize"
-  },
-  "ui.tutorial_guide_interpolation": {
-    "key": "ui.tutorial_guide_interpolation",
-    "member": "tutorialGuideInterpolation"
-  },
-  "ui.tutorial_guide_noise": {
-    "key": "ui.tutorial_guide_noise",
-    "member": "tutorialGuideNoise"
-  },
-  "ui.tutorial_guide_zoom": {
-    "key": "ui.tutorial_guide_zoom",
-    "member": "tutorialGuideZoom"
-  },
-  "ui.tutorial_guide_reorder": {
-    "key": "ui.tutorial_guide_reorder",
-    "member": "tutorialGuideReorder"
-  },
-  "ui.tutorial_guide_merge": {
-    "key": "ui.tutorial_guide_merge",
-    "member": "tutorialGuideMerge"
-  },
-  "ui.tutorial_guide_reframe": {
-    "key": "ui.tutorial_guide_reframe",
-    "member": "tutorialGuideReframe"
-  },
-  "ui.tutorial_guide_color": {
-    "key": "ui.tutorial_guide_color",
-    "member": "tutorialGuideColor"
-  },
-  "ui.tracking_selection_guide": {
-    "key": "ui.tracking_selection_guide",
-    "member": "trackingSelectionGuide"
-  },
-  "데이터 관리": {
-    "key": "ui.settings_data_management",
-    "member": "settingsDataManagement"
-  },
-  "지원": {
-    "key": "ui.settings_support",
-    "member": "settingsSupport"
-  },
-  "편집 도구": {
-    "key": "ui.settings_editing_tools",
-    "member": "settingsEditingTools"
-  },
-  "전체 설정": {
-    "key": "ui.settings_all",
-    "member": "settingsAll"
-  },
-  "설정 초기화": {
-    "key": "ui.settings_reset_category",
-    "member": "settingsResetCategory"
-  },
-  "실습": {
-    "key": "ui.settings_tutorial_practice",
-    "member": "settingsTutorialPractice"
-  },
-  "커서 위치에 따른 영상 자동 선택": {
-    "key": "ui.settings_cursor_select_clip",
-    "member": "settingsCursorSelectClip"
-  },
-  "영상 선택 시 편집 도구 자동 열기": {
-    "key": "ui.settings_auto_open_clip_tools",
-    "member": "settingsAutoOpenClipTools"
-  },
-  "타임라인 이동 또는 재생 정지 시 메인 영상을 자동 선택합니다. 상세 편집 및 다른 레이어 선택 중에는 선택을 유지합니다.": {
-    "key": "ui.settings_cursor_select_hint",
-    "member": "settingsCursorSelectHint"
-  },
-  "이 카테고리의 설정만 기본값으로 되돌립니다. 프로젝트와 저장된 자료는 유지합니다.": {
-    "key": "ui.settings_reset_category_hint",
-    "member": "settingsResetCategoryHint"
-  },
-  "editor.compound_ux.multicam_select_two_four": {
-    "key": "editor.compound_ux.multicam_select_two_four",
-    "member": "multicamSelectTwoFour"
-  },
-  "editor.compound_ux.multicam_same_source": {
-    "key": "editor.compound_ux.multicam_same_source",
-    "member": "multicamSameSource"
-  },
-  "editor.compound_ux.multicam_unedited_sources": {
-    "key": "editor.compound_ux.multicam_unedited_sources",
-    "member": "multicamUneditedSources"
-  },
-  "editor.compound_ux.multicam_checking": {
-    "key": "editor.compound_ux.multicam_checking",
-    "member": "multicamChecking"
-  },
-  "editor.compound_ux.multicam_no_audio": {
-    "key": "editor.compound_ux.multicam_no_audio",
-    "member": "multicamNoAudio"
-  },
-  "editor.compound_ux.multicam_short_audio": {
-    "key": "editor.compound_ux.multicam_short_audio",
-    "member": "multicamShortAudio"
-  },
-  "editor.compound_ux.multicam_no_timecode": {
-    "key": "editor.compound_ux.multicam_no_timecode",
-    "member": "multicamNoTimecode"
-  },
-  "editor.compound_ux.multicam_timecode_mismatch": {
-    "key": "editor.compound_ux.multicam_timecode_mismatch",
-    "member": "multicamTimecodeMismatch"
-  },
-  "editor.compound_ux.multicam_no_overlap": {
-    "key": "editor.compound_ux.multicam_no_overlap",
-    "member": "multicamNoOverlap"
-  },
-  "editor.compound_ux.multicam_apply_failed": {
-    "key": "editor.compound_ux.multicam_apply_failed",
-    "member": "multicamApplyFailed"
-  },
-  "editor.compound_ux.multicam_purpose": {
-    "key": "editor.compound_ux.multicam_purpose",
-    "member": "multicamPurpose"
-  },
-  "editor.compound_ux.multicam_analyze": {
-    "key": "editor.compound_ux.multicam_analyze",
-    "member": "multicamAnalyze"
-  },
-  "editor.compound_ux.multicam_no_reference": {
-    "key": "editor.compound_ux.multicam_no_reference",
-    "member": "multicamNoReference"
-  },
-  "editor.compound_ux.multicam_review": {
-    "key": "editor.compound_ux.multicam_review",
-    "member": "multicamReview"
-  },
-  "editor.compound_ux.multicam_audio_hint": {
-    "key": "editor.compound_ux.multicam_audio_hint",
-    "member": "multicamAudioHint"
-  },
-  "editor.compound_ux.multicam_manual_hint": {
-    "key": "editor.compound_ux.multicam_manual_hint",
-    "member": "multicamManualHint"
-  },
-  "editor.compound_ux.multicam_read_failed": {
-    "key": "editor.compound_ux.multicam_read_failed",
-    "member": "multicamReadFailed"
-  },
-  "editor.compound_ux.multicam_audio_mismatch": {
-    "key": "editor.compound_ux.multicam_audio_mismatch",
-    "member": "multicamAudioMismatch"
-  },
-  "editor.compound_ux.compound_audio": {
-    "key": "editor.compound_ux.compound_audio",
-    "member": "compoundAudio"
-  },
-  "editor.compound_ux.compound_more_scope": {
-    "key": "editor.compound_ux.compound_more_scope",
-    "member": "compoundMoreScope"
-  },
-  "editor.compound_ux.compound_audio_detach_hint": {
-    "key": "editor.compound_ux.compound_audio_detach_hint",
-    "member": "compoundAudioDetachHint"
-  },
-  "editor.compound_ux.compound_audio_reconnect_hint": {
-    "key": "editor.compound_ux.compound_audio_reconnect_hint",
-    "member": "compoundAudioReconnectHint"
-  },
-  "editor.mosaic.manual": {
-    "key": "editor.mosaic.manual",
-    "member": "mosaicManual"
-  },
-  "editor.mosaic.auto_detect": {
-    "key": "editor.mosaic.auto_detect",
-    "member": "mosaicAutoDetect"
-  },
-  "editor.mosaic.manual_hint": {
-    "key": "editor.mosaic.manual_hint",
-    "member": "mosaicManualHint"
-  },
-  "editor.mosaic.auto_hint": {
-    "key": "editor.mosaic.auto_hint",
-    "member": "mosaicAutoHint"
-  },
-  "editor.mosaic.analyze": {
-    "key": "editor.mosaic.analyze",
-    "member": "mosaicAnalyze"
-  },
-  "editor.mosaic.pending": {
-    "key": "editor.mosaic.pending",
-    "member": "mosaicPending"
-  },
-  "editor.mosaic.targets": {
-    "key": "editor.mosaic.targets",
-    "member": "mosaicTargets"
-  },
-  "editor.mosaic.target": {
-    "key": "editor.mosaic.target",
-    "member": "mosaicTarget"
-  },
-  "editor.mosaic.correct": {
-    "key": "editor.mosaic.correct",
-    "member": "mosaicCorrect"
-  },
-  "editor.mosaic.correction_hint": {
-    "key": "editor.mosaic.correction_hint",
-    "member": "mosaicCorrectionHint"
-  },
-  "editor.mosaic.range_start": {
-    "key": "editor.mosaic.range_start",
-    "member": "mosaicRangeStart"
-  },
-  "editor.mosaic.range_end": {
-    "key": "editor.mosaic.range_end",
-    "member": "mosaicRangeEnd"
-  },
-  "editor.mosaic.all_targets": {
-    "key": "editor.mosaic.all_targets",
-    "member": "mosaicAllTargets"
-  },
-  "editor.mosaic.selected_target": {
-    "key": "editor.mosaic.selected_target",
-    "member": "mosaicSelectedTarget"
-  },
-  "editor.mosaic.all_style_hint": {
-    "key": "editor.mosaic.all_style_hint",
-    "member": "mosaicAllStyleHint"
-  },
-  "editor.mosaic.selected_style_hint": {
-    "key": "editor.mosaic.selected_style_hint",
-    "member": "mosaicSelectedStyleHint"
-  },
-  "editor.mosaic.shape": {
-    "key": "editor.mosaic.shape",
-    "member": "mosaicShape"
-  },
-  "editor.mosaic.rectangle": {
-    "key": "editor.mosaic.rectangle",
-    "member": "mosaicRectangle"
-  },
-  "editor.mosaic.ellipse": {
-    "key": "editor.mosaic.ellipse",
-    "member": "mosaicEllipse"
-  },
-  "editor.mosaic.show_original": {
-    "key": "editor.mosaic.show_original",
-    "member": "mosaicShowOriginal"
-  },
-  "editor.mosaic.protected": {
-    "key": "editor.mosaic.protected",
-    "member": "mosaicProtected"
-  },
-  "editor.mosaic.preview_uncertain": {
-    "key": "editor.mosaic.preview_uncertain",
-    "member": "mosaicUncertainPreview"
-  },
-  "editor.mosaic.analysis_needs_review": {
-    "key": "editor.mosaic.analysis_needs_review",
-    "member": "mosaicAnalysisNeedsReview"
-  },
-  "editor.mosaic.actual_boundary": {
-    "key": "editor.mosaic.actual_boundary",
-    "member": "mosaicActualBoundary"
-  },
-  "editor.mosaic.reset_hint": {
-    "key": "editor.mosaic.reset_hint",
-    "member": "mosaicResetHint"
-  },
-  "editor.mosaic.auto_replace": {
-    "key": "editor.mosaic.auto_replace",
-    "member": "mosaicAutoReplace"
-  },
-  "editor.mosaic.mark_offscreen": {
-    "key": "editor.mosaic.mark_offscreen",
-    "member": "mosaicMarkOffscreen"
-  },
-  "editor.mosaic.mark_offscreen_hint": {
-    "key": "editor.mosaic.mark_offscreen_hint",
-    "member": "mosaicMarkOffscreenHint"
-  },
-  "editor.mosaic.reviewed": {
-    "key": "editor.mosaic.reviewed",
-    "member": "mosaicReviewed"
-  },
-  "editor.mosaic.reviewed_hint": {
-    "key": "editor.mosaic.reviewed_hint",
-    "member": "mosaicReviewedHint"
-  },
-  "editor.mosaic.target_limit": {
-    "key": "editor.mosaic.target_limit",
-    "member": "mosaicTargetLimit"
-  },
-  "editor.mosaic.review_play": {
-    "key": "editor.mosaic.review_play",
-    "member": "mosaicReviewPlay"
-  },
-  "editor.mosaic.interpolation_hint": {
-    "key": "editor.mosaic.interpolation_hint",
-    "member": "frameInterpolationHint"
-  },
-  "ui.collapse_track_controls": {
-    "key": "ui.collapse_track_controls",
-    "member": "collapseTrackControls"
-  },
-  "ui.expand_track_controls": {
-    "key": "ui.expand_track_controls",
-    "member": "expandTrackControls"
-  },
-  "ui.hide_track_content": {
-    "key": "ui.hide_track_content",
-    "member": "hideTrackContent"
-  },
-  "ui.lock_track": {
-    "key": "ui.lock_track",
-    "member": "lockTrack"
-  },
-  "ui.mixed_track_state": {
-    "key": "ui.mixed_track_state",
-    "member": "mixedTrackState"
-  },
-  "ui.mute_track": {
-    "key": "ui.mute_track",
-    "member": "muteTrack"
-  },
-  "ui.preview_settings": {
-    "key": "ui.preview_settings",
-    "member": "previewSettings"
-  },
-  "ui.show_track_content": {
-    "key": "ui.show_track_content",
-    "member": "showTrackContent"
-  },
-  "ui.timeline_display_settings": {
-    "key": "ui.timeline_display_settings",
-    "member": "timelineDisplaySettings"
-  },
-  "ui.timeline_group_display": {
-    "key": "ui.timeline_group_display",
-    "member": "timelineGroupDisplay"
-  },
-  "ui.timeline_track_height": {
-    "key": "ui.timeline_track_height",
-    "member": "timelineTrackHeight"
-  },
-  "ui.timeline_zoom_controls": {
-    "key": "ui.timeline_zoom_controls",
-    "member": "timelineZoomControls"
-  },
-  "ui.track_controls": {
-    "key": "ui.track_controls",
-    "member": "trackControls"
-  },
-  "ui.unlock_track": {
-    "key": "ui.unlock_track",
-    "member": "unlockTrack"
-  },
-  "ui.unmute_track": {
-    "key": "ui.unmute_track",
-    "member": "unmuteTrack"
-  },
-  "ui.timeline_focus_mode": {
-    "key": "ui.timeline_focus_mode",
-    "member": "timelineFocusMode"
-  },
-  "ui.pan_zoom_up_left": {
-    "key": "ui.pan_zoom_up_left",
-    "member": "panZoomUpLeft"
-  },
-  "ui.pan_zoom_up_right": {
-    "key": "ui.pan_zoom_up_right",
-    "member": "panZoomUpRight"
-  },
-  "ui.pan_zoom_down_left": {
-    "key": "ui.pan_zoom_down_left",
-    "member": "panZoomDownLeft"
-  },
-  "ui.pan_zoom_down_right": {
-    "key": "ui.pan_zoom_down_right",
-    "member": "panZoomDownRight"
-  },
-  "ui.pan_zoom_zoom_in_left": {
-    "key": "ui.pan_zoom_zoom_in_left",
-    "member": "panZoomZoomInLeft"
-  },
-  "ui.pan_zoom_zoom_in_right": {
-    "key": "ui.pan_zoom_zoom_in_right",
-    "member": "panZoomZoomInRight"
-  },
-  "ui.pan_zoom_zoom_in_up": {
-    "key": "ui.pan_zoom_zoom_in_up",
-    "member": "panZoomZoomInUp"
-  },
-  "ui.pan_zoom_zoom_in_down": {
-    "key": "ui.pan_zoom_zoom_in_down",
-    "member": "panZoomZoomInDown"
-  },
-  "ui.pan_zoom_zoom_out_left": {
-    "key": "ui.pan_zoom_zoom_out_left",
-    "member": "panZoomZoomOutLeft"
-  },
-  "ui.pan_zoom_zoom_out_right": {
-    "key": "ui.pan_zoom_zoom_out_right",
-    "member": "panZoomZoomOutRight"
-  },
-  "ui.pan_zoom_zoom_out_up": {
-    "key": "ui.pan_zoom_zoom_out_up",
-    "member": "panZoomZoomOutUp"
-  },
-  "ui.pan_zoom_zoom_out_down": {
-    "key": "ui.pan_zoom_zoom_out_down",
-    "member": "panZoomZoomOutDown"
-  },
-  "ui.pan_zoom_combined": {
-    "key": "ui.pan_zoom_combined",
-    "member": "panZoomCombined"
-  },
-  "ui.pan_zoom_gentle": {
-    "key": "ui.pan_zoom_gentle",
-    "member": "panZoomGentle"
-  },
-  "ui.pan_zoom_normal": {
-    "key": "ui.pan_zoom_normal",
-    "member": "panZoomNormal"
-  },
-  "ui.pan_zoom_strong": {
-    "key": "ui.pan_zoom_strong",
-    "member": "panZoomStrong"
-  },
-  "ui.pan_zoom_exchange_endpoints": {
-    "key": "ui.pan_zoom_exchange_endpoints",
-    "member": "panZoomExchangeEndpoints"
-  },
-  "ui.pan_zoom_remove": {
-    "key": "ui.pan_zoom_remove",
-    "member": "panZoomRemove"
-  },
-  "ui.pan_zoom_removed_hint": {
-    "key": "ui.pan_zoom_removed_hint",
-    "member": "panZoomRemovedHint"
-  },
-  "ui.pan_zoom_save_current": {
-    "key": "ui.pan_zoom_save_current",
-    "member": "panZoomSaveCurrent"
-  },
-  "ui.pan_zoom_empty_presets": {
-    "key": "ui.pan_zoom_empty_presets",
-    "member": "panZoomEmptyPresets"
-  },
-  "ui.pan_zoom_preset_limit": {
-    "key": "ui.pan_zoom_preset_limit",
-    "member": "panZoomPresetLimit"
-  },
-  "ui.pan_zoom_custom_curve_hint": {
-    "key": "ui.pan_zoom_custom_curve_hint",
-    "member": "panZoomCustomCurveHint"
-  },
-  "ui.pan_zoom_custom_intensity_hint": {
-    "key": "ui.pan_zoom_custom_intensity_hint",
-    "member": "panZoomCustomIntensityHint"
-  },
-  "editor.mosaic.approve_review": {
-    "key": "editor.mosaic.approve_review",
-    "member": "mosaicApproveReview"
-  },
-  "editor.mosaic.approve_review_hint": {
-    "key": "editor.mosaic.approve_review_hint",
-    "member": "mosaicApproveReviewHint"
-  },
-  "editor.mosaic.gap_summary": {
-    "key": "editor.mosaic.gap_summary",
-    "member": "mosaicGapSummary"
-  },
-  "editor.mosaic.approved_summary": {
-    "key": "editor.mosaic.approved_summary",
-    "member": "mosaicApprovedSummary"
-  },
-  "editor.mosaic.revoke_reviews": {
-    "key": "editor.mosaic.revoke_reviews",
-    "member": "mosaicRevokeReviews"
-  },
-  "editor.mosaic.retry_gap": {
-    "key": "editor.mosaic.retry_gap",
-    "member": "mosaicRetryGap"
-  },
-  "앱 내장 · 오프라인": {
-    "key": "ui.built_in_offline_audio",
-    "member": "builtInOfflineAudio"
-  },
-  "editor.mosaic.navigate_gap": {
-    "key": "editor.mosaic.navigate_gap",
-    "member": "mosaicNavigateGap"
-  },
-  "editor.mosaic.review_absence": {
-    "key": "editor.mosaic.review_absence",
-    "member": "mosaicReviewAbsence"
-  },
-  "ui.subject_tracking_lost_at": {
-    "key": "ui.subject_tracking_lost_at",
-    "member": "subjectTrackingLostAt"
-  },
-  "ui.subject_tracking_read_failed_at": {
-    "key": "ui.subject_tracking_read_failed_at",
-    "member": "subjectTrackingReadFailedAt"
-  },
-  "ui.subject_tracking_stalled_at": {
-    "key": "ui.subject_tracking_stalled_at",
-    "member": "subjectTrackingStalledAt"
-  },
-  "ui.subject_tracking_worker_stopping": {
-    "key": "ui.subject_tracking_worker_stopping",
-    "member": "subjectTrackingWorkerStopping"
-  },
-  "editor.mosaic.frame_correction": {
-    "key": "editor.mosaic.frame_correction",
-    "member": "mosaicFrameCorrection"
-  },
-  "editor.mosaic.frame_correction_hint": {
-    "key": "editor.mosaic.frame_correction_hint",
-    "member": "mosaicFrameCorrectionHint"
-  },
-  "editor.mosaic.frame_position": {
-    "key": "editor.mosaic.frame_position",
-    "member": "mosaicFramePosition"
-  },
-  "editor.mosaic.frame_time": {
-    "key": "editor.mosaic.frame_time",
-    "member": "mosaicFrameTime"
-  },
-  "editor.mosaic.frame_saved": {
-    "key": "editor.mosaic.frame_saved",
-    "member": "mosaicFrameSaved"
-  },
-  "editor.mosaic.frame_saved_ranges": {
-    "key": "editor.mosaic.frame_saved_ranges",
-    "member": "mosaicFrameSavedRanges"
-  },
-  "editor.mosaic.frame_copy_previous": {
-    "key": "editor.mosaic.frame_copy_previous",
-    "member": "mosaicFrameCopyPrevious"
-  },
-  "editor.mosaic.frame_save": {
-    "key": "editor.mosaic.frame_save",
-    "member": "mosaicFrameSave"
-  },
-  "editor.mosaic.frame_interpolate": {
-    "key": "editor.mosaic.frame_interpolate",
-    "member": "mosaicFrameInterpolate"
-  },
-  "editor.mosaic.frame_interpolate_hint": {
-    "key": "editor.mosaic.frame_interpolate_hint",
-    "member": "mosaicFrameInterpolateHint"
-  },
-  "editor.mosaic.frame_absent": {
-    "key": "editor.mosaic.frame_absent",
-    "member": "mosaicFrameAbsent"
-  },
-  "editor.mosaic.frame_absent_hint": {
-    "key": "editor.mosaic.frame_absent_hint",
-    "member": "mosaicFrameAbsentHint"
-  },
-  "editor.mosaic.frame_discard_hint": {
-    "key": "editor.mosaic.frame_discard_hint",
-    "member": "mosaicFrameDiscardHint"
-  },
-  "editor.mosaic.frame_remove": {
-    "key": "editor.mosaic.frame_remove",
-    "member": "mosaicFrameRemove"
-  },
-  "editor.mosaic.frame_recheck": {
-    "key": "editor.mosaic.frame_recheck",
-    "member": "mosaicFrameRecheck"
-  },
-  "editor.mosaic.retry_short": {
-    "key": "editor.mosaic.retry_short",
-    "member": "mosaicRetryShort"
-  },
-  "editor.mosaic.navigate_short": {
-    "key": "editor.mosaic.navigate_short",
-    "member": "mosaicNavigateShort"
-  },
-  "editor.mosaic.approve_short": {
-    "key": "editor.mosaic.approve_short",
-    "member": "mosaicApproveShort"
-  },
-  "editor.mosaic.frame_correction_short": {
-    "key": "editor.mosaic.frame_correction_short",
-    "member": "mosaicFrameCorrectionShort"
-  },
-  "editor.mosaic.revoke_short": {
-    "key": "editor.mosaic.revoke_short",
-    "member": "mosaicRevokeShort"
-  },
-  "editor.mosaic.frame_save_short": {
-    "key": "editor.mosaic.frame_save_short",
-    "member": "mosaicFrameSaveShort"
-  },
-  "editor.mosaic.frame_copy_short": {
-    "key": "editor.mosaic.frame_copy_short",
-    "member": "mosaicFrameCopyShort"
-  },
-  "editor.mosaic.frame_interpolate_short": {
-    "key": "editor.mosaic.frame_interpolate_short",
-    "member": "mosaicFrameInterpolateShort"
-  },
-  "editor.mosaic.frame_absent_short": {
-    "key": "editor.mosaic.frame_absent_short",
-    "member": "mosaicFrameAbsentShort"
-  },
-  "editor.mosaic.frame_remove_short": {
-    "key": "editor.mosaic.frame_remove_short",
-    "member": "mosaicFrameRemoveShort"
-  },
-  "editor.mosaic.frame_loading_short": {
-    "key": "editor.mosaic.frame_loading_short",
-    "member": "mosaicFrameLoadingShort"
-  },
-  "editor.mosaic.frame_unsaved": {
-    "key": "editor.mosaic.frame_unsaved",
-    "member": "mosaicFrameUnsaved"
-  },
-  "editor.mosaic.direct_frame_hint": {
-    "key": "editor.mosaic.direct_frame_hint",
-    "member": "mosaicDirectFrameHint"
-  },
-  "editor.mosaic.direct_frame_timeline": {
-    "key": "editor.mosaic.direct_frame_timeline",
-    "member": "mosaicDirectFrameTimeline"
-  },
-  "editor.mosaic.existing_coverage": {
-    "key": "editor.mosaic.existing_coverage",
-    "member": "mosaicExistingCoverage"
-  },
-  "ui.tracking_region_size": {
-    "key": "ui.tracking_region_size",
-    "member": "trackingRegionSize"
-  },
-  "고급 내보내기 설정": {
-    "key": "ui.ux_advanced_settings",
-    "member": "uxAdvancedSettings"
-  },
-  "자막 내용 검색": {
-    "key": "ui.ux_search_captions",
-    "member": "uxSearchCaptions"
-  },
-  "선택한 자막 적용": {
-    "key": "ui.ux_apply_selected_captions",
-    "member": "uxApplySelectedCaptions"
-  },
-  "대상 설정": {
-    "key": "ui.ux_target_settings",
-    "member": "uxTargetSettings"
-  },
-  "분석 단계": {
-    "key": "ui.ux_analysis",
-    "member": "uxAnalysis"
-  },
-  "이전 검토 구간": {
-    "key": "ui.ux_previous_range",
-    "member": "uxPreviousRange"
-  },
-  "다음 검토 구간": {
-    "key": "ui.ux_next_range",
-    "member": "uxNextRange"
-  },
-  "추적 영역만 조절하며 레이어 크기는 유지합니다.": {
-    "key": "ui.ux_tracking_size_unchanged",
-    "member": "uxTrackingSizeUnchanged"
-  },
-  "분석 결과 검토": {
-    "key": "ui.ux_review_results",
-    "member": "uxReviewResults"
-  },
-  "변경된 속성만 보기": {
-    "key": "ui.ux_changed_properties",
-    "member": "uxChangedProperties"
-  },
-  "변경된 속성이 없습니다.": {
-    "key": "ui.ux_no_changed_properties",
-    "member": "uxNoChangedProperties"
-  },
-  "선택한 키프레임": {
-    "key": "ui.ux_selected_key",
-    "member": "uxSelectedKey"
-  },
-  "길게 눌러 미디어 순서 변경": {
-    "key": "ui.ux_reorder_media",
-    "member": "uxReorderMedia"
-  },
-  "정밀 값 입력": {
-    "key": "ui.ux_precise_values",
-    "member": "uxPreciseValues"
-  },
-  "곡선 출력값": {
-    "key": "ui.ux_curve_output",
-    "member": "uxCurveOutput"
-  },
-  "음성 이름 검색": {
-    "key": "ui.ux_search_voices",
-    "member": "uxSearchVoices"
-  },
-  "미리보기를 다시 시도하세요. 문제가 계속되면 원본 미디어가 있는지 확인하세요.": {
-    "key": "ui.ux_preview_recovery",
-    "member": "uxPreviewRecovery"
-  },
-  "ui.waveform_display": {
-    "key": "ui.waveform_display",
-    "member": "waveformDisplay"
-  },
-  "ui.fade_handles_hint": {
-    "key": "ui.fade_handles_hint",
-    "member": "fadeHandlesHint"
-  },
-  "ui.frame_capture": {
-    "key": "ui.frame_capture",
-    "member": "frameCapture"
-  },
-  "ui.capture_time": {
-    "key": "ui.capture_time",
-    "member": "captureTime"
-  },
-  "ui.capture_format": {
-    "key": "ui.capture_format",
-    "member": "captureFormat"
-  },
-  "ui.freehand_drawing": {
-    "key": "ui.freehand_drawing",
-    "member": "freehandDrawing"
-  },
-  "ui.draw_pen": {
-    "key": "ui.draw_pen",
-    "member": "drawPen"
-  },
-  "ui.draw_brush": {
-    "key": "ui.draw_brush",
-    "member": "drawBrush"
-  },
-  "ui.draw_highlighter": {
-    "key": "ui.draw_highlighter",
-    "member": "drawHighlighter"
-  },
-  "ui.draw_neon": {
-    "key": "ui.draw_neon",
-    "member": "drawNeon"
-  },
-  "ui.draw_line": {
-    "key": "ui.draw_line",
-    "member": "drawLine"
-  },
-  "ui.draw_arrow": {
-    "key": "ui.draw_arrow",
-    "member": "drawArrow"
-  },
-  "ui.draw_ellipse": {
-    "key": "ui.draw_ellipse",
-    "member": "drawEllipse"
-  },
-  "ui.draw_rectangle": {
-    "key": "ui.draw_rectangle",
-    "member": "drawRectangle"
-  },
-  "ui.draw_eraser": {
-    "key": "ui.draw_eraser",
-    "member": "drawEraser"
-  },
-  "ui.draw_erase_stroke": {
-    "key": "ui.draw_erase_stroke",
-    "member": "drawEraseStroke"
-  },
-  "ui.draw_eyedropper": {
-    "key": "ui.draw_eyedropper",
-    "member": "drawEyedropper"
-  },
-  "ui.draw_width": {
-    "key": "ui.draw_width",
-    "member": "drawWidth"
-  },
-  "ui.draw_reveal": {
-    "key": "ui.draw_reveal",
-    "member": "drawReveal"
-  },
-  "ui.draw_clear": {
-    "key": "ui.draw_clear",
-    "member": "drawClear"
-  },
-  "ui.draw_limit": {
-    "key": "ui.draw_limit",
-    "member": "drawLimit"
-  },
-  "마우스 툴팁": {
-    "key": "editor.mac.tooltip.tooltips",
-    "member": "macPointerTooltips"
-  },
-  "툴팁 표시 대기 시간": {
-    "key": "editor.mac.tooltip.delay",
-    "member": "macTooltipDelay"
-  },
-  "타임라인에 포커스가 있을 때 사용할 수 있습니다.": {
-    "key": "editor.mac.tooltip.timeline_focus",
-    "member": "macTooltipTimelineFocus"
-  },
-  "재생 또는 일시정지합니다.": {
-    "key": "editor.mac.tooltip.play",
-    "member": "macTooltipPlay"
-  },
-  "이전 프레임으로 이동합니다.": {
-    "key": "editor.mac.tooltip.previous_frame",
-    "member": "macTooltipPreviousFrame"
-  },
-  "다음 프레임으로 이동합니다.": {
-    "key": "editor.mac.tooltip.next_frame",
-    "member": "macTooltipNextFrame"
-  },
-  "마지막 편집 작업을 실행 취소합니다.": {
-    "key": "editor.mac.tooltip.undo",
-    "member": "macTooltipUndo"
-  },
-  "실행 취소한 편집 작업을 다시 적용합니다.": {
-    "key": "editor.mac.tooltip.redo",
-    "member": "macTooltipRedo"
-  },
-  "내보내기 설정을 엽니다.": {
-    "key": "editor.mac.tooltip.export",
-    "member": "macTooltipExport"
-  },
-  "현재 재생 위치에서 선택 항목을 분할합니다.": {
-    "key": "editor.mac.tooltip.split",
-    "member": "macTooltipSplit"
-  },
-  "선택 항목을 복제합니다.": {
-    "key": "editor.mac.tooltip.duplicate",
-    "member": "macTooltipDuplicate"
-  },
-  "선택 항목을 삭제합니다.": {
-    "key": "editor.mac.tooltip.delete",
-    "member": "macTooltipDelete"
-  },
-  "스페이스": {
-    "key": "editor.mac.tooltip.space",
-    "member": "macTooltipSpace"
-  },
-  "목록 확대": {
-    "key": "ui.catalog_expand_list",
-    "member": "catalogExpandList"
-  },
-  "미리보기 크기 복원": {
-    "key": "ui.catalog_restore_preview",
-    "member": "catalogRestorePreview"
-  },
-  "editor.mac.layout.title": {
-    "key": "editor.mac.layout.title",
-    "member": "macWorkspaceLayout"
-  },
-  "editor.mac.layout.automatic": {
-    "key": "editor.mac.layout.automatic",
-    "member": "macWorkspaceAutomatic"
-  },
-  "editor.mac.layout.desktop": {
-    "key": "editor.mac.layout.desktop",
-    "member": "macWorkspaceDesktop"
-  },
-  "editor.mac.layout.horizontal": {
-    "key": "editor.mac.layout.horizontal",
-    "member": "macWorkspaceHorizontal"
-  },
-  "editor.mac.layout.hint": {
-    "key": "editor.mac.layout.hint",
-    "member": "macWorkspaceLayoutHint"
-  },
-  "HDR": {
-    "key": "export.color.hdr",
-    "member": "exportHDR"
-  },
-  "SDR": {
-    "key": "export.color.sdr",
-    "member": "exportSDR"
-  },
-  "editor.mosaic.analysis_complete": {
-    "key": "editor.mosaic.analysis_complete",
-    "member": "mosaicAnalysisComplete"
-  },
-  "editor.mosaic.review_required": {
-    "key": "editor.mosaic.review_required",
-    "member": "mosaicReviewRequired"
-  },
-  "editor.mosaic.review_scope": {
-    "key": "editor.mosaic.review_scope",
-    "member": "mosaicReviewScope"
-  },
-  "editor.mosaic.review_position": {
-    "key": "editor.mosaic.review_position",
-    "member": "mosaicReviewPosition"
-  },
-  "ui.camcorder_vhs": {
-    "key": "ui.camcorder_vhs",
-    "member": "camcorderVHS"
-  },
-  "ui.camcorder_vhs_detail": {
-    "key": "ui.camcorder_vhs_detail",
-    "member": "camcorderVHSDetail"
-  },
-  "ui.camcorder_show_date": {
-    "key": "ui.camcorder_show_date",
-    "member": "camcorderShowDate"
-  },
-  "ui.camcorder_show_time": {
-    "key": "ui.camcorder_show_time",
-    "member": "camcorderShowTime"
-  },
-  "ui.camcorder_timestamp": {
-    "key": "ui.camcorder_timestamp",
-    "member": "camcorderTimestamp"
-  },
-  "ui.camcorder_noise": {
-    "key": "ui.camcorder_noise",
-    "member": "camcorderNoise"
   },
   "원본 영상 유지 · 오디오 믹스": {
     "key": "ui.reuse_video_mix_audio",

@@ -90,6 +90,9 @@ struct EditorView: View {
     #endif
     @State var player = AVPlayer()
     @State var showPhotoDuration = false
+    @State var pendingMainClipDeletion: EditClip?
+    @State var confirmedMainClipDeletion: (clip: EditClip, original: Bool)?
+    @AppStorage(MainClipDeletionPreference.key) var deletePhotoOriginalByDefault = false
     @State var photoDurationClipID: UUID?
     @State var photoDurationDraft = ""
     @State var textSoftwareKeyboardVisible = false
@@ -163,10 +166,13 @@ struct EditorView: View {
     @State var curveChannel = "red"
     @State var trackingOverlay = false
     @State var subjectTrackingTask: Task<Void, Never>?
+    @State var subjectBackgroundWork: FrameContinuedWork?
     @State var subjectTrackingProgress = 0.0
     @State var subjectTrackingError: String?
     @State var subjectTrackingReview: SubjectTrackingReview?
     @State var processingPitch = false
+    @State var audioProcessingTask: Task<Void, Never>?
+    @State var audioProcessingBackgroundWork: FrameContinuedWork?
     @State var generatingSpeech = false
     @State var speechGenerationItem: CanvasOverlay?
     @State var generatingCaptions = false
@@ -174,6 +180,7 @@ struct EditorView: View {
     @State var captionStage: CaptionRecognitionStage = .preparingLanguage
     @State var captionError: String?
     @State var captionRecognitionTask: Task<Void, Never>?
+    @State var captionBackgroundWork: FrameContinuedWork?
     @AppStorage(EditorRecentUsage.key) var recentUsageData = Data()
     @AppStorage("editor.captionUseMixedAudio") var captionUseMixedAudio = false
     @AppStorage("editor.captionShortSegments") var captionShortSegments = false
@@ -565,6 +572,7 @@ struct EditorView: View {
     @State var advancedProgress: Double?
     @State var advancedFaceProgress: FaceMosaicAnalysisProgress?
     @State var advancedTask: Task<Void, Never>?
+    @State var advancedBackgroundWork: FrameContinuedWork?
     @AppStorage("editor.previewProxiesEnabled") var previewProxiesEnabled = false
     @State var advancedError: String?
     @State var playerTimeObserver: Any?
@@ -808,9 +816,10 @@ struct EditorView: View {
             TimelineWaveformCache.values.removeAllObjects()
             cancelPreviewStill(clear: false)
             Task { await EditorPausedFrameRenderer.shared.releaseCaches() }
-            captionRecognitionTask?.cancel()
-            subjectTrackingTask?.cancel()
-            advancedTask?.cancel()
+            if captionBackgroundWork?.isProtected != true { captionRecognitionTask?.cancel() }
+            if subjectBackgroundWork?.isProtected != true { subjectTrackingTask?.cancel() }
+            if advancedBackgroundWork?.isProtected != true { advancedTask?.cancel() }
+            if audioProcessingBackgroundWork?.isProtected != true { audioProcessingTask?.cancel() }
             if trimDragClipID != nil { scrubNeedsResumeSeek = true }
             cancelMainTrim()
             cancelTrackTrim(restorePreview: false)
@@ -954,6 +963,7 @@ struct EditorView: View {
         finishMotionEditor(save:true, rebuild:false)
         advancedVisualRefresh?.cancel()
         advancedTask?.cancel()
+        audioProcessingTask?.cancel()
         captionRecognitionTask?.cancel()
         captionReview = nil; captionReviewBase = nil; captionPendingTranslationIDs = []
         textDictation.cancel()
@@ -1047,8 +1057,12 @@ struct EditorView: View {
                 let cues = try SubtitleCodec.parse(Data(contentsOf: source))
                 guard cues.allSatisfy({ $0.start >= 0 && $0.end <= project.duration + 0.001 }) else { throw SubtitleError.outsideProject }
                 pausePlayback(); pushUndo()
-                let overlays = cues.map { cue in
-                    initializeTextBox(CanvasOverlay(text: cue.text, x: 0.5, y: 0.85, visibleFrom: cue.start, visibleUntil: min(project.duration, cue.end), subtitleRole: "caption"))
+                let position = project.textPosition(caption: true)
+                let lane = UUID()
+                let overlays = cues.map { cue -> CanvasOverlay in
+                    var item = initializeTextBox(CanvasOverlay(text: cue.text, x: position.x, y: position.y, visibleFrom: cue.start, visibleUntil: min(project.duration, cue.end), subtitleRole: "caption"))
+                    item.textTrackID = lane
+                    return item
                 }
                 project.overlays = project.canvasOverlays + overlays
                 if let first = overlays.first { overlaySelection = first.id; selectedTrack = .overlay(first.id) }
@@ -1311,8 +1325,9 @@ struct EditorView: View {
                     overlays[index].text = title
                 } else {
                     let start = min(playhead, max(0, project.duration - 0.1))
-                    let item = initializeTextBox(CanvasOverlay(text: title, x: 0.5, y: 0.65 + Double(overlays.count % 4) * 0.07,
-                                             visibleFrom: start, visibleUntil: min(project.duration, start + 3)))
+                    let position = project.defaultTextPosition
+                    let item = project.placingNewOverlay(initializeTextBox(CanvasOverlay(text: title, x: position?.x ?? 0.5, y: position?.y ?? (0.65 + Double(overlays.count % 4) * 0.07),
+                                             visibleFrom: start, visibleUntil: min(project.duration, start + 3))))
                     overlays.append(item)
                     overlaySelection = item.id
                     selectedTrack = .overlay(item.id)
@@ -1355,6 +1370,8 @@ struct EditorView: View {
             defer { importing = false }
             do {
                 let name: String = try await library.importMusic(source, projectID: projectID)
+                await prepareCueMetadata(name, projectID: projectID)
+                guard project.id == projectID else { return }
                 let cue = AudioCue(file: name, label: label, start: start, volume: volume, kind: kind)
                 addCue(cue)
                 if playhead >= project.duration { seek(to: start) }
@@ -1410,7 +1427,17 @@ struct EditorView: View {
                 captionReview = nil; captionReviewBase = nil
             }
         }
-        .sheet(isPresented: $showTimelineManager) { timelineManager }
+        .sheet(isPresented: $showTimelineManager) {
+            timelineManager
+                .sheet(item: $pendingMainClipDeletion, onDismiss: finishMainClipDeletion) { clip in
+                    mainClipDeletionSheet(clip)
+                }
+        }
+        .sheet(item: Binding(get: { showTimelineManager ? nil : pendingMainClipDeletion },
+                             set: { if !showTimelineManager { pendingMainClipDeletion = $0 } }),
+               onDismiss: finishMainClipDeletion) { clip in
+            mainClipDeletionSheet(clip)
+        }
         )
     }
 
@@ -2081,6 +2108,11 @@ extension EditorView {
                     else if let topic = tutorialTip {
                         TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
                         tutorialTip = nil
+                    }
+                }
+                .onChange(of: tutorialTip, initial: true) { _, topic in
+                    if practice == nil, let topic {
+                        TutorialPreferences.mark(topic.id, key: TutorialPreferences.seenTips)
                     }
                 }
         }

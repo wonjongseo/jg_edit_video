@@ -146,6 +146,7 @@
 "ui.apply_caption_formatting_in_bulk" = "字幕書式の一括適用";
 "ui.apply_current_tab_settings_and_changes_from_other_tabs_to_selected_clip_71dc5b" = "選択したクリップに現在のタブの設定と他のタブで変更した値を適用します。比率はプロジェクト全体に適用されます。";
 "ui.apply_gradient" = "グラデーションを適用";
+"ui.apply_project_text_position" = "全体に適用";
 "ui.apply_range" = "適用範囲";
 "ui.apply_style_to_other_captions" = "他の字幕にスタイルを適用";
 "ui.apply_template" = "テンプレートを適用";
@@ -760,6 +761,10 @@
 "ui.delete_from_all_devices" = "すべてのデバイスから削除";
 "ui.delete_key" = " キー削除";
 "ui.delete_main_clip" = "メインクリップを削除";
+"ui.delete_photo_original_also" = "写真ライブラリの元動画も削除";
+"ui.delete_photo_original_not_deleted" = "プロジェクトから削除しましたが、写真ライブラリの元動画は削除していません。";
+"ui.delete_photo_original_unavailable" = "元動画を安全に特定できないか、別のクリップで使用中です。プロジェクトからのみ削除します。";
+"ui.delete_photo_original_warning" = "写真アプリで元動画の削除を別途確認します。FRAMEの取り消しでは写真アプリの元動画を復元できません。";
 "ui.delete_preset" = "プリセットを削除";
 "ui.delete_project" = "プロジェクトを削除";
 "ui.delete_sticker" = "ステッカーを削除";
@@ -1839,6 +1844,7 @@
 "ui.project_changed_analyze_again" = "プロジェクトが変わりました。再解析してください。";
 "ui.project_changed_during_analysis_analyze_again" = "解析中にプロジェクトが変わりました。再解析してください。";
 "ui.project_changed_during_tracking_results_were_not_applied" = "追跡中にプロジェクトが変わり、結果を適用しませんでした。";
+"ui.project_default_text_position" = "基本位置を保存";
 "ui.project_file_saved" = "プロジェクトファイルを保存しました。";
 "ui.project_files_are_written_directly_to_the_selected_folder_airdrop_shar_6b4e96" = "プロジェクトファイルは選択したフォルダに直接書き込みます。AirDrop共有用にはデバイスの一時ストレージが必要です。";
 "ui.project_menu" = "プロジェクトメニュー";
@@ -1979,6 +1985,7 @@
 "ui.reset_curves" = "カーブをリセット";
 "ui.reset_editing_performance_log" = "編集性能ログをリセット";
 "ui.reset_position_and_scale" = "位置とサイズをリセット";
+"ui.reset_project_text_position" = "位置をリセット";
 "ui.reset_size" = "既定サイズに戻す";
 "ui.reset_this_clip_s_keyframes" = "このクリップのキーフレームをリセットしますか？";
 "ui.reset_this_item" = "この項目をリセット";
@@ -2678,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "最大50MB・GIF 300フレーム";
 "ui.use_audio_from_device" = "端末の音源を使用";
 "ui.use_automatic_backup" = "自動バックアップを使用";
+"ui.use_deletion_choice_as_default" = "デフォルトとして使用";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "以前読み込んだ静止写真だけに使用してください。通常の動画には適用しないでください。";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "XとYのキー時刻と補間を個別に設定するときだけ使用します。通常の位置移動には不要です。";
 "ui.use_source_settings" = "元の設定を使用";

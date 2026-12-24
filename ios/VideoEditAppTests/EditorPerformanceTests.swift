@@ -34,6 +34,20 @@ private struct PlaybackToolbarFrames: PreferenceKey {
 }
 
 final class EditorPerformanceTests: XCTestCase {
+    @MainActor
+    func testContinuedWorkDisabledFallbackAndIdempotentFinish() {
+        var cancelled = false
+        let work = FrameContinuedWork(title: AppString.export.localized, enabled: false,
+            progress: { 0.25 }, cancel: { cancelled = true })
+        XCTAssertFalse(work.isProtected)
+        XCTAssertFalse(work.expired)
+        work.succeed()
+        work.finish()
+        work.finish()
+        XCTAssertFalse(cancelled)
+        XCTAssertFalse(work.isProtected)
+    }
+
     func testQA92ReviewPlaybackBoundsAndMotionViewport() throws {
         XCTAssertEqual(EditorReviewUXMath.playbackRange(start: 3, end: 5, duration: 10), 3...5)
         XCTAssertEqual(EditorReviewUXMath.playbackRange(start: -2, end: 99, duration: 10), 0...10)
@@ -368,13 +382,13 @@ final class EditorPerformanceTests: XCTestCase {
     func testQA79StickerTrackingOrderMigration() throws {
         let defaults = EditorToolOrder()
         let ids = defaults.items(.sticker).map(\.id)
-        XCTAssertEqual(ids, ["changeSticker", "transformSticker", "animateSticker", "trackSticker", "duplicate", "delete", "more"])
+        XCTAssertEqual(ids, ["changeSticker", "splitSticker", "transformSticker", "animateSticker", "trackSticker", "duplicate", "delete", "more"])
         let legacy = ["delete", "more", "animateSticker", "changeSticker", "duplicate", "transformSticker"]
         let stored = try JSONEncoder().encode(["sticker": legacy])
         let upgraded = EditorToolOrder(data: stored)
-        XCTAssertEqual(upgraded.items(.sticker).map(\.id), legacy + ["trackSticker"])
+        XCTAssertEqual(upgraded.items(.sticker).map(\.id), legacy + ["splitSticker", "trackSticker"])
         XCTAssertEqual(upgraded.items(.text), defaults.items(.text))
-        let reordered = ["trackSticker"] + legacy
+        let reordered = ["trackSticker", "splitSticker"] + legacy
         let saved = try XCTUnwrap(upgraded.data(replacing: .sticker, with: reordered))
         XCTAssertEqual(EditorToolOrder(data: saved).items(.sticker).map(\.id), reordered)
         let reset = try XCTUnwrap(EditorToolOrder(data: saved).data(replacing: .sticker, with: nil))

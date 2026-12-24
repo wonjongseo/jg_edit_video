@@ -146,6 +146,7 @@
 "ui.apply_caption_formatting_in_bulk" = "Aplicar formato a subtítulos en lote";
 "ui.apply_current_tab_settings_and_changes_from_other_tabs_to_selected_clip_71dc5b" = "Aplica los ajustes de esta pestaña y cambios de otras a los clips seleccionados. La relación de aspecto afecta al proyecto completo.";
 "ui.apply_gradient" = "Aplicar degradado";
+"ui.apply_project_text_position" = "Aplicar a todos";
 "ui.apply_range" = "Rango de aplicación";
 "ui.apply_style_to_other_captions" = "Aplicar estilo a otros subtítulos";
 "ui.apply_template" = "Aplicar plantilla";
@@ -760,6 +761,10 @@
 "ui.delete_from_all_devices" = "Eliminar de todos los dispositivos";
 "ui.delete_key" = " Eliminar clave";
 "ui.delete_main_clip" = "Eliminar clip principal";
+"ui.delete_photo_original_also" = "Eliminar también el original de Fotos";
+"ui.delete_photo_original_not_deleted" = "Eliminado del proyecto; el original de Fotos no se ha eliminado.";
+"ui.delete_photo_original_unavailable" = "No se puede identificar el original con seguridad o lo usa otro clip. Solo se eliminará el clip del proyecto.";
+"ui.delete_photo_original_warning" = "Confirma por separado la eliminación del vídeo original en Fotos. Deshacer en FRAME no restaura el original de Fotos.";
 "ui.delete_preset" = "Eliminar preajuste";
 "ui.delete_project" = "Eliminar proyecto";
 "ui.delete_sticker" = "Eliminar pegatina";
@@ -1839,6 +1844,7 @@
 "ui.project_changed_analyze_again" = "El proyecto cambió. Analiza de nuevo.";
 "ui.project_changed_during_analysis_analyze_again" = "El proyecto cambió durante el análisis. Analiza de nuevo.";
 "ui.project_changed_during_tracking_results_were_not_applied" = "El proyecto cambió durante el seguimiento. No se aplicaron los resultados.";
+"ui.project_default_text_position" = "Guardar posición";
 "ui.project_file_saved" = "Archivo de proyecto guardado.";
 "ui.project_files_are_written_directly_to_the_selected_folder_airdrop_shar_6b4e96" = "Los archivos se escriben directamente en la carpeta elegida. Compartir por AirDrop requiere espacio temporal en el dispositivo.";
 "ui.project_menu" = "Menú del proyecto";
@@ -1979,6 +1985,7 @@
 "ui.reset_curves" = "Restablecer curvas";
 "ui.reset_editing_performance_log" = "Restablecer registro de rendimiento";
 "ui.reset_position_and_scale" = "Restablecer posición y escala";
+"ui.reset_project_text_position" = "Restablecer posición";
 "ui.reset_size" = "Restablecer tamaño";
 "ui.reset_this_clip_s_keyframes" = "¿Restablecer los fotogramas clave de este clip?";
 "ui.reset_this_item" = "Restablecer este elemento";
@@ -2678,6 +2685,7 @@
 "ui.up_to50_mb300_gif_frames" = "Hasta 50 MB · 300 fotogramas GIF";
 "ui.use_audio_from_device" = "Usar audio del dispositivo";
 "ui.use_automatic_backup" = "Usar copia automática";
+"ui.use_deletion_choice_as_default" = "Usar como opción predeterminada";
 "ui.use_only_for_previously_imported_still_photos_not_ordinary_videos" = "Usa solo fotos estáticas importadas antes, no vídeos normales.";
 "ui.use_only_when_setting_separate_x_y_key_times_and_interpolation_not_neede_ce8b23" = "Úsalo solo para definir tiempos e interpolación de X/Y por separado. No es necesario para mover la posición normalmente.";
 "ui.use_source_settings" = "Usar ajustes originales";
