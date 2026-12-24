@@ -810,6 +810,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     }
     AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(mode) }, text = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            val previewHeight = (maxHeight * .38f).coerceAtMost(320.dp)
             if (maxWidth > maxHeight && maxWidth >= 560.dp) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     previewContent(Modifier.weight(1f).fillMaxHeight())
@@ -817,7 +818,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    previewContent(Modifier.fillMaxWidth().height((maxHeight * .38f).coerceAtMost(320.dp)))
+                    previewContent(Modifier.fillMaxWidth().height(previewHeight))
                     controlsContent(Modifier.weight(1f).fillMaxWidth())
                 }
             }
