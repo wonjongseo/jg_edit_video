@@ -343,14 +343,14 @@ internal fun AdvancedEditorTools(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_voice_generate), Icons.Rounded.RecordVoiceOver, recorder == null) { tool = "음성 생성" }
-                        AndroidAudioSourceTile(Modifier.weight(1f), if (recorder != null) "녹음 정지" else "녹음", if (recorder != null) Icons.Rounded.Stop else Icons.Rounded.Mic, true) {
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(if(recorder!=null)R.string.parity_ui_record_stop else R.string.parity_ui_record), if (recorder != null) Icons.Rounded.Stop else Icons.Rounded.Mic, true) {
                             if (recorder != null) stopRecording(true)
                             else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording()
                             else permission.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.android_shared_ui_025), Icons.Rounded.FolderOpen, recorder == null) { audioPicker.launch(arrayOf("audio/*")) }
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_ui_import), Icons.Rounded.FolderOpen, recorder == null) { audioPicker.launch(arrayOf("audio/*")) }
                         AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_favorites), Icons.Rounded.Star, recorder == null) { tool = "즐겨찾기 목록" }
                     }
                     HorizontalDivider()
@@ -417,7 +417,7 @@ internal fun AdvancedEditorTools(
         "PIP" -> {
             val layer = project.videoLayers.firstOrNull { it.id == videoId } ?: project.videoLayers.lastOrNull()
             var draft by remember(layer) { mutableStateOf(layer) }
-            AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text("PIP 편집") }, text = {
+            AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.tool_order_pip)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     TextButton(onClick = { pipPicker.launch(arrayOf("video/*","image/*")) }) { Text("영상 추가") }
                     Row(Modifier.horizontalScroll(rememberScrollState())) { project.videoLayers.forEachIndexed { i, item ->
@@ -610,6 +610,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val context = LocalContext.current
     var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
+    var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
     val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
     var aTime by remember { mutableFloatStateOf((clip.appearance.panZoomStart ?: clip.start).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var bTime by remember { mutableFloatStateOf((clip.appearance.panZoomEnd ?: clip.end).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
@@ -731,19 +732,28 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     }
                 }
                 "효과" -> {
-                    AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(R.string.tool_order_effects, R.string.parity_ui_filter, R.string.tool_order_adjust).forEachIndexed { index, label ->
+                            FilterChip(selected = effectPage == index, onClick = { effectPage = index }, label = { Text(stringResource(label)) })
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                         Text(stringResource(R.string.parity_apply_all), Modifier.weight(1f))
                         Switch(checked=allEffects,onCheckedChange={allEffects=it})
                     }
                     HorizontalDivider()
-                    ChoiceRow(listOf("none" to "없음","mono" to "흑백","warm" to "따뜻함","cool" to "차가움","negative" to "반전"), draft.filter) { draft = draft.copy(filter = it) }
-                    RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
-                    RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
-                    RangeControl("흐림", draft.blur, 0f..15f) { draft = draft.copy(blur = it) }
-                    RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
-                    RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.android_shared_ui_033)); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
+                    when(effectPage) {
+                        0 -> AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
+                        1 -> ChoiceRow(listOf("none" to "없음","mono" to "흑백","warm" to "따뜻함","cool" to "차가움","negative" to "반전"), draft.filter) { draft = draft.copy(filter = it) }
+                        2 -> {
+                            RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
+                            RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
+                            RangeControl("흐림", draft.blur, 0f..15f) { draft = draft.copy(blur = it) }
+                            RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
+                            RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
+                            Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.android_shared_ui_033)); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
+                        }
+                    }
                 }
                 "음량" -> {
                     Text("선택 영상의 원본 소리만 조절합니다. 별도 오디오 트랙은 유지됩니다.", fontSize = 11.sp)
@@ -808,7 +818,17 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             }
         }
     }
-    AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(mode) }, text = {
+    AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
+        "크기" -> R.string.android_shared_ui_036
+        "효과" -> R.string.tool_order_effects
+        "음량" -> R.string.tool_order_volume
+        "애니메이션" -> R.string.tool_order_animation
+        "화면전환" -> R.string.tool_order_transition
+        "마스크" -> R.string.tool_order_mask
+        "Pan & Zoom" -> R.string.tool_order_pan_zoom
+        "키프레임" -> R.string.tool_order_keyframes
+        else -> R.string.tool_order_edit
+    })) }, text = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val previewHeight = (maxHeight * .38f).coerceAtMost(320.dp)
             if (maxWidth > maxHeight && maxWidth >= 560.dp) {

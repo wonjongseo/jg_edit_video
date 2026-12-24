@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_ui_filter">滤镜</string>
+    <string name="parity_ui_import">导入</string>
+    <string name="parity_ui_record">录音</string>
+    <string name="parity_ui_record_stop">停止录音</string>
+</resources>

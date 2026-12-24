@@ -1095,7 +1095,7 @@ private fun EditorScreen(
                         Icon(Icons.Rounded.Close, stringResource(R.string.android_shared_ui_035), tint = SecondaryText)
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (draft.sticker) "스티커 편집" else "텍스트 편집", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(if (draft.sticker) R.string.tool_order_group_sticker else R.string.tool_order_group_text), color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(stringResource(R.string.android_shared_ui_019), color = SecondaryText, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val canConfirm = !dictation.busy && pendingDictationTarget == null

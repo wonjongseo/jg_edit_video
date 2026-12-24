@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_ui_filter">Filtro</string>
+    <string name="parity_ui_import">Importar</string>
+    <string name="parity_ui_record">Grabar</string>
+    <string name="parity_ui_record_stop">Detener grabación</string>
+</resources>
