@@ -50,6 +50,8 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
         check(transformer == null) { "이미 내보내는 중입니다." }
         val directory = requireNotNull(output.parentFile)
         check(directory.isDirectory || directory.mkdirs()) { "내보내기 폴더를 만들지 못했습니다." }
+        require(project.clips.isNotEmpty() && project.duration.isFinite() && project.duration > 0) { "No valid video clips to export." }
+        require(project.exportOptions.height in 144..4320 && project.exportOptions.bitrateMbps in 1..200 && project.exportOptions.codec in listOf("h264","hevc")) { "Invalid export settings." }
         val reserve = 128L * 1024 * 1024
         val estimatedBytes = (project.duration * (project.exportOptions.bitrateMbps * 1_000_000L + 256_000) / 8).toLong()
         check(directory.usableSpace >= reserve + estimatedBytes) { "예상 출력 파일을 저장할 공간이 부족합니다." }

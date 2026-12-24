@@ -372,7 +372,8 @@ private fun FrameApp() {
                     }
                     if (existing == null) projects.add(0, updated)
                     current = updated
-                } catch (failure: Exception) { error = failure.message ?: "미디어를 가져오지 못했습니다." }
+                } catch (failure: CancellationException) { throw failure }
+                catch (failure: Exception) { error = failure.message ?: "미디어를 가져오지 못했습니다." }
                 finally { importing = false }
             }
         }
@@ -1127,12 +1128,12 @@ private fun EditorScreen(
         pendingDictationTarget = null; dictation.cancel(); dictationError = null
         showDictationLanguages = false
         val final = draftOverlay?.copy(text = textDraft.trim())
-        if (save && final != null && (final.text.isNotBlank() || final.imageFile != null)) {
+        if (save && final != null && (final.text.isNotBlank() || final.imageFile != null || final.drawing != null)) {
             // 기존 텍스트의 레이어 순서를 그대로 유지합니다.
             val overlays = if (project.overlays.any { it.id == final.id })
                 project.overlays.map { if (it.id == final.id) final else it }
             else project.overlays + final
-            commit(project.copy(overlays = overlays))
+            if (!commit(project.copy(overlays = overlays))) return
         }
         textDialog = false
         draftOverlay = null
@@ -1537,7 +1538,7 @@ private fun EditorScreen(
                     val i = project.clips.indexOf(clip)
                     if (i >= 0) commit(project.copy(clips = project.clips.toMutableList().apply { add(i + 1, clip.copy(id = java.util.UUID.randomUUID().toString().uppercase())) }))
                 } }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
-                    selected?.let { clip -> commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
+                    selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
                 }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
                     val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
@@ -1586,7 +1587,7 @@ private fun EditorScreen(
                     val i = project.clips.indexOf(clip)
                     if (i >= 0) commit(project.copy(clips = project.clips.toMutableList().apply { add(i + 1, clip.copy(id = java.util.UUID.randomUUID().toString().uppercase())) }))
                 } }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
-            selected?.let { clip -> commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
+            selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
         }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
                     val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
@@ -2183,7 +2184,7 @@ private fun toolPanel(
                         AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentForeground)) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text(stringResource(R.string.android_shared_ui_012), fontSize = 10.sp) }
                         AndroidToolbarTool.TRIM_END -> Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
                         AndroidToolbarTool.DUPLICATE -> IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
-                        AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
+                        AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null && project.clips.size > 1) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
                         else -> Unit
                     }
                 }
