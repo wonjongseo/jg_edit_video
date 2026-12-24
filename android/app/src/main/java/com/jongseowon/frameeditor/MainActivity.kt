@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.testTag
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.MainClipIndex
@@ -847,7 +849,7 @@ private fun ProjectCard(project: EditProject, repository: ProjectRepository, lis
 }
 
 @Composable
-private fun EditorScreen(
+internal fun EditorScreen(
     initialProject: EditProject,
     repository: ProjectRepository,
     landscape: Boolean,
@@ -1984,11 +1986,11 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
             IconButton(onClick=onOpenMotion,enabled=selected!=null,modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.ShowChart,stringResource(R.string.tool_order_keyframes),modifier=Modifier.size(18.dp))}
         }
         Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
-            IconButton(onClick={if(project.duration>0)onSeek(((playhead-1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.SkipPrevious,null,tint=SecondaryText)}
-            IconButton(onClick=onTogglePlayback,enabled=project.duration>0,modifier=Modifier.size(button,44.dp)){
+            IconButton(onClick={if(project.duration>0)onSeek(((playhead-1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp).testTag("frame-preview-previous")){Icon(Icons.Rounded.SkipPrevious,null,tint=SecondaryText)}
+            IconButton(onClick=onTogglePlayback,enabled=project.duration>0,modifier=Modifier.size(button,44.dp).testTag("frame-preview-play").semantics { stateDescription=playhead.toDouble().timeLabel() }){
                 Box(Modifier.size(minOf(38.dp,button)).background(Elevated,CircleShape),contentAlignment=Alignment.Center){Icon(if(isPlaying)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,tint=MainText)}
             }
-            IconButton(onClick={if(project.duration>0)onSeek(((playhead+1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.SkipNext,null,tint=SecondaryText)}
+            IconButton(onClick={if(project.duration>0)onSeek(((playhead+1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp).testTag("frame-preview-next")){Icon(Icons.Rounded.SkipNext,null,tint=SecondaryText)}
         }
         Row(Modifier.align(Alignment.CenterEnd)) {
             Box {
