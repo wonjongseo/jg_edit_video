@@ -110,6 +110,31 @@ class AndroidParityRuntimeTest {
                         }finally{image.recycle()}
                     }
                 }
+                // Every shared grade must compile and modify real pixels, not just have a UI label.
+                for(grade in SharedColorGrades.entries) {
+                    val program=SharedColorGradeEffect(grade).toGlShaderProgram(context,false)
+                    try {
+                        program.configure(w,h)
+                        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                        program.drawFrame(texture[0],500_000)
+                        val result=read()
+                        assertTrue(grade.id+" no visible change",difference(input,result)>.05)
+                    }finally{program.release()}
+                }
+                val region=MosaicRegion(start=.25,end=1.5,box=MosaicBox(.5f,.5f,.4f,.4f),strength=1f,ellipse=false)
+                val mosaic=MosaicEffect(region.strength,region,0.0,1.0).toGlShaderProgram(context,false)
+                try {
+                    mosaic.configure(w,h)
+                    mosaic.drawFrame(texture[0],100_000);assertTrue(difference(input,read())<2.0)
+                    mosaic.drawFrame(texture[0],500_000);val pixels=read()
+                    assertTrue(difference(input,pixels)>.1)
+                    // Outside the central rectangle, all four corners retain original pixels.
+                    for(y in listOf(5,h-6))for(x in listOf(5,w-6)) {
+                        val i=(y*w+x)*4
+                        for(c in 0..3)assertTrue(abs((input[i+c].toInt() and 255)-(pixels[i+c].toInt() and 255))<=2)
+                    }
+                    mosaic.drawFrame(texture[0],1_600_000);assertTrue(difference(input,read())<2.0)
+                }finally{mosaic.release()}
             }finally{GLES20.glDeleteTextures(1,texture,0)}
         }finally{
             EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
