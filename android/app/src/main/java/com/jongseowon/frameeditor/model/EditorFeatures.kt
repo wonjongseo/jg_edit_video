@@ -71,7 +71,8 @@ data class ClipAppearance(
     fun motionEvaluator() = ClipMotionEvaluator(pose, keys)
     fun withKey(source: Double, value: ClipPose): ClipAppearance =
         copy(keys = (keys.filter { abs(it.sourceTime - source) > 0.001 } +
-            ClipMotionKey(source,value,keys.firstOrNull { abs(it.sourceTime-source) <= .001 }?.easing ?: "linear")).sortedBy { it.sourceTime })
+            ClipMotionKey(source,value,keys.firstOrNull { abs(it.sourceTime-source) <= .001 }?.easing ?: "linear",
+                channelCurves=keys.firstOrNull{abs(it.sourceTime-source)<=.001}?.channelCurves?:emptyMap())).sortedBy { it.sourceTime })
     fun channelKeys(channel:ClipMotionChannel)=keys.filter { channel in it.channels }.sortedBy{it.sourceTime}
     fun withChannel(source:Double,channel:ClipMotionChannel,value:Float):ClipAppearance {
         if(!source.isFinite() || !value.isFinite()) return this

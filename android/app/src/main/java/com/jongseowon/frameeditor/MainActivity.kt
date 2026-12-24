@@ -107,6 +107,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -251,7 +254,7 @@ private fun FrameApp() {
     val repository = remember { ProjectRepository(context) }
     val renderer = remember { MediaRenderer(context, repository) }
     val preferences = remember { context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE) }
-    var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", false)) }
+    var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", true)) }
     var showPreferences by remember { mutableStateOf(false) }
     var showToolOrder by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
@@ -883,6 +886,7 @@ private fun EditorScreen(
     var requestDrawing by remember { mutableStateOf<String?>(null) }
     var requestMotion by remember { mutableStateOf(false) }
     var laneDensity by rememberSaveable { mutableIntStateOf(1) }
+    var waveformVisible by rememberSaveable { mutableStateOf(true) }
     var previewFraction by rememberSaveable { mutableFloatStateOf(.40f) }
     var activeTool by remember(initialProject.id) { mutableStateOf("") }
     var textDialog by remember { mutableStateOf(false) }
@@ -1548,7 +1552,7 @@ private fun EditorScreen(
             Column(Modifier.weight(1.15f).fillMaxHeight()) {
                 previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
                 playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it})
+                    onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 editorHeader(project, undoStack, redoStack, onBack, onPreferences, onUndo = {
@@ -1590,7 +1594,7 @@ private fun EditorScreen(
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
                     if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
-                }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) }, snapStrength = snapStrength, laneDensity=laneDensity, onAudioSelect = { requestAudio = it }, onPipSelect = { requestPip = it },
+                }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { requestAudio = it }, onPipSelect = { requestPip = it },
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -1612,7 +1616,7 @@ private fun EditorScreen(
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(previewFraction), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         WorkspaceResizeHandle(onDelta={previewFraction=(previewFraction+it/600f).coerceIn(.22f,.72f)})
         playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it})
+                    onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
         AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false})
         toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
@@ -1641,7 +1645,7 @@ private fun EditorScreen(
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
             if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
-        }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) }, snapStrength = snapStrength, laneDensity=laneDensity, onAudioSelect = { requestAudio = it }, onPipSelect = { requestPip = it },
+        }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { requestAudio = it }, onPipSelect = { requestPip = it },
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -1652,7 +1656,7 @@ private fun EditorScreen(
 @Composable
 private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp,
                      modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, onSelect: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(5.dp)
     val count = kotlin.math.ceil(width.value / 60f).toInt().coerceIn(1, 8)
     Box(
         modifier.width(width).fillMaxHeight().clip(shape).background(Elevated)
@@ -1918,7 +1922,7 @@ private fun previewSurface(
 @Composable
 private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,project:EditProject,selected:EditClip?,
     onSeek:(Float)->Unit,onToggleKey:()->Unit,onOpenMotion:()->Unit,zoom:Float,onZoom:(Float)->Unit,
-    laneDensity:Int,onDensity:(Int)->Unit) {
+    laneDensity:Int,onDensity:(Int)->Unit,waveform:Boolean,onWaveform:(Boolean)->Unit) {
     var zoomMenu by remember{mutableStateOf(false)}
     var settingsMenu by remember{mutableStateOf(false)}
     val clipStart=selected?.let{MainClipIndex(project.clips).start(it.id)}
@@ -1948,6 +1952,7 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
             Box {
                 IconButton(onClick={settingsMenu=true},modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.Tune,stringResource(R.string.frame_timeline_settings))}
                 DropdownMenu(expanded=settingsMenu,onDismissRequest={settingsMenu=false}){
+                    DropdownMenuItem(text={Text(stringResource(R.string.frame_waveform))},trailingIcon={androidx.compose.material3.Switch(checked=waveform,onCheckedChange=onWaveform)},onClick={onWaveform(!waveform)})
                     listOf(R.string.frame_lane_small,R.string.frame_lane_standard,R.string.frame_lane_large).forEachIndexed{i,label->
                         DropdownMenuItem(text={Text(stringResource(label))},trailingIcon={if(i==laneDensity)Icon(Icons.Rounded.Check,null)},onClick={onDensity(i);settingsMenu=false})
                     }
@@ -1983,7 +1988,7 @@ private fun timelinePanel(
     onTextSelect: (TextOverlay) -> Unit,
     onTextMove: (TextOverlay, Double) -> Unit,
     snapStrength: SnapStrength,
-    laneDensity:Int,
+    laneDensity:Int,waveformVisible:Boolean,onImport:()->Unit,
     onAudioSelect: (String) -> Unit,
     onPipSelect: (String) -> Unit,
     onAudioMove: (AudioLayer, Double) -> Unit,
@@ -2009,9 +2014,11 @@ private fun timelinePanel(
     var dragTime by remember { mutableStateOf(0.0) }
     var fingerX by remember { mutableFloatStateOf(0f) }
     var grabOffset by remember { mutableFloatStateOf(0f) }
-    val header = if(landscape)78.dp else 94.dp
+    var expandedHeader by rememberSaveable{mutableStateOf(false)}
+    var headerMenu by remember{mutableStateOf(false)}
     val cursorColor=Accent
     BoxWithConstraints(modifier.fillMaxWidth().background(SurfaceColor).clipToBounds()) {
+        val header=if(expandedHeader&&maxWidth>=320.dp)176.dp else minOf(if(landscape)78.dp else 94.dp,(maxWidth-1.dp).coerceAtLeast(1.dp))
         val widthPx = with(density) { (maxWidth-header).coerceAtLeast(1.dp).toPx() }
         val center = if (dragSource != null) dragTime else playhead.toDouble()
         val view = TimelineViewport(duration, pps.toDouble(), widthPx.toDouble(), center)
@@ -2071,28 +2078,34 @@ private fun timelinePanel(
         val tickColor = SecondaryText
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(playhead.toDouble().timeLabel(), Modifier.width(header).padding(start=3.dp), color=MainText,fontSize=9.sp,maxLines=1)
+                Box(Modifier.width(header).fillMaxHeight(),contentAlignment=Alignment.Center){
+                    Icon(Icons.Rounded.ViewSidebar,stringResource(R.string.frame_track_controls),tint=SecondaryText,modifier=Modifier.fillMaxSize().clickable{headerMenu=true}.padding(4.dp))
+                    DropdownMenu(expanded=headerMenu,onDismissRequest={headerMenu=false}){
+                        DropdownMenuItem(text={Text(stringResource(R.string.frame_track_controls))},onClick={expandedHeader=!expandedHeader;headerMenu=false})
+                        DropdownMenuItem(text={Text(stringResource(R.string.tool_order_add))},onClick={headerMenu=false;onImport()})
+                    }
+                }
                 Canvas(Modifier.weight(1f).fillMaxHeight().then(pinch).then(scrub).pointerInput(project.id,pps) {
                     detectTapGestures { point -> latestDragBegin.value(); seek(latestView.value.timeAt(point.x.toDouble())) }
                 }) {
                     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                         color=android.graphics.Color.argb(255,(tickColor.red*255).toInt(),(tickColor.green*255).toInt(),(tickColor.blue*255).toInt())
-                        textSize=10.sp.toPx()
+                        textSize=9.sp.toPx();textAlign=android.graphics.Paint.Align.CENTER
                     }
                     val interval = TimelineViewport.tickInterval(pps.toDouble(),density.density.toDouble())
                     var t = kotlin.math.ceil(view.timeAt(0.0)/interval)*interval
                     while(t<=view.timeAt(size.width.toDouble())+.00001) {
                         val x=view.xAt(t).toFloat()
                         drawLine(tickColor,Offset(x,size.height-7.dp.toPx()),Offset(x,size.height),1.dp.toPx())
-                        drawContext.canvas.nativeCanvas.drawText(t.timeLabel().substringBeforeLast('.'),x+2.dp.toPx(),13.dp.toPx(),paint)
+                        drawContext.canvas.nativeCanvas.drawText(if(interval<1)String.format(Locale.US,"%.1fs",t)else t.timeLabel(),x,10.dp.toPx(),paint)
                         t+=interval
                     }
                 }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 item(key="main-video") {
-                    Row(Modifier.fillMaxWidth().height(68.dp), verticalAlignment=Alignment.CenterVertically) {
-                        TimelineTrackLabel(Icons.Rounded.Movie,stringResource(R.string.tool_order_group_video),header)
+                    Row(Modifier.fillMaxWidth().height(mainHeight), verticalAlignment=Alignment.CenterVertically) {
+                        TimelineTrackLabel(Icons.Rounded.Movie,stringResource(R.string.frame_main_video),header,Color(0xFF59A6FF),onImport)
                         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().then(pinch).then(scrub)
                             .pointerInput(project.id,project.clips,layout,widthPx) {
                                 try {
@@ -2153,18 +2166,19 @@ private fun timelinePanel(
                 }
                 items(project.overlays,key={"overlay:"+it.id}) { item ->
                     SharedTimelineLane(item.id,if(item.sticker)stringResource(R.string.tool_order_sticker) else stringResource(R.string.tool_order_group_text),
-                        item.text,item.start,item.end,view,header,Color(0xFF5731BA),item.keyframes.map{it.time},
-                        pinch.then(scrub),{onTextSelect(item)},{onTextMove(item,it)})
+                        item.text,item.start,item.end,view,header,if(item.sticker)Color(0xFFFFB36B)else Color(0xFFD69CFF),item.keyframes.map{it.time},
+                        pinch.then(scrub),{onTextSelect(item)},{onTextMove(item,it)},height=listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],icon=if(item.sticker)Icons.Rounded.Star else Icons.Rounded.TextFields)
                 }
                 items(project.audio,key={"audio:"+it.id}) { item ->
-                    SharedTimelineLane(item.id,stringResource(R.string.tool_order_audio),item.fileName,item.start,item.end,view,header,Color(0xFF356B58),
+                    SharedTimelineLane(item.id,stringResource(R.string.tool_order_audio),item.name,item.start,item.end,view,header,Color(0xFF52D9AD),
                         item.gainKeys.filter{it.sourceTime in item.sourceStart..item.sourceEnd}.map{item.start+(it.sourceTime-item.sourceStart)/item.playbackSpeed},
-                        pinch.then(scrub),{onAudioSelect(item.id)},{onAudioMove(item,it)})
+                        pinch.then(scrub),{onAudioSelect(item.id)},{onAudioMove(item,it)},height=if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp,
+                        icon=Icons.Rounded.MusicNote,waveFile=if(waveformVisible)repository.assetFile(project,item.fileName)else null,waveFrom=item.sourceStart,waveTo=item.sourceEnd)
                 }
                 items(project.videoLayers,key={"pip:"+it.id}) { item ->
-                    SharedTimelineLane(item.id,stringResource(R.string.tool_order_pip),item.clip.fileName,item.start,item.end,view,header,Color(0xFF3F6197),
+                    SharedTimelineLane(item.id,stringResource(R.string.tool_order_pip),item.clip.fileName,item.start,item.end,view,header,Color(0xFF59A6FF),
                         item.clip.appearance.keys.filter{it.sourceTime in item.clip.start..item.clip.end}.map{item.start+item.clip.timeMap.localAt(it.sourceTime)},
-                        pinch.then(scrub),{onPipSelect(item.id)},{onPipMove(item,it)})
+                        pinch.then(scrub),{onPipSelect(item.id)},{onPipMove(item,it)},height=listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],icon=Icons.Rounded.PictureInPictureAlt)
                 }
             }
         }
@@ -2185,36 +2199,42 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTimelineDiamond
 }
 
 @Composable
-private fun TimelineTrackLabel(icon: androidx.compose.ui.graphics.vector.ImageVector,label:String,width:androidx.compose.ui.unit.Dp) {
-    Column(Modifier.width(width).fillMaxHeight().background(Elevated).padding(3.dp),
-        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-        Icon(icon,null,Modifier.size(15.dp),tint=SecondaryText)
-        Text(label,color=MainText,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+private fun TimelineTrackLabel(icon: androidx.compose.ui.graphics.vector.ImageVector,label:String,width:androidx.compose.ui.unit.Dp,color:Color,action:()->Unit) {
+    Row(Modifier.width(width).fillMaxHeight().background(Background.copy(alpha=.55f)),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f).fillMaxHeight().clickable(onClick=action),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+            Icon(icon,null,Modifier.size(12.dp),tint=color)
+            Text(label,color=MainText,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        }
+        IconButton(onClick=action,modifier=Modifier.width(28.dp).fillMaxHeight()){Icon(Icons.Rounded.MoreHoriz,label,modifier=Modifier.size(14.dp))}
     }
 }
 
 @Composable
 private fun SharedTimelineLane(id:String,label:String,title:String,start:Double,end:Double,view:TimelineViewport,
                                header:androidx.compose.ui.unit.Dp,color:Color,keys:List<Double>,scrub:Modifier,
-                               select:()->Unit,move:(Double)->Unit) {
+                               select:()->Unit,move:(Double)->Unit,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,
+                               waveFile:File?=null,waveFrom:Double=0.0,waveTo:Double=0.0) {
     if(end<=start || view.duration<=0) return
     var delta by remember(id){mutableStateOf(0.0)}
     val latestMove=rememberUpdatedState(move)
     val density=LocalDensity.current
     val next=(start+delta).coerceIn(0.0,(view.duration-(end-start)).coerceAtLeast(0.0))
     val slice=view.slice(next,next+end-start)
-    Row(Modifier.fillMaxWidth().height(38.dp)) {
-        TimelineTrackLabel(Icons.Rounded.Diamond,label,header)
+    Row(Modifier.fillMaxWidth().height(height)) {
+        TimelineTrackLabel(icon,label,header,color,select)
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(Elevated.copy(alpha=.45f)).then(scrub)) {
             if(slice!=null) Box(Modifier.offset{xOffset(slice.left)}.width(with(density){slice.width.toFloat().toDp()})
-                .fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(color).clickable(onClick=select)
+                .fillMaxHeight().padding(vertical=2.dp).clip(RoundedCornerShape(5.dp)).background(color.copy(alpha=.19f)).border(1.dp,color.copy(alpha=.4f),RoundedCornerShape(5.dp)).clickable(onClick=select)
                 .pointerInput(id,start,end,view.pps,view.duration) {
                     detectDragGesturesAfterLongPress(onDragStart={delta=0.0},onDragEnd={latestMove.value(delta);delta=0.0},
                         onDragCancel={delta=0.0}) { change,amount ->
                         change.consume();delta+=amount.x/view.pps
                     }
                 },contentAlignment=Alignment.CenterStart) {
-                Text(title,Modifier.padding(horizontal=4.dp),fontSize=10.sp,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Column(Modifier.fillMaxSize().padding(4.dp)){
+                    Text(title,fontSize=10.sp,color=color,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(waveFile!=null)TimelineAudioWaveform(waveFile,waveFrom,waveTo,slice.from,slice.to,color,Modifier.weight(1f).fillMaxWidth())
+                }
             }
             Canvas(Modifier.fillMaxSize()) {
                 for(t in keys) {
@@ -2222,6 +2242,34 @@ private fun SharedTimelineLane(id:String,label:String,title:String,start:Double,
                     if(x in 0f..size.width) drawTimelineDiamond(x,size.height-6.dp.toPx(),3.dp.toPx(),Color.White)
                 }
             }
+        }
+    }
+}
+
+private val timelineWaveGate=Semaphore(1)
+private val timelineWaveCache=object: LruCache<String,List<com.jongseowon.frameeditor.media.AnalysisBin>>(64){}
+@Composable
+private fun TimelineAudioWaveform(file:File,from:Double,to:Double,visibleFrom:Double,visibleTo:Double,color:Color,modifier:Modifier) {
+    val key=remember(file,from,to){"${file.absolutePath}|${file.length()}|${file.lastModified()}|$from|$to"}
+    var bins by remember(key){mutableStateOf(timelineWaveCache.get(key)?:emptyList())}
+    LaunchedEffect(key){
+        if(to<=from||bins.isNotEmpty())return@LaunchedEffect
+        bins=withContext(Dispatchers.IO){timelineWaveGate.withPermit{
+            timelineWaveCache.get(key)?:try{com.jongseowon.frameeditor.media.SmartEditor.envelope(file,from,to,maxOf(.05,(to-from)/512)).also{timelineWaveCache.put(key,it)}}
+            catch(e:CancellationException){throw e}catch(_:Exception){emptyList()}
+        }}
+    }
+    Canvas(modifier){
+        if(bins.isEmpty())return@Canvas
+        val peak=bins.maxOf{it.rms}.coerceAtLeast(.001)
+        val span=(visibleTo-visibleFrom).coerceAtLeast(.000001)
+        val count=(size.width/2).toInt().coerceIn(1,1024)
+        for(i in 0 until count){
+            val pos=visibleFrom+span*(i+.5)/count
+            val bin=bins[(pos*bins.size).toInt().coerceIn(bins.indices)]
+            val h=(bin.rms/peak*size.height*.48).toFloat().coerceAtLeast(.5f)
+            val x=size.width*i/count
+            drawLine(color,Offset(x,size.height/2-h),Offset(x,size.height/2+h),1.dp.toPx())
         }
     }
 }
@@ -2269,21 +2317,7 @@ private fun toolPanel(
     onRedo: () -> Unit,
     landscape: Boolean,
 ) {
-    Column(Modifier.fillMaxWidth().background(Background).padding(top = 6.dp, bottom = if (landscape) 6.dp else 14.dp)) {
-        AnimatedVisibility(false) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                toolOrder.items(AndroidToolOrderGroup.VIDEO).forEach { entry ->
-                    when (entry) {
-                        AndroidToolbarTool.TRIM_START -> Button(onClick = onTrimStart, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("시작점", fontSize = 10.sp, maxLines = 1) }
-                        AndroidToolbarTool.SPLIT -> Button(onClick = onSplit, modifier = Modifier.weight(1f).height(44.dp).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentForeground)) { Icon(Icons.Rounded.ContentCut, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text(stringResource(R.string.android_shared_ui_012), fontSize = 10.sp) }
-                        AndroidToolbarTool.TRIM_END -> Button(onClick = onTrimEnd, modifier = Modifier.weight(1f).height(44.dp), enabled = selected != null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = MainText)) { Text("종료점", fontSize = 10.sp, maxLines = 1) }
-                        AndroidToolbarTool.DUPLICATE -> IconButton(onClick = onDuplicate, modifier = Modifier.size(44.dp), enabled = selected != null) { Icon(Icons.Rounded.ContentCopy, "복제", tint = MainText) }
-                        AndroidToolbarTool.DELETE -> IconButton(onClick = onDelete, modifier = Modifier.size(44.dp), enabled = selected != null && project.clips.size > 1) { Icon(Icons.Rounded.Delete, "클립 삭제", tint = Color(0xFFFF7070)) }
-                        else -> Unit
-                    }
-                }
-            }
-        }
+    Column(Modifier.fillMaxWidth().background(Background)) {
         AnimatedVisibility(activeTool == "속도" && selected != null) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
                 var speed by remember(selected?.id, selected?.speed) { mutableFloatStateOf((selected?.speed ?: 1.0).toFloat()) }

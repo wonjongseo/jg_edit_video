@@ -1130,7 +1130,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                                 val stored=when(channel){ClipMotionChannel.X->ClipPositionCoordinates.storedX(v,factors.first);ClipMotionChannel.Y->ClipPositionCoordinates.storedY(v,factors.second);else->v}
                                 motionChannel=channel;updateMotion(draft.withChannel(keyTime.toDouble(),channel,stored))
                             },valueRange=range,enabled=enabled,modifier=Modifier.fillMaxWidth().height(36.dp))
-                            if(channel==ClipMotionChannel.Y)TextButton(enabled=!playing,onClick={updateMotion(draft.withChannel(keyTime.toDouble(),ClipMotionChannel.X,0f).withChannel(keyTime.toDouble(),ClipMotionChannel.Y,0f))}){Text(stringResource(R.string.android_shared_ui_048))}
+                            if(channel==ClipMotionChannel.Y)TextButton(enabled=!playing&&(autoKey||(has(ClipMotionChannel.X)&&has(ClipMotionChannel.Y))),onClick={updateMotion(draft.withChannel(keyTime.toDouble(),ClipMotionChannel.X,0f).withChannel(keyTime.toDouble(),ClipMotionChannel.Y,0f))}){Text(stringResource(R.string.android_shared_ui_048))}
                         }
                     }else if(keyframeTab==1){
                         TextButton(enabled=!playing,onClick={updateMotion(draft.copy(keys=emptyList(),panZoomStart=null,panZoomEnd=null))}){Text(stringResource(R.string.parity_key_clear))}
