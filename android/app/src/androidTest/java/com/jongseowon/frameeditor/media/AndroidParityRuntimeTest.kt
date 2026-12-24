@@ -244,6 +244,20 @@ class AndroidParityRuntimeTest {
             val difference=original.indices.sumOf{i->abs(Color.red(original[i])-Color.red(changed[i]))+
                 abs(Color.green(original[i])-Color.green(changed[i]))+abs(Color.blue(original[i])-Color.blue(changed[i]))}.toDouble()/(original.size*3)
             assertTrue("exported effect is not visible: $difference",difference>12.0)
+            val curved=clip.copy(start=.25,end=2.0,speedCurve=ClipSpeedCurve(listOf(SpeedPoint(0.0,.75),SpeedPoint(1.0,1.5),SpeedPoint(2.0,.8)),"smooth"))
+            val curveOutput=export(base.copy(clips=listOf(curved)),"curve.mp4")
+            val retriever=MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(curveOutput.absolutePath)
+                val actual=requireNotNull(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toDouble()/1000
+                assertEquals("Trimmed speed curve export duration",curved.duration,actual,.20)
+            }finally{retriever.release()}
+            val second=clip.copy(id="camera-b",appearance=ClipAppearance(filter="negative"))
+            val group=MulticamGroup(angles=listOf(MulticamAngle(clip),MulticamAngle(second)),cuts=listOf(MulticamCut(time=0.0,angleId=clip.id),MulticamCut(time=1.0,angleId=second.id)))
+            assertEquals(2.0,group.render().sumOf{it.duration},.001)
+            val multicam=base.copy(clips=group.render(),multicamGroups=listOf(group))
+            assertTrue(export(multicam,"multicam.mp4").length()>0)
+
         }finally{dir.deleteRecursively()}
     }
 }

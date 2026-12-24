@@ -69,11 +69,11 @@ internal fun AndroidEffectStackEditor(clip: EditClip, stack: List<AndroidClipEff
         Slider(value=active.amount,onValueChange={update(active.copy(intensity=it))})
         val duration=clip.duration.toFloat()
         if(duration>.05f) {
-            val low=((active.sourceStart-clip.start)/clip.speed).toFloat().coerceIn(0f,duration)
-            val high=((active.sourceEnd-clip.start)/clip.speed).toFloat().coerceIn(low,duration)
+            val low=clip.timeMap.localAt(active.sourceStart).toFloat().coerceIn(0f,duration)
+            val high=clip.timeMap.localAt(active.sourceEnd).toFloat().coerceIn(low,duration)
             Text(stringResource(R.string.parity_range,low,high))
             RangeSlider(value=low..high,onValueChange={range ->
-                if(range.endInclusive-range.start>=.01f) update(active.copy(sourceStart=clip.start+range.start*clip.speed,sourceEnd=clip.start+range.endInclusive*clip.speed))
+                if(range.endInclusive-range.start>=.01f) update(active.copy(sourceStart=clip.timeMap.sourceAt(range.start.toDouble()),sourceEnd=clip.timeMap.sourceAt(range.endInclusive.toDouble())))
             },valueRange=0f..duration)
         }
         if(active.kind=="camcorder_vhs") {

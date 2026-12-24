@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">速度曲线</string>
+    <string name="advanced_back_to_edit">返回编辑</string>
+    <string name="advanced_speed_rise">加速</string>
+    <string name="advanced_speed_fall">减速</string>
+    <string name="advanced_speed_pulse">脉冲</string>
+    <string name="advanced_speed_reset">重置</string>
+    <string name="advanced_speed_linear">线性</string>
+    <string name="advanced_speed_smooth">平滑</string>
+    <string name="advanced_duration">%1$.2f 秒 → %2$.2f 秒</string>
+    <string name="advanced_speed_notice">曲线按源时间保存，其他图层位置保持不变。</string>
+    <string name="advanced_tracking_notice">自动跟踪分析选定的源区域（最长120秒）。遮挡、快速移动和相似主体可能导致失败，请检查每一帧。</string>
+    <string name="advanced_detect_faces">检测人脸</string>
+    <string name="advanced_tracking_no_face">未找到人脸。</string>
+    <string name="advanced_tracking_failed">跟踪失败，请调整区域重试。</string>
+    <string name="advanced_face_number">人脸 %1$d</string>
+    <string name="advanced_track_subject">自动跟踪主体</string>
+    <string name="advanced_tracking_range">%1$.2f–%2$.2f 秒 · %3$d 个关键帧</string>
+    <string name="advanced_tracking_incomplete">跟踪已停止，显示范围之外不会应用此区域。</string>
+    <string name="advanced_approve_tracking">审核通过</string>
+    <string name="advanced_multicam">多机位</string>
+    <string name="advanced_multicam_select">从选定片段开始选择连续的2–4个视频作为机位。</string>
+    <string name="advanced_multicam_need">至少需要两个连续视频。</string>
+    <string name="advanced_multicam_create">创建多机位</string>
+    <string name="advanced_multicam_sync">同步偏移（秒）</string>
+    <string name="advanced_camera_number">机位 %1$d</string>
+    <string name="advanced_multicam_auto">自动音频同步</string>
+    <string name="advanced_multicam_sync_failed">音频同步不确定，请手动调整偏移。</string>
+    <string name="advanced_multicam_no_overlap">没有共同播放区间。</string>
+    <string name="advanced_multicam_notice">使用共同区间替换所选片段。切换时使用对应机位的视频和音频，其他图层保留原时间。保留原始素材。</string>
+    <string name="advanced_multicam_changed">单独片段已被修改，无法覆盖。</string>
+    <string name="advanced_overlay_tracking_limit">需要与所选图层重叠的普通视频。不支持变换、动画、转场或超过120秒的区间。</string>
+    <string name="advanced_overlay_tracking_partial">未能跟踪整个区间。请缩短区间或重新选择区域。</string>
+    <string name="advanced_overlay_tracking_review">请检查每一帧。批准后将替换该区间的位置关键帧。</string>
+</resources>

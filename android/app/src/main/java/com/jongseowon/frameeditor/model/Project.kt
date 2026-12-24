@@ -12,8 +12,10 @@ data class EditClip(
     val appearance: ClipAppearance = ClipAppearance(),
     val isImage: Boolean = false,
     val derivedEditLabel: String? = null,
+    val speedCurve: ClipSpeedCurve? = null,
 ) {
-    val duration: Double get() = (end - start).coerceAtLeast(0.0) / speed.coerceIn(0.25, 10.0)
+    val timeMap by lazy { ClipTimeMap(start,end,speed,speedCurve) }
+    val duration: Double get() = timeMap.duration
 }
 
 data class TextOverlay(
@@ -51,6 +53,7 @@ data class EditProject(
     val exportOptions: ExportOptions = ExportOptions(),
     val proxySources: Set<String> = emptySet(),
     val canvasRatio: String = "source",
+    val multicamGroups: List<MulticamGroup> = emptyList(),
 ) {
     val duration: Double get() = clips.sumOf(EditClip::duration)
 }
@@ -73,19 +76,19 @@ class MainClipIndex(val clips: List<EditClip>) {
             if (starts[mid + 1] <= t) low = mid + 1 else high = mid
         }
         val clip = clips[low]
-        return Location(clip, t, (clip.start + (t - starts[low]).coerceIn(0.0, clip.duration) * clip.speed.coerceIn(0.25, 10.0)).coerceIn(clip.start, clip.end))
+        return Location(clip, t, clip.timeMap.sourceAt(t-starts[low]))
     }
     fun global(id: String, source: Double): Double? {
         val index = ids[id] ?: return null
         val clip = clips[index]
-        return starts[index] + (source.coerceIn(clip.start, clip.end) - clip.start) / clip.speed.coerceIn(0.25, 10.0)
+        return starts[index] + clip.timeMap.localAt(source)
     }
 }
 
-data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null, val canvasRatio: String? = null) {
+data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null, val canvasRatio: String? = null, val multicamGroups:List<MulticamGroup>?=null) {
     // 기존 clips 배열 이력은 오늘의 텍스트를 삭제하지 않습니다.
-    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions, canvasRatio = canvasRatio ?: project.canvasRatio)
-    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions, project.canvasRatio) }
+    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions, canvasRatio = canvasRatio ?: project.canvasRatio, multicamGroups=multicamGroups?:project.multicamGroups)
+    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions, project.canvasRatio,project.multicamGroups) }
 }
 
 data class TextPose(val x: Float, val y: Float, val scale: Float = 1f, val rotation: Float = 0f, val opacity: Float = 1f)

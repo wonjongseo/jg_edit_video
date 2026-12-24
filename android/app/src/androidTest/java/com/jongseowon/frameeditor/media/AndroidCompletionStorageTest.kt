@@ -42,6 +42,29 @@ class AndroidCompletionStorageTest {
             assertFalse(File(dir,"escape").exists())
         }finally{dir.deleteRecursively()}
     }
+    @Test fun speedCurveAndMulticamSurviveSaveHistoryAndBackup(){
+        val dir=File(context.cacheDir,"advanced-storage-"+UUID.randomUUID()).apply{mkdirs()}
+        try{
+            val repo=ProjectRepository(context,dir)
+            val curve=ClipSpeedCurve(listOf(SpeedPoint(0.0,.5),SpeedPoint(4.0,2.0)),"smooth")
+            val a=EditClip(fileName="a.mp4",end=4.0,sourceDuration=4.0,speedCurve=curve)
+            val b=EditClip(fileName="b.mp4",end=4.0,sourceDuration=4.0)
+            val original=EditProject(createdAt="2026-12-24T00:00:00Z",clips=listOf(a,b))
+            for(c in original.clips)repo.assetFile(original,c.fileName).apply{parentFile?.mkdirs();writeBytes(byteArrayOf(1,2,3))}
+            val group=MulticamGroup(angles=listOf(MulticamAngle(a),MulticamAngle(b,.25)),cuts=listOf(MulticamCut(time=0.0,angleId=a.id)))
+            val project=requireNotNull(group.replace(original,listOf(a.id,b.id)))
+            repo.save(project);repo.saveHistory(project.id,listOf(ProjectSnapshot.of(original)),listOf(ProjectSnapshot.of(project)))
+            assertEquals(project.multicamGroups,repo.projects().single().multicamGroups)
+            assertEquals(project.clips,repo.projects().single().clips)
+            assertEquals(ProjectSnapshot.of(original),repo.history(project.id).undo.single())
+            assertEquals(ProjectSnapshot.of(project),repo.history(project.id).redo.single())
+            val data=ByteArrayOutputStream().apply{repo.writeBackup(project,this)}.toByteArray()
+            val imported=repo.restoreBackup(ByteArrayInputStream(data))
+            assertEquals(project.multicamGroups,imported.multicamGroups)
+            assertEquals(project.clips,imported.clips)
+            assertTrue(repo.assetFile(imported,"b.mp4").isFile)
+        }finally{dir.deleteRecursively()}
+    }
     @Test fun originalStickerCatalogAllMotifsRender() {
         val pack=SharedStickerPack.load(context)
         assertEquals(225,pack.size)

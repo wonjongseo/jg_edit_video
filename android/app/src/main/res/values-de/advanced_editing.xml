@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">Geschwindigkeitskurve</string>
+    <string name="advanced_back_to_edit">Zurück zur Bearbeitung</string>
+    <string name="advanced_speed_rise">Beschleunigen</string>
+    <string name="advanced_speed_fall">Verlangsamen</string>
+    <string name="advanced_speed_pulse">Puls</string>
+    <string name="advanced_speed_reset">Zurücksetzen</string>
+    <string name="advanced_speed_linear">Linear</string>
+    <string name="advanced_speed_smooth">Sanft</string>
+    <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
+    <string name="advanced_speed_notice">Die Kurve verwendet die Quellzeit. Andere Ebenen behalten ihre Position.</string>
+    <string name="advanced_tracking_notice">Die Verfolgung analysiert den gewählten Quellbereich (bis 120 s). Verdeckungen, schnelle Bewegungen und ähnliche Motive können zu Fehlern führen. Jedes Bild prüfen.</string>
+    <string name="advanced_detect_faces">Gesichter erkennen</string>
+    <string name="advanced_tracking_no_face">Keine Gesichter gefunden.</string>
+    <string name="advanced_tracking_failed">Verfolgung fehlgeschlagen. Bereich anpassen und erneut versuchen.</string>
+    <string name="advanced_face_number">Gesicht %1$d</string>
+    <string name="advanced_track_subject">Motiv verfolgen</string>
+    <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d Keyframes</string>
+    <string name="advanced_tracking_incomplete">Verfolgung gestoppt. Außerhalb des Bereichs wird diese Maske nicht angewendet.</string>
+    <string name="advanced_approve_tracking">Prüfung bestätigen</string>
+    <string name="advanced_multicam">Multicam</string>
+    <string name="advanced_multicam_select">2–4 aufeinanderfolgende Videos als Kameras auswählen.</string>
+    <string name="advanced_multicam_need">Mindestens zwei aufeinanderfolgende Videos erforderlich.</string>
+    <string name="advanced_multicam_create">Multicam erstellen</string>
+    <string name="advanced_multicam_sync">Synchronversatz (Sekunden)</string>
+    <string name="advanced_camera_number">Kamera %1$d</string>
+    <string name="advanced_multicam_auto">Audio automatisch synchronisieren</string>
+    <string name="advanced_multicam_sync_failed">Audioabgleich unsicher. Versatz manuell anpassen.</string>
+    <string name="advanced_multicam_no_overlap">Kein gemeinsamer Wiedergabebereich.</string>
+    <string name="advanced_multicam_notice">Ersetzt die Clips durch den gemeinsamen Bereich. Jeder Schnitt nutzt Bild und Ton seiner Kamera; andere Ebenen bleiben zeitlich unverändert. Originale bleiben erhalten.</string>
+    <string name="advanced_multicam_changed">Einzelschnitte wurden geändert; Überschreiben nicht möglich.</string>
+    <string name="advanced_overlay_tracking_limit">Ein normales Video muss die Ebene überlappen. Transformierte oder animierte Quellen, Übergänge und Abschnitte über 120 s werden nicht unterstützt.</string>
+    <string name="advanced_overlay_tracking_partial">Die Verfolgung ist unvollständig. Bereich verkürzen oder neu auswählen.</string>
+    <string name="advanced_overlay_tracking_review">Jedes Bild prüfen. Die Bestätigung ersetzt Positions-Keyframes in diesem Abschnitt.</string>
+</resources>

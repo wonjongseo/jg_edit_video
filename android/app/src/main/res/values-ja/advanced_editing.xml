@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">速度カーブ</string>
+    <string name="advanced_back_to_edit">編集に戻る</string>
+    <string name="advanced_speed_rise">加速</string>
+    <string name="advanced_speed_fall">減速</string>
+    <string name="advanced_speed_pulse">パルス</string>
+    <string name="advanced_speed_reset">リセット</string>
+    <string name="advanced_speed_linear">直線</string>
+    <string name="advanced_speed_smooth">滑らか</string>
+    <string name="advanced_duration">%1$.2f秒 → %2$.2f秒</string>
+    <string name="advanced_speed_notice">カーブは元の時間で保存されます。他のレイヤーの位置は維持されます。</string>
+    <string name="advanced_tracking_notice">自動追跡は元動画の選択範囲を解析します（最大120秒）。遮蔽や高速移動、似た被写体で失敗する場合があるため、全フレームを確認してください。</string>
+    <string name="advanced_detect_faces">顔を検出</string>
+    <string name="advanced_tracking_no_face">顔が見つかりません。</string>
+    <string name="advanced_tracking_failed">追跡できません。範囲を調整して再試行してください。</string>
+    <string name="advanced_face_number">顔 %1$d</string>
+    <string name="advanced_track_subject">被写体を自動追跡</string>
+    <string name="advanced_tracking_range">%1$.2f〜%2$.2f秒・%3$dキー</string>
+    <string name="advanced_tracking_incomplete">追跡が中断されました。表示範囲外にはこの範囲が適用されません。</string>
+    <string name="advanced_approve_tracking">レビューを承認</string>
+    <string name="advanced_multicam">マルチカム</string>
+    <string name="advanced_multicam_select">選択クリップから連続する2〜4本の動画をカメラとして選択します。</string>
+    <string name="advanced_multicam_need">連続する動画が2本以上必要です。</string>
+    <string name="advanced_multicam_create">マルチカムを作成</string>
+    <string name="advanced_multicam_sync">同期オフセット（秒）</string>
+    <string name="advanced_camera_number">カメラ %1$d</string>
+    <string name="advanced_multicam_auto">音声で自動同期</string>
+    <string name="advanced_multicam_sync_failed">音声同期が不確実です。手動で調整してください。</string>
+    <string name="advanced_multicam_no_overlap">共通の再生区間がありません。</string>
+    <string name="advanced_multicam_notice">選択クリップを共通区間に置き換えます。切替ごとにそのカメラの映像と音声を使用し、他のレイヤーは元の時間に残ります。原本は保持されます。</string>
+    <string name="advanced_multicam_changed">個別クリップが変更されたため、上書きできません。</string>
+    <string name="advanced_overlay_tracking_limit">選択レイヤーと重なる通常の動画が必要です。変形・アニメーション・トランジションがある動画や120秒超の区間は非対応です。</string>
+    <string name="advanced_overlay_tracking_partial">全区間を追跡できませんでした。区間を短くするか範囲を選び直してください。</string>
+    <string name="advanced_overlay_tracking_review">全フレームを確認してください。承認すると区間内の位置キーフレームが置き換わります。</string>
+</resources>

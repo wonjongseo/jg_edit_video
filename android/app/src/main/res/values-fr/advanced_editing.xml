@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">Courbe de vitesse</string>
+    <string name="advanced_back_to_edit">Retour au montage</string>
+    <string name="advanced_speed_rise">Accélérer</string>
+    <string name="advanced_speed_fall">Ralentir</string>
+    <string name="advanced_speed_pulse">Pulsation</string>
+    <string name="advanced_speed_reset">Réinitialiser</string>
+    <string name="advanced_speed_linear">Linéaire</string>
+    <string name="advanced_speed_smooth">Lisse</string>
+    <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
+    <string name="advanced_speed_notice">La courbe est stockée dans le temps source. Les autres calques gardent leur position.</string>
+    <string name="advanced_tracking_notice">Le suivi analyse la zone source choisie (120 s maximum). Les occultations, les mouvements rapides et les sujets similaires peuvent causer des échecs ; vérifiez chaque image.</string>
+    <string name="advanced_detect_faces">Détecter les visages</string>
+    <string name="advanced_tracking_no_face">Aucun visage trouvé.</string>
+    <string name="advanced_tracking_failed">Échec du suivi. Ajustez la zone et réessayez.</string>
+    <string name="advanced_face_number">Visage %1$d</string>
+    <string name="advanced_track_subject">Suivre le sujet</string>
+    <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d clés</string>
+    <string name="advanced_tracking_incomplete">Le suivi est interrompu. La zone ne sera pas appliquée hors de cet intervalle.</string>
+    <string name="advanced_approve_tracking">Approuver</string>
+    <string name="advanced_multicam">Multicaméra</string>
+    <string name="advanced_multicam_select">Sélectionnez 2 à 4 vidéos consécutives comme caméras.</string>
+    <string name="advanced_multicam_need">Deux vidéos consécutives sont nécessaires.</string>
+    <string name="advanced_multicam_create">Créer un multicaméra</string>
+    <string name="advanced_multicam_sync">Décalage (secondes)</string>
+    <string name="advanced_camera_number">Caméra %1$d</string>
+    <string name="advanced_multicam_auto">Synchroniser le son</string>
+    <string name="advanced_multicam_sync_failed">Synchronisation incertaine. Ajustez les décalages manuellement.</string>
+    <string name="advanced_multicam_no_overlap">Aucune plage commune.</string>
+    <string name="advanced_multicam_notice">Remplace les clips par leur plage commune. Chaque coupe utilise sa vidéo et son audio ; les autres calques gardent leurs temps. Les originaux sont conservés.</string>
+    <string name="advanced_multicam_changed">Des coupes ont été modifiées ; remplacement impossible.</string>
+    <string name="advanced_overlay_tracking_limit">Une vidéo normale chevauchant le calque est nécessaire. Les sources transformées, animées ou en transition et les intervalles de plus de 120 s ne sont pas pris en charge.</string>
+    <string name="advanced_overlay_tracking_partial">Le suivi est incomplet. Réduisez la durée ou ajustez la zone.</string>
+    <string name="advanced_overlay_tracking_review">Vérifiez chaque image. La validation remplace les images clés de position de cet intervalle.</string>
+</resources>

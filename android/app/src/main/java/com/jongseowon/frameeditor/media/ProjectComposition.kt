@@ -49,7 +49,7 @@ object ProjectComposition {
             if (previous != null && clip.appearance.animationIn == "fade") {
                 val length = minOf(clip.appearance.animationSeconds, clip.duration / 2, previous.duration)
                 if (length >= .05) {
-                    val tail = previous.copy(start = previous.end - length * previous.speed,
+                    val tail = previous.copy(start = previous.timeMap.sourceAt(previous.duration-length),
                         appearance = previous.appearance.copy(animationIn = "none", animationOut = "none", transition = "none"))
                     transitions += CompositedLayer(tail, offset, offset + length, .5f, .5f, 1f, 1f, true, true)
                 }
@@ -59,7 +59,7 @@ object ProjectComposition {
                 val desired = if (clip.appearance.transition == "dissolve") clip.appearance.transitionSeconds else clip.appearance.animationSeconds
                 val length = minOf(desired, clip.duration / 2, next.duration)
                 if (length >= .05) {
-                    val head = next.copy(end = next.start + length * next.speed,
+                    val head = next.copy(end = next.timeMap.sourceAt(length),
                         appearance = next.appearance.copy(animationIn = "none", animationOut = "none", transition = "none"))
                     transitions += CompositedLayer(head, offset - length, offset, .5f, .5f, 1f, 1f, true)
                 }
@@ -82,7 +82,7 @@ object ProjectComposition {
                 if (layer.start - cursor > .000001) builder.addGap((layer.start - cursor).us())
                 val length = layer.end - layer.start
                 sequencesCheck(length)
-                val clip = layer.clip.copy(end = minOf(layer.clip.end, layer.clip.start + length * layer.clip.speed))
+                val clip = layer.clip.copy(end = layer.clip.timeMap.sourceAt(length))
                 val cell = layer.layout
                 val dimensions = if (cell != null) Size(((outputSize.width * cell.width / 2).toInt().coerceAtLeast(1) * 2),
                     ((outputSize.height * cell.height / 2).toInt().coerceAtLeast(1) * 2)) else outputSize
@@ -155,10 +155,7 @@ object ProjectComposition {
             if (clip.isImage) { main.addGap(clip.duration.us()); return@forEach }
             main.addItem(EditedMediaItem.Builder(media(repository.mediaFile(project, clip), clip.start, clip.end))
                 .setDurationUs(clip.sourceDuration.us()).setRemoveVideo(true)
-                .setSpeed(object : SpeedProvider {
-                    override fun getSpeed(timeUs: Long) = clip.speed.coerceIn(.25,10.0).toFloat()
-                    override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
-                }).setEffects(Effects(listOf(VolumeEnvelope(clip.appearance.volume, clip.appearance.fadeIn, clip.appearance.fadeOut, clip.duration)), emptyList())).build())
+                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(VolumeEnvelope(clip.appearance.volume, clip.appearance.fadeIn, clip.appearance.fadeOut, clip.duration)), emptyList())).build())
         }
         return Composition.Builder(listOf(main.build()) + audioTracks(project, repository)).build()
     }
@@ -204,6 +201,11 @@ object ProjectComposition {
             .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
                 .setStartPositionMs((start * 1000).toLong()).setEndPositionMs((end * 1000).toLong()).build()).build()
     }
+    private fun clipSpeedProvider(clip:EditClip):SpeedProvider = object:SpeedProvider {
+        private val map=clip.timeMap
+        override fun getSpeed(timeUs:Long)=map.rateAt(clip.start+timeUs/1_000_000.0).toFloat()
+        override fun getNextSpeedChangeTimeUs(timeUs:Long):Long = map.nextSourceChange(clip.start+timeUs/1_000_000.0)?.let { maxOf(timeUs+1,((it-clip.start)*1_000_000).roundToLong()) }?:C.TIME_UNSET
+    }
     private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
@@ -218,21 +220,21 @@ object ProjectComposition {
         if (a.contrast != 0f) effects.add(Contrast(a.contrast.coerceIn(-1f, 1f)))
         if (a.blur > 0f) effects.add(GaussianBlur(a.blur.coerceIn(.1f, 15f)))
         if (a.mosaic > 0f) effects.add(MosaicEffect(a.mosaic))
-        a.mosaicRegions.take(8).filter { it.end > clip.start && it.start < clip.end && it.strength > 0f }.forEach { effects.add(MosaicEffect(it.strength,it,clip.start,clip.speed)) }
+        a.mosaicRegions.take(8).filter { it.end > clip.start && it.start < clip.end && it.strength > 0f }.forEach { effects.add(MosaicEffect(it.strength,it,clip.start,clip.speed,clip.timeMap)) }
         // The same ordered stack is used in CompositionPlayer and Transformer.
         for (entry in a.videoEffects) {
             if (entry.kind !in AndroidVideoEffects.ids || entry.sourceEnd <= clip.start || entry.sourceStart >= clip.end) continue
-            if (entry.kind in AndroidVideoEffects.analogIds) effects.add(AnalogVideoEffect(entry, clip.start, clip.speed))
-            else effects.add(CatalogVideoEffect(entry, clip.start, clip.speed))
+            if (entry.kind in AndroidVideoEffects.analogIds) effects.add(AnalogVideoEffect(entry, clip.start, clip.speed,clip.timeMap))
+            else effects.add(CatalogVideoEffect(entry, clip.start, clip.speed,clip.timeMap))
             if (entry.kind == "camcorder_vhs" || entry.kind == "viewfinder") {
-                effects.add(OverlayEffect(listOf(CamcorderHudOverlay(entry, clip.start, clip.speed))))
+                effects.add(OverlayEffect(listOf(CamcorderHudOverlay(entry, clip.start, clip.speed,clip.timeMap))))
             }
         }
         if (a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none" || a.animationLoop != "none") {
             val motion = a.motionEvaluator()
             effects.add(MatrixTransformation { us ->
                 val seconds = (us / 1_000_000.0).coerceIn(0.0, clip.duration)
-                val p = motion.poseAt(clip.start + seconds * clip.speed)
+                val p = motion.poseAt(clip.timeMap.sourceAt(seconds))
                 val animation = ClipAnimationCatalog.sample(a.animationIn,a.animationOut,a.animationLoop,a.animationSeconds,clip.duration,seconds)
                 val zoom = p.scale.coerceIn(.1f,10f)
                 val ax = 2*p.anchorX.coerceIn(0f,1f)-1
@@ -259,10 +261,7 @@ object ProjectComposition {
             if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
-            .setRemoveAudio(mute).setSpeed(object : SpeedProvider {
-                override fun getSpeed(timeUs: Long) = clip.speed.coerceIn(.25, 10.0).toFloat()
-                override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
-            }).setEffects(Effects(if (!mute && (a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0))
+            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0))
                 listOf(VolumeEnvelope(a.volume, a.fadeIn, a.fadeOut, clip.duration)) else emptyList(), effects)).build()
     }
 }

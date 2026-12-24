@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="advanced_speed_curve">Curva de velocidad</string>
+    <string name="advanced_back_to_edit">Volver a editar</string>
+    <string name="advanced_speed_rise">Acelerar</string>
+    <string name="advanced_speed_fall">Desacelerar</string>
+    <string name="advanced_speed_pulse">Pulso</string>
+    <string name="advanced_speed_reset">Restablecer</string>
+    <string name="advanced_speed_linear">Lineal</string>
+    <string name="advanced_speed_smooth">Suave</string>
+    <string name="advanced_duration">%1$.2f s → %2$.2f s</string>
+    <string name="advanced_speed_notice">La curva usa el tiempo de origen. Las otras capas conservan su posición.</string>
+    <string name="advanced_tracking_notice">El seguimiento analiza la zona seleccionada (hasta 120 s). Las oclusiones, el movimiento rápido y los sujetos parecidos pueden causar fallos; revisa cada fotograma.</string>
+    <string name="advanced_detect_faces">Detectar rostros</string>
+    <string name="advanced_tracking_no_face">No se encontraron rostros.</string>
+    <string name="advanced_tracking_failed">No se pudo seguir. Ajusta la zona y vuelve a intentar.</string>
+    <string name="advanced_face_number">Rostro %1$d</string>
+    <string name="advanced_track_subject">Seguir sujeto</string>
+    <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d claves</string>
+    <string name="advanced_tracking_incomplete">El seguimiento se detuvo. La zona no se aplica fuera del intervalo mostrado.</string>
+    <string name="advanced_approve_tracking">Aprobar revisión</string>
+    <string name="advanced_multicam">Multicámara</string>
+    <string name="advanced_multicam_select">Selecciona 2–4 vídeos consecutivos como cámaras.</string>
+    <string name="advanced_multicam_need">Se requieren dos vídeos consecutivos.</string>
+    <string name="advanced_multicam_create">Crear multicámara</string>
+    <string name="advanced_multicam_sync">Desfase (segundos)</string>
+    <string name="advanced_camera_number">Cámara %1$d</string>
+    <string name="advanced_multicam_auto">Sincronizar audio</string>
+    <string name="advanced_multicam_sync_failed">Sincronización incierta. Ajusta los desfases manualmente.</string>
+    <string name="advanced_multicam_no_overlap">No hay intervalo común.</string>
+    <string name="advanced_multicam_notice">Sustituye los clips por el intervalo común. Cada corte usa el vídeo y audio de su cámara; las otras capas conservan sus tiempos. Se guardan los originales.</string>
+    <string name="advanced_multicam_changed">Los cortes individuales han cambiado; no se pueden sobrescribir.</string>
+    <string name="advanced_overlay_tracking_limit">Se necesita un vídeo normal que coincida con la capa. No se admiten fuentes transformadas, animadas o con transición, ni intervalos de más de 120 s.</string>
+    <string name="advanced_overlay_tracking_partial">No se completó el seguimiento. Acorta el intervalo o ajusta la zona.</string>
+    <string name="advanced_overlay_tracking_review">Revisa cada fotograma. Aprobar reemplaza las claves de posición de este intervalo.</string>
+</resources>

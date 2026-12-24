@@ -1,0 +1,71 @@
+package com.jongseowon.frameeditor
+
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.jongseowon.frameeditor.model.*
+import com.jongseowon.frameeditor.data.ProjectRepository
+import kotlinx.coroutines.*
+import java.io.File
+import java.util.UUID
+import java.util.Locale
+
+@Composable
+internal fun FreezeFrameWorkspace(project:EditProject,clip:EditClip,repository:ProjectRepository,cursor:Double,
+                                  dismiss:()->Unit,onError:(String)->Unit,save:(EditProject)->Boolean){
+    val scope=rememberCoroutineScope()
+    val start=MainClipIndex(project.clips).start(clip.id)?:0.0
+    var seconds by remember{mutableFloatStateOf(2f)}
+    var source by remember{mutableDoubleStateOf(clip.timeMap.sourceAt(cursor-start))}
+    var job by remember{mutableStateOf<Job?>(null)}
+    DisposableEffect(Unit){onDispose{job?.cancel()}}
+    val view=remember(clip){project.copy(clips=listOf(clip),audio=emptyList(),overlays=emptyList(),videoLayers=emptyList())}
+    AndroidEditorWorkspace(onDismissRequest={if(job==null)dismiss()},title={Text(stringResource(R.string.parity_completion_freeze))},text={
+        Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            ArtworkFrame(view,repository,clip.timeMap.localAt(source),Modifier.weight(1f).fillMaxWidth(),{_,_->},onError)
+            Text(String.format(Locale.US,"%.2f s",source))
+            Slider(source.toFloat(),{source=it.toDouble().coerceIn(clip.start,clip.end)},enabled=job==null,valueRange=clip.start.toFloat()..clip.end.toFloat())
+            Text(String.format(Locale.US,"%.1f s",seconds))
+            Slider(seconds,{seconds=it},enabled=job==null,valueRange=.5f..10f)
+            Text(stringResource(R.string.parity_completion_freeze_notice),style=MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.advanced_speed_notice),style=MaterialTheme.typography.bodySmall)
+            if(job!=null)LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    },confirmButton={TextButton(enabled=job==null&&!clip.isImage,onClick={
+        job=scope.launch{
+            var file:File?=null
+            try{
+                val name="freeze_"+UUID.randomUUID()+".png"
+                val dest=repository.assetFile(project,name);file=dest
+                val at=source.coerceIn(clip.start,(clip.end-.001).coerceAtLeast(clip.start))
+                withContext(Dispatchers.IO){
+                    val r=MediaMetadataRetriever()
+                    try{
+                        r.setDataSource(repository.mediaFile(project,clip).absolutePath)
+                        val time=(at*1_000_000).toLong()
+                        val w=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?:1920
+                        val h=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?:1080
+                        val rotation=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()?:0
+                        val f=minOf(1.0,3840.0/maxOf(w,h).coerceAtLeast(1))
+                        val frame=requireNotNull(if(Build.VERSION.SDK_INT>=27&&f<1.0)r.getScaledFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST,
+                            maxOf(2,((if(rotation%180==0)w else h)*f).toInt()),maxOf(2,((if(rotation%180==0)h else w)*f).toInt()))
+                            else r.getFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST))
+                        try{dest.parentFile?.mkdirs();dest.outputStream().use{check(frame.compress(Bitmap.CompressFormat.PNG,100,it))}}
+                        finally{frame.recycle()}
+                    }finally{r.release()}
+                }
+                val updated=requireNotNull(project.insertFreeze(clip.id,source,name,seconds.toDouble()))
+                if(save(updated))file=null
+            }catch(e:CancellationException){throw e}catch(e:Exception){onError(e.message?:"Freeze frame failed")}
+            finally{file?.delete();job=null}
+        }
+    }){Text(stringResource(R.string.parity_apply))}},dismissButton={TextButton(onClick={if(job!=null)job?.cancel()else dismiss()}){Text(stringResource(R.string.parity_close))}})
+}

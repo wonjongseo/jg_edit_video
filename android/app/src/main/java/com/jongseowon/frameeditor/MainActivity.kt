@@ -884,6 +884,7 @@ private fun EditorScreen(
     var dictationError by remember { mutableStateOf<String?>(null) }
     var pendingDictationTarget by remember { mutableStateOf<String?>(null) }
     var showDictationLanguages by remember { mutableStateOf(false) }
+    var showOverlayTracking by remember { mutableStateOf(false) }
     var dictationLanguageSearch by remember { mutableStateOf("") }
     val draftUndo = remember { mutableStateListOf<TextOverlay>() }
     val draftRedo = remember { mutableStateListOf<TextOverlay>() }
@@ -1127,6 +1128,7 @@ private fun EditorScreen(
     fun closeTextMode(save: Boolean) {
         pendingDictationTarget = null; dictation.cancel(); dictationError = null
         showDictationLanguages = false
+        showOverlayTracking = false
         val final = draftOverlay?.copy(text = textDraft.trim())
         if (save && final != null && (final.text.isNotBlank() || final.imageFile != null || final.drawing != null)) {
             // 기존 텍스트의 레이어 순서를 그대로 유지합니다.
@@ -1373,6 +1375,10 @@ private fun EditorScreen(
                     val pose = draft.poseAt(keyTime)
                     val existing = draft.keyframes.any { kotlin.math.abs(it.time - keyTime) < 0.002 }
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        TextButton(enabled=!dictation.busy,onClick={player.pause();showOverlayTracking=true}){Text(stringResource(R.string.advanced_track_subject))}
+                        if(showOverlayTracking)OverlayTrackingWorkspace(project,draft,repository,playhead.toDouble(),{showOverlayTracking=false},onError){updated->
+                            recordKeyChange{updated};showOverlayTracking=false
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(enabled = draftUndo.isNotEmpty(), onClick = {
                                 draftOverlay?.let { draftRedo.add(it) }; draftOverlay = draftUndo.removeAt(draftUndo.lastIndex)
@@ -1541,7 +1547,7 @@ private fun EditorScreen(
                     selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
                 }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
-                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
+                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble(),speedCurve=null) else it })
                     source?.let { playhead = (MainClipIndex(updated.clips).global(it.clip.id, it.source) ?: 0.0).toFloat() }
                     commit(updated)
                 }, onUndo = {
@@ -1590,7 +1596,7 @@ private fun EditorScreen(
             selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
         }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
-                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
+                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble(),speedCurve=null) else it })
                     source?.let { playhead = (MainClipIndex(updated.clips).global(it.clip.id, it.source) ?: 0.0).toFloat() }
                     commit(updated)
                 }, onUndo = {
@@ -2139,7 +2145,7 @@ private fun trimClip(project: EditProject, clip: EditClip, playhead: Float, lead
     val localTime = (playhead - clipStart).toDouble()
     if (localTime <= 0.05 || localTime >= clip.duration - 0.05) return null
     if (clip.end - clip.start < 0.1) return null
-    val sourceTime = (clip.start + localTime * clip.speed).coerceIn(clip.start + 0.05, clip.end - 0.05)
+    val sourceTime = clip.timeMap.sourceAt(localTime).coerceIn(clip.start + 0.05, clip.end - 0.05)
     val updated = if (leading) clip.copy(start = sourceTime) else clip.copy(end = sourceTime)
     return project.copy(clips = project.clips.toMutableList().apply { this[index] = updated })
 }
@@ -2148,7 +2154,7 @@ private fun splitClip(project: EditProject, clip: EditClip, playhead: Float): Ed
     val index = project.clips.indexOf(clip)
     if (index < 0) return null
     val clipStart = project.clips.take(index).sumOf(EditClip::duration)
-    val sourceTime = clip.start + (playhead - clipStart) * clip.speed
+    val sourceTime = clip.timeMap.sourceAt(playhead-clipStart)
     if (sourceTime <= clip.start + 0.05 || sourceTime >= clip.end - 0.05) return null
     val first = clip.copy(end = sourceTime, appearance = clip.appearance.copy(transition = "none", animationOut = "none", fadeOut = 0.0))
     val second = clip.copy(id = java.util.UUID.randomUUID().toString().uppercase(), start = sourceTime, appearance = clip.appearance.copy(animationIn = "none", fadeIn = 0.0))

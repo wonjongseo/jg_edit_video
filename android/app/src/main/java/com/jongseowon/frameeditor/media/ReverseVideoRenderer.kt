@@ -152,7 +152,7 @@ object ReverseVideoRenderer {
                 currentCoroutineContext().ensureActive()
                 if (i%30 == 0) require(parent.usableSpace >= reserve) { "역재생 중 저장 공간이 부족합니다." }
                 drain(false)
-                val seconds = (clip.end-(i+.5)/fps*speed).coerceIn(clip.start,maxOf(clip.start,clip.end-.000001))
+                val seconds = clip.timeMap.sourceAt(clip.duration-(i+.5)/fps).coerceIn(clip.start,maxOf(clip.start,clip.end-.000001))
                 val time = (seconds*1_000_000).toLong()
                 val frame = if (Build.VERSION.SDK_INT >= 27) {
                     retriever.getScaledFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST,width,height)

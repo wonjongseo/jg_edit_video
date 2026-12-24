@@ -186,7 +186,7 @@ internal fun AdvancedEditorTools(
             val highlight = Modifier.tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
                 AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
-                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { if(practiceProgress!=null || selected?.isImage==true){onTutorialTip(AndroidTutorialTopic.VIDEO);basicTool("속도")}else{pause();basicTool("");tool="속도 곡선"} }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
                 AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); onText() }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
@@ -212,11 +212,13 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.FIT_SIZE -> "크기"
                         AndroidToolbarTool.DRAWING -> "그리기"
                         AndroidToolbarTool.CAPTURE -> "프레임 캡처"
+                        AndroidToolbarTool.MULTICAM -> "멀티캠"
+                        AndroidToolbarTool.FREEZE -> "정지 프레임"
                         else -> return@forEach
                     }
-                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE)
+                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE, AndroidToolbarTool.MULTICAM)
                     TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
-                        (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
+                        (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART, AndroidToolbarTool.FREEZE) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
                         pendingTutorialTip = when (entry) {
@@ -256,6 +258,19 @@ internal fun AdvancedEditorTools(
         ExportSettings(project, repository, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     }
     when (val active = tool) {
+        "정지 프레임" -> selected?.let{clip->
+            FreezeFrameWorkspace(project,clip,repository,playhead.toDouble(),{tool=null},onError){updated->
+                if(commit(updated)){tool=null;true}else false
+            }
+        }
+        "멀티캠" -> MulticamWorkspace(project,selected,repository,{tool=null},onError) { updated ->
+            if(commit(updated)){tool=null;true}else false
+        }
+        "속도 곡선" -> selected?.let { clip ->
+            SpeedCurveWorkspace(project,clip,repository,{tool=null},onError) { updated ->
+                if(commit(project.copy(clips=project.clips.map { if(it.id==clip.id)updated else it }))){tool=null;true}else false
+            }
+        }
         "역재생" -> selected?.let { clip ->
             var settings by remember(clip.id,reverseRetry) { mutableStateOf(reverseRetry ?: ReverseVideoSettings()) }
             AndroidEditorWorkspace(onDismissRequest = { tool = null },title = { Text(stringResource(R.string.android_shared_ui_024)) },text = {
@@ -292,8 +307,7 @@ internal fun AdvancedEditorTools(
                             }
                             check(latest.value == base && clip in base.clips) { "프로젝트가 변경되었습니다. 다시 시도해 주세요." }
                             val reversed = clip.reversed(output.name,length)
-                            commit(base.copy(clips=base.clips.map { if(it.id==clip.id)reversed else it }))
-                            committed = true
+                            committed = commit(base.copy(clips=base.clips.map { if(it.id==clip.id)reversed else it }))
                         } catch (cancel: CancellationException) { throw cancel }
                         catch (error: Exception) {
                             if (latest.value == base) {
@@ -329,7 +343,7 @@ internal fun AdvancedEditorTools(
         }
         "크기", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
-                commit(project.applyVideoEffects(clip, appearance, all)); tool = null
+                if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
         }
         "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
@@ -435,7 +449,7 @@ internal fun AdvancedEditorTools(
                         val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
                         val detached = AudioLayer(fileName = clip.fileName, name = "원본 오디오", sourceDuration = clip.sourceDuration,
                             sourceStart = clip.start, sourceEnd = clip.end, start = start, speed=clip.speed.coerceIn(.25,4.0),volume=clip.appearance.volume,fadeIn=clip.appearance.fadeIn,fadeOut=clip.appearance.fadeOut)
-                        if (clip.speed > 4.0 || clip.isImage || clip.appearance.volume<=0f) { onError("소리가 있는 0.25~4배속 영상에서 분리해 주세요."); return@TextButton }
+                        if (clip.speedCurve != null || clip.speed > 4.0 || clip.isImage || clip.appearance.volume<=0f) { onError("소리가 있는 0.25~4배속 영상에서 분리해 주세요."); return@TextButton }
                         commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
                             audio = project.audio + detached)); audioId = detached.id
                     }) { Text("선택 영상 오디오 분리") } }
@@ -598,6 +612,8 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.FIT_SIZE -> Icons.Rounded.FitScreen
     AndroidToolbarTool.DRAWING -> Icons.Rounded.Edit
     AndroidToolbarTool.CAPTURE -> Icons.Rounded.CameraAlt
+    AndroidToolbarTool.MULTICAM -> Icons.Rounded.VideoLibrary
+    AndroidToolbarTool.FREEZE -> Icons.Rounded.PauseCircle
     else -> Icons.Rounded.Tune
 }
 
@@ -714,17 +730,24 @@ private fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change
 private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: String, cursor: Double,
                                  repository: ProjectRepository, dismiss: () -> Unit, save: (ClipAppearance, Boolean) -> Unit) {
     val context = LocalContext.current
+    val trackingScope=rememberCoroutineScope()
+    var trackingJob by remember(clip.id){mutableStateOf<Job?>(null)}
+    var trackingProgress by remember(clip.id){mutableFloatStateOf(0f)}
+    var trackingError by remember(clip.id){mutableStateOf<String?>(null)}
+    var trackingFaces by remember(clip.id){mutableStateOf<List<MosaicBox>>(emptyList())}
+    var pendingTracking by remember(clip.id){mutableStateOf<Pair<String,SubjectTrackResult>?>(null)}
+    DisposableEffect(clip.id){onDispose{trackingJob?.cancel()}}
     var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
     var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
     var regionId by remember(clip.id) { mutableStateOf<String?>(null) }
-    var mosaicTime by remember(clip.id) { mutableDoubleStateOf((clip.start+(cursor-(MainClipIndex(project.clips).start(clip.id)?:0.0))*clip.speed).coerceIn(clip.start,clip.end)) }
+    var mosaicTime by remember(clip.id) { mutableDoubleStateOf(clip.timeMap.sourceAt(cursor-(MainClipIndex(project.clips).start(clip.id)?:0.0))) }
     val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
     var aTime by remember { mutableFloatStateOf((clip.appearance.panZoomStart ?: clip.start).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var bTime by remember { mutableFloatStateOf((clip.appearance.panZoomEnd ?: clip.end).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var aPose by remember { mutableStateOf(clip.appearance.poseAt(aTime.toDouble())) }
     var bPose by remember { mutableStateOf(clip.appearance.poseAt(bTime.toDouble())) }
-    var keyTime by remember { mutableFloatStateOf((clip.start + (cursor-start).coerceIn(0.0,clip.duration)*clip.speed).toFloat()) }
+    var keyTime by remember { mutableFloatStateOf(clip.timeMap.sourceAt(cursor-start).toFloat()) }
     var copiedPose by remember { mutableStateOf<ClipPose?>(null) }
     var anchorVisible by remember(clip.id) { mutableStateOf(false) }
     var animationPreviewPart by remember { mutableStateOf(if (draft.animationIn != "none") "시작" else if (draft.animationOut != "none") "종료" else "반복") }
@@ -749,11 +772,12 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         player.addListener(listener)
         onDispose { player.removeListener(listener); player.release() }
     }
-    val effective = if (mode == "Pan & Zoom" && bTime > aTime) draft.panZoom(aTime.toDouble(), bTime.toDouble(), aPose, bPose) else draft
+    val effective = if (mode == "Pan & Zoom" && bTime > aTime) draft.panZoom(aTime.toDouble(), bTime.toDouble(), aPose, bPose)
+        else pendingTracking?.let { (id,result)->draft.copy(mosaicRegions=draft.mosaicRegions.map{ if(it.id==id)result.applyTo(it)else it }) } ?: draft
     val previewStart = when (mode) {
         "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
-        "키프레임" -> start + (keyTime - clip.start) / clip.speed
-        "모자이크" -> (start + (mosaicTime-clip.start)/clip.speed).coerceIn(start,(start+clip.duration-.001).coerceAtLeast(start))
+        "키프레임" -> start + clip.timeMap.localAt(keyTime.toDouble())
+        "모자이크" -> (start + clip.timeMap.localAt(mosaicTime)).coerceIn(start,(start+clip.duration-.001).coerceAtLeast(start))
         "애니메이션" -> when (animationPreviewPart) {
             "시작" -> (start - minOf(2.0,project.clips.getOrNull(project.clips.indexOf(clip)-1)?.duration ?: 0.0)).coerceAtLeast(0.0)
             "종료" -> start+clip.duration-minOf(draft.animationSeconds,clip.duration/2)
@@ -824,7 +848,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 if (mode == "애니메이션" && !playing) { player.seekTo((previewStart*1000).toLong()); player.play() }
                 playing = !playing
             }) { Text(if (playing) "정지" else "재생") }
-                TextButton(onClick = { draft = when (mode) {
+                TextButton(enabled=trackingJob==null&&pendingTracking==null,onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)
                     "필터" -> draft.copy(filter = "none")
                     "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
@@ -873,20 +897,70 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     RangeControl(stringResource(R.string.parity_ui_mosaic), draft.mosaic, 0f..1f, percent = true) { draft = draft.copy(mosaic = it) }
                     HorizontalDivider()
                     Text(stringResource(R.string.parity_completion_regions),style=MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.parity_completion_manual_notice),style=MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.advanced_tracking_notice),style=MaterialTheme.typography.bodySmall)
+                    val working=trackingJob!=null
+                    if(working) {
+                        LinearProgressIndicator(progress={trackingProgress},modifier=Modifier.fillMaxWidth())
+                        TextButton(onClick={trackingJob?.cancel()}){Text(stringResource(R.string.parity_close))}
+                    }
+                    trackingError?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                    TextButton(enabled=!clip.isImage&&!working&&pendingTracking==null&&draft.mosaicRegions.size<8,onClick={
+                        val time=mosaicTime;playing=false;trackingError=null;trackingFaces=emptyList();trackingProgress=0f
+                        trackingJob=trackingScope.launch {
+                            try{trackingFaces=withContext(Dispatchers.IO){SubjectTracker.faces(repository.mediaFile(project,clip),time)}
+                                if(trackingFaces.isEmpty())trackingError=context.getString(R.string.advanced_tracking_no_face)
+                            }catch(e:CancellationException){throw e}catch(e:Exception){trackingError=e.message?:context.getString(R.string.advanced_tracking_failed)}
+                            finally{trackingJob=null}
+                        }
+                    }){Text(stringResource(R.string.advanced_detect_faces))}
+                    if(trackingFaces.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            trackingFaces.forEachIndexed { i,face ->
+                                TextButton(enabled=!working&&pendingTracking==null&&draft.mosaicRegions.size<8,onClick={
+                                    val region=MosaicRegion(start=clip.start,end=clip.end,box=face)
+                                    regionId=region.id;draft=draft.copy(mosaicRegions=draft.mosaicRegions+region);trackingFaces=emptyList();playing=false
+                                }){Text(stringResource(R.string.advanced_face_number,i+1))}
+                            }
+                        }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
                         draft.mosaicRegions.forEachIndexed { i, region ->
-                            FilterChip(selected=(regionId?:draft.mosaicRegions.lastOrNull()?.id)==region.id,onClick={regionId=region.id},label={Text((i+1).toString())})
+                            FilterChip(selected=(regionId?:draft.mosaicRegions.lastOrNull()?.id)==region.id,enabled=!working&&pendingTracking==null,onClick={regionId=region.id},label={Text((i+1).toString())})
                         }
-                        TextButton(enabled=draft.mosaicRegions.size<8,onClick={
+                        TextButton(enabled=draft.mosaicRegions.size<8&&!working&&pendingTracking==null,onClick={
                             val region=MosaicRegion(start=clip.start,end=clip.end)
                             regionId=region.id; draft=draft.copy(mosaicRegions=draft.mosaicRegions+region);playing=false
                         }) { Text(stringResource(R.string.parity_add)) }
                     }
                     val region=draft.mosaicRegions.firstOrNull { it.id==regionId }?:draft.mosaicRegions.lastOrNull()
                     if(region!=null) {
-                        fun update(value:MosaicRegion) { draft=draft.copy(mosaicRegions=draft.mosaicRegions.map { if(it.id==value.id)value else it });playing=false }
-                        val box=region.evaluator().boxAt(mosaicTime)
+                        fun update(value:MosaicRegion) { if(!working&&pendingTracking==null){draft=draft.copy(mosaicRegions=draft.mosaicRegions.map { if(it.id==value.id)value else it });playing=false} }
+                        TextButton(enabled=!clip.isImage&&!working&&pendingTracking==null&&clip.end-clip.start<=120.0,onClick={
+                            val seedTime=mosaicTime;val seed=region.evaluator().boxAt(seedTime)
+                            trackingError=null;trackingFaces=emptyList();trackingProgress=0f;playing=false
+                            trackingJob=trackingScope.launch{
+                                try {
+                                    val result=withContext(Dispatchers.IO){SubjectTracker.track(repository.mediaFile(project,clip),clip.start,clip.end,seedTime,seed){ value ->
+                                        withContext(Dispatchers.Main){trackingProgress=value}
+                                    }}
+                                    if(result.keys.size<2)trackingError=context.getString(R.string.advanced_tracking_failed)
+                                    else{pendingTracking=region.id to result;mosaicTime=result.keys.first().time}
+                                }catch(e:CancellationException){throw e}catch(e:Exception){trackingError=e.message?:context.getString(R.string.advanced_tracking_failed)}
+                                finally{trackingJob=null}
+                            }
+                        }){Text(stringResource(R.string.advanced_track_subject))}
+                        pendingTracking?.takeIf{it.first==region.id}?.second?.let{result->
+                            Text(stringResource(R.string.advanced_tracking_range,result.keys.first().time,result.keys.last().time,result.keys.size),style=MaterialTheme.typography.bodySmall)
+                            if(!result.complete)Text(stringResource(R.string.advanced_tracking_incomplete),color=MaterialTheme.colorScheme.error)
+                            Row(Modifier.horizontalScroll(rememberScrollState())){
+                                TextButton(onClick={mosaicTime=result.keys.first().time}){Text("⏮")}
+                                TextButton(onClick={mosaicTime=result.keys[result.keys.size/2].time}){Text("▶")}
+                                TextButton(onClick={mosaicTime=result.keys.last().time}){Text("⏭")}
+                                TextButton(onClick={draft=draft.copy(mosaicRegions=draft.mosaicRegions.map{if(it.id==region.id)result.applyTo(it)else it});pendingTracking=null;playing=false}){Text(stringResource(R.string.advanced_approve_tracking))}
+                                TextButton(onClick={pendingTracking=null;playing=false}){Text(stringResource(R.string.parity_close))}
+                            }
+                        }
+                        val box=(pendingTracking?.takeIf{it.first==region.id}?.second?.applyTo(region)?:region).evaluator().boxAt(mosaicTime)
                         fun changeBox(value:MosaicBox) { update(if(region.keys.isEmpty())region.copy(box=value.normalized())else region.withKey(mosaicTime,value)) }
                         RangeControl(stringResource(R.string.parity_completion_frame),mosaicTime.toFloat(),clip.start.toFloat()..maxOf(clip.start.toFloat()+.0001f,clip.end.toFloat())) {
                             mosaicTime=it.toDouble().coerceIn(clip.start,clip.end);playing=false
@@ -900,7 +974,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(enabled=region.keys.size<4096,onClick={update(region.withKey(mosaicTime,box))}) { Text(stringResource(R.string.android_shared_ui_038)) }
                             TextButton(enabled=region.keys.any { kotlin.math.abs(it.time-mosaicTime)<.001 },onClick={update(region.copy(box=box,keys=region.keys.filterNot { kotlin.math.abs(it.time-mosaicTime)<.001 }))}) { Text(stringResource(R.string.android_shared_ui_037)) }
-                            TextButton(onClick={draft=draft.copy(mosaicRegions=draft.mosaicRegions.filterNot { it.id==region.id });regionId=null;playing=false}) { Text(stringResource(R.string.parity_remove)) }
+                            TextButton(enabled=!working&&pendingTracking==null,onClick={draft=draft.copy(mosaicRegions=draft.mosaicRegions.filterNot { it.id==region.id });regionId=null;playing=false}) { Text(stringResource(R.string.parity_remove)) }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState())) { region.keys.forEach { key -> TextButton(onClick={mosaicTime=key.time.coerceIn(clip.start,clip.end);playing=false}) { Text("◆ %.2f".format(key.time)) } } }
                     }
@@ -1004,7 +1078,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
             }
         }
-    }, confirmButton = { TextButton(enabled = mode != "Pan & Zoom" || bTime > aTime, onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
+    }, confirmButton = { TextButton(enabled = trackingJob==null && pendingTracking==null && (mode != "Pan & Zoom" || bTime > aTime), onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
 }
 
@@ -1288,7 +1362,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
             if (busy) CircularProgressIndicator()
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (result.isNotEmpty()) {
-                Text("${result.size}개 구간 · %.2f초 유지".format(result.sumOf { it.end - it.start } / clip.speed))
+                Text("${result.size}개 구간 · %.2f초 유지".format(result.sumOf { clip.timeMap.localAt(it.end)-clip.timeMap.localAt(it.start) }))
                 result.take(12).forEach { Text("%.2f ~ %.2f초".format(it.start, it.end), fontSize = 11.sp) }
             }
             TextButton(enabled = !busy, onClick = {
@@ -1302,7 +1376,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
                                 try {
                                     val offset = MainClipIndex(project.clips).start(clip.id) ?: 0.0
                                     SmartEditor.envelope(mixed, offset, offset + clip.duration).map { bin ->
-                                        bin.copy(start = clip.start + (bin.start - offset) * clip.speed, end = minOf(clip.end, clip.start + (bin.end - offset) * clip.speed))
+                                        bin.copy(start = clip.timeMap.sourceAt(bin.start-offset), end = clip.timeMap.sourceAt(bin.end-offset))
                                     }
                                 } finally { mixed.delete() }
                             } else SmartEditor.envelope(file, clip.start, clip.end)
