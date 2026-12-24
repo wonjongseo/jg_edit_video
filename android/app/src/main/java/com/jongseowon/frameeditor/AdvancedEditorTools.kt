@@ -376,7 +376,8 @@ internal fun AdvancedEditorTools(
                         RangeControl("볼륨", a.volume, 0f..2f) { draft = a.copy(volume = it) }
                         RangeControl("페이드 인", a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }
                         RangeControl("페이드 아웃", a.fadeOut.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeOut = it.toDouble()) }
-                        val sourceAtCursor=a.sourceStart+(playhead.toDouble()-a.start).coerceIn(0.0,a.duration)
+                        RangeControl("×",a.playbackSpeed.toFloat(),.25f..4f,resetValue=1f) { draft=a.copy(speed=it.toDouble()) }
+                        val sourceAtCursor=a.sourceAt(playhead.toDouble())
                         val atKey=a.gainKeys.firstOrNull { kotlin.math.abs(it.sourceTime-sourceAtCursor)<.001 }
                         Text(stringResource(R.string.parity_audio_keys,a.gainKeys.count { it.sourceTime in a.sourceStart..a.sourceEnd }))
                         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -404,8 +405,8 @@ internal fun AdvancedEditorTools(
                     selected?.let { clip -> TextButton(onClick = {
                         val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
                         val detached = AudioLayer(fileName = clip.fileName, name = "원본 오디오", sourceDuration = clip.sourceDuration,
-                            sourceStart = clip.start, sourceEnd = clip.end, start = start)
-                        if (clip.speed != 1.0 || clip.isImage) { onError("원본 오디오 분리는 1배속 클립에서 해 주세요."); return@TextButton }
+                            sourceStart = clip.start, sourceEnd = clip.end, start = start, speed=clip.speed.coerceIn(.25,4.0),volume=clip.appearance.volume,fadeIn=clip.appearance.fadeIn,fadeOut=clip.appearance.fadeOut)
+                        if (clip.speed > 4.0 || clip.isImage || clip.appearance.volume<=0f) { onError("소리가 있는 0.25~4배속 영상에서 분리해 주세요."); return@TextButton }
                         commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
                             audio = project.audio + detached)); audioId = detached.id
                     }) { Text("선택 영상 오디오 분리") } }

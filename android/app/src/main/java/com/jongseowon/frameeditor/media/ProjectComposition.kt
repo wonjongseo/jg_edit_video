@@ -181,9 +181,13 @@ object ProjectComposition {
                 val file = repository.assetFile(project, layer.fileName)
                 require(file.isFile) { "오디오 파일이 없습니다: ${layer.name}" }
                 if (layer.start - cursor > .000001) builder.addGap((layer.start - cursor).us())
-                val source = media(file, layer.sourceStart, layer.sourceStart + length)
+                val source = media(file, layer.sourceStart, minOf(layer.sourceEnd,layer.sourceStart + length*layer.playbackSpeed))
                 builder.addItem(EditedMediaItem.Builder(source).setDurationUs(layer.sourceDuration.us())
-                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart)), emptyList())).build())
+                    .setSpeed(object:SpeedProvider {
+                        override fun getSpeed(timeUs:Long)=layer.playbackSpeed.toFloat()
+                        override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
+                    })
+                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed)), emptyList())).build())
                 cursor = layer.start + length
             }
             val tail = duration - cursor
@@ -267,7 +271,7 @@ object ProjectComposition {
 @UnstableApi
 private class VolumeEnvelope(private val volume: Float, private val fadeIn: Double, private val fadeOut: Double,
                              private val duration: Double, private val gainKeys: AudioGainEvaluator? = null,
-                             private val sourceStart: Double = 0.0) : BaseAudioProcessor() {
+                             private val sourceStart: Double = 0.0, private val sourceSpeed:Double = 1.0) : BaseAudioProcessor() {
     private var frames = 0L
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
@@ -284,7 +288,7 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
             val t = frames.toDouble() / inputAudioFormat.sampleRate
             val incoming = if (fadeIn > 0) (t / fadeIn).coerceIn(0.0, 1.0) else 1.0
             val outgoing = if (fadeOut > 0) ((duration - t) / fadeOut).coerceIn(0.0, 1.0) else 1.0
-            val gain = (gainKeys?.gainAt(sourceStart+t) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
+            val gain = (gainKeys?.gainAt(sourceStart+t*sourceSpeed) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
             repeat(channels) { output.putShort((inputBuffer.short * gain).roundToInt().coerceIn(-32768, 32767).toShort()) }
             frames++
         }
