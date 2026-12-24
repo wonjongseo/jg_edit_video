@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_key_previous">前のキーフレーム</string>
+    <string name="frame_key_next">次のキーフレーム</string>
+    <string name="frame_auto_key">キーフレーム自動追加</string>
+    <string name="frame_auto_key_off">自動追加がオフの場合は先にキーを追加します。</string>
+    <string name="frame_copy_pose">現在の値をコピー</string>
+</resources>

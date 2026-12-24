@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_key_previous">이전 키프레임</string>
+    <string name="frame_key_next">다음 키프레임</string>
+    <string name="frame_auto_key">키프레임 자동 추가</string>
+    <string name="frame_auto_key_off">자동 추가를 끄면 키를 먼저 추가해야 합니다.</string>
+    <string name="frame_copy_pose">현재 값 복사</string>
+</resources>

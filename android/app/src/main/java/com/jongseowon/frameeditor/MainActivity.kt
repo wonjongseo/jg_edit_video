@@ -61,6 +61,7 @@ import androidx.media3.common.VideoSize
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1615,7 +1616,7 @@ private fun EditorScreen(
 
 @Composable
 private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp,
-                     modifier: Modifier = Modifier, onSelect: () -> Unit) {
+                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, onSelect: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     val count = kotlin.math.ceil(width.value / 60f).toInt().coerceIn(1, 8)
     Box(
@@ -1624,10 +1625,14 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
             .clickable(onClick = onSelect),
     ) {
         Row(Modifier.fillMaxSize()) {
-            val times = remember(clip.start, clip.end, count, clip.isImage) {
+            val times = remember(clip, count, visibleFrom, visibleTo) {
                 List(count) { index ->
-                    if (clip.isImage) 0L else
-                        ((clip.start + (clip.end - clip.start) * (index + 0.5) / count) * 1_000_000).toLong().coerceAtLeast(0L)
+                    if (clip.isImage) 0L else {
+                        val fraction = visibleFrom + (visibleTo-visibleFrom)*(index+.5)/count
+                        val source = clip.timeMap.sourceAt(clip.duration*fraction)
+                        // Stable half-second thumbnail buckets avoid a decode for every scroll pixel.
+                        ((kotlin.math.round(source*2)/2).coerceIn(clip.start,clip.end)*1_000_000).toLong()
+                    }
                 }
             }
             val frames = clipThumbnails(media, times, clip.isImage)
@@ -1921,219 +1926,236 @@ private fun timelinePanel(
     onPipMove: (VideoLayer, Double) -> Unit,
     modifier: Modifier,
 ) {
-    val latestZoom = rememberUpdatedState(zoom)
-    val density = LocalDensity.current.density
+    val duration = project.duration
+    val density = LocalDensity.current
     val anchors = remember(project) { project.timelineAnchors() }
     val latestAnchors = rememberUpdatedState(anchors)
     val latestSnap = rememberUpdatedState(snapStrength)
+    val latestZoom = rememberUpdatedState(zoom)
     val latestOnZoom = rememberUpdatedState(onZoom)
     val latestOnSeek = rememberUpdatedState(onSeek)
-    val rowState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val latestMove = rememberUpdatedState(onMove)
     val latestDragBegin = rememberUpdatedState(onDragBegin)
-    val widthsDp = remember(project.clips, zoom, landscape) {
-        project.clips.map { (it.duration.toFloat() * (if (landscape) 42f else 34f) * zoom).coerceIn(88f, 420f) }
-    }
-    val spacing = (4 * density).roundToInt().toFloat()
-    val layout = remember(widthsDp, density) { MainTimelineDragLayout(widthsDp.map { (it*density).roundToInt().toFloat() }, spacing) }
+    val latestMove = rememberUpdatedState(onMove)
+    val latestPlayhead = rememberUpdatedState(playhead.toDouble())
+    val pps = with(density) { (if (landscape) 42.dp else 34.dp).toPx() } * zoom
+    val layout = remember(project.clips, pps) { MainTimelineDragLayout(project.clips.map { (it.duration*pps).toFloat() }, 0f) }
     var dragSource by remember { mutableStateOf<Int?>(null) }
     var dragTarget by remember { mutableStateOf<Int?>(null) }
+    var dragTime by remember { mutableStateOf(0.0) }
     var fingerX by remember { mutableFloatStateOf(0f) }
     var grabOffset by remember { mutableFloatStateOf(0f) }
-    var viewportWidth by remember { mutableFloatStateOf(0f) }
-    var originalIndex by remember { mutableStateOf(0) }
-    var originalOffset by remember { mutableStateOf(0) }
-    fun updateTarget() {
-        val source = dragSource ?: return
-        val scroll = layout.starts.getOrElse(rowState.firstVisibleItemIndex) { 0f } + rowState.firstVisibleItemScrollOffset
-        dragTarget = layout.target(source, scroll + fingerX - grabOffset + layout.widths[source]/2)
-    }
-    fun cancelDrag(restore: Boolean) {
-        if (dragSource != null && restore) {
-            val index = originalIndex
-            val offset = originalOffset
-            scope.launch { if (project.clips.isNotEmpty()) rowState.scrollToItem(index.coerceIn(project.clips.indices), offset) }
+    val header = 58.dp
+    BoxWithConstraints(modifier.fillMaxWidth().background(SurfaceColor).clipToBounds()) {
+        val widthPx = with(density) { (maxWidth-header).coerceAtLeast(1.dp).toPx() }
+        val center = if (dragSource != null) dragTime else playhead.toDouble()
+        val view = TimelineViewport(duration, pps.toDouble(), widthPx.toDouble(), center)
+        val latestView = rememberUpdatedState(view)
+        fun updateTarget() {
+            val source = dragSource ?: return
+            val origin = TimelineViewport(duration, pps.toDouble(), widthPx.toDouble(), dragTime).origin
+            dragTarget = layout.target(source, (fingerX-grabOffset-origin+layout.widths[source]/2).toFloat())
         }
-        dragSource = null
-        dragTarget = null
-    }
-    LaunchedEffect(dragSource, layout, rowState) {
-        if (dragSource == null) return@LaunchedEffect
-        var previous = android.os.SystemClock.uptimeMillis()
-        while (dragSource != null) {
-            delay(16)
-            val now = android.os.SystemClock.uptimeMillis()
-            val step = MainTimelineDragLayout.edgeScroll(fingerX, viewportWidth, density, ((now-previous)/1000f).coerceIn(0f,.05f))
-            previous = now
-            if (step != 0f) rowState.scrollBy(step)
-            updateTarget()
-        }
-    }
-    Column(modifier.background(SurfaceColor).padding(vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.editor_timeline), color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Text(stringResource(R.string.editor_timeline_hint), color = SecondaryText, fontSize = 9.sp)
-        }
-        val progress = (playhead / project.duration.toFloat().coerceAtLeast(0.1f)).coerceIn(0f, 1f)
-        Box(
-            Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 14.dp)
-                .pointerInput(project.id, project.clips) {
-                    detectTapGestures { position ->
-                        val raw = position.x / size.width.coerceAtLeast(1).toFloat() * project.duration
-                        latestOnSeek.value((snapTimelineTime(raw, latestAnchors.value, project.duration / size.width.coerceAtLeast(1), density, 0f, latestSnap.value) / project.duration.coerceAtLeast(.001)).toFloat())
-                    }
-                }
-                .pointerInput(project.id, project.clips) {
-                    var lastTime = 0L
-                    detectDragGestures(onDragStart = { lastTime = android.os.SystemClock.uptimeMillis() }) { change, amount ->
-                        val now = change.uptimeMillis; val velocity = amount.x * 1000f / (now - lastTime).coerceAtLeast(1); lastTime = now
-                        change.consume()
-                        val step = project.duration / size.width.coerceAtLeast(1)
-                        val t = snapTimelineTime(change.position.x * step, latestAnchors.value, step, density, velocity, latestSnap.value)
-                        latestOnSeek.value((t / project.duration.coerceAtLeast(.001)).toFloat())
-                    }
-                },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Elevated))
-            Box(Modifier.fillMaxWidth(progress.coerceAtLeast(0.003f)).height(6.dp).clip(CircleShape).background(Accent))
-            Canvas(Modifier.fillMaxWidth().height(12.dp)) {
-                if (project.duration > 0) anchors.forEach { t ->
-                    val x = (t / project.duration).toFloat().coerceIn(0f, 1f) * size.width
-                    val y = size.height / 2; val r = 3.dp.toPx()
-                    val diamond = androidx.compose.ui.graphics.Path().apply { moveTo(x,y-r); lineTo(x+r,y); lineTo(x,y+r); lineTo(x-r,y); close() }
-                    drawPath(diamond, Color.White)
-                }
-            }
-            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(progress.coerceAtLeast(0.003f)), contentAlignment = Alignment.CenterEnd) {
-                Box(Modifier.width(3.dp).height(24.dp).background(Color.White, CircleShape))
+        LaunchedEffect(dragSource, layout, widthPx) {
+            if (dragSource == null) return@LaunchedEffect
+            var previous = android.os.SystemClock.uptimeMillis()
+            while (dragSource != null) {
+                delay(16)
+                val now = android.os.SystemClock.uptimeMillis()
+                val delta = MainTimelineDragLayout.edgeScroll(fingerX,widthPx,density.density,((now-previous)/1000f).coerceIn(0f,.05f))
+                previous = now
+                dragTime = (dragTime+delta/pps).coerceIn(0.0,duration)
+                updateTarget()
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item {
-                Box(Modifier.fillMaxWidth().height(70.dp).clipToBounds()
-                    .pointerInput(project.id, project.clips) {
-                        // One finger scrolls normally; only a two-finger gesture changes zoom.
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            do {
-                                val event = awaitPointerEvent()
-                                if (dragSource == null && event.changes.count { it.pressed } >= 2) {
-                                    val scale = event.calculateZoom()
-                                    if (scale != 1f) {
-                                        latestOnZoom.value((latestZoom.value * scale).coerceIn(0.6f, 4f))
-                                        event.changes.forEach { it.consume() }
+        fun seek(time: Double, velocity: Float = 0f) {
+            if (duration <= 0) return
+            val snapped = snapTimelineTime(time,latestAnchors.value,1.0/pps,density.density,velocity,latestSnap.value)
+            latestOnSeek.value((snapped/duration).toFloat().coerceIn(0f,1f))
+        }
+        val scrub = Modifier.pointerInput(project.id, duration, pps) {
+            var raw = 0.0
+            var last = 0L
+            detectHorizontalDragGestures(onDragStart = {
+                raw = latestPlayhead.value
+                last = android.os.SystemClock.uptimeMillis()
+                latestDragBegin.value()
+            }) { change, amount ->
+                if (dragSource == null) {
+                    val now = change.uptimeMillis
+                    raw = (raw-amount/pps).coerceIn(0.0,duration)
+                    seek(raw, -amount*1000f/(now-last).coerceAtLeast(1))
+                    last = now
+                    change.consume()
+                }
+            }
+        }
+        val pinch = Modifier.pointerInput(project.id) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (dragSource == null && event.changes.count { it.pressed } >= 2) {
+                        val scale = event.calculateZoom()
+                        if (scale.isFinite() && scale != 1f) latestOnZoom.value((latestZoom.value*scale).coerceIn(.6f,4f))
+                        event.changes.forEach { it.consume() }
+                    }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+        val tickColor = SecondaryText
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(playhead.toDouble().timeLabel(), Modifier.width(header).padding(start=3.dp), color=MainText,fontSize=9.sp,maxLines=1)
+                Canvas(Modifier.weight(1f).fillMaxHeight().then(pinch).then(scrub).pointerInput(project.id,pps) {
+                    detectTapGestures { point -> latestDragBegin.value(); seek(latestView.value.timeAt(point.x.toDouble())) }
+                }) {
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color=android.graphics.Color.argb(255,(tickColor.red*255).toInt(),(tickColor.green*255).toInt(),(tickColor.blue*255).toInt())
+                        textSize=10.sp.toPx()
+                    }
+                    val interval = TimelineViewport.tickInterval(pps.toDouble(),density.density.toDouble())
+                    var t = kotlin.math.ceil(view.timeAt(0.0)/interval)*interval
+                    while(t<=view.timeAt(size.width.toDouble())+.00001) {
+                        val x=view.xAt(t).toFloat()
+                        drawLine(tickColor,Offset(x,size.height-7.dp.toPx()),Offset(x,size.height),1.dp.toPx())
+                        drawContext.canvas.nativeCanvas.drawText(t.timeLabel().substringBeforeLast('.'),x+2.dp.toPx(),13.dp.toPx(),paint)
+                        t+=interval
+                    }
+                }
+            }
+            LazyColumn(Modifier.fillMaxWidth().weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                item(key="main-video") {
+                    Row(Modifier.fillMaxWidth().height(68.dp), verticalAlignment=Alignment.CenterVertically) {
+                        TimelineTrackLabel(Icons.Rounded.Movie,stringResource(R.string.tool_order_group_video),header)
+                        Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().then(pinch).then(scrub)
+                            .pointerInput(project.id,project.clips,layout,widthPx) {
+                                try {
+                                    detectDragGesturesAfterLongPress(onDragStart={ point ->
+                                        val x=point.x-latestView.value.origin
+                                        val index=layout.visibleIndices(x.toFloat(),x.toFloat()+.1f).firstOrNull()
+                                        if(index!=null && index in project.clips.indices) {
+                                            dragTime=latestPlayhead.value
+                                            fingerX=point.x
+                                            grabOffset=(x-layout.starts[index]).toFloat()
+                                            dragTarget=index
+                                            dragSource=index
+                                            latestDragBegin.value()
+                                        }
+                                    },onDragEnd={
+                                        updateTarget()
+                                        val from=dragSource;val to=dragTarget
+                                        dragSource=null;dragTarget=null
+                                        if(from!=null && to!=null && from!=to) latestMove.value(project.clips[from].id,to-from)
+                                    },onDragCancel={dragSource=null;dragTarget=null}) { change,_ ->
+                                        if(dragSource!=null){change.consume();fingerX=change.position.x;updateTarget()}
                                     }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-                    .pointerInput(project.id, project.clips, layout) {
-                        try {
-                            detectDragGesturesAfterLongPress(onDragStart = { point ->
-                                val item = rowState.layoutInfo.visibleItemsInfo.firstOrNull {
-                                    point.x >= it.offset && point.x < it.offset + it.size
-                                }
-                                if (item != null && item.index in project.clips.indices) {
-                                    originalIndex = rowState.firstVisibleItemIndex
-                                    originalOffset = rowState.firstVisibleItemScrollOffset
-                                    fingerX = point.x
-                                    grabOffset = point.x-item.offset
-                                    viewportWidth = size.width.toFloat()
-                                    dragTarget = item.index
-                                    dragSource = item.index
-                                    latestDragBegin.value()
-                                }
-                            }, onDragEnd = {
-                                updateTarget()
-                                val from = dragSource
-                                val to = dragTarget
-                                cancelDrag(false)
-                                if (from != null && to != null && from != to) latestMove.value(project.clips[from].id, to-from)
-                            }, onDragCancel = { cancelDrag(true) }) { change, _ ->
-                                if (dragSource != null) {
-                                    change.consume()
-                                    fingerX = change.position.x
-                                    updateTarget()
+                                } finally {dragSource=null;dragTarget=null}
+                            }) {
+                            val source=dragSource
+                            val target=dragTarget
+                            // Only visible slices are composed, even for hour-long videos.
+                            for (index in project.clips.indices) {
+                                if(index==source) continue
+                                val shift=if(source!=null && target!=null) layout.neighborOffset(source,target,index) else 0f
+                                val left=view.origin+layout.starts[index]+shift
+                                val w=layout.widths[index].toDouble()
+                                val slice=TimelineViewport.clipSlice(left,w,widthPx.toDouble()) ?: continue
+                                val clip=project.clips[index]
+                                key(clip.id) {
+                                    ClipTile(clip,repository.mediaFile(project,clip),selectedId==clip.id,
+                                        with(density){slice.width.toFloat().toDp()},
+                                        modifier=Modifier.offset{xOffset(slice.left)} ,
+                                        visibleFrom=slice.from,visibleTo=slice.to,onSelect={onSelect(clip.id)})
                                 }
                             }
-                        } finally { cancelDrag(false) }
-                    }, contentAlignment = Alignment.CenterStart) {
-                    androidx.compose.foundation.lazy.LazyRow(
-                        Modifier.fillMaxWidth(), state = rowState, userScrollEnabled = dragSource == null,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        items(project.clips.size, key = { project.clips[it].id }) { index ->
-                            val clip = project.clips[index]
-                            ClipTile(clip, repository.mediaFile(project, clip), selectedId == clip.id, widthsDp[index].dp,
-                                modifier = Modifier.graphicsLayer {
-                                    val source = dragSource
-                                    val target = dragTarget
-                                    alpha = if (source == index || (source != null && target != null && layout.neighborOffset(source,target,index) != 0f)) 0f else 1f
-                                },
-                                onSelect = { onSelect(clip.id) })
-                        }
-                    }
-                    dragSource?.let { source ->
-                        val target = dragTarget ?: source
-                        val scroll = layout.starts.getOrElse(rowState.firstVisibleItemIndex) { 0f } + rowState.firstVisibleItemScrollOffset
-                        val shift = layout.neighborOffset(source,target,target)
-                        // Neighbors translated into view may have been virtualized by LazyRow.
-                        // Compose only the shifted interval intersecting the current viewport.
-                        for (index in layout.visibleIndices(scroll-shift,scroll+viewportWidth-shift)) {
-                            if (index != source && layout.neighborOffset(source,target,index) != 0f) key(project.clips[index].id) {
-                                val neighbor = project.clips[index]
-                                ClipTile(neighbor,repository.mediaFile(project,neighbor),selectedId==neighbor.id,widthsDp[index].dp,
-                                    modifier = Modifier.offset { IntOffset((layout.starts[index]+shift-scroll).roundToInt(),0) }.wrapContentWidth(Alignment.Start,unbounded=true),onSelect = {})
+                            if(source!=null && source in project.clips.indices) {
+                                val clip=project.clips[source]
+                                val slice=TimelineViewport.clipSlice((fingerX-grabOffset).toDouble(),layout.widths[source].toDouble(),widthPx.toDouble())
+                                if(slice!=null) ClipTile(clip,repository.mediaFile(project,clip),true,with(density){slice.width.toFloat().toDp()},
+                                    modifier=Modifier.offset{xOffset(slice.left)},visibleFrom=slice.from,visibleTo=slice.to,onSelect={})
+                            }
+                            // Source key times are converted through the same speed map as the clip.
+                            if(source==null) Canvas(Modifier.fillMaxSize()) {
+                                for((index,clip) in project.clips.withIndex()) for(k in clip.appearance.keys) {
+                                    if(k.sourceTime !in clip.start..clip.end) continue
+                                    val x=(view.origin+layout.starts[index]+clip.timeMap.localAt(k.sourceTime)*pps).toFloat()
+                                    if(x in 0f..size.width) drawTimelineDiamond(x,size.height-9.dp.toPx(),3.5.dp.toPx(),Color.White)
+                                }
                             }
                         }
-                        val clip = project.clips.getOrNull(source)
-                        if (clip != null) ClipTile(clip, repository.mediaFile(project, clip), true, widthsDp[source].dp,
-                            modifier = Modifier.offset { IntOffset((fingerX-grabOffset).roundToInt(),0) }.wrapContentWidth(Alignment.Start,unbounded=true), onSelect = {})
                     }
                 }
+                items(project.overlays,key={"overlay:"+it.id}) { item ->
+                    SharedTimelineLane(item.id,if(item.sticker)stringResource(R.string.tool_order_sticker) else stringResource(R.string.tool_order_group_text),
+                        item.text,item.start,item.end,view,header,Color(0xFF5731BA),item.keyframes.map{it.time},
+                        pinch.then(scrub),{onTextSelect(item)},{onTextMove(item,it)})
+                }
+                items(project.audio,key={"audio:"+it.id}) { item ->
+                    SharedTimelineLane(item.id,stringResource(R.string.tool_order_audio),item.fileName,item.start,item.end,view,header,Color(0xFF356B58),
+                        item.gainKeys.filter{it.sourceTime in item.sourceStart..item.sourceEnd}.map{item.start+(it.sourceTime-item.sourceStart)/item.playbackSpeed},
+                        pinch.then(scrub),{onAudioSelect(item.id)},{onAudioMove(item,it)})
+                }
+                items(project.videoLayers,key={"pip:"+it.id}) { item ->
+                    SharedTimelineLane(item.id,stringResource(R.string.tool_order_pip),item.clip.fileName,item.start,item.end,view,header,Color(0xFF3F6197),
+                        item.clip.appearance.keys.filter{it.sourceTime in item.clip.start..item.clip.end}.map{item.start+item.clip.timeMap.localAt(it.sourceTime)},
+                        pinch.then(scrub),{onPipSelect(item.id)},{onPipMove(item,it)})
+                }
             }
-            items(project.overlays, key = { it.id }) { overlay ->
-                TextTimelineLane(overlay, project.duration, onTextSelect, onTextMove)
-            }
-            items(project.audio, key = { it.id }) { item ->
-                MediaTimelineLane("오디오", item.id, item.start, item.end, project.duration, Color(0xFF356B58), { onAudioSelect(item.id) }, { onAudioMove(item, it) })
-            }
-            items(project.videoLayers, key = { it.id }) { item ->
-                MediaTimelineLane("PIP", item.id, item.start, item.end, project.duration, Color(0xFF3F6197), { onPipSelect(item.id) }, { onPipMove(item, it) })
-            }
+        }
+        if(dragSource==null) Canvas(Modifier.matchParentSize()) {
+            val x=header.toPx()+widthPx/2
+            drawLine(Color.White,xOffsetPoint(x,0f),xOffsetPoint(x,size.height),1.5.dp.toPx())
+            drawTimelineDiamond(x,4.dp.toPx(),4.dp.toPx(),Color.White)
         }
     }
 }
 
-// 텍스트 행은 전체 프로젝트 시간축과 같은 좌표로 그립니다. 홀드 후 이동, 즉시 세로 스크롤.
+private fun xOffset(x: Double) = IntOffset(x.roundToInt(),0)
+private fun xOffsetPoint(x: Float,y: Float) = Offset(x,y)
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTimelineDiamond(x:Float,y:Float,r:Float,color:Color) {
+    drawPath(androidx.compose.ui.graphics.Path().apply {
+        moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()
+    },color)
+}
+
 @Composable
-private fun TextTimelineLane(item: TextOverlay, duration: Double, select: (TextOverlay) -> Unit,
-                             move: (TextOverlay, Double) -> Unit) {
-    if (duration <= 0 || item.end <= item.start) return
-    var delta by remember(item.id) { mutableStateOf(0.0) }
-    val latestMove = rememberUpdatedState(move)
-    val display = item.moveBy(delta, duration)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(34.dp).background(Elevated, RoundedCornerShape(5.dp))) {
-        val totalWidth = maxWidth
-        val density = LocalDensity.current
-        val pixels = with(density) { totalWidth.toPx() }.coerceAtLeast(1f)
-        val x = totalWidth * (display.start / duration).toFloat().coerceIn(0f, 1f)
-        val w = totalWidth * ((display.end - display.start) / duration).toFloat().coerceIn(0f, 1f)
-        Box(Modifier.offset(x = x).width(w.coerceAtLeast(8.dp).coerceAtMost((totalWidth - x).coerceAtLeast(1.dp)))
-            .fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Color(0xFF5731BA))
-            .clickable { select(item) }
-            .pointerInput(item.id, item.start, item.end, duration, pixels) {
-                detectDragGesturesAfterLongPress(onDragStart = { delta = 0.0 },
-                    onDragEnd = { latestMove.value(item, delta); delta = 0.0 },
-                    onDragCancel = { delta = 0.0 }) { change, amount ->
-                    change.consume(); delta += (amount.x / pixels).toDouble() * duration
+private fun TimelineTrackLabel(icon: androidx.compose.ui.graphics.vector.ImageVector,label:String,width:androidx.compose.ui.unit.Dp) {
+    Column(Modifier.width(width).fillMaxHeight().background(Elevated).padding(3.dp),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+        Icon(icon,null,Modifier.size(15.dp),tint=SecondaryText)
+        Text(label,color=MainText,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun SharedTimelineLane(id:String,label:String,title:String,start:Double,end:Double,view:TimelineViewport,
+                               header:androidx.compose.ui.unit.Dp,color:Color,keys:List<Double>,scrub:Modifier,
+                               select:()->Unit,move:(Double)->Unit) {
+    if(end<=start || view.duration<=0) return
+    var delta by remember(id){mutableStateOf(0.0)}
+    val latestMove=rememberUpdatedState(move)
+    val density=LocalDensity.current
+    val next=(start+delta).coerceIn(0.0,(view.duration-(end-start)).coerceAtLeast(0.0))
+    val slice=view.slice(next,next+end-start)
+    Row(Modifier.fillMaxWidth().height(38.dp)) {
+        TimelineTrackLabel(Icons.Rounded.Diamond,label,header)
+        Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(Elevated.copy(alpha=.45f)).then(scrub)) {
+            if(slice!=null) Box(Modifier.offset{xOffset(slice.left)}.width(with(density){slice.width.toFloat().toDp()})
+                .fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(color).clickable(onClick=select)
+                .pointerInput(id,start,end,view.pps,view.duration) {
+                    detectDragGesturesAfterLongPress(onDragStart={delta=0.0},onDragEnd={latestMove.value(delta);delta=0.0},
+                        onDragCancel={delta=0.0}) { change,amount ->
+                        change.consume();delta+=amount.x/view.pps
+                    }
+                },contentAlignment=Alignment.CenterStart) {
+                Text(title,Modifier.padding(horizontal=4.dp),fontSize=10.sp,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                for(t in keys) {
+                    val x=view.xAt(t+next-start).toFloat()
+                    if(x in 0f..size.width) drawTimelineDiamond(x,size.height-6.dp.toPx(),3.dp.toPx(),Color.White)
                 }
-            }, contentAlignment = Alignment.CenterStart) {
-            Text(item.text, Modifier.padding(horizontal = 3.dp), maxLines = 1, color = Color.White, fontSize = 10.sp)
+            }
         }
     }
 }
@@ -2218,29 +2240,3 @@ private fun Double.timeLabel(): String {
 }
 
 
-@Composable
-private fun MediaTimelineLane(label: String, id: String, start: Double, end: Double, duration: Double,
-                              color: Color, select: () -> Unit, move: (Double) -> Unit) {
-    if (duration <= 0 || start >= duration || end <= start) return
-    var delta by remember(id) { mutableStateOf(0.0) }
-    val latestMove = rememberUpdatedState(move)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(34.dp).background(Elevated, RoundedCornerShape(5.dp))) {
-        val totalWidth = maxWidth
-        val density = LocalDensity.current
-        val pixels = with(density) { totalWidth.toPx() }.coerceAtLeast(1f)
-        val next = (start + delta).coerceIn(0.0, (duration - (end-start)).coerceAtLeast(0.0))
-        val x = totalWidth * (next / duration).toFloat().coerceIn(0f,1f)
-        val w = totalWidth * ((end-start)/duration).toFloat().coerceIn(0f,1f)
-        Box(Modifier.offset(x = x).width(w.coerceAtLeast(8.dp).coerceAtMost((totalWidth-x).coerceAtLeast(1.dp)))
-            .fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(color)
-            .clickable(onClick = select)
-            .pointerInput(id, start, end, duration, pixels) {
-                detectDragGesturesAfterLongPress(onDragStart = { delta = 0.0 },
-                    onDragEnd = { latestMove.value(delta); delta = 0.0 }, onDragCancel = { delta = 0.0 }) { change, amount ->
-                    change.consume(); delta += amount.x / pixels * duration
-                }
-            }, contentAlignment = Alignment.CenterStart) {
-            Text(label, Modifier.padding(horizontal = 4.dp), color = Color.White, fontSize = 10.sp, maxLines = 1)
-        }
-    }
-}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_key_previous">Vorheriger Keyframe</string>
+    <string name="frame_key_next">Nächster Keyframe</string>
+    <string name="frame_auto_key">Keyframes automatisch hinzufügen</string>
+    <string name="frame_auto_key_off">Bei deaktivierter Automatik zuerst einen Keyframe hinzufügen.</string>
+    <string name="frame_copy_pose">Aktuelle Werte kopieren</string>
+</resources>
