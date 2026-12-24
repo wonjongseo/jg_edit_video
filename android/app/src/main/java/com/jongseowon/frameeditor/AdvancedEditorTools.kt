@@ -852,24 +852,82 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
 @Composable
 private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: (ExportOptions) -> Unit) {
     var options by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("내보내기 설정") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text(stringResource(R.string.parity_quality))
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                listOf("small" to R.string.parity_small, "balanced" to R.string.parity_balanced, "high" to R.string.parity_high).forEach { (tier, label) ->
-                    TextButton(onClick = { options = options.qualityPreset(tier) }) { Text(stringResource(label)) }
+    // Keep the existing ExportOptions semantics; no HDR, fixed FPS, or
+    // preview capability is advertised until the corresponding engine exists.
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = dismiss, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Rounded.Close, stringResource(R.string.android_shared_ui_035))
+                    }
+                    Text(stringResource(R.string.editor_export), modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center, fontSize = 17.sp)
+                    Spacer(Modifier.size(44.dp))
+                }
+                HorizontalDivider()
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ExportOptionRow("해상도 (짧은 변)", listOf("720" to "720p", "1080" to "1080p", "2160" to "4K"), options.height.toString()) {
+                        options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12)
+                    }
+                    ExportOptionRow("프레임 속도 상한 (원본보다 높이지 않음)", listOf("0" to "원본", "24" to "24", "30" to "30", "60" to "60"), options.fpsLimit.toString()) {
+                        options = options.copy(fpsLimit = it.toInt())
+                    }
+                    ExportOptionRow(stringResource(R.string.parity_codec), listOf("h264" to "H.264", "hevc" to "H.265 / HEVC"), options.codec) {
+                        options = options.copy(codec = it)
+                    }
+                    HorizontalDivider()
+                    Text(stringResource(R.string.parity_quality), fontSize = 16.sp)
+                    listOf(Triple("small", R.string.parity_small, Icons.Rounded.Compress),
+                        Triple("balanced", R.string.parity_balanced, Icons.Rounded.Tune),
+                        Triple("high", R.string.parity_high, Icons.Rounded.HighQuality)).forEach { (tier, label, icon) ->
+                        val target = options.qualityPreset(tier)
+                        val selected = options == target
+                        OutlinedCard(onClick = { options = target }, modifier = Modifier.fillMaxWidth(),
+                            border = androidx.compose.foundation.BorderStroke(1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                                Text(stringResource(label), Modifier.weight(1f), fontSize = 14.sp)
+                                if (selected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                    RangeControl("Mbps", options.bitrateMbps.toFloat(), 4f..80f) { options = options.copy(bitrateMbps = it.toInt()) }
+                    Text("기기의 인코더가 선택한 설정을 지원하지 않으면 내보내기가 실패할 수 있습니다.", fontSize = 11.sp)
+                }
+                HorizontalDivider()
+                Button(onClick = { export(options) }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 48.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+                    Text(stringResource(R.string.android_shared_ui_002))
                 }
             }
-            Text(stringResource(R.string.parity_codec))
-            ChoiceRow(listOf("h264" to "H.264", "hevc" to "H.265 / HEVC"), options.codec) { options = options.copy(codec = it) }
-            Text("해상도 (짧은 변)")
-            ChoiceRow(listOf("720" to "720p","1080" to "1080p","2160" to "4K"), options.height.toString()) { options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12) }
-            Text("프레임 속도 상한 (원본보다 높이지 않음)")
-            ChoiceRow(listOf("0" to "원본","24" to "24","30" to "30","60" to "60"), options.fpsLimit.toString()) { options = options.copy(fpsLimit = it.toInt()) }
-            RangeControl("Mbps", options.bitrateMbps.toFloat(), 4f..80f) { options = options.copy(bitrateMbps = it.toInt()) }
-            Text("기기의 인코더가 선택한 설정을 지원하지 않으면 내보내기가 실패할 수 있습니다.", fontSize = 11.sp)
         }
-    }, confirmButton = { TextButton(onClick = { export(options) }) { Text(stringResource(R.string.android_shared_ui_002)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
+    }
+}
+
+@Composable
+private fun ExportOptionRow(label: String, choices: List<Pair<String, String>>, value: String, choose: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), fontSize = 13.sp)
+        Box {
+            TextButton(onClick = { expanded = true }) {
+                Text(choices.firstOrNull { it.first == value }?.second ?: value, fontSize = 13.sp)
+                Icon(Icons.Rounded.ArrowDropDown, null)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                choices.forEach { (id, title) ->
+                    DropdownMenuItem(text = { Text(title) }, onClick = { expanded = false; choose(id) },
+                        trailingIcon = if (id == value) { { Icon(Icons.Rounded.Check, null) } } else null)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -888,7 +946,7 @@ private fun AudioWaveform(file: File, from: Double, to: Double) {
         val max = envelope.maxOf { it.rms }.coerceAtLeast(.001)
         envelope.forEachIndexed { i, bin ->
             val h = (bin.rms / max * size.height / 2).toFloat().coerceAtLeast(.5f)
-            drawLine(androidx.compose.ui.graphics.Color(0xFFB5F36B), androidx.compose.ui.geometry.Offset(i*dx, size.height/2-h),
+            drawLine(androidx.compose.ui.graphics.Color(0xFFBAA8FF), androidx.compose.ui.geometry.Offset(i*dx, size.height/2-h),
                 androidx.compose.ui.geometry.Offset(i*dx, size.height/2+h), strokeWidth = dx.coerceAtLeast(1f))
         }
     }
