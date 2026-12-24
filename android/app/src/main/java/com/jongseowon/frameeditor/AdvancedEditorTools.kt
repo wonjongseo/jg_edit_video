@@ -334,6 +334,7 @@ internal fun AdvancedEditorTools(
         }
         "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick={tool="내장 스티커"},modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.android_shared_ui_017)) }
                 Text("기기의 이미지 또는 GIF를 선택하세요.")
                 TextButton(onClick = { stickerPicker.launch(arrayOf("image/png","image/jpeg","image/webp","image/gif")) }) { Text("이미지 / GIF 가져오기") }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) { listOf("❤️","⭐","🎉","👍","✨").forEach { emoji ->
@@ -345,6 +346,34 @@ internal fun AdvancedEditorTools(
                 } }
             }
         }, confirmButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
+        "내장 스티커" -> SharedStickerPackWorkspace(
+            dismiss={tool="스티커"},
+            choose={motif,style ->
+                if(!mediaBusy) {
+                    val base=latest.value;val start=latestTime.value.coerceIn(0.0,(base.duration-.1).coerceAtLeast(0.0))
+                    mediaBusy=true
+                    scope.launch {
+                        var output:File?=null
+                        try {
+                            val name="sticker_"+UUID.randomUUID()+".png"
+                            val file=repository.assetFile(base,name)
+                            output=file
+                            withContext(Dispatchers.IO) {
+                                file.parentFile?.mkdirs()
+                                val bitmap=SharedStickerPack.render(motif,style,768)
+                                try { file.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) } } finally { bitmap.recycle() }
+                            }
+                            check(latest.value==base)
+                            val overlay=TextOverlay(text=SharedStickerPack.label(context,motif.title),imageFile=name,style="clean",sticker=true,start=start,end=minOf(base.duration,start+3.0),
+                                animationLoop=if(style=="motion"&&motif.motion!=null) when(motif.motion) { "float","slide","swing" -> "float";"twinkle" -> "blink";else -> "pulse" } else "none")
+                            if(commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null }
+                            else onError("Sticker save failed")
+                        } catch(e:CancellationException) { throw e }
+                        catch(e:Exception) { onError(e.message ?: "Sticker render failed") }
+                        finally { output?.delete();mediaBusy=false }
+                    }
+                }
+            })
         "오디오" -> {
             val layer = project.audio.firstOrNull { it.id == audioId } ?: project.audio.lastOrNull()
             var draft by remember(layer) { mutableStateOf(layer) }
