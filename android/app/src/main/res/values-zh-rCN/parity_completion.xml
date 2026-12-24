@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_completion_mosaic_full">全屏</string>
+    <string name="parity_completion_regions">区域马赛克</string>
+    <string name="parity_completion_manual_notice">手动区域和关键帧。不自动跟踪主体，请检查每一帧。</string>
+    <string name="parity_completion_frame">帧位置</string>
+    <string name="parity_completion_ellipse">椭圆</string>
+    <string name="parity_completion_rectangle">矩形</string>
+    <string name="parity_completion_width">宽度</string>
+    <string name="parity_completion_height">高度</string>
+    <string name="parity_completion_backup">备份项目</string>
+    <string name="parity_completion_restore">导入备份</string>
+    <string name="parity_completion_backup_done">备份已保存。</string>
+    <string name="parity_completion_restore_done">备份已导入为新项目。</string>
+    <string name="parity_completion_backup_busy">正在处理项目备份</string>
+    <string name="parity_completion_drawing">绘画</string>
+    <string name="parity_completion_capture">帧捕获</string>
+    <string name="parity_completion_capture_notice">将合成预览帧保存为 PNG。分辨率可能与导出不同。</string>
+    <string name="parity_completion_brush">画笔</string>
+    <string name="parity_completion_pen">笔</string>
+    <string name="parity_completion_highlighter">荧光笔</string>
+    <string name="parity_completion_neon">霓虹</string>
+    <string name="parity_completion_clear">全部清除</string>
+    <string name="parity_completion_freeze">定格帧</string>
+    <string name="parity_completion_freeze_notice">将原视频当前帧作为图片插入。</string>
+    <string name="parity_completion_split_overlay">拆分图层</string>
+    <string name="parity_completion_filter_sepia">棕褐色</string>
+    <string name="parity_completion_filter_faded">褪色</string>
+    <string name="parity_completion_filter_vivid">鲜艳</string>
+    <string name="parity_completion_filter_noir">黑色电影</string>
+    <string name="parity_completion_filter_vintage">复古</string>
+    <string name="parity_completion_filter_cinema">电影</string>
+    <string name="parity_completion_filter_soft">柔和</string>
+    <string name="parity_completion_filter_blue">蓝色</string>
+    <string name="parity_completion_filter_green">绿色</string>
+    <string name="parity_completion_filter_rose">玫瑰</string>
+    <string name="parity_completion_filter_gold">金色</string>
+    <string name="parity_completion_filter_silver">银色</string>
+</resources>

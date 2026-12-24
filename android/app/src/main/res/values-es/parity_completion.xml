@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_completion_mosaic_full">Fotograma completo</string>
+    <string name="parity_completion_regions">Mosaico por región</string>
+    <string name="parity_completion_manual_notice">Regiones y fotogramas clave manuales. No hay seguimiento automático; revisa todos los fotogramas.</string>
+    <string name="parity_completion_frame">Posición del fotograma</string>
+    <string name="parity_completion_ellipse">Elipse</string>
+    <string name="parity_completion_rectangle">Rectángulo</string>
+    <string name="parity_completion_width">Anchura</string>
+    <string name="parity_completion_height">Altura</string>
+    <string name="parity_completion_backup">Copia del proyecto</string>
+    <string name="parity_completion_restore">Importar copia</string>
+    <string name="parity_completion_backup_done">Copia guardada.</string>
+    <string name="parity_completion_restore_done">Copia importada como proyecto nuevo.</string>
+    <string name="parity_completion_backup_busy">Procesando copia del proyecto</string>
+    <string name="parity_completion_drawing">Dibujo</string>
+    <string name="parity_completion_capture">Capturar fotograma</string>
+    <string name="parity_completion_capture_notice">Guarda el fotograma de la vista previa compuesta como PNG. La resolución puede diferir de la exportación.</string>
+    <string name="parity_completion_brush">Pincel</string>
+    <string name="parity_completion_pen">Pluma</string>
+    <string name="parity_completion_highlighter">Resaltador</string>
+    <string name="parity_completion_neon">Neón</string>
+    <string name="parity_completion_clear">Borrar todo</string>
+    <string name="parity_completion_freeze">Fotograma congelado</string>
+    <string name="parity_completion_freeze_notice">Inserta una imagen del fotograma actual del vídeo original.</string>
+    <string name="parity_completion_split_overlay">Dividir capa</string>
+    <string name="parity_completion_filter_sepia">Sepia</string>
+    <string name="parity_completion_filter_faded">Desvanecido</string>
+    <string name="parity_completion_filter_vivid">Vívido</string>
+    <string name="parity_completion_filter_noir">Negro</string>
+    <string name="parity_completion_filter_vintage">Vintage</string>
+    <string name="parity_completion_filter_cinema">Cine</string>
+    <string name="parity_completion_filter_soft">Suave</string>
+    <string name="parity_completion_filter_blue">Azul</string>
+    <string name="parity_completion_filter_green">Verde</string>
+    <string name="parity_completion_filter_rose">Rosa</string>
+    <string name="parity_completion_filter_gold">Dorado</string>
+    <string name="parity_completion_filter_silver">Plateado</string>
+</resources>

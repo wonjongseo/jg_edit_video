@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_completion_mosaic_full">Vollbild</string>
+    <string name="parity_completion_regions">Bereichsmosaik</string>
+    <string name="parity_completion_manual_notice">Manuelle Bereiche und Keyframes. Keine automatische Verfolgung; jedes Bild prüfen.</string>
+    <string name="parity_completion_frame">Frame-Position</string>
+    <string name="parity_completion_ellipse">Ellipse</string>
+    <string name="parity_completion_rectangle">Rechteck</string>
+    <string name="parity_completion_width">Breite</string>
+    <string name="parity_completion_height">Höhe</string>
+    <string name="parity_completion_backup">Projekt sichern</string>
+    <string name="parity_completion_restore">Sicherung importieren</string>
+    <string name="parity_completion_backup_done">Sicherung gespeichert.</string>
+    <string name="parity_completion_restore_done">Sicherung als neues Projekt importiert.</string>
+    <string name="parity_completion_backup_busy">Projektsicherung wird verarbeitet</string>
+    <string name="parity_completion_drawing">Zeichnen</string>
+    <string name="parity_completion_capture">Frame-Aufnahme</string>
+    <string name="parity_completion_capture_notice">Speichert den zusammengesetzten Vorschauframe als PNG. Die Auflösung kann vom Export abweichen.</string>
+    <string name="parity_completion_brush">Pinsel</string>
+    <string name="parity_completion_pen">Stift</string>
+    <string name="parity_completion_highlighter">Textmarker</string>
+    <string name="parity_completion_neon">Neon</string>
+    <string name="parity_completion_clear">Alles löschen</string>
+    <string name="parity_completion_freeze">Standbild</string>
+    <string name="parity_completion_freeze_notice">Fügt ein Bild des aktuellen Frames des Quellvideos ein.</string>
+    <string name="parity_completion_split_overlay">Ebene teilen</string>
+    <string name="parity_completion_filter_sepia">Sepia</string>
+    <string name="parity_completion_filter_faded">Verblasst</string>
+    <string name="parity_completion_filter_vivid">Lebendig</string>
+    <string name="parity_completion_filter_noir">Noir</string>
+    <string name="parity_completion_filter_vintage">Vintage</string>
+    <string name="parity_completion_filter_cinema">Kino</string>
+    <string name="parity_completion_filter_soft">Weich</string>
+    <string name="parity_completion_filter_blue">Blau</string>
+    <string name="parity_completion_filter_green">Grün</string>
+    <string name="parity_completion_filter_rose">Rosé</string>
+    <string name="parity_completion_filter_gold">Gold</string>
+    <string name="parity_completion_filter_silver">Silber</string>
+</resources>

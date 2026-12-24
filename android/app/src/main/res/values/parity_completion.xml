@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_completion_mosaic_full">전체 화면</string>
+    <string name="parity_completion_regions">영역 모자이크</string>
+    <string name="parity_completion_manual_notice">수동 영역과 키프레임입니다. 움직이는 피사체를 자동 추적하지 않으므로 모든 프레임을 확인하세요.</string>
+    <string name="parity_completion_frame">프레임 위치</string>
+    <string name="parity_completion_ellipse">타원</string>
+    <string name="parity_completion_rectangle">사각형</string>
+    <string name="parity_completion_width">너비</string>
+    <string name="parity_completion_height">높이</string>
+    <string name="parity_completion_backup">프로젝트 백업</string>
+    <string name="parity_completion_restore">백업 가져오기</string>
+    <string name="parity_completion_backup_done">백업을 저장했습니다.</string>
+    <string name="parity_completion_restore_done">백업을 새 프로젝트로 가져왔습니다.</string>
+    <string name="parity_completion_backup_busy">프로젝트 백업 처리 중</string>
+    <string name="parity_completion_drawing">그리기</string>
+    <string name="parity_completion_capture">프레임 캡처</string>
+    <string name="parity_completion_capture_notice">합성 미리보기의 프레임을 PNG로 저장합니다. 출력 해상도와 다를 수 있습니다.</string>
+    <string name="parity_completion_brush">브러시</string>
+    <string name="parity_completion_pen">펜</string>
+    <string name="parity_completion_highlighter">형광펜</string>
+    <string name="parity_completion_neon">네온</string>
+    <string name="parity_completion_clear">모두 지우기</string>
+    <string name="parity_completion_freeze">정지 프레임</string>
+    <string name="parity_completion_freeze_notice">원본 영상의 현재 프레임을 이미지로 삽입합니다.</string>
+    <string name="parity_completion_split_overlay">레이어 분할</string>
+    <string name="parity_completion_filter_sepia">세피아</string>
+    <string name="parity_completion_filter_faded">페이드</string>
+    <string name="parity_completion_filter_vivid">선명</string>
+    <string name="parity_completion_filter_noir">누아르</string>
+    <string name="parity_completion_filter_vintage">빈티지</string>
+    <string name="parity_completion_filter_cinema">시네마</string>
+    <string name="parity_completion_filter_soft">부드러움</string>
+    <string name="parity_completion_filter_blue">블루</string>
+    <string name="parity_completion_filter_green">그린</string>
+    <string name="parity_completion_filter_rose">로즈</string>
+    <string name="parity_completion_filter_gold">골드</string>
+    <string name="parity_completion_filter_silver">실버</string>
+</resources>
