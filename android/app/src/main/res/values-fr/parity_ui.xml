@@ -4,4 +4,8 @@
     <string name="parity_ui_import">Importer</string>
     <string name="parity_ui_record">Enregistrer</string>
     <string name="parity_ui_record_stop">Arrêter la capture</string>
+    <string name="parity_ui_zoom_in">Zoom avant</string>
+    <string name="parity_ui_zoom_out">Zoom arrière</string>
+    <string name="parity_ui_pan_left">Déplacer à gauche</string>
+    <string name="parity_ui_pan_right">Déplacer à droite</string>
 </resources>

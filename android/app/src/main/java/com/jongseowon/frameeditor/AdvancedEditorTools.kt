@@ -244,7 +244,7 @@ internal fun AdvancedEditorTools(
     when (val active = tool) {
         "역재생" -> selected?.let { clip ->
             var settings by remember(clip.id,reverseRetry) { mutableStateOf(reverseRetry ?: ReverseVideoSettings()) }
-            AlertDialog(onDismissRequest = { tool = null },title = { Text(stringResource(R.string.android_shared_ui_024)) },text = {
+            AndroidEditorWorkspace(onDismissRequest = { tool = null },title = { Text(stringResource(R.string.android_shared_ui_024)) },text = {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     reverseRetryMessage?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
                     Text(stringResource(R.string.android_shared_ui_046))
@@ -780,6 +780,15 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
                 "마스크" -> ChoiceRow(listOf("none" to "없음","circle" to "원형","rectangle" to "사각형"), draft.mask) { draft = draft.copy(mask = it) }
                 "Pan & Zoom" -> {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(R.string.parity_ui_zoom_in to (ClipPose() to ClipPose(scale=1.8f)),
+                            R.string.parity_ui_zoom_out to (ClipPose(scale=1.8f) to ClipPose()),
+                            R.string.parity_ui_pan_left to (ClipPose(x=.5f,scale=1.5f) to ClipPose(x=-.5f,scale=1.5f)),
+                            R.string.parity_ui_pan_right to (ClipPose(x=-.5f,scale=1.5f) to ClipPose(x=.5f,scale=1.5f))).forEach { (label,poses) ->
+                            FilterChip(selected=aPose==poses.first && bPose==poses.second,onClick={ aPose=poses.first; bPose=poses.second },label={Text(stringResource(label))})
+                        }
+                    }
+                    TextButton(onClick={ val previous=aPose; aPose=bPose; bPose=previous }) { Text("A ↔ B") }
                     Text("시작 A / 종료 B · 저장 후 진입 커서 유지")
                     RangeControl("시작 A", aTime, clip.start.toFloat()..maxOf(clip.start.toFloat()+.001f,bTime-.01f)) { aTime = it }
                     PoseControls(aPose, aspects = anchorAspects) { aPose = it }
@@ -1061,7 +1070,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
     var mode by remember { mutableStateOf(SmartMode.SILENCE) }
     val busy = job?.isActive == true
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
-    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(SmartMode.SECTION_TITLE) }, text = {
+    AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.tool_order_smart)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             SmartMode.entries.forEach { item -> Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = mode == item, enabled = !busy, onClick = { mode = item; result = emptyList(); error = null }); Text(item.title)
@@ -1121,7 +1130,7 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
     var error by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { renderer.cancel(); temporary.delete() } }
     val enabled = clip.fileName in project.proxySources && target.isFile
-    AlertDialog(onDismissRequest = { renderer.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_045)) }, text = {
+    AndroidEditorWorkspace(onDismissRequest = { renderer.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_045)) }, text = {
         Column {
             Text("선택한 영상의 저해상도 복사본을 미리보기에서만 사용합니다. 최종 출력은 원본을 사용합니다.")
             if (busy) {

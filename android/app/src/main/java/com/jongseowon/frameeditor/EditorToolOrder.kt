@@ -80,7 +80,7 @@ internal fun AndroidToolOrderDialog(order: AndroidToolOrder, onChange: (AndroidT
     var draft by remember { mutableStateOf(order) }
     val active = group
     fun store(next: AndroidToolOrder) { draft = next; onChange(next) }
-    AlertDialog(
+    AndroidEditorWorkspace(
         onDismissRequest = { if (active == null) onClose() else group = null },
         title = { Text(stringResource(active?.titleRes ?: R.string.tool_order_title)) },
         text = {
@@ -117,9 +117,9 @@ internal fun AndroidToolOrderDialog(order: AndroidToolOrder, onChange: (AndroidT
                         }
                     })
                     val items = draft.items(active)
-                    Column {
+                    Column(Modifier.fillMaxSize()) {
                         Text(stringResource(R.string.tool_order_hint), style = MaterialTheme.typography.bodySmall)
-                        Column(Modifier.heightIn(max = 360.dp).onSizeChanged { viewport = it.height }.verticalScroll(scroll)) {
+                        Column(Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height }.verticalScroll(scroll)) {
                             items.forEachIndexed { index, item ->
                                 key(item) {
                                     Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {

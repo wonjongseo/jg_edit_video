@@ -82,7 +82,9 @@ assert "for key in [introSeen, completed, seenTips]" in swift
 assert all(f"@AppStorage(TutorialPreferences.{key})" in swift for key in ("autoIntro", "home", "tips", "highlights"))
 assert "enabled: !isTutorialPractice && !showExport && !showFullPreview && !textSoftwareKeyboardVisible" in editor
 assert "adsEnabled: !isTutorialPractice" in editor and "if adsEnabled && adGate.consume()" in export
-assert export.count("if adsEnabled { FrameAds.shared.prepareInterstitial() }") == 2
+assert export.count("FrameAds.shared.prepareInterstitial()") == 3
+assert export.count("if adsEnabled { FrameAds.shared.prepareInterstitial() }") == 1
+assert export.count("if adsEnabled && scenePhase == .active { FrameAds.shared.prepareInterstitial() }") == 2
 assert "isTutorialPractice || overlayDraftMode" in editor  # practice cannot open real project sync settings
 assert "showTutorialIntro && !showTutorialCenter" in home
 pbx = (ios / "VideoEditApp.xcodeproj/project.pbxproj").read_text()

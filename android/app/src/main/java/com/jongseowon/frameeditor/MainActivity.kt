@@ -479,7 +479,7 @@ private fun FrameApp() {
         })
         if (practiceLoading) AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.tutorial_practice)) },
             text = { CircularProgressIndicator() }, confirmButton = {})
-        if (showPreferences) AlertDialog(
+        if (showPreferences) AndroidEditorWorkspace(
             onDismissRequest = { showPreferences = false }, title = { Text(stringResource(R.string.android_shared_ui_040)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -4,4 +4,8 @@
     <string name="parity_ui_import">読み込み</string>
     <string name="parity_ui_record">録音</string>
     <string name="parity_ui_record_stop">録音停止</string>
+    <string name="parity_ui_zoom_in">ズームイン</string>
+    <string name="parity_ui_zoom_out">ズームアウト</string>
+    <string name="parity_ui_pan_left">左に移動</string>
+    <string name="parity_ui_pan_right">右に移動</string>
 </resources>

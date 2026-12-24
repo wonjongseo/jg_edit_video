@@ -4,4 +4,8 @@
     <string name="parity_ui_import">가져오기</string>
     <string name="parity_ui_record">녹음</string>
     <string name="parity_ui_record_stop">녹음 정지</string>
+    <string name="parity_ui_zoom_in">줌 인</string>
+    <string name="parity_ui_zoom_out">줌 아웃</string>
+    <string name="parity_ui_pan_left">왼쪽 이동</string>
+    <string name="parity_ui_pan_right">오른쪽 이동</string>
 </resources>

@@ -89,8 +89,8 @@ internal fun SharedAudioLibraryDialog(project:EditProject,repository:ProjectRepo
         text={
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected=kind=="music",onClick={kind="music"},label={Text(stringResource(R.string.parity_music))})
-                    FilterChip(selected=kind=="effects",onClick={kind="effects"},label={Text(stringResource(R.string.parity_sounds))})
+                    FilterChip(selected=kind=="music",enabled=!busy,onClick={kind="music"},label={Text(stringResource(R.string.parity_music))})
+                    FilterChip(selected=kind=="effects",enabled=!busy,onClick={kind="effects"},label={Text(stringResource(R.string.parity_sounds))})
                     FilterChip(selected=onlyFavorites,onClick={onlyFavorites=!onlyFavorites},label={Text(stringResource(R.string.parity_favorites))})
                 }
                 OutlinedTextField(value=query,onValueChange={query=it},singleLine=true,modifier=Modifier.fillMaxWidth(),leadingIcon={Icon(Icons.Rounded.Search,null)},label={Text(stringResource(R.string.parity_audio_search))})
