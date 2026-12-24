@@ -786,6 +786,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         listOf(draft.animationIn,draft.animationOut,draft.animationLoop).any { it != "none" })) }
     var previewError by remember { mutableStateOf<String?>(null) }
     var previewPreparing by remember { mutableStateOf(false) }
+    var builtAppearance by remember(clip.id, mode) { mutableStateOf<ClipAppearance?>(null) }
+    var retryPreview by remember { mutableIntStateOf(0) }
+    var playbackClock by remember { mutableDoubleStateOf(cursor.coerceIn(start,start+clip.duration)) }
     var anchorAspects by remember(clip.id) { mutableStateOf<Pair<Float,Float>?>(null) }
     LaunchedEffect(clip.id, mode) {
         if (mode == "키프레임" || mode == "Pan & Zoom") anchorAspects = withContext(Dispatchers.IO) {
@@ -798,7 +801,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     }
     val player = remember { CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build() }
     DisposableEffect(player) {
-        val listener = object : Player.Listener { override fun onPlayerError(error: PlaybackException) { previewError = error.message; playing = false } }
+        val listener = object : Player.Listener { override fun onPlayerError(error: PlaybackException) {
+            builtAppearance = null; previewError = error.errorCodeName + ": " + error.message; playing = false; player.pause()
+        } }
         player.addListener(listener)
         onDispose { player.removeListener(listener); player.release() }
     }
@@ -820,32 +825,69 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         "화면전환" -> minOf(project.duration,start+clip.duration+2.0)
         else -> minOf(project.duration,start+clip.duration)
     }
-    LaunchedEffect(effective, previewStart, animationPreviewRevision) {
+    val latestPreviewStart = rememberUpdatedState(previewStart)
+    val latestPlaying = rememberUpdatedState(playing)
+    // Only changes to actual render inputs rebuild the graph, not changes to the cursor.
+    LaunchedEffect(project, clip.id, effective, animationPreviewRevision, retryPreview) {
         previewPreparing = true
+        builtAppearance = null
         player.pause()
         try {
             delay(180)
             val model = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = effective) else it })
-            player.setComposition(ProjectComposition.build(model, repository, preview = true), (previewStart * 1000).toLong())
-            player.prepare(); player.playWhenReady = playing; previewError = null
+            player.setComposition(ProjectComposition.build(model, repository, preview = true),
+                PreviewSeekPolicy.framePosition(latestPreviewStart.value, project.duration))
+            player.prepare()
+            builtAppearance = effective
+            previewError = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { previewError = e.message; playing = false }
+        catch (e: Exception) { builtAppearance = null; previewError = e.message; playing = false }
         finally { previewPreparing = false }
     }
-    LaunchedEffect(playing, previewStart, previewEnd, previewPreparing) {
-        player.playWhenReady = playing && !previewPreparing
-        while (playing && !previewPreparing) {
+    // Rapid keyframe scrubs are conflated; an unchanged draft reuses the graph.
+    LaunchedEffect(playing, previewStart, previewEnd, previewPreparing, builtAppearance, effective) {
+        if (previewPreparing || builtAppearance != effective) return@LaunchedEffect
+        if (!playing) {
+            player.pause()
+            delay(32)
+            val position = PreviewSeekPolicy.framePosition(previewStart, project.duration)
+            if (PreviewSeekPolicy.needsSeek(player.currentPosition,position) || player.playbackState == Player.STATE_ENDED) player.seekTo(position)
+            playbackClock = previewStart
+            return@LaunchedEffect
+        }
+        val rangeStart = if(mode=="키프레임") start else previewStart
+        val target = PreviewSeekPolicy.playStart(previewStart,rangeStart,previewEnd)
+        val position = PreviewSeekPolicy.framePosition(target,project.duration)
+        if (PreviewSeekPolicy.needsSeek(player.currentPosition,position) || player.playbackState == Player.STATE_ENDED) player.seekTo(position)
+        player.play()
+        while (latestPlaying.value) {
             if (player.playbackState == Player.STATE_ENDED || player.currentPosition >= previewEnd * 1000) {
-                if (mode == "애니메이션") { playing = false; player.pause(); break }
-                else { player.seekTo((previewStart * 1000).toLong()); player.play() }
-            }
+                if (mode == "애니메이션" || mode == "키프레임") {
+                    playbackClock = previewEnd
+                    if(mode=="키프레임") keyTime=clip.end.toFloat()
+                    playing = false; player.pause(); break
+                }
+                else { player.seekTo(PreviewSeekPolicy.framePosition(previewStart,project.duration)); player.play() }
+            } else if (player.isPlaying) playbackClock=(player.currentPosition/1000.0).coerceIn(rangeStart,previewEnd)
             delay(30)
+        }
+    }
+    fun toggleDetailPlayback() {
+        if (playing) {
+            player.pause()
+            if(mode=="키프레임" && builtAppearance==effective && !previewPreparing)
+                keyTime=clip.timeMap.sourceAt((player.currentPosition/1000.0-start).coerceIn(0.0,clip.duration)).toFloat()
+            playing=false
+        } else {
+            if (builtAppearance != effective && !previewPreparing) retryPreview++
+            playing=true
         }
     }
     val previewContent: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 1.dp)) {
-                AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
+                AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } },
+                    modifier = Modifier.fillMaxSize(), onRelease = { it.player = null })
                 val aspects = anchorAspects
                 if (mode == "키프레임" && anchorVisible && !playing && aspects != null) {
                     val pose = draft.poseAt(keyTime.toDouble())
@@ -888,16 +930,17 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                         val y=size.height/2;val r=4.dp.toPx()
                         drawPath(androidx.compose.ui.graphics.Path().apply{moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()},markColor)
                     }
-                    val x=(clip.timeMap.localAt(keyTime.toDouble())/clip.duration.coerceAtLeast(.001)*size.width).toFloat()
+                    val local = if(playing) (playbackClock-start).coerceIn(0.0,clip.duration) else clip.timeMap.localAt(keyTime.toDouble())
+                    val x=(local/clip.duration.coerceAtLeast(.001)*size.width).toFloat()
                     drawLine(androidx.compose.ui.graphics.Color.White,androidx.compose.ui.geometry.Offset(x,0f),androidx.compose.ui.geometry.Offset(x,size.height),2.dp.toPx())
                 }
             }
             if(mode=="키프레임"){
                 Row(Modifier.fillMaxWidth().height(40.dp),verticalAlignment=Alignment.CenterVertically){
-                    Text(String.format(Locale.US,"%.2f",start+clip.timeMap.localAt(keyTime.toDouble())),fontSize=11.sp)
+                    Text(String.format(Locale.US,"%.2f",if(playing)playbackClock else start+clip.timeMap.localAt(keyTime.toDouble())),fontSize=11.sp)
                     Spacer(Modifier.weight(1f))
                     IconButton(enabled=!playing,onClick={keyTime=clip.timeMap.sourceAt((clip.timeMap.localAt(keyTime.toDouble())-1.0/30).coerceAtLeast(0.0)).toFloat()}){Icon(Icons.Rounded.SkipPrevious,null)}
-                    IconButton(onClick={playing=!playing}){Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,tint=MaterialTheme.colorScheme.primary)}
+                    IconButton(onClick={toggleDetailPlayback()}){Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,tint=MaterialTheme.colorScheme.primary)}
                     IconButton(enabled=!playing,onClick={keyTime=clip.timeMap.sourceAt((clip.timeMap.localAt(keyTime.toDouble())+1.0/30).coerceAtMost(clip.duration)).toFloat()}){Icon(Icons.Rounded.SkipNext,null)}
                     IconButton(enabled=!playing,onClick={val t=keyTime.toDouble();updateMotion(if(draft.keys.any{kotlin.math.abs(it.sourceTime-t)<=.001})draft.copy(keys=draft.keys.filterNot{kotlin.math.abs(it.sourceTime-t)<=.001})else draft.withKey(t,draft.poseAt(t)))}){Icon(Icons.Rounded.Diamond,stringResource(R.string.tool_order_keyframes),tint=MaterialTheme.colorScheme.primary)}
                 }
@@ -908,8 +951,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val controlsContent: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if(mode!="키프레임") Row(Modifier.horizontalScroll(rememberScrollState())) { TextButton(onClick = {
-                if (mode == "애니메이션" && !playing) { player.seekTo((previewStart*1000).toLong()); player.play() }
-                playing = !playing
+                toggleDetailPlayback()
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(enabled=trackingJob==null&&pendingTracking==null,onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)

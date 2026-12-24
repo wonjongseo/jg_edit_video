@@ -48,6 +48,8 @@ import androidx.compose.ui.semantics.selected
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.MainClipIndex
+import com.jongseowon.frameeditor.model.PreviewSeekQueue
+import com.jongseowon.frameeditor.model.PreviewSeekPolicy
 import com.jongseowon.frameeditor.model.poseAt
 import com.jongseowon.frameeditor.model.withKey
 import com.jongseowon.frameeditor.model.moveBy
@@ -926,19 +928,48 @@ private fun EditorScreen(
     val previewClip = project.clips.firstOrNull { it.id == previewClipId } ?: selected
     var preparedProject by remember { mutableStateOf<EditProject?>(null) }
     fun previewModel(value: EditProject) = value.copy(overlays = emptyList(), exportOptions = ExportOptions())
-    fun prepareClip(clip: EditClip, sourceMs: Long, resume: Boolean = false) {
-        if (exportSuspended) return
-        val position = ((MainClipIndex(project.clips).global(clip.id, sourceMs / 1000.0) ?: 0.0) * 1000).toLong()
-        previewClipId = clip.id
+    val previewSeeks = remember(player) { PreviewSeekQueue() }
+    fun preparePreview(time: Double, resume: Boolean = false, coalesce: Boolean = false): Boolean {
+        if (exportSuspended) return false
+        val location = MainClipIndex(project.clips).locate(time) ?: return false
+        val position = PreviewSeekPolicy.framePosition(location.time, project.duration)
+        previewClipId = location.clip.id
         val model = previewModel(project)
         try {
-            if (preparedProject != model) {
+            if (preparedProject != model || player.playbackState == Player.STATE_IDLE || player.playerError != null) {
+                previewSeeks.clear()
+                player.pause()
                 player.setComposition(ProjectComposition.build(model, repository, preview = true), position)
-                preparedProject = model
                 player.prepare()
-            } else if (kotlin.math.abs(player.currentPosition - position) > 2L) player.seekTo(position)
+                preparedProject = model
+            } else if (coalesce) {
+                previewSeeks.offer(position)
+            } else {
+                previewSeeks.clear()
+                if (PreviewSeekPolicy.needsSeek(player.currentPosition, position) || player.playbackState == Player.STATE_ENDED) player.seekTo(position)
+            }
             player.playWhenReady = resume
-        } catch (failure: Exception) { preparedProject = null; player.stop(); onError(failure.message ?: "미리보기를 준비하지 못했습니다.") }
+            return true
+        } catch (failure: Exception) {
+            previewSeeks.clear(); preparedProject = null
+            runCatching { player.stop() }
+            onError(failure.message ?: "미리보기를 준비하지 못했습니다.")
+            return false
+        }
+    }
+    fun togglePreviewPlayback() {
+        if (exportSuspended || project.duration <= 0) return
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+            player.pause()
+            if (!previewSeeks.hasPending && preparedProject != null) {
+                val time = player.currentPosition / 1000.0
+                MainClipIndex(project.clips).locate(time)?.let { playhead = it.time.toFloat(); previewClipId = it.clip.id }
+            }
+            return
+        }
+        val target = PreviewSeekPolicy.playStart(playhead.toDouble(),0.0,project.duration)
+        playhead = target.toFloat()
+        preparePreview(target, resume = true)
     }
 
     fun commit(updated: EditProject, recordUndo: Boolean = true): Boolean {
@@ -963,9 +994,9 @@ private fun EditorScreen(
             if (location != null) {
                 playhead = location.time.toFloat()
             if (!textDialog) selectedId = location.clip.id
-                prepareClip(location.clip, (location.source * 1000).toLong())
+                preparePreview(location.time)
             } else {
-                previewClipId = null; preparedProject = null; playhead = 0f
+                previewSeeks.clear(); previewClipId = null; preparedProject = null; playhead = 0f
                 player.stop()
             }
         }
@@ -996,9 +1027,9 @@ private fun EditorScreen(
     }
     LaunchedEffect(project.id, exportSuspended) {
         if (exportSuspended) {
-            player.pause(); player.stop(); preparedProject = null
+            previewSeeks.clear(); player.pause(); player.stop(); preparedProject = null
         } else {
-            index.locate(playhead.toDouble())?.let { prepareClip(it.clip, (it.source * 1000).toLong()) }
+            preparePreview(playhead.toDouble())
         }
     }
     DisposableEffect(player) {
@@ -1007,20 +1038,35 @@ private fun EditorScreen(
                 showPause = player.playWhenReady && player.playbackState != Player.STATE_ENDED
             }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
-            override fun onPlayerError(error: PlaybackException) { showPause = false; preparedProject = null; onError(error.message ?: "미리보기 재생에 실패했습니다.") }
+            override fun onPlayerError(error: PlaybackException) {
+                showPause = false; isPlaying = false; previewSeeks.clear(); preparedProject = null
+                player.pause()
+                onError(error.errorCodeName + ": " + (error.message ?: "미리보기 재생에 실패했습니다."))
+            }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
     LaunchedEffect(project.clips, exportSuspended) {
         while (!exportSuspended) {
-            if (preparedProject != null && (player.isPlaying || player.playbackState == Player.STATE_ENDED)) {
-                val t = if (player.playbackState == Player.STATE_ENDED) index.duration else player.currentPosition / 1000.0
+            val pending = previewSeeks.take()
+            if (pending != null && preparedProject != null) {
+                try {
+                    if (PreviewSeekPolicy.needsSeek(player.currentPosition, pending) || player.playbackState == Player.STATE_ENDED)
+                        player.seekTo(pending)
+                } catch (failure: Exception) {
+                    preparedProject = null; player.pause()
+                    onError(failure.message ?: "미리보기 탐색에 실패했습니다.")
+                }
+            } else if (preparedProject != null && (player.isPlaying ||
+                    (player.playWhenReady && player.playbackState == Player.STATE_ENDED))) {
+                val ended = player.playbackState == Player.STATE_ENDED
+                val t = if (ended) index.duration else player.currentPosition / 1000.0
                 index.locate(t)?.let { location ->
                     playhead = location.time.toFloat(); previewClipId = location.clip.id
                     if (!textDialog) selectedId = location.clip.id
                 }
-                if (player.playbackState == Player.STATE_ENDED) player.pause()
+                if (ended) player.pause()
             }
             kotlinx.coroutines.delay(33)
         }
@@ -1031,7 +1077,8 @@ private fun EditorScreen(
         if (location != null) {
             playhead = location.time.toFloat()
             if (!textDialog) selectedId = location.clip.id
-            prepareClip(location.clip, (location.source * 1000).toLong())
+            player.pause()
+            preparePreview(location.time, coalesce = true)
             if (practiceProgress != null && !textDialog) onPracticeScrub(location.time, project)
             else if (!textDialog) onTutorialTip(AndroidTutorialTopic.TIMELINE)
         }
@@ -1065,7 +1112,7 @@ private fun EditorScreen(
         selectedId = id
         val lower = index.start(id) ?: 0.0
         if (playhead.toDouble() < lower || playhead.toDouble() >= lower + clip.duration) {
-            playhead = lower.toFloat(); prepareClip(clip, (clip.start * 1000).toLong())
+            playhead = lower.toFloat(); preparePreview(lower)
         }
         activeTool = if (clipTapOpensTools) "편집" else ""
     }
@@ -1098,6 +1145,7 @@ private fun EditorScreen(
     DisposableEffect(dictation, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY) {
+                player.pause()
                 pendingDictationTarget = null
                 dictation.cancel()
             }
@@ -1552,7 +1600,7 @@ private fun EditorScreen(
             Column(Modifier.weight(1.15f).fillMaxHeight()) {
                 previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
                 playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
+                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 editorHeader(project, undoStack, redoStack, onBack, onPreferences, onUndo = {
@@ -1616,7 +1664,7 @@ private fun EditorScreen(
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(previewFraction), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         WorkspaceResizeHandle(onDelta={previewFraction=(previewFraction+it/600f).coerceIn(.22f,.72f)})
         playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
+                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
         AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false})
         toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
@@ -1844,7 +1892,8 @@ private fun previewSurface(
             androidx.compose.ui.viewinterop.AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext -> PlayerView(viewContext).apply { this.player = player; useController = false; resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT } },
-                update = { it.player = player },
+                onRelease = { it.player = null },
+                update = { if (it.player !== player) it.player = player },
             )
         } else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.Movie, null, tint = Color(0xFFBAA8FF), modifier = Modifier.size(34.dp)); Text("클립을 선택하세요", color = Color.LightGray) }
         var videoSize by remember(player) { mutableStateOf(player.videoSize) }
@@ -1921,7 +1970,7 @@ private fun previewSurface(
 
 @Composable
 private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,project:EditProject,selected:EditClip?,
-    onSeek:(Float)->Unit,onToggleKey:()->Unit,onOpenMotion:()->Unit,zoom:Float,onZoom:(Float)->Unit,
+    onSeek:(Float)->Unit,onTogglePlayback:()->Unit,onToggleKey:()->Unit,onOpenMotion:()->Unit,zoom:Float,onZoom:(Float)->Unit,
     laneDensity:Int,onDensity:(Int)->Unit,waveform:Boolean,onWaveform:(Boolean)->Unit) {
     var zoomMenu by remember{mutableStateOf(false)}
     var settingsMenu by remember{mutableStateOf(false)}
@@ -1936,7 +1985,7 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
         }
         Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick={if(project.duration>0)onSeek(((playhead-1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.SkipPrevious,null,tint=SecondaryText)}
-            IconButton(onClick={if(player.playWhenReady&&player.playbackState!=Player.STATE_ENDED)player.pause()else{if(project.duration>0&&playhead>=project.duration-.02)onSeek(0f);player.play()}},modifier=Modifier.size(button,44.dp)){
+            IconButton(onClick=onTogglePlayback,enabled=project.duration>0,modifier=Modifier.size(button,44.dp)){
                 Box(Modifier.size(minOf(38.dp,button)).background(Elevated,CircleShape),contentAlignment=Alignment.Center){Icon(if(isPlaying)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,tint=MainText)}
             }
             IconButton(onClick={if(project.duration>0)onSeek(((playhead+1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.SkipNext,null,tint=SecondaryText)}
