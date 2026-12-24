@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_changed_only">Propriétés modifiées uniquement</string>
+    <string name="frame_property_keys">Clés par propriété</string>
+    <string name="frame_motion_x">Position horizontale</string>
+    <string name="frame_motion_y">Position verticale</string>
+    <string name="frame_motion_scale">Échelle</string>
+    <string name="frame_motion_rotation">Rotation</string>
+    <string name="frame_motion_anchor_x">Ancre X</string>
+    <string name="frame_motion_anchor_y">Ancre Y</string>
+    <string name="frame_motion_scale_x">Échelle horizontale</string>
+    <string name="frame_motion_scale_y">Échelle verticale</string>
+    <string name="frame_timeline_zoom">Zoom de la timeline</string>
+    <string name="frame_zoom_in">Agrandir</string>
+    <string name="frame_zoom_out">Réduire</string>
+    <string name="frame_timeline_settings">Affichage de la timeline</string>
+    <string name="frame_waveform">Forme d’onde</string>
+    <string name="frame_lane_small">Petit</string>
+    <string name="frame_lane_standard">Standard</string>
+    <string name="frame_lane_large">Grand</string>
+    <string name="frame_track_controls">Contrôles de piste</string>
+    <string name="frame_main_video">Vidéo principale</string>
+</resources>

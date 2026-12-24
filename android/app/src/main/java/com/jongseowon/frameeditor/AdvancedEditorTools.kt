@@ -1,5 +1,9 @@
 package com.jongseowon.frameeditor
 
+import androidx.compose.foundation.clickable
+
+import androidx.compose.foundation.background
+
 import androidx.compose.ui.input.pointer.pointerInput
 
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -757,6 +761,11 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var copiedPose by remember { mutableStateOf<ClipPose?>(null) }
     var keyframeTab by remember(clip.id) { mutableIntStateOf(0) }
     var autoKey by remember(clip.id) { mutableStateOf(true) }
+    var motionChannel by remember(clip.id){mutableStateOf(ClipMotionChannel.X)}
+    var changedOnly by remember(clip.id){mutableStateOf(false)}
+    val motionUndo=remember(clip.id){mutableStateListOf<ClipAppearance>()}
+    val motionRedo=remember(clip.id){mutableStateListOf<ClipAppearance>()}
+    fun updateMotion(next:ClipAppearance){if(next!=draft){motionUndo.add(draft);if(motionUndo.size>60)motionUndo.removeAt(0);motionRedo.clear();draft=next}}
     var anchorVisible by remember(clip.id) { mutableStateOf(false) }
     var animationPreviewPart by remember { mutableStateOf(if (draft.animationIn != "none") "시작" else if (draft.animationOut != "none") "종료" else "반복") }
     var animationPreviewRevision by remember { mutableIntStateOf(0) }
@@ -870,12 +879,22 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     drawLine(androidx.compose.ui.graphics.Color.White,androidx.compose.ui.geometry.Offset(x,0f),androidx.compose.ui.geometry.Offset(x,size.height),2.dp.toPx())
                 }
             }
+            if(mode=="키프레임"){
+                Row(Modifier.fillMaxWidth().height(40.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(String.format(Locale.US,"%.2f",start+clip.timeMap.localAt(keyTime.toDouble())),fontSize=11.sp)
+                    Spacer(Modifier.weight(1f))
+                    IconButton(enabled=!playing,onClick={keyTime=clip.timeMap.sourceAt((clip.timeMap.localAt(keyTime.toDouble())-1.0/30).coerceAtLeast(0.0)).toFloat()}){Icon(Icons.Rounded.SkipPrevious,null)}
+                    IconButton(onClick={playing=!playing}){Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,tint=MaterialTheme.colorScheme.primary)}
+                    IconButton(enabled=!playing,onClick={keyTime=clip.timeMap.sourceAt((clip.timeMap.localAt(keyTime.toDouble())+1.0/30).coerceAtMost(clip.duration)).toFloat()}){Icon(Icons.Rounded.SkipNext,null)}
+                    IconButton(enabled=!playing,onClick={val t=keyTime.toDouble();updateMotion(if(draft.keys.any{kotlin.math.abs(it.sourceTime-t)<=.001})draft.copy(keys=draft.keys.filterNot{kotlin.math.abs(it.sourceTime-t)<=.001})else draft.withKey(t,draft.poseAt(t)))}){Icon(Icons.Rounded.Diamond,stringResource(R.string.tool_order_keyframes),tint=MaterialTheme.colorScheme.primary)}
+                }
+            }
             previewError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
         }
     }
     val controlsContent: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.horizontalScroll(rememberScrollState())) { TextButton(onClick = {
+            if(mode!="키프레임") Row(Modifier.horizontalScroll(rememberScrollState())) { TextButton(onClick = {
                 if (mode == "애니메이션" && !playing) { player.seekTo((previewStart*1000).toLong()); player.play() }
                 playing = !playing
             }) { Text(if (playing) "정지" else "재생") }
@@ -1051,62 +1070,115 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     PoseControls(bPose, aspects = anchorAspects) { bPose = it }
                 }
                 "키프레임" -> {
-                    val keys = draft.keys.filter { it.sourceTime in clip.start..clip.end }
-                    val selectedKey = keys.firstOrNull { kotlin.math.abs(it.sourceTime-keyTime)<=.001 }
-                    val previous = keys.lastOrNull { it.sourceTime<keyTime-.001 }
-                    val next = keys.firstOrNull { it.sourceTime>keyTime+.001 }
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                        IconButton(enabled=previous!=null&&!playing,onClick={previous?.let{keyTime=it.sourceTime.toFloat();playing=false}}) {
-                            Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.frame_key_previous))
-                        }
-                        IconButton(enabled=next!=null&&!playing,onClick={next?.let{keyTime=it.sourceTime.toFloat();playing=false}}) {
-                            Icon(Icons.Rounded.SkipNext, stringResource(R.string.frame_key_next))
-                        }
+                    val keys=draft.keys.filter{it.sourceTime in clip.start..clip.end}
+                    val previous=keys.lastOrNull{it.sourceTime<keyTime-.001}
+                    val next=keys.firstOrNull{it.sourceTime>keyTime+.001}
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        IconButton(enabled=previous!=null&&!playing,onClick={previous?.let{keyTime=it.sourceTime.toFloat()}}){Icon(Icons.Rounded.SkipPrevious,stringResource(R.string.frame_key_previous))}
+                        IconButton(enabled=next!=null&&!playing,onClick={next?.let{keyTime=it.sourceTime.toFloat()}}){Icon(Icons.Rounded.SkipNext,stringResource(R.string.frame_key_next))}
                         Spacer(Modifier.weight(1f))
-                        TextButton(enabled=!playing,onClick={
-                            draft=if(selectedKey==null) draft.withKey(keyTime.toDouble(),draft.poseAt(keyTime.toDouble()))
-                            else draft.copy(keys=draft.keys.filterNot{it==selectedKey})
-                        }) { Text(stringResource(if(selectedKey==null) R.string.parity_key_add else R.string.parity_key_remove)) }
+                        IconButton(enabled=motionUndo.isNotEmpty()&&!playing,onClick={motionRedo.add(draft);draft=motionUndo.removeAt(motionUndo.lastIndex)}){Icon(Icons.Rounded.Undo,null)}
+                        IconButton(enabled=motionRedo.isNotEmpty()&&!playing,onClick={motionUndo.add(draft);draft=motionRedo.removeAt(motionRedo.lastIndex)}){Icon(Icons.Rounded.Redo,null)}
                     }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                        listOf(R.string.tool_order_adjust,R.string.tool_order_keyframes,R.string.android_shared_ui_001).forEachIndexed { i,label ->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        listOf(R.string.tool_order_adjust,R.string.tool_order_keyframes,R.string.android_shared_ui_001).forEachIndexed{i,label->
                             FilterChip(selected=keyframeTab==i,onClick={keyframeTab=i},label={Text(stringResource(label),maxLines=1)},modifier=Modifier.weight(1f))
                         }
                     }
-                    RangeControl(stringResource(R.string.tool_order_time),clip.timeMap.localAt(keyTime.toDouble()).toFloat(),0f..clip.duration.toFloat()) {
-                        keyTime=clip.timeMap.sourceAt(it.toDouble()).toFloat();playing=false
+                    val channels=ClipMotionChannel.entries
+                    fun has(channel:ClipMotionChannel)=draft.channelKeys(channel).any{kotlin.math.abs(it.sourceTime-keyTime)<=.001}
+                    fun toggle(channel:ClipMotionChannel){
+                        motionChannel=channel
+                        updateMotion(if(has(channel))draft.removeChannel(keyTime.toDouble(),channel)
+                            else draft.withChannel(keyTime.toDouble(),channel,channel.get(draft.poseAt(keyTime.toDouble()))))
                     }
-                    if(keyframeTab==0) {
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            Text(stringResource(R.string.frame_auto_key),modifier=Modifier.weight(1f))
-                            Switch(checked=autoKey,onCheckedChange={autoKey=it},enabled=!playing)
+                    if(keyframeTab==0){
+                        Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.frame_auto_key),Modifier.weight(1f));Switch(autoKey,{autoKey=it},enabled=!playing)}
+                        Row{
+                            TextButton(enabled=!playing,onClick={copiedPose=draft.poseAt(keyTime.toDouble())}){Text(stringResource(R.string.frame_copy_pose))}
+                            TextButton(enabled=!playing&&copiedPose!=null,onClick={copiedPose?.let{updateMotion(draft.withKey(keyTime.toDouble(),it))}}){Text(stringResource(R.string.android_shared_ui_047))}
                         }
-                        Row {
-                            TextButton(enabled=!playing,onClick={copiedPose=draft.poseAt(keyTime.toDouble())}) {Text(stringResource(R.string.frame_copy_pose))}
-                            TextButton(enabled=!playing&&copiedPose!=null,onClick={copiedPose?.let{draft=draft.withKey(keyTime.toDouble(),it)}}) {Text(stringResource(R.string.android_shared_ui_047))}
-                        }
-                        if(autoKey || selectedKey!=null) {
-                            PoseControls(draft.poseAt(keyTime.toDouble()),keyframe=true,aspects=anchorAspects,
-                                anchorVisible=anchorVisible,onAnchorToggle={anchorVisible=!anchorVisible},onAnchorChange={anchorVisible=true}) {
-                                if(!playing) draft=draft.withKey(keyTime.toDouble(),it)
+                        channels.forEach{channel->
+                            if(channel==ClipMotionChannel.SCALE_X)HorizontalDivider()
+                            if(channel==ClipMotionChannel.ANCHOR_X)Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.android_shared_ui_021),Modifier.weight(1f));Switch(anchorVisible,{anchorVisible=it})}
+                            val pose=draft.poseAt(keyTime.toDouble())
+                            val factors=anchorAspects?.let{ClipPositionCoordinates.fittedFactors(it.first,it.second)}?: (1f to 1f)
+                            val raw=channel.get(pose)
+                            val value=when(channel){ClipMotionChannel.X->ClipPositionCoordinates.displayX(raw,factors.first);ClipMotionChannel.Y->ClipPositionCoordinates.displayY(raw,factors.second);else->raw}
+                            val range=when(channel){ClipMotionChannel.X,ClipMotionChannel.Y->-1.5f..1.5f;ClipMotionChannel.ROTATION->-360f..360f;ClipMotionChannel.ANCHOR_X,ClipMotionChannel.ANCHOR_Y->0f..1f;else->.25f..4f}
+                            val mult=if(channel==ClipMotionChannel.ROTATION)1f else 100f
+                            val enabled=!playing&&(autoKey||has(channel))
+                            Row(verticalAlignment=Alignment.CenterVertically){
+                                IconButton(enabled=!playing,onClick={toggle(channel)},modifier=Modifier.size(32.dp)){Icon(Icons.Rounded.Diamond,null,tint=if(has(channel))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}
+                                Text(stringResource(motionLabel(channel)),Modifier.weight(1f),fontSize=14.sp)
+                                Text(String.format(Locale.US,"%.0f%s",value*mult,if(mult==1f)"°"else"%"),fontSize=13.sp)
                             }
-                        } else Text(stringResource(R.string.frame_auto_key_off),fontSize=12.sp)
-                    } else if(keyframeTab==1) {
-                        keys.forEach { key ->
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                FilterChip(selected=key==selectedKey,onClick={keyTime=key.sourceTime.toFloat();playing=false},
-                                    label={Text("◆ %.2fs".format(clip.timeMap.localAt(key.sourceTime)))},modifier=Modifier.weight(1f))
-                                TextButton(enabled=!playing,onClick={draft=draft.copy(keys=draft.keys.filterNot{it==key})}) {Text(stringResource(R.string.parity_key_remove))}
+                            Slider(value=value.coerceIn(range),onValueChange={v->
+                                val stored=when(channel){ClipMotionChannel.X->ClipPositionCoordinates.storedX(v,factors.first);ClipMotionChannel.Y->ClipPositionCoordinates.storedY(v,factors.second);else->v}
+                                motionChannel=channel;updateMotion(draft.withChannel(keyTime.toDouble(),channel,stored))
+                            },valueRange=range,enabled=enabled,modifier=Modifier.fillMaxWidth().height(36.dp))
+                            if(channel==ClipMotionChannel.Y)TextButton(enabled=!playing,onClick={updateMotion(draft.withChannel(keyTime.toDouble(),ClipMotionChannel.X,0f).withChannel(keyTime.toDouble(),ClipMotionChannel.Y,0f))}){Text(stringResource(R.string.android_shared_ui_048))}
+                        }
+                    }else if(keyframeTab==1){
+                        TextButton(enabled=!playing,onClick={updateMotion(draft.copy(keys=emptyList(),panZoomStart=null,panZoomEnd=null))}){Text(stringResource(R.string.parity_key_clear))}
+                        Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.frame_changed_only),Modifier.weight(1f));Switch(changedOnly,{changedOnly=it})}
+                        Text(stringResource(R.string.frame_property_keys),fontSize=13.sp)
+                        channels.filter{!changedOnly||draft.channelKeys(it).isNotEmpty()}.forEach{channel->
+                            val lane=draft.channelKeys(channel).filter{it.sourceTime in clip.start..clip.end}
+                            Row(verticalAlignment=Alignment.CenterVertically){
+                                IconButton(enabled=!playing,onClick={toggle(channel)},modifier=Modifier.size(30.dp)){Icon(Icons.Rounded.Diamond,null,tint=if(has(channel))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}
+                                Text(stringResource(motionLabel(channel)),Modifier.width(72.dp).clickable{motionChannel=channel},fontSize=10.sp,color=if(channel==motionChannel)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                val accent=MaterialTheme.colorScheme.primary;val muted=MaterialTheme.colorScheme.onSurfaceVariant
+                                val latestPick=rememberUpdatedState<(Float)->Unit>({fraction->
+                                    motionChannel=channel
+                                    val target=clip.timeMap.sourceAt(clip.duration*fraction.coerceIn(0f,1f))
+                                    keyTime=(lane.minByOrNull{kotlin.math.abs(clip.timeMap.localAt(it.sourceTime)-clip.timeMap.localAt(target))}?.sourceTime?:target).toFloat()
+                                })
+                                androidx.compose.foundation.Canvas(Modifier.weight(1f).height(44.dp).background(MaterialTheme.colorScheme.surfaceVariant,androidx.compose.foundation.shape.RoundedCornerShape(5.dp)).pointerInput(channel,clip.id){detectTapGestures{latestPick.value(it.x/size.width.coerceAtLeast(1))}}){
+                                    drawLine(muted,androidx.compose.ui.geometry.Offset(0f,size.height/2),androidx.compose.ui.geometry.Offset(size.width,size.height/2))
+                                    val cursor=(clip.timeMap.localAt(keyTime.toDouble())/clip.duration.coerceAtLeast(.001)*size.width).toFloat()
+                                    drawLine(accent,androidx.compose.ui.geometry.Offset(cursor,0f),androidx.compose.ui.geometry.Offset(cursor,size.height),1.dp.toPx())
+                                    lane.forEach{k->
+                                        val x=(clip.timeMap.localAt(k.sourceTime)/clip.duration.coerceAtLeast(.001)*size.width).toFloat();val y=size.height/2;val r=5.dp.toPx()
+                                        drawPath(androidx.compose.ui.graphics.Path().apply{moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()},if(kotlin.math.abs(k.sourceTime-keyTime)<=.001)accent else muted)
+                                    }
+                                }
                             }
                         }
-                    } else if(!playing) {
-                        KeyframeCurveControls(draft.curveAtKey(keyTime.toDouble()),keyTime){easing->draft=draft.withCurve(keyTime.toDouble(),easing)}
+                    }else if(!playing){
+                        Row(Modifier.horizontalScroll(rememberScrollState())){channels.forEach{channel->FilterChip(selected=motionChannel==channel,onClick={motionChannel=channel},label={Text(stringResource(motionLabel(channel)))})}}
+                        KeyframeCurveControls(draft.channelCurve(keyTime.toDouble(),motionChannel),keyTime){easing->updateMotion(draft.withChannelCurve(keyTime.toDouble(),motionChannel,easing))}
                     }
                 }
             }
         }
     }
-    AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
+    if(mode=="키프레임"){
+        androidx.compose.ui.window.Dialog(onDismissRequest=dismiss,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+            Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+                BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()){
+                    val wide=maxWidth>maxHeight&&maxWidth>=560.dp
+                    val panel:@Composable (Modifier)->Unit={modifier->
+                        Column(modifier.background(MaterialTheme.colorScheme.surface)){
+                            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
+                                IconButton(onClick=dismiss){Icon(Icons.Rounded.Close,stringResource(R.string.android_shared_ui_035))}
+                                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
+                                    Text(stringResource(R.string.tool_order_keyframes),fontSize=15.sp)
+                                    Text(stringResource(R.string.frame_auto_key)+" "+(if(autoKey)"ON"else"OFF"),fontSize=10.sp)
+                                }
+                                IconButton(onClick={save(effective,false)},modifier=Modifier.size(44.dp)){
+                                    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Rounded.Check,stringResource(R.string.android_shared_ui_049),tint=MaterialTheme.colorScheme.onPrimary)}
+                                }
+                            }
+                            controlsContent(Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp))
+                        }
+                    }
+                    if(wide)Row(Modifier.fillMaxSize()){previewContent(Modifier.weight(.45f).fillMaxHeight());panel(Modifier.weight(.55f).fillMaxHeight())}
+                    else Column(Modifier.fillMaxSize()){previewContent(Modifier.weight(.35f).fillMaxWidth());panel(Modifier.weight(.65f).fillMaxWidth())}
+                }
+            }
+        }
+    }else AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
         "크기" -> R.string.android_shared_ui_036
         "효과" -> R.string.tool_order_effects
         "필터" -> R.string.parity_ui_filter
@@ -1177,8 +1249,23 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
         Text(stringResource(R.string.android_shared_ui_005), fontSize = 11.sp)
         return
     }
-    ChoiceRow(ClipMotionCurves.choices, easing, apply)
     val color = MaterialTheme.colorScheme.primary
+    val secondary=MaterialTheme.colorScheme.onSurfaceVariant
+    ClipMotionCurves.choices.chunked(3).forEach{row->
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            row.forEach{(id,label)->
+                Column(Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant,androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable{apply(id)}.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(35.dp)){
+                        val path=androidx.compose.ui.graphics.Path()
+                        for(i in 0..24){val x=i/24f*size.width;val y=(1-ClipMotionCurves.progress(id,i/24.0)).toFloat()*size.height;if(i==0)path.moveTo(x,y)else path.lineTo(x,y)}
+                        drawPath(path,if(id==easing)color else secondary,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                    }
+                    Text(label,fontSize=11.sp,color=if(id==easing)color else secondary)
+                }
+            }
+            repeat(3-row.size){Spacer(Modifier.weight(1f))}
+        }
+    }
     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(100.dp)) {
         val points = (0..100).map { ClipMotionCurves.progress(easing,it/100.0) }
         val lo = minOf(-1.0,points.minOrNull() ?: 0.0)
@@ -1503,4 +1590,15 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
             }.onFailure { busy = false; error = it.message }
         }) { Text(if (enabled) "프록시 끄기" else if (target.isFile) "사용" else "생성") }
     }, dismissButton = { TextButton(onClick = { renderer.cancel(); dismiss() }) { Text(if (busy) "취소" else "닫기") } })
+}
+
+private fun motionLabel(channel:ClipMotionChannel):Int=when(channel){
+    ClipMotionChannel.X->R.string.frame_motion_x
+    ClipMotionChannel.Y->R.string.frame_motion_y
+    ClipMotionChannel.SCALE->R.string.frame_motion_scale
+    ClipMotionChannel.ROTATION->R.string.frame_motion_rotation
+    ClipMotionChannel.ANCHOR_X->R.string.frame_motion_anchor_x
+    ClipMotionChannel.ANCHOR_Y->R.string.frame_motion_anchor_y
+    ClipMotionChannel.SCALE_X->R.string.frame_motion_scale_x
+    ClipMotionChannel.SCALE_Y->R.string.frame_motion_scale_y
 }
