@@ -52,26 +52,29 @@ class AndroidEditorPlaybackTest {
                 val s=play.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
                 return s.substringBefore(':').toDouble()*60+s.substringAfter(':').toDouble()
             }
-            fun until(predicate:()->Boolean) {
-                compose.waitUntil(30_000) { error.get()!=null || predicate() }
-                assertNull("Editor playback error",error.get())
+            fun until(phase:String,predicate:()->Boolean) {
+                try { compose.waitUntil(30_000) { error.get()!=null || predicate() } }
+                catch(e:androidx.compose.ui.test.ComposeTimeoutException) {
+                    throw AssertionError("$phase: cursor=${time()}, error=${error.get()}",e)
+                }
+                assertNull("$phase: editor playback error",error.get())
             }
             play.performClick()
-            until { time()>=.25 }
+            until("first play must advance") { time()>=.25 }
             play.performClick()
             val paused=time()
             Thread.sleep(350)
             assertEquals("Cursor must stop on pause",paused,time(),.12)
             compose.onNodeWithTag("frame-preview-next").performClick()
-            until { time()>=paused+.02 }
+            until("next frame") { time()>=paused+.02 }
             val stepped=time()
             compose.onNodeWithTag("frame-preview-previous").performClick()
-            until { time()<=stepped-.02 }
+            until("previous frame") { time()<=stepped-.02 }
             play.performClick()
-            until { time()>=1.65 } // crosses the real media-item boundary
-            until { time()>=2.97 }
+            until("cross clip boundary") { time()>=1.65 } // crosses the real media-item boundary
+            until("end of composition") { time()>=2.97 }
             play.performClick()
-            until { time() in .10..1.4 } // end must restart, not keep resetting the cursor
+            until("restart after end") { time() in .10..1.4 } // end must restart, not keep resetting the cursor
             play.performClick()
             assertNull(error.get())
         } finally {
