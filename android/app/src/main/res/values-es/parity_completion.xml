@@ -37,4 +37,13 @@
     <string name="parity_completion_filter_gold">Dorado</string>
     <string name="parity_completion_filter_silver">Plateado</string>
     <string name="parity_completion_eraser">Borrador</string>
+    <string name="parity_completion_filter_basic">Básico</string>
+    <string name="parity_completion_catalog_search">Buscar</string>
+    <string name="parity_completion_catalog_all">Todo</string>
+    <string name="parity_completion_pack_pastel">Pastel</string>
+    <string name="parity_completion_pack_line">Línea</string>
+    <string name="parity_completion_pack_glossy">Brillante</string>
+    <string name="parity_completion_pack_retro">Retro</string>
+    <string name="parity_completion_pack_paper">Papel</string>
+    <string name="parity_completion_pack_motion">Movimiento</string>
 </resources>

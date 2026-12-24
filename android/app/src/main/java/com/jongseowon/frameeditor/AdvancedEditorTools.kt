@@ -676,7 +676,7 @@ internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
     var category by remember { mutableStateOf(SharedColorGrades.get(selected)?.category ?: "basic") }
     val categories=remember { SharedColorGrades.entries.map { it.category }.distinct() }
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        FilterChip(selected=category=="basic",onClick={category="basic"},label={Text(stringResource(R.string.parity_ui_filter_none))})
+        FilterChip(selected=category=="basic",onClick={category="basic"},label={Text(stringResource(R.string.parity_completion_filter_basic))})
         categories.forEach { item ->
             val label=context.resources.getIdentifier("parity_grade_category_"+item,"string",context.packageName)
             FilterChip(selected=category==item,onClick={category=item},label={Text(if(label!=0)stringResource(label)else item)})

@@ -146,14 +146,14 @@ internal fun SharedStickerPackWorkspace(dismiss:()->Unit,choose:(StickerMotif,St
     } }
     AndroidEditorWorkspace(onDismissRequest=dismiss,title={Text(stringResource(R.string.android_shared_ui_017))},text={
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("⌕")})
+            OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text(stringResource(R.string.parity_completion_catalog_search))})
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                FilterChip(category==null,{category=null},{Text("All")})
+                FilterChip(category==null,{category=null},{Text(stringResource(R.string.parity_completion_catalog_all))})
                 FilterChip(category=="favorite",{category="favorite"},{Text("★")})
                 all.map{it.category}.distinct().forEach { id->FilterChip(category==id,{category=id},{Text(SharedStickerPack.label(context,id))}) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                SharedStickerPack.styles.forEach { id->FilterChip(style==id,{style=id},{Text(id.replaceFirstChar { it.uppercase() })}) }
+                SharedStickerPack.styles.forEach { id->FilterChip(style==id,{style=id},{Text(stringResource(when(id) { "pastel"->R.string.parity_completion_pack_pastel;"line"->R.string.parity_completion_pack_line;"glossy"->R.string.parity_completion_pack_glossy;"retro"->R.string.parity_completion_pack_retro;"paper"->R.string.parity_completion_pack_paper;else->R.string.parity_completion_pack_motion }))}) }
             }
             if(pack==null)CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             else LazyVerticalGrid(columns=GridCells.Adaptive(100.dp),modifier=Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {

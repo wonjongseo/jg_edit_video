@@ -37,4 +37,13 @@
     <string name="parity_completion_filter_gold">골드</string>
     <string name="parity_completion_filter_silver">실버</string>
     <string name="parity_completion_eraser">지우개</string>
+    <string name="parity_completion_filter_basic">기본</string>
+    <string name="parity_completion_catalog_search">검색</string>
+    <string name="parity_completion_catalog_all">전체</string>
+    <string name="parity_completion_pack_pastel">파스텔</string>
+    <string name="parity_completion_pack_line">라인</string>
+    <string name="parity_completion_pack_glossy">광택</string>
+    <string name="parity_completion_pack_retro">레트로</string>
+    <string name="parity_completion_pack_paper">페이퍼</string>
+    <string name="parity_completion_pack_motion">모션</string>
 </resources>

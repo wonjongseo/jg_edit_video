@@ -37,4 +37,13 @@
     <string name="parity_completion_filter_gold">金色</string>
     <string name="parity_completion_filter_silver">银色</string>
     <string name="parity_completion_eraser">橡皮擦</string>
+    <string name="parity_completion_filter_basic">基础</string>
+    <string name="parity_completion_catalog_search">搜索</string>
+    <string name="parity_completion_catalog_all">全部</string>
+    <string name="parity_completion_pack_pastel">柔和</string>
+    <string name="parity_completion_pack_line">线条</string>
+    <string name="parity_completion_pack_glossy">光泽</string>
+    <string name="parity_completion_pack_retro">复古</string>
+    <string name="parity_completion_pack_paper">纸贴</string>
+    <string name="parity_completion_pack_motion">动态</string>
 </resources>

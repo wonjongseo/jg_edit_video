@@ -37,4 +37,13 @@
     <string name="parity_completion_filter_gold">ゴールド</string>
     <string name="parity_completion_filter_silver">シルバー</string>
     <string name="parity_completion_eraser">消しゴム</string>
+    <string name="parity_completion_filter_basic">基本</string>
+    <string name="parity_completion_catalog_search">検索</string>
+    <string name="parity_completion_catalog_all">すべて</string>
+    <string name="parity_completion_pack_pastel">パステル</string>
+    <string name="parity_completion_pack_line">ライン</string>
+    <string name="parity_completion_pack_glossy">光沢</string>
+    <string name="parity_completion_pack_retro">レトロ</string>
+    <string name="parity_completion_pack_paper">ペーパー</string>
+    <string name="parity_completion_pack_motion">モーション</string>
 </resources>
