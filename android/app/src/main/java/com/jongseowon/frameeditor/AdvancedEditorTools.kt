@@ -59,7 +59,7 @@ internal fun AdvancedEditorTools(
     pause: () -> Unit, commit: (EditProject) -> Unit, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
     onExport: (EditProject) -> Unit, exportRequested: Boolean, closeExport: () -> Unit,
     requestedAudio: String?, clearAudioRequest: () -> Unit, requestedPip: String?, clearPipRequest: () -> Unit,
-    basicTool: (String) -> Unit, onImport: () -> Unit,
+    basicTool: (String) -> Unit, onImport: () -> Unit, onText: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -184,10 +184,13 @@ internal fun AdvancedEditorTools(
             when (entry) {
                 AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO); basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); onText() }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
                         AndroidToolbarTool.EFFECTS -> "효과"
+                        AndroidToolbarTool.FILTER -> "필터"
+                        AndroidToolbarTool.MOSAIC -> "모자이크"
                         AndroidToolbarTool.VOLUME -> "음량"
                         AndroidToolbarTool.ANIMATION -> "애니메이션"
                         AndroidToolbarTool.TRANSITION -> "화면전환"
@@ -216,7 +219,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.KEYFRAMES -> AndroidTutorialTopic.MOTION
                             AndroidToolbarTool.CAPTIONS, AndroidToolbarTool.TRANSLATION, AndroidToolbarTool.SMART -> AndroidTutorialTopic.SMART
                             AndroidToolbarTool.STICKER -> AndroidTutorialTopic.STICKERS
-                            AndroidToolbarTool.EFFECTS -> AndroidTutorialTopic.EFFECTS
+                            AndroidToolbarTool.EFFECTS, AndroidToolbarTool.FILTER, AndroidToolbarTool.MOSAIC -> AndroidTutorialTopic.EFFECTS
                             else -> AndroidTutorialTopic.VIDEO
                         }
                         pause(); basicTool(""); tool = name
@@ -225,6 +228,8 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
                             AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AndroidEditorToolTile(entry, selected?.isToolApplied(name) == true)
+                            AndroidToolbarTool.FILTER -> AndroidEditorToolTile(entry, selected?.appearance?.filter?.let { it != "none" } == true)
+                            AndroidToolbarTool.MOSAIC -> AndroidEditorToolTile(entry, (selected?.appearance?.mosaic ?: 0f) > 0f)
                             AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> AndroidEditorToolTile(entry)
                             else -> AndroidEditorToolTile(entry)
                         }
@@ -240,11 +245,14 @@ internal fun AdvancedEditorTools(
             Text(String.format(Locale.US, "%.1f%% · 원본 보존", reverseProgress*100),fontSize = 12.sp)
         }
     }, confirmButton = { TextButton(onClick = { reverseJob?.cancel() }) { Text(stringResource(R.string.android_shared_ui_035)) } })
-    if (exportRequested) ExportSettings(project.exportOptions, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
+    if (exportRequested) {
+        LaunchedEffect(Unit) { pause() }
+        ExportSettings(project, repository, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
+    }
     when (val active = tool) {
         "역재생" -> selected?.let { clip ->
             var settings by remember(clip.id,reverseRetry) { mutableStateOf(reverseRetry ?: ReverseVideoSettings()) }
-            AlertDialog(onDismissRequest = { tool = null },title = { Text(stringResource(R.string.android_shared_ui_024)) },text = {
+            AndroidEditorWorkspace(onDismissRequest = { tool = null },title = { Text(stringResource(R.string.android_shared_ui_024)) },text = {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     reverseRetryMessage?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
                     Text(stringResource(R.string.android_shared_ui_046))
@@ -301,8 +309,8 @@ internal fun AdvancedEditorTools(
         }
         "비율" -> {
             var ratio by remember(project.id) { mutableStateOf(project.canvasRatio) }
-            AlertDialog(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_canvas))},text={
-                Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+            AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_canvas))},text={
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(6.dp)){
                     ProjectCanvasRatios.choices.keys.chunked(3).forEach { choices ->
                         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                             choices.forEach { id -> FilterChip(selected=id==ratio,onClick={ratio=id},
@@ -313,16 +321,16 @@ internal fun AdvancedEditorTools(
             },confirmButton={TextButton(onClick={commit(project.copy(canvasRatio=ratio));tool=null}){Text(stringResource(R.string.parity_apply))}},
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
-        "크기", "효과", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "크기", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
                 commit(project.applyVideoEffects(clip, appearance, all)); tool = null
             })
         }
-        "스티커" -> AlertDialog(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
-            Column {
+        "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("기기의 이미지 또는 GIF를 선택하세요.")
                 TextButton(onClick = { stickerPicker.launch(arrayOf("image/png","image/jpeg","image/webp","image/gif")) }) { Text("이미지 / GIF 가져오기") }
-                Row { listOf("❤️","⭐","🎉","👍","✨").forEach { emoji ->
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) { listOf("❤️","⭐","🎉","👍","✨").forEach { emoji ->
                     TextButton(onClick = {
                         val start = playhead.toDouble().coerceIn(0.0, (project.duration - .1).coerceAtLeast(0.0))
                         tool = null
@@ -334,18 +342,26 @@ internal fun AdvancedEditorTools(
         "오디오" -> {
             val layer = project.audio.firstOrNull { it.id == audioId } ?: project.audio.lastOrNull()
             var draft by remember(layer) { mutableStateOf(layer) }
-            AlertDialog(onDismissRequest = { stopRecording(false); tool = null }, title = { Text(stringResource(R.string.android_shared_ui_026)) }, text = {
+            AndroidEditorWorkspace(onDismissRequest = { stopRecording(false); tool = null }, title = { Text(stringResource(R.string.android_shared_ui_026)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row {
-                        TextButton(enabled = recorder == null, onClick = { audioPicker.launch(arrayOf("audio/*")) }) { Text(stringResource(R.string.android_shared_ui_025)) }
-                        TextButton(onClick = { if (recorder != null) stopRecording(true) else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording() else permission.launch(Manifest.permission.RECORD_AUDIO) }) {
-                            Text(if (recorder != null) "녹음 정지" else "녹음")
+                    // Six real source actions, in the same order as Apple.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_music), Icons.Rounded.MusicNote, recorder == null) { tool = "내장 음원" }
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_sounds), Icons.Rounded.GraphicEq, recorder == null) { tool = "효과음 목록" }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_voice_generate), Icons.Rounded.RecordVoiceOver, recorder == null) { tool = "음성 생성" }
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(if(recorder!=null)R.string.parity_ui_record_stop else R.string.parity_ui_record), if (recorder != null) Icons.Rounded.Stop else Icons.Rounded.Mic, true) {
+                            if (recorder != null) stopRecording(true)
+                            else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording()
+                            else permission.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        TextButton(enabled=recorder==null,onClick={tool="내장 음원"}) { Text(stringResource(R.string.parity_audio_library)) }
-                        TextButton(enabled=recorder==null,onClick={tool="음성 생성"}) { Text(stringResource(R.string.parity_voice_generate)) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_ui_import), Icons.Rounded.FolderOpen, recorder == null) { audioPicker.launch(arrayOf("audio/*")) }
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_favorites), Icons.Rounded.Star, recorder == null) { tool = "즐겨찾기 목록" }
                     }
+                    HorizontalDivider()
                     Row(Modifier.horizontalScroll(rememberScrollState())) { project.audio.forEach { item ->
                         FilterChip(selected = item.id == layer?.id, onClick = { audioId = item.id }, label = { Text("오디오 ${project.audio.indexOf(item) + 1}") })
                     } }
@@ -394,7 +410,9 @@ internal fun AdvancedEditorTools(
                 tool = null
             }) { Text(stringResource(R.string.android_shared_ui_049)) } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
         }
-        "내장 음원" -> SharedAudioLibraryDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={ layer ->
+        "내장 음원", "효과음 목록", "즐겨찾기 목록" -> SharedAudioLibraryDialog(project,repository,playhead.toDouble(),
+            initialKind=if(active=="효과음 목록")"effects" else "music",initialFavorites=active=="즐겨찾기 목록",
+            dismiss={tool="오디오"},onAdded={ layer ->
             if(latest.value==project) {
                 commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
@@ -407,7 +425,7 @@ internal fun AdvancedEditorTools(
         "PIP" -> {
             val layer = project.videoLayers.firstOrNull { it.id == videoId } ?: project.videoLayers.lastOrNull()
             var draft by remember(layer) { mutableStateOf(layer) }
-            AlertDialog(onDismissRequest = { tool = null }, title = { Text("PIP 편집") }, text = {
+            AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.tool_order_pip)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     TextButton(onClick = { pipPicker.launch(arrayOf("video/*","image/*")) }) { Text("영상 추가") }
                     Row(Modifier.horizontalScroll(rememberScrollState())) { project.videoLayers.forEachIndexed { i, item ->
@@ -457,6 +475,55 @@ internal fun AdvancedEditorTools(
     }
 }
 
+@Composable
+private fun AndroidAudioSourceTile(modifier: Modifier, title: String, icon: ImageVector, enabled: Boolean, action: () -> Unit) {
+    OutlinedCard(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 80.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current, modifier = Modifier.size(24.dp))
+            Text(title, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// Dedicated editing surface shared by tools and catalogs. Keep the existing
+// confirm/dismiss callbacks (including cancellation and busy guards) intact.
+@Composable
+internal fun AndroidEditorWorkspace(
+    onDismissRequest: () -> Unit,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val sideWidth = minOf(112.dp, maxWidth * .29f)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(sideWidth), contentAlignment = Alignment.CenterStart) {
+                            dismissButton?.invoke()
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            ProvideTextStyle(MaterialTheme.typography.titleSmall.copy(textAlign = TextAlign.Center)) { title() }
+                        }
+                        Box(Modifier.width(sideWidth), contentAlignment = Alignment.CenterEnd) { confirmButton() }
+                    }
+                }
+                HorizontalDivider()
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    text()
+                }
+            }
+        }
+    }
+}
+
 // The tool tile is purely presentational: the existing command, tutorial and
 // enablement routes above remain the source of truth.
 private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when (entry) {
@@ -464,6 +531,9 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.SPEED -> Icons.Rounded.Speed
     AndroidToolbarTool.ADD -> Icons.Rounded.Add
     AndroidToolbarTool.EFFECTS -> Icons.Rounded.AutoAwesome
+    AndroidToolbarTool.FILTER -> Icons.Rounded.FilterAlt
+    AndroidToolbarTool.MOSAIC -> Icons.Rounded.GridOn
+    AndroidToolbarTool.TEXT -> Icons.Rounded.TextFields
     AndroidToolbarTool.VOLUME -> Icons.Rounded.VolumeUp
     AndroidToolbarTool.ANIMATION -> Icons.Rounded.Animation
     AndroidToolbarTool.TRANSITION -> Icons.Rounded.SwapHoriz
@@ -538,6 +608,27 @@ private fun RangeControl(label: String, value: Float, range: ClosedFloatingPoint
 }
 
 @Composable
+internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
+    // The selected filter is rendered by the existing composition preview.
+    val choices = listOf("none" to R.string.parity_ui_filter_none, "mono" to R.string.parity_ui_filter_mono,
+        "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative)
+    choices.chunked(2).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { (id, label) ->
+                OutlinedCard(onClick = { choose(id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (id == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(label), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (id == selected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
 private fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEach { (id, label) -> FilterChip(selected = id == selected, onClick = { change(id) }, label = { Text(label) }) }
@@ -551,6 +642,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val context = LocalContext.current
     var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
+    var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
     val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
     var aTime by remember { mutableFloatStateOf((clip.appearance.panZoomStart ?: clip.start).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var bTime by remember { mutableFloatStateOf((clip.appearance.panZoomEnd ?: clip.end).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
@@ -619,9 +711,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             delay(30)
         }
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(mode) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.fillMaxWidth().height(150.dp)) {
+    val previewContent: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 1.dp)) {
                 AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
                 val aspects = anchorAspects
                 if (mode == "키프레임" && anchorVisible && !playing && aspects != null) {
@@ -647,12 +739,18 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
             }
             previewError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
-            Row { TextButton(onClick = {
+        }
+    }
+    val controlsContent: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState())) { TextButton(onClick = {
                 if (mode == "애니메이션" && !playing) { player.seekTo((previewStart*1000).toLong()); player.play() }
                 playing = !playing
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)
+                    "필터" -> draft.copy(filter = "none")
+                    "모자이크" -> draft.copy(mosaic = 0f)
                     "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
@@ -668,19 +766,33 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     }
                 }
                 "효과" -> {
-                    AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(R.string.tool_order_effects, R.string.parity_ui_filter, R.string.tool_order_adjust).forEachIndexed { index, label ->
+                            FilterChip(selected = effectPage == index, onClick = { effectPage = index }, label = { Text(stringResource(label)) })
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                         Text(stringResource(R.string.parity_apply_all), Modifier.weight(1f))
                         Switch(checked=allEffects,onCheckedChange={allEffects=it})
                     }
                     HorizontalDivider()
-                    ChoiceRow(listOf("none" to "없음","mono" to "흑백","warm" to "따뜻함","cool" to "차가움","negative" to "반전"), draft.filter) { draft = draft.copy(filter = it) }
-                    RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
-                    RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
-                    RangeControl("흐림", draft.blur, 0f..15f) { draft = draft.copy(blur = it) }
-                    RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
-                    RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.android_shared_ui_033)); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
+                    when(effectPage) {
+                        0 -> AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
+                        1 -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }
+                        2 -> {
+                            RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
+                            RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
+                            RangeControl("흐림", draft.blur, 0f..15f) { draft = draft.copy(blur = it) }
+                            RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
+                            RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
+                            Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.android_shared_ui_033)); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
+                        }
+                    }
+                }
+                "필터" -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }
+                "모자이크" -> {
+                    Text(stringResource(R.string.parity_ui_full_frame_mosaic), style = MaterialTheme.typography.bodySmall)
+                    RangeControl(stringResource(R.string.parity_ui_mosaic), draft.mosaic, 0f..1f, percent = true) { draft = draft.copy(mosaic = it) }
                 }
                 "음량" -> {
                     Text("선택 영상의 원본 소리만 조절합니다. 별도 오디오 트랙은 유지됩니다.", fontSize = 11.sp)
@@ -707,6 +819,15 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
                 "마스크" -> ChoiceRow(listOf("none" to "없음","circle" to "원형","rectangle" to "사각형"), draft.mask) { draft = draft.copy(mask = it) }
                 "Pan & Zoom" -> {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(R.string.parity_ui_zoom_in to (ClipPose() to ClipPose(scale=1.8f)),
+                            R.string.parity_ui_zoom_out to (ClipPose(scale=1.8f) to ClipPose()),
+                            R.string.parity_ui_pan_left to (ClipPose(x=.5f,scale=1.5f) to ClipPose(x=-.5f,scale=1.5f)),
+                            R.string.parity_ui_pan_right to (ClipPose(x=-.5f,scale=1.5f) to ClipPose(x=.5f,scale=1.5f))).forEach { (label,poses) ->
+                            FilterChip(selected=aPose==poses.first && bPose==poses.second,onClick={ aPose=poses.first; bPose=poses.second },label={Text(stringResource(label))})
+                        }
+                    }
+                    TextButton(onClick={ val previous=aPose; aPose=bPose; bPose=previous }) { Text("A ↔ B") }
                     Text("시작 A / 종료 B · 저장 후 진입 커서 유지")
                     RangeControl("시작 A", aTime, clip.start.toFloat()..maxOf(clip.start.toFloat()+.001f,bTime-.01f)) { aTime = it }
                     PoseControls(aPose, aspects = anchorAspects) { aPose = it }
@@ -741,6 +862,34 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                             draft = draft.withCurve(keyTime.toDouble(),easing)
                         }
                     }
+                }
+            }
+        }
+    }
+    AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
+        "크기" -> R.string.android_shared_ui_036
+        "효과" -> R.string.tool_order_effects
+        "필터" -> R.string.parity_ui_filter
+        "모자이크" -> R.string.parity_ui_mosaic
+        "음량" -> R.string.tool_order_volume
+        "애니메이션" -> R.string.tool_order_animation
+        "화면전환" -> R.string.tool_order_transition
+        "마스크" -> R.string.tool_order_mask
+        "Pan & Zoom" -> R.string.tool_order_pan_zoom
+        "키프레임" -> R.string.tool_order_keyframes
+        else -> R.string.tool_order_edit
+    })) }, text = {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val previewHeight = (maxHeight * .38f).coerceAtMost(320.dp)
+            if (maxWidth > maxHeight && maxWidth >= 560.dp) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    previewContent(Modifier.weight(1f).fillMaxHeight())
+                    controlsContent(Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    previewContent(Modifier.fillMaxWidth().height(previewHeight))
+                    controlsContent(Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }
@@ -850,14 +999,14 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
 }
 
 @Composable
-private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: (ExportOptions) -> Unit) {
-    var options by remember { mutableStateOf(initial) }
-    // Keep the existing ExportOptions semantics; no HDR, fixed FPS, or
-    // preview capability is advertised until the corresponding engine exists.
+private fun ExportSettings(project: EditProject, repository: ProjectRepository, dismiss: () -> Unit, export: (ExportOptions) -> Unit) {
+    var options by remember(project.id) { mutableStateOf(project.exportOptions) }
+    // Review is 720p and uses the original-media composition, including overlays.
+    // It is not an encoded output sample or a promise of identical codec/FPS quality.
     androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = dismiss, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Rounded.Close, stringResource(R.string.android_shared_ui_035))
@@ -869,6 +1018,7 @@ private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: 
                 HorizontalDivider()
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ExportCompositionReview(project, repository)
                     ExportOptionRow("해상도 (짧은 변)", listOf("720" to "720p", "1080" to "1080p", "2160" to "4K"), options.height.toString()) {
                         options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12)
                     }
@@ -904,6 +1054,62 @@ private fun ExportSettings(initial: ExportOptions, dismiss: () -> Unit, export: 
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
                     Text(stringResource(R.string.android_shared_ui_002))
                 }
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun ExportCompositionReview(project: EditProject, repository: ProjectRepository) {
+    var opened by remember(project.id) { mutableStateOf(false) }
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.editor_preview), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                IconButton(onClick = { opened = !opened }) {
+                    Icon(if (opened) Icons.Rounded.Close else Icons.Rounded.PlayArrow,
+                        stringResource(if (opened) R.string.parity_close else R.string.parity_preview))
+                }
+            }
+            if (opened) {
+                val context = LocalContext.current
+                val player = remember(project.id) {
+                    CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build()
+                }
+                var failed by remember(player) { mutableStateOf(false) }
+                var ready by remember(player) { mutableStateOf(false) }
+                var playing by remember(player) { mutableStateOf(false) }
+                DisposableEffect(player) {
+                    val listener = object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) { failed = true; playing = false }
+                        override fun onPlaybackStateChanged(state: Int) { ready = state == Player.STATE_READY }
+                        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+                    }
+                    player.addListener(listener)
+                    onDispose { player.removeListener(listener); player.release() }
+                }
+                LaunchedEffect(player, project) {
+                    try {
+                        val review = project.copy(exportOptions = project.exportOptions.copy(height = 720, fpsLimit = 0))
+                        player.setComposition(ProjectComposition.build(review, repository, preview = false), 0L)
+                        player.prepare()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { failed = true }
+                }
+                if (failed) Text(stringResource(R.string.parity_ui_preview_error), color = MaterialTheme.colorScheme.error)
+                else {
+                    AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } },
+                        modifier = Modifier.fillMaxWidth().height(180.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(enabled = ready || player.playbackState == Player.STATE_ENDED, onClick = {
+                            if (player.isPlaying) player.pause()
+                            else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L); player.play() }
+                        }) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, stringResource(if (playing) R.string.parity_stop else R.string.parity_preview)) }
+                        if (!ready && player.playbackState != Player.STATE_ENDED) CircularProgressIndicator(Modifier.size(20.dp))
+                    }
+                }
+                Text(stringResource(R.string.parity_ui_preview_review), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -962,7 +1168,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
     var mode by remember { mutableStateOf(SmartMode.SILENCE) }
     val busy = job?.isActive == true
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
-    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(SmartMode.SECTION_TITLE) }, text = {
+    AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.tool_order_smart)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             SmartMode.entries.forEach { item -> Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = mode == item, enabled = !busy, onClick = { mode = item; result = emptyList(); error = null }); Text(item.title)
@@ -1022,7 +1228,7 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
     var error by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { renderer.cancel(); temporary.delete() } }
     val enabled = clip.fileName in project.proxySources && target.isFile
-    AlertDialog(onDismissRequest = { renderer.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_045)) }, text = {
+    AndroidEditorWorkspace(onDismissRequest = { renderer.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_045)) }, text = {
         Column {
             Text("선택한 영상의 저해상도 복사본을 미리보기에서만 사용합니다. 최종 출력은 원본을 사용합니다.")
             if (busy) {

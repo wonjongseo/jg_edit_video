@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_ui_filter">필터</string>
+    <string name="parity_ui_import">가져오기</string>
+    <string name="parity_ui_record">녹음</string>
+    <string name="parity_ui_record_stop">녹음 정지</string>
+    <string name="parity_ui_zoom_in">줌 인</string>
+    <string name="parity_ui_zoom_out">줌 아웃</string>
+    <string name="parity_ui_pan_left">왼쪽 이동</string>
+    <string name="parity_ui_pan_right">오른쪽 이동</string>
+    <string name="parity_ui_ratio_template">비율 템플릿</string>
+    <string name="parity_ui_continue_editing">이어서 편집</string>
+    <string name="parity_ui_clip_tools">클립 선택 시 편집 도구 자동 표시</string>
+    <string name="parity_ui_clip_tools_hint">끄면 클립 선택만 하고 편집 버튼을 눌러 도구를 엽니다.</string>
+    <string name="parity_ui_snap">키프레임 스냅 감도</string>
+    <string name="parity_ui_off">끄기</string>
+    <string name="parity_ui_weak">약함</string>
+    <string name="parity_ui_normal">보통</string>
+    <string name="parity_ui_strong">강함</string>
+    <string name="parity_ui_text">텍스트</string>
+    <string name="parity_ui_mosaic">모자이크</string>
+    <string name="parity_ui_full_frame_mosaic">전체 화면 모자이크 · 얼굴 및 물체 추적은 지원하지 않습니다.</string>
+    <string name="parity_ui_filter_none">없음</string>
+    <string name="parity_ui_filter_mono">흑백</string>
+    <string name="parity_ui_filter_warm">따뜻함</string>
+    <string name="parity_ui_filter_cool">차가움</string>
+    <string name="parity_ui_filter_negative">반전</string>
+    <string name="parity_ui_preview_error">미리보기를 재생할 수 없습니다. 내보내기 설정은 계속 사용할 수 있습니다.</string>
+    <string name="parity_ui_preview_review">720p 합성 확인용 미리보기 · 출력 인코딩 품질과 다를 수 있습니다.</string>
+    <string name="parity_ui_dictation_unavailable">기기 내 음성 인식을 지원하지 않습니다. 키보드를 이용해 주세요.</string>
+    <string name="parity_ui_mic_permission">설정에서 마이크 접근을 허용해 주세요.</string>
+</resources>

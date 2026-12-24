@@ -82,7 +82,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
             }
         }
     }
-    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_030)) }, text = {
+    AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_030)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("영상의 원본 음성 또는 전체 오디오 믹스를 기기 내에서 인식합니다. 최초 한 번 음성 언어에 맞는 무료 Vosk 모바일 모델 ZIP을 설치해 주세요.", fontSize = 12.sp)
             TextButton(enabled=!busy,onClick={srtImport.launch(arrayOf("*/*"))}) { Text(stringResource(R.string.parity_srt_import)) }
@@ -142,7 +142,7 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
     var message by remember { mutableStateOf<String?>(null) }
     val busy = job != null
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
-    AlertDialog(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text("텍스트 / 자막 번역") }, text = {
+    AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_009)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("언어 모델의 최초 다운로드 후 번역은 기기 내에서 처리됩니다. 원문 레이어를 그대로 유지합니다.", fontSize = 12.sp)
             LanguageMenu("원본 언어", source, languages, !busy) { source = it; result = emptyList() }

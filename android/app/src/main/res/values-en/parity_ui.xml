@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_ui_filter">Filter</string>
+    <string name="parity_ui_import">Import</string>
+    <string name="parity_ui_record">Record</string>
+    <string name="parity_ui_record_stop">Stop recording</string>
+    <string name="parity_ui_zoom_in">Zoom in</string>
+    <string name="parity_ui_zoom_out">Zoom out</string>
+    <string name="parity_ui_pan_left">Pan left</string>
+    <string name="parity_ui_pan_right">Pan right</string>
+    <string name="parity_ui_ratio_template">Aspect ratio templates</string>
+    <string name="parity_ui_continue_editing">Continue editing</string>
+    <string name="parity_ui_clip_tools">Open tools when selecting a clip</string>
+    <string name="parity_ui_clip_tools_hint">When off, select the clip, then tap Edit to open tools.</string>
+    <string name="parity_ui_snap">Keyframe snap strength</string>
+    <string name="parity_ui_off">Off</string>
+    <string name="parity_ui_weak">Weak</string>
+    <string name="parity_ui_normal">Normal</string>
+    <string name="parity_ui_strong">Strong</string>
+    <string name="parity_ui_text">Text</string>
+    <string name="parity_ui_mosaic">Mosaic</string>
+    <string name="parity_ui_full_frame_mosaic">Full-frame mosaic · face and object tracking are not supported.</string>
+    <string name="parity_ui_filter_none">None</string>
+    <string name="parity_ui_filter_mono">Monochrome</string>
+    <string name="parity_ui_filter_warm">Warm</string>
+    <string name="parity_ui_filter_cool">Cool</string>
+    <string name="parity_ui_filter_negative">Negative</string>
+    <string name="parity_ui_preview_error">Preview unavailable. Export settings remain available.</string>
+    <string name="parity_ui_preview_review">720p composition review; encoded output quality may differ.</string>
+    <string name="parity_ui_dictation_unavailable">On-device speech recognition is unavailable. Use the keyboard.</string>
+    <string name="parity_ui_mic_permission">Allow microphone access in Settings.</string>
+</resources>

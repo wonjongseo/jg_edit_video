@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_ui_filter">フィルター</string>
+    <string name="parity_ui_import">読み込み</string>
+    <string name="parity_ui_record">録音</string>
+    <string name="parity_ui_record_stop">録音停止</string>
+    <string name="parity_ui_zoom_in">ズームイン</string>
+    <string name="parity_ui_zoom_out">ズームアウト</string>
+    <string name="parity_ui_pan_left">左に移動</string>
+    <string name="parity_ui_pan_right">右に移動</string>
+    <string name="parity_ui_ratio_template">比率テンプレート</string>
+    <string name="parity_ui_continue_editing">編集を続ける</string>
+    <string name="parity_ui_clip_tools">クリップ選択時に編集ツールを自動表示</string>
+    <string name="parity_ui_clip_tools_hint">オフの場合はクリップを選択してから編集ボタンを押します。</string>
+    <string name="parity_ui_snap">キーフレームのスナップ感度</string>
+    <string name="parity_ui_off">オフ</string>
+    <string name="parity_ui_weak">弱</string>
+    <string name="parity_ui_normal">標準</string>
+    <string name="parity_ui_strong">強</string>
+    <string name="parity_ui_text">テキスト</string>
+    <string name="parity_ui_mosaic">モザイク</string>
+    <string name="parity_ui_full_frame_mosaic">画面全体のモザイク・顔や物体の追跡には非対応です。</string>
+    <string name="parity_ui_filter_none">なし</string>
+    <string name="parity_ui_filter_mono">モノクロ</string>
+    <string name="parity_ui_filter_warm">暖色</string>
+    <string name="parity_ui_filter_cool">寒色</string>
+    <string name="parity_ui_filter_negative">反転</string>
+    <string name="parity_ui_preview_error">プレビューを再生できません。書き出し設定は引き続き使用できます。</string>
+    <string name="parity_ui_preview_review">720p合成確認用プレビュー・書き出し品質とは異なる場合があります。</string>
+    <string name="parity_ui_dictation_unavailable">端末内の音声認識に非対応です。キーボードをご利用ください。</string>
+    <string name="parity_ui_mic_permission">設定でマイクへのアクセスを許可してください。</string>
+</resources>

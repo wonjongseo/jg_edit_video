@@ -148,7 +148,7 @@ internal fun AndroidTutorialWelcome(onDone: () -> Unit) {
         R.string.tutorial_timeline to R.string.tutorial_help_timeline,
         R.string.tutorial_export to R.string.tutorial_help_export
     )
-    AlertDialog(onDismissRequest = onDone, title = { Text(stringResource(pages[page].first)) },
+    AndroidEditorWorkspace(onDismissRequest = onDone, title = { Text(stringResource(pages[page].first)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(pages[page].second))
@@ -159,9 +159,8 @@ internal fun AndroidTutorialWelcome(onDone: () -> Unit) {
         confirmButton = { TextButton(onClick = { if (page == pages.lastIndex) onDone() else page++ }) {
             Text(stringResource(if (page == pages.lastIndex) R.string.tutorial_done else R.string.tutorial_next))
         } },
-        dismissButton = { Row {
-            TextButton(onClick = onDone) { Text(stringResource(R.string.tutorial_skip)) }
-            if (page > 0) TextButton(onClick = { page-- }) { Text(stringResource(R.string.tutorial_previous)) }
+        dismissButton = { TextButton(onClick = { if (page > 0) page-- else onDone() }) {
+            Text(stringResource(if (page > 0) R.string.tutorial_previous else R.string.tutorial_skip))
         } })
 }
 
@@ -170,10 +169,10 @@ internal fun AndroidTutorialCenter(prefs: SharedPreferences, onClose: () -> Unit
                                    onSettings: () -> Unit, onPractice: (AndroidTutorialLesson) -> Unit) {
     var topic by remember { mutableStateOf<AndroidTutorialTopic?>(null) }
     val active = topic
-    AlertDialog(onDismissRequest = { if (active == null) onClose() else topic = null },
+    AndroidEditorWorkspace(onDismissRequest = { if (active == null) onClose() else topic = null },
         title = { Text(stringResource(active?.title ?: R.string.tutorial_title)) },
         text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (active != null) {
                     Text(stringResource(active.detail))
                     if (active == AndroidTutorialTopic.PREFERENCES) Text(stringResource(R.string.tutorial_preferences_android_detail))
@@ -231,7 +230,7 @@ internal fun AndroidTutorialSettings(prefs: SharedPreferences, onChanged: () -> 
         confirmButton = { TextButton(onClick = { AndroidTutorialPreferences.reset(prefs); revision++; onChanged(); confirm = false }) {
             Text(stringResource(R.string.tutorial_reset))
         } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.tutorial_close)) } })
-    else AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(R.string.tutorial_settings)) }, text = {
+    else AndroidEditorWorkspace(onDismissRequest = onClose, title = { Text(stringResource(R.string.tutorial_settings)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             options.forEach { (key, label) ->
                 val checked = remember(revision, key) { prefs.getBoolean(key, true) }

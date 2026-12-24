@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_ui_filter">Filter</string>
+    <string name="parity_ui_import">Importieren</string>
+    <string name="parity_ui_record">Aufnehmen</string>
+    <string name="parity_ui_record_stop">Aufnahme stoppen</string>
+    <string name="parity_ui_zoom_in">Hineinzoomen</string>
+    <string name="parity_ui_zoom_out">Herauszoomen</string>
+    <string name="parity_ui_pan_left">Nach links schwenken</string>
+    <string name="parity_ui_pan_right">Nach rechts schwenken</string>
+    <string name="parity_ui_ratio_template">Seitenverhältnis-Vorlagen</string>
+    <string name="parity_ui_continue_editing">Weiter bearbeiten</string>
+    <string name="parity_ui_clip_tools">Werkzeuge bei Clip-Auswahl öffnen</string>
+    <string name="parity_ui_clip_tools_hint">Wenn deaktiviert, Clip auswählen und dann Bearbeiten antippen.</string>
+    <string name="parity_ui_snap">Keyframe-Einraststärke</string>
+    <string name="parity_ui_off">Aus</string>
+    <string name="parity_ui_weak">Schwach</string>
+    <string name="parity_ui_normal">Normal</string>
+    <string name="parity_ui_strong">Stark</string>
+    <string name="parity_ui_text">Text</string>
+    <string name="parity_ui_mosaic">Mosaik</string>
+    <string name="parity_ui_full_frame_mosaic">Vollbildmosaik; Gesichts- und Objektverfolgung werden nicht unterstützt.</string>
+    <string name="parity_ui_filter_none">Keine</string>
+    <string name="parity_ui_filter_mono">Monochrom</string>
+    <string name="parity_ui_filter_warm">Warm</string>
+    <string name="parity_ui_filter_cool">Kühl</string>
+    <string name="parity_ui_filter_negative">Negativ</string>
+    <string name="parity_ui_preview_error">Vorschau nicht verfügbar. Exporteinstellungen bleiben verfügbar.</string>
+    <string name="parity_ui_preview_review">720p-Kompositionsvorschau; die Ausgabequalität kann abweichen.</string>
+    <string name="parity_ui_dictation_unavailable">Lokale Spracherkennung nicht verfügbar. Bitte die Tastatur verwenden.</string>
+    <string name="parity_ui_mic_permission">Mikrofonzugriff in den Einstellungen erlauben.</string>
+</resources>

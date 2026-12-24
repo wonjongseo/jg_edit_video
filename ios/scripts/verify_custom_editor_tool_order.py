@@ -92,7 +92,7 @@ assert "toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
 assert "detectDragGestures" in android_order and "change.consume()" in android_order
 assert "draft.replacing(active, null)" in android_order
 android_defaults = {
-    "GLOBAL": "EDIT SPEED ADD EFFECTS VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE AUDIO STICKER PIP SMART PROXY CAPTIONS TRANSLATION CANVAS FIT_SIZE",
+    "GLOBAL": "EDIT SPEED ADD TEXT EFFECTS FILTER MOSAIC VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE AUDIO STICKER PIP SMART PROXY CAPTIONS TRANSLATION CANVAS FIT_SIZE",
     "VIDEO": "TRIM_START SPLIT TRIM_END DUPLICATE DELETE",
     "TEXT": "INPUT STYLE COLOR FONT ALIGNMENT ANIMATION KEYFRAMES TIME",
     "STICKER": "ADJUST ANIMATION KEYFRAMES TIME",
@@ -116,6 +116,22 @@ assert 'draft=draft.copy(fillCanvas=it=="fill")' in advanced
 for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
     keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "parity_canvas.xml").getroot()}
     assert all(keys.get(key) for key in ("parity_canvas", "parity_size", "parity_original", "parity_apply", "parity_fit", "parity_fill")), locale
+
+# Added Android tools must lead to the actual existing renderer, not placeholder menus.
+assert 'TEXT(R.string.parity_ui_text)' in android_order
+assert 'FILTER(R.string.parity_ui_filter)' in android_order
+assert 'MOSAIC(R.string.parity_ui_mosaic)' in android_order
+assert 'AndroidToolbarTool.TEXT -> TextButton' in advanced and 'onText()' in advanced
+assert 'AndroidToolbarTool.FILTER -> "필터"' in advanced
+assert 'AndroidToolbarTool.MOSAIC -> "모자이크"' in advanced
+assert 'AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }' in advanced
+assert 'draft = draft.copy(mosaic = it)' in advanced
+assert 'parity_ui_full_frame_mosaic' in advanced
+parity_refs = set(re.findall(r"R.string.(parity_ui_\w+)", android_order + main + advanced + (kotlin / "SharedAudioLibrary.kt").read_text()))
+for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
+    keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "parity_ui.xml").getroot()}
+    assert parity_refs <= keys.keys() and all(keys.values()), locale
+assert (android.parent / "androidTest/java/com/jongseowon/frameeditor/AndroidUiParityTest.kt").is_file()
 
 # 참조 정규화 모델: 저장 순서는 보존, 삭제/중복 제외, 신규 항목은 마지막에 추가.
 # 실제 플랫폼 구현의 단위 테스트는 SDK 환경에서 별도 실행한다.

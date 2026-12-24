@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity_ui_filter">滤镜</string>
+    <string name="parity_ui_import">导入</string>
+    <string name="parity_ui_record">录音</string>
+    <string name="parity_ui_record_stop">停止录音</string>
+    <string name="parity_ui_zoom_in">放大</string>
+    <string name="parity_ui_zoom_out">缩小</string>
+    <string name="parity_ui_pan_left">向左移动</string>
+    <string name="parity_ui_pan_right">向右移动</string>
+    <string name="parity_ui_ratio_template">比例模板</string>
+    <string name="parity_ui_continue_editing">继续编辑</string>
+    <string name="parity_ui_clip_tools">选择片段时自动显示编辑工具</string>
+    <string name="parity_ui_clip_tools_hint">关闭后，选择片段，再点按编辑打开工具。</string>
+    <string name="parity_ui_snap">关键帧吸附强度</string>
+    <string name="parity_ui_off">关闭</string>
+    <string name="parity_ui_weak">弱</string>
+    <string name="parity_ui_normal">标准</string>
+    <string name="parity_ui_strong">强</string>
+    <string name="parity_ui_text">文字</string>
+    <string name="parity_ui_mosaic">马赛克</string>
+    <string name="parity_ui_full_frame_mosaic">全屏马赛克，不支持人脸或物体追踪。</string>
+    <string name="parity_ui_filter_none">无</string>
+    <string name="parity_ui_filter_mono">黑白</string>
+    <string name="parity_ui_filter_warm">暖色</string>
+    <string name="parity_ui_filter_cool">冷色</string>
+    <string name="parity_ui_filter_negative">反色</string>
+    <string name="parity_ui_preview_error">无法播放预览，仍可使用导出设置。</string>
+    <string name="parity_ui_preview_review">720p 合成检查预览，实际编码质量可能不同。</string>
+    <string name="parity_ui_dictation_unavailable">不支持设备端语音识别，请使用键盘。</string>
+    <string name="parity_ui_mic_permission">请在设置中允许麦克风访问。</string>
+</resources>
