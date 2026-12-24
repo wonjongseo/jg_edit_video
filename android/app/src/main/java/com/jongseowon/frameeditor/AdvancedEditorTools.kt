@@ -435,7 +435,7 @@ internal fun AdvancedEditorTools(
                         val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
                         val detached = AudioLayer(fileName = clip.fileName, name = "원본 오디오", sourceDuration = clip.sourceDuration,
                             sourceStart = clip.start, sourceEnd = clip.end, start = start, speed=clip.speed.coerceIn(.25,4.0),volume=clip.appearance.volume,fadeIn=clip.appearance.fadeIn,fadeOut=clip.appearance.fadeOut)
-                        if (clip.speed > 4.0 || clip.isImage || clip.appearance.volume<=0f) { onError("소리가 있는 0.25~4배속 영상에서 분리해 주세요."); return@TextButton }
+                        if (clip.speedCurve != null || clip.speed > 4.0 || clip.isImage || clip.appearance.volume<=0f) { onError("소리가 있는 0.25~4배속 영상에서 분리해 주세요."); return@TextButton }
                         commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
                             audio = project.audio + detached)); audioId = detached.id
                     }) { Text("선택 영상 오디오 분리") } }
@@ -718,13 +718,13 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
     var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
     var regionId by remember(clip.id) { mutableStateOf<String?>(null) }
-    var mosaicTime by remember(clip.id) { mutableDoubleStateOf((clip.start+(cursor-(MainClipIndex(project.clips).start(clip.id)?:0.0))*clip.speed).coerceIn(clip.start,clip.end)) }
+    var mosaicTime by remember(clip.id) { mutableDoubleStateOf(clip.timeMap.sourceAt(cursor-(MainClipIndex(project.clips).start(clip.id)?:0.0))) }
     val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
     var aTime by remember { mutableFloatStateOf((clip.appearance.panZoomStart ?: clip.start).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var bTime by remember { mutableFloatStateOf((clip.appearance.panZoomEnd ?: clip.end).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var aPose by remember { mutableStateOf(clip.appearance.poseAt(aTime.toDouble())) }
     var bPose by remember { mutableStateOf(clip.appearance.poseAt(bTime.toDouble())) }
-    var keyTime by remember { mutableFloatStateOf((clip.start + (cursor-start).coerceIn(0.0,clip.duration)*clip.speed).toFloat()) }
+    var keyTime by remember { mutableFloatStateOf(clip.timeMap.sourceAt(cursor-start).toFloat()) }
     var copiedPose by remember { mutableStateOf<ClipPose?>(null) }
     var anchorVisible by remember(clip.id) { mutableStateOf(false) }
     var animationPreviewPart by remember { mutableStateOf(if (draft.animationIn != "none") "시작" else if (draft.animationOut != "none") "종료" else "반복") }
@@ -752,8 +752,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val effective = if (mode == "Pan & Zoom" && bTime > aTime) draft.panZoom(aTime.toDouble(), bTime.toDouble(), aPose, bPose) else draft
     val previewStart = when (mode) {
         "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
-        "키프레임" -> start + (keyTime - clip.start) / clip.speed
-        "모자이크" -> (start + (mosaicTime-clip.start)/clip.speed).coerceIn(start,(start+clip.duration-.001).coerceAtLeast(start))
+        "키프레임" -> start + clip.timeMap.localAt(keyTime.toDouble())
+        "모자이크" -> (start + clip.timeMap.localAt(mosaicTime)).coerceIn(start,(start+clip.duration-.001).coerceAtLeast(start))
         "애니메이션" -> when (animationPreviewPart) {
             "시작" -> (start - minOf(2.0,project.clips.getOrNull(project.clips.indexOf(clip)-1)?.duration ?: 0.0)).coerceAtLeast(0.0)
             "종료" -> start+clip.duration-minOf(draft.animationSeconds,clip.duration/2)
@@ -1288,7 +1288,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
             if (busy) CircularProgressIndicator()
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (result.isNotEmpty()) {
-                Text("${result.size}개 구간 · %.2f초 유지".format(result.sumOf { it.end - it.start } / clip.speed))
+                Text("${result.size}개 구간 · %.2f초 유지".format(result.sumOf { clip.timeMap.localAt(it.end)-clip.timeMap.localAt(it.start) }))
                 result.take(12).forEach { Text("%.2f ~ %.2f초".format(it.start, it.end), fontSize = 11.sp) }
             }
             TextButton(enabled = !busy, onClick = {
@@ -1302,7 +1302,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
                                 try {
                                     val offset = MainClipIndex(project.clips).start(clip.id) ?: 0.0
                                     SmartEditor.envelope(mixed, offset, offset + clip.duration).map { bin ->
-                                        bin.copy(start = clip.start + (bin.start - offset) * clip.speed, end = minOf(clip.end, clip.start + (bin.end - offset) * clip.speed))
+                                        bin.copy(start = clip.timeMap.sourceAt(bin.start-offset), end = clip.timeMap.sourceAt(bin.end-offset))
                                     }
                                 } finally { mixed.delete() }
                             } else SmartEditor.envelope(file, clip.start, clip.end)

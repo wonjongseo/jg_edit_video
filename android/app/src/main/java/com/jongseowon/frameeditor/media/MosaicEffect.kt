@@ -1,6 +1,7 @@
 package com.jongseowon.frameeditor.media
 
 import android.content.Context
+import com.jongseowon.frameeditor.model.ClipTimeMap
 import android.opengl.GLES20
 import androidx.media3.common.VideoFrameProcessingException
 import androidx.media3.common.util.GlProgram
@@ -14,7 +15,7 @@ import com.jongseowon.frameeditor.model.MosaicRegion
 /** 원본 UV 픽셀 양자화. 프레임마다 비트맵 복사 또는 할당을 하지 않습니다. */
 @UnstableApi
 internal class MosaicEffect(private val amount: Float, private val region: MosaicRegion? = null,
-                            private val sourceStart: Double = 0.0, private val speed: Double = 1.0) : GlEffect {
+                            private val sourceStart: Double = 0.0, private val speed: Double = 1.0, private val timeMap:ClipTimeMap?=null) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram =
         object : BaseGlShaderProgram(useHdr, 1) {
             private val evaluator = region?.evaluator()
@@ -43,7 +44,7 @@ internal class MosaicEffect(private val amount: Float, private val region: Mosai
             override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
                 try {
                     program.use()
-                    val time = sourceStart + presentationTimeUs / 1_000_000.0 * speed
+                    val time = timeMap?.sourceAt(presentationTimeUs/1_000_000.0) ?: (sourceStart + presentationTimeUs / 1_000_000.0 * speed)
                     val box = evaluator?.boxAt(time)
                     program.setFloatsUniform("uBox", if(box==null) floatArrayOf(.5f,.5f,.5f,.5f) else floatArrayOf(box.x,1-box.y,box.width/2,box.height/2))
                     program.setFloatUniform("uEllipse",if(region?.ellipse==true)1f else 0f)

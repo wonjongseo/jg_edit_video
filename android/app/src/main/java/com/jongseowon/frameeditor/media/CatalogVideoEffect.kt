@@ -1,6 +1,7 @@
 package com.jongseowon.frameeditor.media
 
 import android.content.Context
+import com.jongseowon.frameeditor.model.ClipTimeMap
 import android.opengl.GLES20
 import androidx.media3.common.VideoFrameProcessingException
 import androidx.media3.common.util.GlProgram
@@ -162,7 +163,7 @@ internal object CatalogEffectShader {
 }
 
 @UnstableApi
-internal class CatalogVideoEffect(private val effect: AndroidClipEffect, private val start: Double, private val speed: Double) : GlEffect {
+internal class CatalogVideoEffect(private val effect: AndroidClipEffect, private val start: Double, private val speed: Double,private val timeMap:ClipTimeMap?=null) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram =
         object : BaseGlShaderProgram(useHdr, 1) {
             private val program=GlProgram(
@@ -175,7 +176,7 @@ internal class CatalogVideoEffect(private val effect: AndroidClipEffect, private
             }
             override fun drawFrame(inputTexId:Int,presentationTimeUs:Long) {
                 try {
-                    val source=start+presentationTimeUs/1_000_000.0*speed
+                    val source=timeMap?.sourceAt(presentationTimeUs/1_000_000.0) ?: (start+presentationTimeUs/1_000_000.0*speed)
                     val amount=if(effect.activeAt(source)) effect.amount else 0f
                     program.use()
                     program.setSamplerTexIdUniform("uTex",inputTexId,0)

@@ -1541,7 +1541,7 @@ private fun EditorScreen(
                     selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
                 }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
-                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
+                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble(),speedCurve=null) else it })
                     source?.let { playhead = (MainClipIndex(updated.clips).global(it.clip.id, it.source) ?: 0.0).toFloat() }
                     commit(updated)
                 }, onUndo = {
@@ -1590,7 +1590,7 @@ private fun EditorScreen(
             selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
         }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
-                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble()) else it })
+                    val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble(),speedCurve=null) else it })
                     source?.let { playhead = (MainClipIndex(updated.clips).global(it.clip.id, it.source) ?: 0.0).toFloat() }
                     commit(updated)
                 }, onUndo = {
@@ -2139,7 +2139,7 @@ private fun trimClip(project: EditProject, clip: EditClip, playhead: Float, lead
     val localTime = (playhead - clipStart).toDouble()
     if (localTime <= 0.05 || localTime >= clip.duration - 0.05) return null
     if (clip.end - clip.start < 0.1) return null
-    val sourceTime = (clip.start + localTime * clip.speed).coerceIn(clip.start + 0.05, clip.end - 0.05)
+    val sourceTime = clip.timeMap.sourceAt(localTime).coerceIn(clip.start + 0.05, clip.end - 0.05)
     val updated = if (leading) clip.copy(start = sourceTime) else clip.copy(end = sourceTime)
     return project.copy(clips = project.clips.toMutableList().apply { this[index] = updated })
 }
@@ -2148,7 +2148,7 @@ private fun splitClip(project: EditProject, clip: EditClip, playhead: Float): Ed
     val index = project.clips.indexOf(clip)
     if (index < 0) return null
     val clipStart = project.clips.take(index).sumOf(EditClip::duration)
-    val sourceTime = clip.start + (playhead - clipStart) * clip.speed
+    val sourceTime = clip.timeMap.sourceAt(playhead-clipStart)
     if (sourceTime <= clip.start + 0.05 || sourceTime >= clip.end - 0.05) return null
     val first = clip.copy(end = sourceTime, appearance = clip.appearance.copy(transition = "none", animationOut = "none", fadeOut = 0.0))
     val second = clip.copy(id = java.util.UUID.randomUUID().toString().uppercase(), start = sourceTime, appearance = clip.appearance.copy(animationIn = "none", fadeIn = 0.0))

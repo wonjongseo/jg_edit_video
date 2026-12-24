@@ -12,8 +12,10 @@ data class EditClip(
     val appearance: ClipAppearance = ClipAppearance(),
     val isImage: Boolean = false,
     val derivedEditLabel: String? = null,
+    val speedCurve: ClipSpeedCurve? = null,
 ) {
-    val duration: Double get() = (end - start).coerceAtLeast(0.0) / speed.coerceIn(0.25, 10.0)
+    val timeMap by lazy { ClipTimeMap(start,end,speed,speedCurve) }
+    val duration: Double get() = timeMap.duration
 }
 
 data class TextOverlay(
@@ -73,12 +75,12 @@ class MainClipIndex(val clips: List<EditClip>) {
             if (starts[mid + 1] <= t) low = mid + 1 else high = mid
         }
         val clip = clips[low]
-        return Location(clip, t, (clip.start + (t - starts[low]).coerceIn(0.0, clip.duration) * clip.speed.coerceIn(0.25, 10.0)).coerceIn(clip.start, clip.end))
+        return Location(clip, t, clip.timeMap.sourceAt(t-starts[low]))
     }
     fun global(id: String, source: Double): Double? {
         val index = ids[id] ?: return null
         val clip = clips[index]
-        return starts[index] + (source.coerceIn(clip.start, clip.end) - clip.start) / clip.speed.coerceIn(0.25, 10.0)
+        return starts[index] + clip.timeMap.localAt(source)
     }
 }
 

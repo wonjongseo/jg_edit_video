@@ -1,6 +1,7 @@
 package com.jongseowon.frameeditor.media
 
 import android.content.Context
+import com.jongseowon.frameeditor.model.ClipTimeMap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -22,7 +23,7 @@ import kotlin.math.roundToInt
 
 /** GPU-only analog texture; no per-frame full-resolution bitmap readback. */
 @UnstableApi
-internal class AnalogVideoEffect(private val effect: AndroidClipEffect, private val start: Double, private val speed: Double) : GlEffect {
+internal class AnalogVideoEffect(private val effect: AndroidClipEffect, private val start: Double, private val speed: Double,private val timeMap:ClipTimeMap?=null) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram =
         object : BaseGlShaderProgram(useHdr, 1) {
             private val program = GlProgram(
@@ -70,7 +71,7 @@ internal class AnalogVideoEffect(private val effect: AndroidClipEffect, private 
             }
             override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
                 try {
-                    val source = start + presentationTimeUs / 1_000_000.0 * speed
+                    val source = timeMap?.sourceAt(presentationTimeUs/1_000_000.0) ?: (start + presentationTimeUs / 1_000_000.0 * speed)
                     val amount = if (effect.activeAt(source)) effect.amount else 0f
                     program.use()
                     program.setSamplerTexIdUniform("uTex", inputTexId, 0)
@@ -88,13 +89,13 @@ internal class AnalogVideoEffect(private val effect: AndroidClipEffect, private 
 /** Fixed stamp from the project; REC animation is a pure function of presentation time. */
 @UnstableApi
 internal class CamcorderHudOverlay(private val effect: AndroidClipEffect, private val start: Double,
-                                   private val speed: Double) : CanvasOverlay(true) {
+                                   private val speed: Double,private val timeMap:ClipTimeMap?=null) : CanvasOverlay(true) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
     private val settings = effect.camcorder ?: AndroidCamcorderSettings.sample
     private val lines = settings.stampLines()
     override fun onDraw(canvas: Canvas, presentationTimeUs: Long) {
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        val source = start + presentationTimeUs / 1_000_000.0 * speed
+        val source = timeMap?.sourceAt(presentationTimeUs/1_000_000.0) ?: (start + presentationTimeUs / 1_000_000.0 * speed)
         if (!effect.activeAt(source)) return
         val w = canvas.width.toFloat(); val h = canvas.height.toFloat(); val s = minOf(w,h)
         val ix=w*.055f; val iy=h*.075f; val arm=s*.105f

@@ -107,7 +107,7 @@ class ClipMotionEvaluator(private val fallback: ClipPose, keys: List<ClipMotionK
 fun EditClip.isToolApplied(tool: String): Boolean {
     val a = appearance
     return when (tool) {
-        "속도" -> abs(speed - 1.0) > .000001
+        "속도" -> speedCurve != null || abs(speed - 1.0) > .000001
         "효과" -> a.videoEffects.any { it.amount > 0f && it.sourceStart < end && it.sourceEnd > start } || a.filter != "none" || a.brightness != 0f || a.contrast != 0f ||
             a.blur != 0f || a.mosaic != 0f || a.mosaicRegions.isNotEmpty() || a.mirror || a.pose.rotation != 0f
         "음량" -> a.volume != 1f || a.fadeIn != 0.0 || a.fadeOut != 0.0
@@ -148,14 +148,14 @@ data class ReverseVideoSettings(val longEdge: Int = 0, val frameRate: Int = 0) {
 // 파생 파일의 프레임 끝을 잘라서 원래 타임라인 길이 및 독립 레이어 위치를 유지합니다.
 fun EditClip.reversed(fileName: String, mediaDuration: Double): EditClip {
     require(mediaDuration.isFinite() && mediaDuration > 0 && mediaDuration+.001 >= duration)
-    fun mapped(value: Double) = ((end-value)/speed.coerceIn(.25,10.0)).coerceIn(0.0,duration)
+    fun mapped(value: Double) = (duration-timeMap.localAt(value)).coerceIn(0.0,duration)
     val times = (listOf(start,end) + appearance.keys.map { it.sourceTime }.filter { it in start..end }).distinct().sorted()
     val evaluator = appearance.motionEvaluator()
     val mappedKeys = if (appearance.keys.isEmpty()) emptyList() else
         times.map { ClipMotionKey(mapped(it),evaluator.poseAt(it),"easeInOut") }.sortedBy { it.sourceTime }
     val panA = appearance.panZoomStart?.let(::mapped)
     val panB = appearance.panZoomEnd?.let(::mapped)
-    return copy(fileName=fileName,start=0.0,end=duration.coerceAtMost(mediaDuration),speed=1.0,
+    return copy(fileName=fileName,start=0.0,end=duration.coerceAtMost(mediaDuration),speed=1.0,speedCurve=null,
         sourceDuration=mediaDuration,derivedEditLabel="역재생", appearance=appearance.copy(
             mosaicRegions=appearance.mosaicRegions.mapNotNull { region ->
                 val lo=maxOf(start,region.start); val hi=minOf(end,region.end)
@@ -273,7 +273,7 @@ fun EditProject.timelineAnchors(): List<Double> = buildList {
     add(0.0); var t = 0.0
     for (clip in clips) {
         for (key in clip.appearance.keys) if (key.sourceTime in clip.start..clip.end)
-            add(t + (key.sourceTime - clip.start) / clip.speed)
+            add(t + clip.timeMap.localAt(key.sourceTime))
         t += clip.duration; add(t)
     }
     overlays.forEach { layer -> add(layer.start); add(layer.end); addAll(layer.keyframes.map { it.time }) }

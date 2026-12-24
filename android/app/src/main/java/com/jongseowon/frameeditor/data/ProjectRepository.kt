@@ -5,6 +5,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.AtomicFile
 import com.jongseowon.frameeditor.model.AudioLayer
+import com.jongseowon.frameeditor.model.ClipSpeedCurve
+import com.jongseowon.frameeditor.model.SpeedPoint
 import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.TextOverlay
@@ -361,12 +363,14 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("speed", clip.speed); put("sourceDuration", clip.sourceDuration)
         put("appearance", EditorFeatureCodec.appearance(clip.appearance)); put("isImage", clip.isImage)
         clip.derivedEditLabel?.let { put("derivedEditLabel", it) }
+        clip.speedCurve?.let { c -> put("speedCurve",JSONObject().put("easing",c.easing).put("points",JSONArray().apply { c.points.forEach { put(JSONObject().put("source",it.source).put("speed",it.speed)) } })) }
     }
 
     private fun decodeClip(clip: JSONObject) = EditClip(
         clip.getString("id"), clip.getString("fileName"), clip.getDouble("start"), clip.getDouble("end"),
         clip.optDouble("speed", 1.0), clip.getDouble("sourceDuration"), EditorFeatureCodec.appearance(clip.optJSONObject("appearance")), clip.optBoolean("isImage"),
         if (clip.has("derivedEditLabel") && !clip.isNull("derivedEditLabel")) clip.getString("derivedEditLabel") else null,
+        clip.optJSONObject("speedCurve")?.let { c -> val p=c.optJSONArray("points")?:JSONArray(); ClipSpeedCurve((0 until minOf(p.length(),32)).mapNotNull { i -> p.optJSONObject(i)?.let { SpeedPoint(it.optDouble("source"),it.optDouble("speed")) } },c.optString("easing")).normalized().takeIf { it.points.size>=2 } },
     )
 
     private fun encodeOverlay(item: TextOverlay) = JSONObject().apply {
