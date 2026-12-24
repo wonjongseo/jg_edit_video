@@ -972,3 +972,10 @@
 
 - 독립 채널/곡선 단위 테스트 2개 추가(IndependentMotionTest). 실제 실행 결과는 최종 브랜치 CI 확인 필요. 로컬 Gradle/Android SDK 및 iOS/Android 실기기 시각 테스트 미실행.
 - 남은 항목은 android/ANDROID_PARITY.md의 해당 절 참조. 완전 동등성/출시 승인 판정 보류.
+
+
+## 2026-12-24 — Android 재생 안정화 및 전체 기능 재점검
+
+- 기준 main e18819e: static-regression, android(APK/단위/릴리스), android-runtime(에뮬레이터) GitHub Actions 성공 확인. 실제 편집 화면의 재생 검증은 포함되지 않았음.
+- 변경 중간 8634e2f 및 734d6f9 static-regression 성공 확인. 최종 브랜치 빌드/단위/신규 실제 편집기 계측 테스트는 결과 미확정. 실제 사용자 단말 재현/시각·음향/장시간 QA 미실행.
+- 모든 기능 및 iOS 동일성 통과 판정 금지. android/ANDROID_FUNCTIONAL_AUDIT.md 참조.

@@ -109,7 +109,8 @@ internal fun AdvancedEditorTools(
                         repository.audioAsset(base, imported, start)
                     }
                     check(latest.value == base) { "프로젝트가 변경되었습니다. 다시 가져와 주세요." }
-                    commit(base.copy(audio = base.audio + layer)); audioId = layer.id; tool = "오디오"
+                    if (commit(base.copy(audio = base.audio + layer))) { audioId = layer.id; tool = "오디오" }
+                    else file?.delete()
                 } catch (e: Exception) { file?.delete(); onError(e.message ?: "오디오를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
             }
@@ -151,7 +152,8 @@ internal fun AdvancedEditorTools(
                     clip = imported
                     check(latest.value == base) { "프로젝트가 변경되었습니다." }
                     val layer = VideoLayer(clip = imported.copy(end = minOf(imported.end, start.let { base.duration - it })), start = start)
-                    commit(base.copy(videoLayers = base.videoLayers + layer)); videoId = layer.id; tool = "PIP"
+                    if (commit(base.copy(videoLayers = base.videoLayers + layer))) { videoId = layer.id; tool = "PIP" }
+                    else repository.mediaFile(base, imported).delete()
                 } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(e.message ?: "PIP를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
             }
@@ -183,7 +185,7 @@ internal fun AdvancedEditorTools(
         }
         val base = latest.value
         runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
-            commit(base.copy(audio = base.audio + it)); audioId = it.id
+            if (commit(base.copy(audio = base.audio + it))) audioId = it.id else file.delete()
         }.onFailure { file.delete(); onError(it.message ?: "녹음을 저장하지 못했습니다.") }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -356,7 +358,7 @@ internal fun AdvancedEditorTools(
                         }
                     }
                 }
-            },confirmButton={TextButton(onClick={commit(project.copy(canvasRatio=ratio));tool=null}){Text(stringResource(R.string.parity_apply))}},
+            },confirmButton={TextButton(onClick={if(commit(project.copy(canvasRatio=ratio)))tool=null}){Text(stringResource(R.string.parity_apply))}},
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
         "크기", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
@@ -454,13 +456,13 @@ internal fun AdvancedEditorTools(
                             TextButton(onClick = {
                                 val split = a.split(playhead.toDouble())
                                 if (split == null) onError("재생 커서를 오디오 안쪽에 놓아 주세요.")
-                                else { commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) })); audioId = split.first.id }
+                                else if (commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) }))) audioId = split.first.id
                             }) { Text(stringResource(R.string.android_shared_ui_012)) }
                             TextButton(onClick = {
                                 val updated = project.copy(audio = project.audio.map { if (it.id == a.id) a else it }).duplicateAudio(a.id)
                                 if (updated.audio.size == project.audio.size) onError("복제할 시간 공간이 부족합니다.") else commit(updated)
                             }) { Text(stringResource(R.string.android_shared_ui_011)) }
-                            TextButton(onClick = { commit(project.copy(audio = project.audio.filterNot { it.id == a.id })); audioId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
+                            TextButton(onClick = { if(commit(project.copy(audio = project.audio.filterNot { it.id == a.id }))) audioId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                         }
                     }
                     selected?.let { clip -> TextButton(onClick = {
@@ -468,8 +470,8 @@ internal fun AdvancedEditorTools(
                         val detached = AudioLayer(fileName = clip.fileName, name = "원본 오디오", sourceDuration = clip.sourceDuration,
                             sourceStart = clip.start, sourceEnd = clip.end, start = start, speed=clip.speed.coerceIn(.25,4.0),volume=clip.appearance.volume,fadeIn=clip.appearance.fadeIn,fadeOut=clip.appearance.fadeOut)
                         if (clip.speedCurve != null || clip.speed > 4.0 || clip.isImage || clip.appearance.volume<=0f) { onError("소리가 있는 0.25~4배속 영상에서 분리해 주세요."); return@TextButton }
-                        commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
-                            audio = project.audio + detached)); audioId = detached.id
+                        if(commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
+                            audio = project.audio + detached))) audioId = detached.id
                     }) { Text("선택 영상 오디오 분리") } }
                 }
             }, confirmButton = { TextButton(onClick = {
@@ -482,12 +484,14 @@ internal fun AdvancedEditorTools(
             initialKind=if(active=="효과음 목록")"effects" else "music",initialFavorites=active=="즐겨찾기 목록",
             dismiss={tool="오디오"},onAdded={ layer ->
             if(latest.value==project) {
-                commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
+                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;tool="오디오"}
+                else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
         "음성 생성" -> VoiceGenerationDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={layer ->
             if(latest.value==project) {
-                commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
+                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;tool="오디오"}
+                else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
         "PIP" -> {
@@ -528,14 +532,14 @@ internal fun AdvancedEditorTools(
                         }
                         AppliedToolText(stringResource(R.string.android_shared_ui_013), layer?.opacity?.let { it != 1f } == true)
                         RangeControl("불투명도", v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
-                        TextButton(onClick = { commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id })); videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
+                        TextButton(onClick = { if(commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id }))) videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                     }
                 }
-            }, confirmButton = { TextButton(onClick = { draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) }; tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
+            }, confirmButton = { TextButton(onClick = { if(draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) } != false) tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
                 dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
-        "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> commit(updated); tool = null })
-        "번역" -> TranslationDialog(project, { tool = null }, { updated -> commit(updated); tool = null })
+        "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> if(commit(updated))tool = null })
+        "번역" -> TranslationDialog(project, { tool = null }, { updated -> if(commit(updated))tool = null })
         "프레임 캡처" -> FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError)
         "그리기" -> {
             val existing=project.overlays.firstOrNull { it.id==drawingId && it.drawing!=null }
@@ -546,9 +550,10 @@ internal fun AdvancedEditorTools(
                 if(latest.value!=project){onError("Project changed");false}else commit(updated).also { if(it)tool=null }
             }
         }
-        "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> commit(updated); tool = null }) }
+        "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> if(commit(updated))tool = null }) }
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
-            if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
+            if (latest.value == project) { if(commit(updated))tool = null }
+            else onError("분석 후 프로젝트가 변경되었습니다.")
         }) }
     }
 }
@@ -786,6 +791,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         listOf(draft.animationIn,draft.animationOut,draft.animationLoop).any { it != "none" })) }
     var previewError by remember { mutableStateOf<String?>(null) }
     var previewPreparing by remember { mutableStateOf(false) }
+    var builtAppearance by remember(clip.id, mode) { mutableStateOf<ClipAppearance?>(null) }
+    var retryPreview by remember { mutableIntStateOf(0) }
+    var playbackClock by remember { mutableDoubleStateOf(cursor.coerceIn(start,start+clip.duration)) }
     var anchorAspects by remember(clip.id) { mutableStateOf<Pair<Float,Float>?>(null) }
     LaunchedEffect(clip.id, mode) {
         if (mode == "키프레임" || mode == "Pan & Zoom") anchorAspects = withContext(Dispatchers.IO) {
@@ -798,7 +806,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     }
     val player = remember { CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build() }
     DisposableEffect(player) {
-        val listener = object : Player.Listener { override fun onPlayerError(error: PlaybackException) { previewError = error.message; playing = false } }
+        val listener = object : Player.Listener { override fun onPlayerError(error: PlaybackException) {
+            builtAppearance = null; previewError = error.errorCodeName + ": " + error.message; playing = false; player.pause()
+        } }
         player.addListener(listener)
         onDispose { player.removeListener(listener); player.release() }
     }
@@ -820,32 +830,69 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         "화면전환" -> minOf(project.duration,start+clip.duration+2.0)
         else -> minOf(project.duration,start+clip.duration)
     }
-    LaunchedEffect(effective, previewStart, animationPreviewRevision) {
+    val latestPreviewStart = rememberUpdatedState(previewStart)
+    val latestPlaying = rememberUpdatedState(playing)
+    // Only changes to actual render inputs rebuild the graph, not changes to the cursor.
+    LaunchedEffect(project, clip.id, effective, animationPreviewRevision, retryPreview) {
         previewPreparing = true
+        builtAppearance = null
         player.pause()
         try {
             delay(180)
             val model = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = effective) else it })
-            player.setComposition(ProjectComposition.build(model, repository, preview = true), (previewStart * 1000).toLong())
-            player.prepare(); player.playWhenReady = playing; previewError = null
+            player.setComposition(ProjectComposition.build(model, repository, preview = true),
+                PreviewSeekPolicy.framePosition(latestPreviewStart.value, project.duration))
+            player.prepare()
+            builtAppearance = effective
+            previewError = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { previewError = e.message; playing = false }
+        catch (e: Exception) { builtAppearance = null; previewError = e.message; playing = false }
         finally { previewPreparing = false }
     }
-    LaunchedEffect(playing, previewStart, previewEnd, previewPreparing) {
-        player.playWhenReady = playing && !previewPreparing
-        while (playing && !previewPreparing) {
+    // Rapid keyframe scrubs are conflated; an unchanged draft reuses the graph.
+    LaunchedEffect(playing, previewStart, previewEnd, previewPreparing, builtAppearance, effective) {
+        if (previewPreparing || builtAppearance != effective) return@LaunchedEffect
+        if (!playing) {
+            player.pause()
+            delay(32)
+            val position = PreviewSeekPolicy.framePosition(previewStart, project.duration)
+            if (PreviewSeekPolicy.needsSeek(player.currentPosition,position) || player.playbackState == Player.STATE_ENDED) player.seekTo(position)
+            playbackClock = previewStart
+            return@LaunchedEffect
+        }
+        val rangeStart = if(mode=="키프레임") start else previewStart
+        val target = PreviewSeekPolicy.playStart(previewStart,rangeStart,previewEnd)
+        val position = PreviewSeekPolicy.framePosition(target,project.duration)
+        if (PreviewSeekPolicy.needsSeek(player.currentPosition,position) || player.playbackState == Player.STATE_ENDED) player.seekTo(position)
+        player.play()
+        while (latestPlaying.value) {
             if (player.playbackState == Player.STATE_ENDED || player.currentPosition >= previewEnd * 1000) {
-                if (mode == "애니메이션") { playing = false; player.pause(); break }
-                else { player.seekTo((previewStart * 1000).toLong()); player.play() }
-            }
+                if (mode == "애니메이션" || mode == "키프레임") {
+                    playbackClock = previewEnd
+                    if(mode=="키프레임") keyTime=clip.end.toFloat()
+                    playing = false; player.pause(); break
+                }
+                else { player.seekTo(PreviewSeekPolicy.framePosition(previewStart,project.duration)); player.play() }
+            } else if (player.isPlaying) playbackClock=(player.currentPosition/1000.0).coerceIn(rangeStart,previewEnd)
             delay(30)
+        }
+    }
+    fun toggleDetailPlayback() {
+        if (playing) {
+            player.pause()
+            if(mode=="키프레임" && builtAppearance==effective && !previewPreparing)
+                keyTime=clip.timeMap.sourceAt((player.currentPosition/1000.0-start).coerceIn(0.0,clip.duration)).toFloat()
+            playing=false
+        } else {
+            if (builtAppearance != effective && !previewPreparing) retryPreview++
+            playing=true
         }
     }
     val previewContent: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 1.dp)) {
-                AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
+                AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false } },
+                    modifier = Modifier.fillMaxSize(), onRelease = { it.player = null })
                 val aspects = anchorAspects
                 if (mode == "키프레임" && anchorVisible && !playing && aspects != null) {
                     val pose = draft.poseAt(keyTime.toDouble())
@@ -888,16 +935,17 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                         val y=size.height/2;val r=4.dp.toPx()
                         drawPath(androidx.compose.ui.graphics.Path().apply{moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()},markColor)
                     }
-                    val x=(clip.timeMap.localAt(keyTime.toDouble())/clip.duration.coerceAtLeast(.001)*size.width).toFloat()
+                    val local = if(playing) (playbackClock-start).coerceIn(0.0,clip.duration) else clip.timeMap.localAt(keyTime.toDouble())
+                    val x=(local/clip.duration.coerceAtLeast(.001)*size.width).toFloat()
                     drawLine(androidx.compose.ui.graphics.Color.White,androidx.compose.ui.geometry.Offset(x,0f),androidx.compose.ui.geometry.Offset(x,size.height),2.dp.toPx())
                 }
             }
             if(mode=="키프레임"){
                 Row(Modifier.fillMaxWidth().height(40.dp),verticalAlignment=Alignment.CenterVertically){
-                    Text(String.format(Locale.US,"%.2f",start+clip.timeMap.localAt(keyTime.toDouble())),fontSize=11.sp)
+                    Text(String.format(Locale.US,"%.2f",if(playing)playbackClock else start+clip.timeMap.localAt(keyTime.toDouble())),fontSize=11.sp)
                     Spacer(Modifier.weight(1f))
                     IconButton(enabled=!playing,onClick={keyTime=clip.timeMap.sourceAt((clip.timeMap.localAt(keyTime.toDouble())-1.0/30).coerceAtLeast(0.0)).toFloat()}){Icon(Icons.Rounded.SkipPrevious,null)}
-                    IconButton(onClick={playing=!playing}){Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,tint=MaterialTheme.colorScheme.primary)}
+                    IconButton(onClick={toggleDetailPlayback()}){Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,tint=MaterialTheme.colorScheme.primary)}
                     IconButton(enabled=!playing,onClick={keyTime=clip.timeMap.sourceAt((clip.timeMap.localAt(keyTime.toDouble())+1.0/30).coerceAtMost(clip.duration)).toFloat()}){Icon(Icons.Rounded.SkipNext,null)}
                     IconButton(enabled=!playing,onClick={val t=keyTime.toDouble();updateMotion(if(draft.keys.any{kotlin.math.abs(it.sourceTime-t)<=.001})draft.copy(keys=draft.keys.filterNot{kotlin.math.abs(it.sourceTime-t)<=.001})else draft.withKey(t,draft.poseAt(t)))}){Icon(Icons.Rounded.Diamond,stringResource(R.string.tool_order_keyframes),tint=MaterialTheme.colorScheme.primary)}
                 }
@@ -908,8 +956,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val controlsContent: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if(mode!="키프레임") Row(Modifier.horizontalScroll(rememberScrollState())) { TextButton(onClick = {
-                if (mode == "애니메이션" && !playing) { player.seekTo((previewStart*1000).toLong()); player.play() }
-                playing = !playing
+                toggleDetailPlayback()
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(enabled=trackingJob==null&&pendingTracking==null,onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)

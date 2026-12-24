@@ -609,3 +609,13 @@
 ## 2026-12-24 — Android iOS 작업공간 디자인
 
 사용자 승인 iOS 코드 기준 일반 작업공간, 영상 도구 전환, 타임라인, 독립 영상 키프레임 모델/UI 개선. 자세한 범위와 미완료 항목은 android/ANDROID_PARITY.md 참조.
+
+
+## 2026-12-24 — Android 재생 안정화 및 전체 기능 재점검
+
+- 기준 main e18819e61654d84b08cb520f2ad33f04cf0f927b. iOS EditorPlayback/EditorPlaybackBar와 Android MainActivity/AdvancedEditorTools/ProjectComposition, 도구 카탈로그와 테스트 목록 비교.
+- 메인: 프로젝트 시간 기준 탐색, 최신 탐색 1개만 유지/33ms 처리, 종료 지점 이전 프레임 탐색 및 종료 후 처음부터 재생, IDLE/오류 시 합성기 재준비, 같은 프레임 중복 탐색 회피, 12초 진행 정체 시 한 번 복구 후 재정체 오류 표시, 백그라운드 정지. 효과·오디오를 생략하는 대체 재생 없음.
+- 상세: 초안/실제 렌더 입력 변경 시에만 합성 재준비, 키프레임 탐색과 재생 분리, 실제 재생 시간 반영, 정지 및 재시도. PlayerView 해제 시 연결 해제.
+- 저장: 비율·PIP·자막·번역·프록시·분석의 저장 실패 시 화면을 임의로 닫지 않음. 오디오/PIP 가져오기·녹음·음원·TTS의 저장 실패 시 새 자산 정리, 분할/삭제/원본 오디오 분리의 선택 상태는 저장 성공 후 변경.
+- 신규 테스트: PreviewSeekPolicyTest(최신 탐색/종료/재생 범위/정체 복구), AndroidEditorPlaybackTest(실제 EditorScreen/CompositionPlayer 2클립 재생·일시정지·프레임 이동·경계 통과·종료·재재생). 기존 main CI가 통과했더라도 이 신규 테스트 및 실제 기기 재생을 보장하지 않는다.
+- 전체 기능 구현/검증 현황은 android/ANDROID_FUNCTIONAL_AUDIT.md 참조. Apple 앱 코드는 변경하지 않음. Android 완전 동등성/출시 승인 보류.
