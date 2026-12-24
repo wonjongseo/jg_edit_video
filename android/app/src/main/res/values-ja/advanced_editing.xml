@@ -19,4 +19,15 @@
     <string name="advanced_tracking_range">%1$.2f〜%2$.2f秒・%3$dキー</string>
     <string name="advanced_tracking_incomplete">追跡が中断されました。表示範囲外にはこの範囲が適用されません。</string>
     <string name="advanced_approve_tracking">レビューを承認</string>
+    <string name="advanced_multicam">マルチカム</string>
+    <string name="advanced_multicam_select">選択クリップから連続する2〜4本の動画をカメラとして選択します。</string>
+    <string name="advanced_multicam_need">連続する動画が2本以上必要です。</string>
+    <string name="advanced_multicam_create">マルチカムを作成</string>
+    <string name="advanced_multicam_sync">同期オフセット（秒）</string>
+    <string name="advanced_camera_number">カメラ %1$d</string>
+    <string name="advanced_multicam_auto">音声で自動同期</string>
+    <string name="advanced_multicam_sync_failed">音声同期が不確実です。手動で調整してください。</string>
+    <string name="advanced_multicam_no_overlap">共通の再生区間がありません。</string>
+    <string name="advanced_multicam_notice">選択クリップを共通区間に置き換えます。切替ごとにそのカメラの映像と音声を使用し、他のレイヤーは元の時間に残ります。原本は保持されます。</string>
+    <string name="advanced_multicam_changed">個別クリップが変更されたため、上書きできません。</string>
 </resources>

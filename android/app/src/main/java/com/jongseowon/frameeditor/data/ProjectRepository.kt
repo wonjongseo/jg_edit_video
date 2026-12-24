@@ -7,6 +7,9 @@ import android.util.AtomicFile
 import com.jongseowon.frameeditor.model.AudioLayer
 import com.jongseowon.frameeditor.model.ClipSpeedCurve
 import com.jongseowon.frameeditor.model.SpeedPoint
+import com.jongseowon.frameeditor.model.MulticamGroup
+import com.jongseowon.frameeditor.model.MulticamAngle
+import com.jongseowon.frameeditor.model.MulticamCut
 import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.TextOverlay
@@ -132,6 +135,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             snapshot.videoLayers?.let { put("videoLayers", EditorFeatureCodec.videos(it, ::encodeClip)) }
             snapshot.exportOptions?.let { put("exportOptions", EditorFeatureCodec.export(it)) }
             snapshot.canvasRatio?.let { put("canvasRatio",it) }
+            snapshot.multicamGroups?.let { put("multicamGroups",encodeMulticam(it)) }
         }) }
     }
 
@@ -144,7 +148,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
                 (value as? JSONObject)?.optJSONArray("audio")?.let(EditorFeatureCodec::audio),
                 (value as? JSONObject)?.optJSONArray("videoLayers")?.let { EditorFeatureCodec.videos(it, ::decodeClip) },
                 (value as? JSONObject)?.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export),
-                (value as? JSONObject)?.takeIf { it.has("canvasRatio") }?.optString("canvasRatio")?.let(ProjectCanvasRatios::normalized))
+                (value as? JSONObject)?.takeIf { it.has("canvasRatio") }?.optString("canvasRatio")?.let(ProjectCanvasRatios::normalized),
+                (value as? JSONObject)?.optJSONArray("multicamGroups")?.let(::decodeMulticam))
         }
     } ?: emptyList()
 
@@ -306,12 +311,13 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     private fun backupAssets(project:EditProject):Set<String> = buildSet {
         project.clips.forEach { add(it.fileName) };project.videoLayers.forEach { add(it.clip.fileName) }
+        project.multicamGroups.forEach { group->group.angles.forEach { add(it.clip.fileName) } }
         project.audio.forEach { add(it.fileName) };project.overlays.mapNotNull { it.imageFile }.forEach { add(it) }
     }.also { require(it.all(::validBackupName)) }
 
     private fun validateBackupModel(project:EditProject) {
         require(project.clips.size<=4096 && project.overlays.size<=4096 && project.audio.size<=4096 && project.videoLayers.size<=4096)
-        val clips=project.clips+project.videoLayers.map { it.clip }
+        val clips=project.clips+project.videoLayers.map { it.clip }+project.multicamGroups.flatMap { it.angles.map { angle->angle.clip } }
         require(clips.all { it.start.isFinite() && it.end.isFinite() && it.sourceDuration.isFinite() && it.speed.isFinite() &&
             it.start>=0 && it.end>it.start && it.end<=it.sourceDuration+.01 && it.speed in .25..10.0 })
         require(project.duration.isFinite() && project.duration>=0)
@@ -356,6 +362,21 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("exportOptions", EditorFeatureCodec.export(project.exportOptions))
         put("proxySources", JSONArray(project.proxySources.toList()))
         put("canvasRatio",project.canvasRatio)
+        put("multicamGroups",encodeMulticam(project.multicamGroups))
+    }
+
+    private fun encodeMulticam(groups:List<MulticamGroup>)=JSONArray().apply{groups.forEach { group ->
+        put(JSONObject().put("id",group.id).put("angles",JSONArray().apply{group.angles.forEach { angle -> put(JSONObject().put("clip",encodeClip(angle.clip)).put("offset",angle.offset)) }})
+            .put("cuts",JSONArray().apply{group.cuts.forEach { cut -> put(JSONObject().put("id",cut.id).put("time",cut.time).put("angleId",cut.angleId)) }}))
+    }}
+    private fun decodeMulticam(array:JSONArray):List<MulticamGroup> = (0 until minOf(array.length(),256)).mapNotNull{ i ->
+        val g=array.optJSONObject(i)?:return@mapNotNull null
+        val a=g.optJSONArray("angles")?:return@mapNotNull null
+        val c=g.optJSONArray("cuts")?:return@mapNotNull null
+        if(a.length() !in 2..4 || c.length() !in 1..256)return@mapNotNull null
+        val angles=(0 until a.length()).map{j->val x=a.getJSONObject(j);MulticamAngle(decodeClip(x.getJSONObject("clip")),x.optDouble("offset"))}
+        val cuts=(0 until c.length()).map{j->val x=c.getJSONObject(j);MulticamCut(x.optString("id"),x.optDouble("time"),x.optString("angleId"))}
+        MulticamGroup(g.optString("id"),angles,cuts).takeIf{it.valid}
     }
 
     private fun encodeClip(clip: EditClip) = JSONObject().apply {
@@ -410,6 +431,6 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             json.optJSONArray("videoLayers")?.let { EditorFeatureCodec.videos(it, ::decodeClip) } ?: emptyList(),
             json.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export) ?: com.jongseowon.frameeditor.model.ExportOptions(),
             json.optJSONArray("proxySources")?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() } ?: emptySet(),
-            ProjectCanvasRatios.normalized(json.optString("canvasRatio","source")))
+            ProjectCanvasRatios.normalized(json.optString("canvasRatio","source")),json.optJSONArray("multicamGroups")?.let(::decodeMulticam)?:emptyList())
     }
 }

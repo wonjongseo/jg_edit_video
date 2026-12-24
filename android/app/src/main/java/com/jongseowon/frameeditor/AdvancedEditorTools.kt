@@ -212,9 +212,10 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.FIT_SIZE -> "크기"
                         AndroidToolbarTool.DRAWING -> "그리기"
                         AndroidToolbarTool.CAPTURE -> "프레임 캡처"
+                        AndroidToolbarTool.MULTICAM -> "멀티캠"
                         else -> return@forEach
                     }
-                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE)
+                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE, AndroidToolbarTool.MULTICAM)
                     TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
@@ -256,6 +257,9 @@ internal fun AdvancedEditorTools(
         ExportSettings(project, repository, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     }
     when (val active = tool) {
+        "멀티캠" -> MulticamWorkspace(project,selected,repository,{tool=null},onError) { updated ->
+            if(commit(updated)){tool=null;true}else false
+        }
         "속도 곡선" -> selected?.let { clip ->
             SpeedCurveWorkspace(project,clip,repository,{tool=null},onError) { updated ->
                 if(commit(project.copy(clips=project.clips.map { if(it.id==clip.id)updated else it }))){tool=null;true}else false
@@ -603,6 +607,7 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.FIT_SIZE -> Icons.Rounded.FitScreen
     AndroidToolbarTool.DRAWING -> Icons.Rounded.Edit
     AndroidToolbarTool.CAPTURE -> Icons.Rounded.CameraAlt
+    AndroidToolbarTool.MULTICAM -> Icons.Rounded.VideoLibrary
     else -> Icons.Rounded.Tune
 }
 

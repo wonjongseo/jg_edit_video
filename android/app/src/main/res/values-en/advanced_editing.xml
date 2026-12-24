@@ -19,4 +19,15 @@
     <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d keys</string>
     <string name="advanced_tracking_incomplete">Tracking stopped. This region is not applied outside the displayed range.</string>
     <string name="advanced_approve_tracking">Approve review</string>
+    <string name="advanced_multicam">Multicam</string>
+    <string name="advanced_multicam_select">Select 2–4 consecutive video clips from the selected clip as cameras.</string>
+    <string name="advanced_multicam_need">At least two consecutive videos are needed.</string>
+    <string name="advanced_multicam_create">Create multicam</string>
+    <string name="advanced_multicam_sync">Sync offset (seconds)</string>
+    <string name="advanced_camera_number">Camera %1$d</string>
+    <string name="advanced_multicam_auto">Auto audio sync</string>
+    <string name="advanced_multicam_sync_failed">Audio alignment is uncertain. Adjust offsets manually.</string>
+    <string name="advanced_multicam_no_overlap">No common playback interval.</string>
+    <string name="advanced_multicam_notice">Replace selected clips with the common interval. Each cut uses its camera video and audio; other layers remain at their original times. Originals are retained.</string>
+    <string name="advanced_multicam_changed">Individual cuts have changed; multicam cannot overwrite them.</string>
 </resources>

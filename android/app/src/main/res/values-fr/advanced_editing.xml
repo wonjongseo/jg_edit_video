@@ -19,4 +19,15 @@
     <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d clés</string>
     <string name="advanced_tracking_incomplete">Le suivi est interrompu. La zone ne sera pas appliquée hors de cet intervalle.</string>
     <string name="advanced_approve_tracking">Approuver</string>
+    <string name="advanced_multicam">Multicaméra</string>
+    <string name="advanced_multicam_select">Sélectionnez 2 à 4 vidéos consécutives comme caméras.</string>
+    <string name="advanced_multicam_need">Deux vidéos consécutives sont nécessaires.</string>
+    <string name="advanced_multicam_create">Créer un multicaméra</string>
+    <string name="advanced_multicam_sync">Décalage (secondes)</string>
+    <string name="advanced_camera_number">Caméra %1$d</string>
+    <string name="advanced_multicam_auto">Synchroniser le son</string>
+    <string name="advanced_multicam_sync_failed">Synchronisation incertaine. Ajustez les décalages manuellement.</string>
+    <string name="advanced_multicam_no_overlap">Aucune plage commune.</string>
+    <string name="advanced_multicam_notice">Remplace les clips par leur plage commune. Chaque coupe utilise sa vidéo et son audio ; les autres calques gardent leurs temps. Les originaux sont conservés.</string>
+    <string name="advanced_multicam_changed">Des coupes ont été modifiées ; remplacement impossible.</string>
 </resources>

@@ -19,4 +19,15 @@
     <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d Keyframes</string>
     <string name="advanced_tracking_incomplete">Verfolgung gestoppt. Außerhalb des Bereichs wird diese Maske nicht angewendet.</string>
     <string name="advanced_approve_tracking">Prüfung bestätigen</string>
+    <string name="advanced_multicam">Multicam</string>
+    <string name="advanced_multicam_select">2–4 aufeinanderfolgende Videos als Kameras auswählen.</string>
+    <string name="advanced_multicam_need">Mindestens zwei aufeinanderfolgende Videos erforderlich.</string>
+    <string name="advanced_multicam_create">Multicam erstellen</string>
+    <string name="advanced_multicam_sync">Synchronversatz (Sekunden)</string>
+    <string name="advanced_camera_number">Kamera %1$d</string>
+    <string name="advanced_multicam_auto">Audio automatisch synchronisieren</string>
+    <string name="advanced_multicam_sync_failed">Audioabgleich unsicher. Versatz manuell anpassen.</string>
+    <string name="advanced_multicam_no_overlap">Kein gemeinsamer Wiedergabebereich.</string>
+    <string name="advanced_multicam_notice">Ersetzt die Clips durch den gemeinsamen Bereich. Jeder Schnitt nutzt Bild und Ton seiner Kamera; andere Ebenen bleiben zeitlich unverändert. Originale bleiben erhalten.</string>
+    <string name="advanced_multicam_changed">Einzelschnitte wurden geändert; Überschreiben nicht möglich.</string>
 </resources>

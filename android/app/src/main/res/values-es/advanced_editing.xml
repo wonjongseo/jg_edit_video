@@ -19,4 +19,15 @@
     <string name="advanced_tracking_range">%1$.2f–%2$.2f s · %3$d claves</string>
     <string name="advanced_tracking_incomplete">El seguimiento se detuvo. La zona no se aplica fuera del intervalo mostrado.</string>
     <string name="advanced_approve_tracking">Aprobar revisión</string>
+    <string name="advanced_multicam">Multicámara</string>
+    <string name="advanced_multicam_select">Selecciona 2–4 vídeos consecutivos como cámaras.</string>
+    <string name="advanced_multicam_need">Se requieren dos vídeos consecutivos.</string>
+    <string name="advanced_multicam_create">Crear multicámara</string>
+    <string name="advanced_multicam_sync">Desfase (segundos)</string>
+    <string name="advanced_camera_number">Cámara %1$d</string>
+    <string name="advanced_multicam_auto">Sincronizar audio</string>
+    <string name="advanced_multicam_sync_failed">Sincronización incierta. Ajusta los desfases manualmente.</string>
+    <string name="advanced_multicam_no_overlap">No hay intervalo común.</string>
+    <string name="advanced_multicam_notice">Sustituye los clips por el intervalo común. Cada corte usa el vídeo y audio de su cámara; las otras capas conservan sus tiempos. Se guardan los originales.</string>
+    <string name="advanced_multicam_changed">Los cortes individuales han cambiado; no se pueden sobrescribir.</string>
 </resources>

@@ -19,4 +19,15 @@
     <string name="advanced_tracking_range">%1$.2f–%2$.2f 秒 · %3$d 个关键帧</string>
     <string name="advanced_tracking_incomplete">跟踪已停止，显示范围之外不会应用此区域。</string>
     <string name="advanced_approve_tracking">审核通过</string>
+    <string name="advanced_multicam">多机位</string>
+    <string name="advanced_multicam_select">从选定片段开始选择连续的2–4个视频作为机位。</string>
+    <string name="advanced_multicam_need">至少需要两个连续视频。</string>
+    <string name="advanced_multicam_create">创建多机位</string>
+    <string name="advanced_multicam_sync">同步偏移（秒）</string>
+    <string name="advanced_camera_number">机位 %1$d</string>
+    <string name="advanced_multicam_auto">自动音频同步</string>
+    <string name="advanced_multicam_sync_failed">音频同步不确定，请手动调整偏移。</string>
+    <string name="advanced_multicam_no_overlap">没有共同播放区间。</string>
+    <string name="advanced_multicam_notice">使用共同区间替换所选片段。切换时使用对应机位的视频和音频，其他图层保留原时间。保留原始素材。</string>
+    <string name="advanced_multicam_changed">单独片段已被修改，无法覆盖。</string>
 </resources>
