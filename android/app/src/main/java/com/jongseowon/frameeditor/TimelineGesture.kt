@@ -36,7 +36,8 @@ internal fun Modifier.timelineGesture(key:Any, latest:()->TimelineGestureCallbac
                     val active=event.changes.filter{it.pressed}
                     val change=event.changes.firstOrNull{it.id==down.id}
                     if(active.isEmpty()){
-                        if(mode==TimelineGestureIntent.PENDING && change?.isConsumed!=true)
+                        if(mode==TimelineGestureIntent.PENDING && change?.isConsumed!=true &&
+                            (change?.uptimeMillis ?: lastTime)-down.uptimeMillis < viewConfiguration.longPressTimeoutMillis)
                             latest().tap(origin.x)
                         completed=true
                         break

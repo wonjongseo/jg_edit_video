@@ -926,8 +926,8 @@ internal fun EditorScreen(
     }
     val multiplePreviewInputs = remember(project.clips,project.videoLayers) { needsMultiplePreviewInputs(project) }
     val player = remember(initialProject.id,multiplePreviewInputs) { createPreviewPlayer(context,multiplePreviewInputs) }
-    val selected = project.clips.firstOrNull { it.id == selectedId } ?: MainClipIndex(project.clips).locate(playhead.toDouble())?.clip
     val index = remember(project.clips) { MainClipIndex(project.clips) }
+    val selected = project.clips.firstOrNull { it.id == selectedId } ?: index.locate(playhead.toDouble())?.clip
     var previewClipId by remember(initialProject.id) { mutableStateOf(restoredClip?.id) }
     val previewClip = project.clips.firstOrNull { it.id == previewClipId } ?: selected
     var preparedProject by remember(player) { mutableStateOf<EditProject?>(null) }
@@ -1763,8 +1763,6 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
             Text("${clip.duration.timeLabel()} · ${String.format(Locale.US, "%.2g", clip.speed)}×${if (clip.appearance != ClipAppearance()) "  ✦" else ""}",
                 color = Color.White, fontSize = 9.sp, maxLines = 1)
         }
-        if(selected && visibleFrom<=.000001)Box(Modifier.align(Alignment.CenterStart).width(4.dp).fillMaxHeight().background(Accent))
-        if(selected && visibleTo>=.999999)Box(Modifier.align(Alignment.CenterEnd).width(4.dp).fillMaxHeight().background(Accent))
     }
 }
 
@@ -2056,7 +2054,7 @@ private fun WorkspaceResizeHandle(onDelta:(Float)->Unit) {
 }
 
 @Composable
-private fun timelinePanel(
+internal fun timelinePanel(
     project: EditProject,
     repository: ProjectRepository,
     selectedId: String?,
@@ -2128,7 +2126,7 @@ private fun timelinePanel(
         }
         fun seek(time: Double, velocity: Float = 0f) {
             if (duration <= 0) return
-            val snapped = snapTimelineTime(time,latestAnchors.value,1.0/pps,density.density,velocity,latestSnap.value)
+            val snapped = snapTimelineTime(time,latestAnchors.value,1.0/latestView.value.pps,density.density,velocity,latestSnap.value)
             latestOnSeek.value((snapped/duration).toFloat().coerceIn(0f,1f))
         }
         var raw by remember(project.id){mutableStateOf(0.0)}
