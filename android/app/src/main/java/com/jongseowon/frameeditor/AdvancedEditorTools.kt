@@ -336,16 +336,24 @@ internal fun AdvancedEditorTools(
             var draft by remember(layer) { mutableStateOf(layer) }
             AndroidEditorWorkspace(onDismissRequest = { stopRecording(false); tool = null }, title = { Text(stringResource(R.string.android_shared_ui_026)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row {
-                        TextButton(enabled = recorder == null, onClick = { audioPicker.launch(arrayOf("audio/*")) }) { Text(stringResource(R.string.android_shared_ui_025)) }
-                        TextButton(onClick = { if (recorder != null) stopRecording(true) else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording() else permission.launch(Manifest.permission.RECORD_AUDIO) }) {
-                            Text(if (recorder != null) "녹음 정지" else "녹음")
+                    // Six real source actions, in the same order as Apple.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_music), Icons.Rounded.MusicNote, recorder == null) { tool = "내장 음원" }
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_sounds), Icons.Rounded.GraphicEq, recorder == null) { tool = "효과음 목록" }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_voice_generate), Icons.Rounded.RecordVoiceOver, recorder == null) { tool = "음성 생성" }
+                        AndroidAudioSourceTile(Modifier.weight(1f), if (recorder != null) "녹음 정지" else "녹음", if (recorder != null) Icons.Rounded.Stop else Icons.Rounded.Mic, true) {
+                            if (recorder != null) stopRecording(true)
+                            else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording()
+                            else permission.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        TextButton(enabled=recorder==null,onClick={tool="내장 음원"}) { Text(stringResource(R.string.parity_audio_library)) }
-                        TextButton(enabled=recorder==null,onClick={tool="음성 생성"}) { Text(stringResource(R.string.parity_voice_generate)) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.android_shared_ui_025), Icons.Rounded.FolderOpen, recorder == null) { audioPicker.launch(arrayOf("audio/*")) }
+                        AndroidAudioSourceTile(Modifier.weight(1f), stringResource(R.string.parity_favorites), Icons.Rounded.Star, recorder == null) { tool = "즐겨찾기 목록" }
                     }
+                    HorizontalDivider()
                     Row(Modifier.horizontalScroll(rememberScrollState())) { project.audio.forEach { item ->
                         FilterChip(selected = item.id == layer?.id, onClick = { audioId = item.id }, label = { Text("오디오 ${project.audio.indexOf(item) + 1}") })
                     } }
@@ -394,7 +402,9 @@ internal fun AdvancedEditorTools(
                 tool = null
             }) { Text(stringResource(R.string.android_shared_ui_049)) } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
         }
-        "내장 음원" -> SharedAudioLibraryDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={ layer ->
+        "내장 음원", "효과음 목록", "즐겨찾기 목록" -> SharedAudioLibraryDialog(project,repository,playhead.toDouble(),
+            initialKind=if(active=="효과음 목록")"effects" else "music",initialFavorites=active=="즐겨찾기 목록",
+            dismiss={tool="오디오"},onAdded={ layer ->
             if(latest.value==project) {
                 commit(project.copy(audio=project.audio+layer));audioId=layer.id;tool="오디오"
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
@@ -454,6 +464,17 @@ internal fun AdvancedEditorTools(
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
             if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
         }) }
+    }
+}
+
+@Composable
+private fun AndroidAudioSourceTile(modifier: Modifier, title: String, icon: ImageVector, enabled: Boolean, action: () -> Unit) {
+    OutlinedCard(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 80.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current, modifier = Modifier.size(24.dp))
+            Text(title, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
