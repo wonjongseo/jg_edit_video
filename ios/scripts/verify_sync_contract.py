@@ -25,7 +25,7 @@ for key in ("FrameSyncV1", "parents", "queue.count == byID.count", "referenced.c
             "token.isEqual(expected)", "manager.linkItem", "digest(data) == chunk.hash", "!allowDownload", "recordLimit"):
     assert key in model, key
 for key in ("pendingRevision", "pendingFingerprint", "try ProjectBackupCloud.complete(manifest", "ProjectSyncIO.writeRevision",
-            "ProjectBackupCloud.uploaded(url)", "contentRevision", "graph.descends", "link.fingerprint != fingerprint",
+            "ProjectBackupCloud.uploaded(url, promised: candidate.promised)", "contentRevision", "graph.descends", "link.fingerprint != fingerprint",
             "graph.heads.map", "try input(current", "backup.editing", "requireBackupEnabled: false",
             "try change", "copyVersion", "deleteRemote", "undoLocalDelete", "lastProcessed", "syncNow"):
     assert key in sync, key
@@ -170,3 +170,19 @@ for test in ("testSyncStoragePolicyPreservesLegacyPreferencesAndExplicitExclusio
              "testSyncRemovesOnlyLocalCopyAndRestoresSameIdentity"):
     assert f"func {test}" in tests, test
 print("QA-26j static storage, integrated home, consent, conflict copies, local eviction and adaptive scheduling checks passed.")
+
+# iCloud startup order, cloud-only metadata, per-project failure isolation and bounded manual wait.
+headers = sync.split("private func refreshHeaders(", 1)[1].split("func refresh(", 1)[0]
+assert headers.index("let root = try await backup.transfer") < headers.index("try await discover(")
+assert headers.index("ProjectSyncIO.root(account: account)") < headers.index("try await discover(")
+assert "ProjectSyncIO.isRevisionURL" in headers and "promised: candidate.promised" in headers
+assert "promisedItemResourceValues" in backup and "removeAllCachedResourceValues()" in backup
+assert "let values = try cloudValues" in backup
+one = sync.split("private func synchronizeOne(", 1)[1].split("func run(", 1)[0]
+assert one.count("catch let failure as ProjectSyncProjectFailure") == 2
+assert one.index("if let firstFailure { throw firstFailure }") > one.rindex("catch let failure as ProjectSyncProjectFailure")
+assert "stallWatch.progress()" in manual and "stallWatch.expired()" in manual
+assert "throw ProjectBackupError.uploadPending" in manual
+assert "testSyncManualUploadWaitHasDeadlineAndResetsOnProgress" in tests
+assert "testSyncRevisionDiscoveryMatchesDirectoryPathAndRejectsOtherFolders" in tests
+print("iCloud initialization/metadata freshness/failure isolation/manual timeout checks passed.")

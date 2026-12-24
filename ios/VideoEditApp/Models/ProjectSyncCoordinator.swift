@@ -283,7 +283,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         while query.isGathering {
             try Task.checkCancellation()
             if automatic && !automaticPermitted(backup) { throw CancellationError() }
-            guard Date().timeIntervalSince(start) < 15 else { throw ProjectBackupError.uploadPending }
+            guard Date().timeIntervalSince(start) < 45 else { throw ProjectBackupError.uploadPending }
             try await Task.sleep(for: .milliseconds(250))
         }
         try Task.checkCancellation()
@@ -297,30 +297,47 @@ final class ProjectSyncCoordinator: ObservableObject {
         try requireAccount()
         let accountEpoch = epoch
         guard let account = ledger.account else { throw ProjectBackupError.unavailable }
+        // iOS must resolve the ubiquity container before starting NSMetadataQuery.
+        // Resolve it off the main actor and keep the account/transfer policy checks.
+        let root = try await backup.transfer(AppString.checkingSyncList.rawValue, automatic: automatic, requireBackupEnabled: false,
+                                             syncPermission: { self.transferPermitted(backup, automatic: automatic) }) { _ -> URL in
+            let root = try ProjectSyncIO.root(account: account)
+            try FileManager.default.createDirectory(at: ProjectSyncIO.recordDirectory(root), withIntermediateDirectories: true)
+            return root
+        }
+        try requireAccount(accountEpoch)
         let urls = try await discover(backup: backup, automatic: automatic)
         try requireAccount(accountEpoch)
         let known = cache
         let verified = uploaded
         let result = try await backup.transfer(AppString.checkingSyncList.rawValue, automatic: automatic, requireBackupEnabled: false,
                                                syncPermission: { self.transferPermitted(backup, automatic: automatic) }) { _ -> SyncHeaderResult in
-            let root = try ProjectSyncIO.root(account: account)
+            // Revalidate the account before touching the previously resolved container.
+            _ = try ProjectSyncIO.root(account: account)
             let folder = ProjectSyncIO.recordDirectory(root)
-            let local = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            let local = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             // 목록에서 한번 본 immutable header는 보존. 일시적인 누락을 원격 삭제로 해석하지 않는다.
             var records = known
             var uploaded = verified
-            var candidates: [String: URL] = [:]
-            for url in urls + local where url.lastPathComponent.hasSuffix(ProjectSyncIO.suffix) &&
-                url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
-                candidates[url.lastPathComponent] = url
+            var candidates: [String: (url: URL, promised: Bool)] = [:]
+            for url in local where ProjectSyncIO.isRevisionURL(url, in: folder) {
+                candidates[url.lastPathComponent] = (url, false)
             }
-            for url in candidates.values {
+            // Prefer metadata-query URLs, which can represent cloud-only files.
+            for url in urls where ProjectSyncIO.isRevisionURL(url, in: folder) {
+                candidates[url.lastPathComponent] = (url, true)
+            }
+            for candidate in candidates.values {
                 try Task.checkCancellation()
+                let url = candidate.url
                 guard let id = UUID(uuidString: String(url.lastPathComponent.dropLast(ProjectSyncIO.suffix.count))) else { continue }
                 let record: ProjectSyncRevision
                 if let cached = records[id] { record = cached }
-                else { record = try ProjectSyncIO.readRevision(url); records[id] = record }
-                if !uploaded.contains(id), try ProjectBackupCloud.uploaded(url) { uploaded.insert(id) }
+                else {
+                    record = try ProjectSyncIO.readRevision(url, promised: candidate.promised)
+                    records[id] = record
+                }
+                if !uploaded.contains(id), try ProjectBackupCloud.uploaded(url, promised: candidate.promised) { uploaded.insert(id) }
             }
             return SyncHeaderResult(records: records, uploaded: uploaded,
                 graphs: records == known ? nil : Dictionary(grouping: records.values, by: \.projectID).mapValues { ProjectSyncGraph(Array($0)) })
@@ -522,6 +539,7 @@ final class ProjectSyncCoordinator: ObservableObject {
         let sorted = ledger.activeProjectIDs.filter { target == nil || $0 == target }
         let split = lastProcessed.flatMap { sorted.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         let ids = Array(sorted.dropFirst(split)) + Array(sorted.prefix(split))
+        var firstFailure: ProjectSyncProjectFailure?
         for id in ids {
             await Task.yield()
             try Task.checkCancellation()
@@ -532,6 +550,10 @@ final class ProjectSyncCoordinator: ObservableObject {
             do {
                 if try await withProjectWork(id, operation: { try await flush(id, link: link, backup: backup, automatic: automatic) }) { return id }
             } catch ProjectSyncWorkInterruption.paused { continue }
+            catch let failure as ProjectSyncProjectFailure {
+                if firstFailure == nil { firstFailure = failure }
+                continue
+            }
         }
         for id in ids {
             await Task.yield()
@@ -590,7 +612,12 @@ final class ProjectSyncCoordinator: ObservableObject {
                 }
                 if worked { return id }
             } catch ProjectSyncWorkInterruption.paused { continue }
+            catch let failure as ProjectSyncProjectFailure {
+                if firstFailure == nil { firstFailure = failure }
+                continue
+            }
         }
+        if let firstFailure { throw firstFailure }
         return nil
     }
 
@@ -630,9 +657,9 @@ final class ProjectSyncCoordinator: ObservableObject {
             } catch is CancellationError { if Task.isCancelled { return }; try? await Task.sleep(for: .seconds(1)) }
             catch is ProjectSyncProjectFailure {
                 // 프로젝트별 실패는 해당 행에서 설명합니다. 계정/목록 조회 실패만 전역에 표시합니다.
-                errorMessage = nil; nextAttempt = Date().addingTimeInterval(60)
+                errorMessage = nil; nextAttempt = Date().addingTimeInterval(15)
             }
-            catch { errorMessage = syncErrorDescription(error); nextAttempt = Date().addingTimeInterval(60) }
+            catch { errorMessage = syncErrorDescription(error); nextAttempt = Date().addingTimeInterval(15) }
         }
     }
 
@@ -642,14 +669,23 @@ final class ProjectSyncCoordinator: ObservableObject {
         running = true; cycleRunning = true
         defer { cycleRunning = false; running = false }
         try await refreshHeaders(backup: backup, automatic: false)
-        // 한 번 누르면 연결된 모든 프로젝트를 대상으로 실행합니다. 업로드가 늦어도 다시 누를 필요가 없습니다.
+        // Keep the durable pending revision when the OS has not completed an upload.
+        // A manual request must not lock the UI indefinitely.
+        var stallWatch = ProjectSyncStallWatch()
         while true {
             try Task.checkCancellation()
             try requireAccount()
             try requireManualConditions(backup)
             guard !backup.editing else { throw ProjectBackupError.editingActive }
-            if try await synchronizeOne(library: library, backup: backup, automatic: false, target: projectID) != nil { continue }
+            if try await synchronizeOne(library: library, backup: backup, automatic: false, target: projectID) != nil {
+                stallWatch.progress()
+                continue
+            }
             guard ledger.activeProjectIDs.contains(where: { (projectID == nil || $0 == projectID) && ledger.links[$0]?.pendingRevision != nil }) else { break }
+            if stallWatch.expired() {
+                requestAutomaticCheck()
+                throw ProjectBackupError.uploadPending
+            }
             try await Task.sleep(for: .seconds(3))
         }
         errorMessage = nil

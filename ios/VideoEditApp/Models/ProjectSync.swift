@@ -247,6 +247,20 @@ enum ProjectSyncStatus: String {
     }
 }
 
+// Bound an explicit sync request without discarding staged revisions.
+struct ProjectSyncStallWatch {
+    private var lastProgress: Date
+    let timeout: TimeInterval
+
+    init(now: Date = .now, timeout: TimeInterval = 120) {
+        self.lastProgress = now
+        self.timeout = timeout
+    }
+
+    mutating func progress(now: Date = .now) { lastProgress = now }
+    func expired(now: Date = .now) -> Bool { now.timeIntervalSince(lastProgress) >= timeout }
+}
+
 enum ProjectSyncIO {
     static let suffix = ".framesync.json"
     static let recordLimit = 256 * 1024
@@ -279,8 +293,14 @@ enum ProjectSyncIO {
         return ProjectBackupIO.digest(try JSONEncoder.projectEncoder.encode(Signature(project: input.project, files: files)))
     }
 
-    static func readRevision(_ url: URL) throws -> ProjectSyncRevision {
-        let revision = try JSONDecoder.projectDecoder.decode(ProjectSyncRevision.self, from: ProjectBackupCloud.read(url, maximumBytes: recordLimit))
+    static func isRevisionURL(_ url: URL, in folder: URL) -> Bool {
+        url.lastPathComponent.hasSuffix(suffix) &&
+            url.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path
+    }
+
+    static func readRevision(_ url: URL, promised: Bool = false) throws -> ProjectSyncRevision {
+        let revision = try JSONDecoder.projectDecoder.decode(ProjectSyncRevision.self,
+            from: ProjectBackupCloud.read(url, maximumBytes: recordLimit, promised: promised))
         try revision.validate()
         guard url.lastPathComponent == revision.id.uuidString + suffix else { throw ProjectBackupError.invalid }
         return revision
