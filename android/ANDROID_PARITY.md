@@ -151,3 +151,9 @@
 - 자동 회귀: 속도 시간 변환/트림/분할, 멀티캠 각도·동기화·기존 편집 보존, 추적 템플릿, 정지 프레임 모델, 실제 MP4 곡선·멀티캠 렌더, 프로젝트/백업/Undo 왕복. 최종 CI 결과와 물리 기기 결과를 별도로 기록한다.
 - 텍스트/스티커 키프레임에서 선택 영역 추적과 검토 승인 추가. 원본과 캔버스의 fit/fill 좌표를 변환하고 기존 크기·회전·불투명도를 유지한다. 변형·전환·애니메이션 원본 및 120초 초과, 부분 추적은 제한한다.
 - 남은 기능: 복합 클립, 외부 LUT, AI 노이즈 제거, 클라우드 자동 동기화, 멀티캠 마스터 오디오·동시 미리보기·타임코드, 정밀 iOS UI/기능 비교, 기기별 장시간/HDR/코덱 검증. 이 브랜치는 전체 iOS 동등성 또는 무결함 출시 승인을 의미하지 않는다.
+
+
+## 2026-12-24 — Editor toolbar placement
+
+- Align the standard Android editor with the Apple workspace: primary and contextual editing tools are placed before the timeline in portrait and landscape. Existing preview, playback, dialogs, selection, tool ordering and timeline sizing/handlers are retained. The separate text/sticker editor is unchanged.
+- Static ordering check: `python3 android/scripts/verify_editor_tool_placement.py`. Android build/emulator and physical-device visual checks remain separate.
