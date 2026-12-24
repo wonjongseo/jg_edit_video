@@ -165,3 +165,11 @@
 - Main video keyframe workspace: property/key/curve tabs, previous/next navigation, preview key strip, explicit add/delete, auto-add switch, local playback-time scrubbing mapped to source time, and copy/paste. New labels in seven locales.
 - Remaining: independent property tracks and opacity for main clip motion, iOS-equivalent waveform tracks/visibility/lock/rename/trim/row reordering and layer collision logic, separate text/audio/PIP keyframe workspace parity, exact visual comparison, device performance and existing advanced tool parity. This is not complete Apple UI/functional equivalence.
 - Unit regression: TimelineViewportTest. Device visual/runtime and CI results are separate.
+
+
+## 2026-12-24 — 사용자 승인 iOS 작업공간 설계 반영
+
+- 원본 기준: Apple main 9fae5895eb891521d1342c9bdbf4b93cfbb441e6. EditorView.swift, EditorTimelineLayout.swift, EditorPlaybackBar.swift, EditorTimeline.swift, EditorVideoEditing.swift, EditorToolOrder.swift, EditorMotion.swift, VisualMotionModels.swift, Theme.swift.
+- 일반 작업공간: 상단 헤더 외형, 세로 미리보기 크기 조절 핸들, 44dp 재생 행과 키 추가/상세 진입, 줌/표시 설정, 선택 시 메인 영상 도구 한 줄 전환(기존 도구 순서 사용자 설정 보존), 22dp 눈금, 94/78/176dp 트랙 헤더, 42/56/82dp 메인 트랙, 강조색 커서, 유형별 색상 및 실제 독립 오디오 RMS 파형(64개 캐시/동시 분석 1개).
+- 영상 키프레임: 미리보기·시간 스트립·재생 제어 다음 편집 헤더, 3탭, 이전/다음 키, 초안 Undo/Redo, 독립 속성별 키 추가/삭제·보간 및 X/Y 크기, 속성별 키 레인 및 곡선 카드. 기존 키 JSON을 전체 속성 키로 읽고 새 채널/곡선 필드를 저장하며 공통 렌더에서 독립 보간 적용. 새 문자열 7개 언어.
+- 미완료/차이: 영상 불투명도 및 상세 색상·마스크 키프레임, 키 다중 선택/드래그/숫자 입력, 텍스트·스티커·오디오·PIP 선택 메뉴 및 상세 화면 완전 통일, 가로 작업공간의 공통 상단/조절 핸들, 원본 오디오 레인, 트랙 잠금·숨김·이름·순서·충돌 처리, 타임라인 트림/전환 핸들, iOS 실기기 화면과 정확한 시각 비교. 기존 기능 유지 여부와 렌더는 CI/실기기 확인 필요. 완전 동등성으로 표시하지 않음.

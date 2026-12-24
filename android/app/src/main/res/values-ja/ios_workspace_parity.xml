@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_changed_only">変更したプロパティのみ</string>
+    <string name="frame_property_keys">プロパティ別キーフレーム</string>
+    <string name="frame_motion_x">横位置</string>
+    <string name="frame_motion_y">縦位置</string>
+    <string name="frame_motion_scale">サイズ</string>
+    <string name="frame_motion_rotation">回転</string>
+    <string name="frame_motion_anchor_x">アンカー X</string>
+    <string name="frame_motion_anchor_y">アンカー Y</string>
+    <string name="frame_motion_scale_x">横サイズ</string>
+    <string name="frame_motion_scale_y">縦サイズ</string>
+    <string name="frame_timeline_zoom">タイムライン拡大縮小</string>
+    <string name="frame_zoom_in">拡大</string>
+    <string name="frame_zoom_out">縮小</string>
+    <string name="frame_timeline_settings">タイムライン表示設定</string>
+    <string name="frame_waveform">波形表示</string>
+    <string name="frame_lane_small">小</string>
+    <string name="frame_lane_standard">標準</string>
+    <string name="frame_lane_large">大</string>
+    <string name="frame_track_controls">トラック操作</string>
+    <string name="frame_main_video">メイン動画</string>
+</resources>

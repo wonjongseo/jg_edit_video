@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_changed_only">仅已更改属性</string>
+    <string name="frame_property_keys">属性关键帧</string>
+    <string name="frame_motion_x">水平位置</string>
+    <string name="frame_motion_y">垂直位置</string>
+    <string name="frame_motion_scale">缩放</string>
+    <string name="frame_motion_rotation">旋转</string>
+    <string name="frame_motion_anchor_x">锚点 X</string>
+    <string name="frame_motion_anchor_y">锚点 Y</string>
+    <string name="frame_motion_scale_x">水平缩放</string>
+    <string name="frame_motion_scale_y">垂直缩放</string>
+    <string name="frame_timeline_zoom">时间轴缩放</string>
+    <string name="frame_zoom_in">放大</string>
+    <string name="frame_zoom_out">缩小</string>
+    <string name="frame_timeline_settings">时间轴显示</string>
+    <string name="frame_waveform">波形显示</string>
+    <string name="frame_lane_small">小</string>
+    <string name="frame_lane_standard">标准</string>
+    <string name="frame_lane_large">大</string>
+    <string name="frame_track_controls">轨道控制</string>
+    <string name="frame_main_video">主视频</string>
+</resources>

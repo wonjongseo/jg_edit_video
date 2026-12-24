@@ -6,17 +6,20 @@ import org.json.JSONObject
 
 internal object EditorFeatureCodec {
     private fun pose(value: ClipPose) = JSONObject().put("x", value.x).put("y", value.y)
-        .put("scale", value.scale).put("rotation", value.rotation).put("anchorX", value.anchorX).put("anchorY", value.anchorY)
+        .put("scale", value.scale).put("rotation", value.rotation).put("anchorX", value.anchorX).put("anchorY", value.anchorY).put("scaleX",value.scaleX).put("scaleY",value.scaleY)
     private fun pose(json: JSONObject?) = ClipPose(json?.optDouble("x", 0.0)?.toFloat() ?: 0f,
         json?.optDouble("y", 0.0)?.toFloat() ?: 0f, json?.optDouble("scale", 1.0)?.toFloat() ?: 1f,
         json?.optDouble("rotation", 0.0)?.toFloat() ?: 0f,
-        json?.optDouble("anchorX", .5)?.toFloat() ?: .5f, json?.optDouble("anchorY", .5)?.toFloat() ?: .5f)
+        json?.optDouble("anchorX", .5)?.toFloat() ?: .5f, json?.optDouble("anchorY", .5)?.toFloat() ?: .5f,
+        json?.optDouble("scaleX",1.0)?.toFloat()?:1f,json?.optDouble("scaleY",1.0)?.toFloat()?:1f)
     private fun box(value: MosaicBox) = JSONObject().put("x",value.x).put("y",value.y).put("width",value.width).put("height",value.height)
     private fun box(value: JSONObject?) = MosaicBox(value?.optDouble("x",.5)?.toFloat()?:.5f,
         value?.optDouble("y",.5)?.toFloat()?:.5f,value?.optDouble("width",.4)?.toFloat()?:.4f,value?.optDouble("height",.4)?.toFloat()?:.4f).normalized()
     fun appearance(value: ClipAppearance) = JSONObject().apply {
         put("pose", pose(value.pose))
-        put("keys", JSONArray().apply { value.keys.forEach { put(JSONObject().put("time", it.sourceTime).put("pose", pose(it.pose)).put("easing",it.easing)) } })
+        put("keys", JSONArray().apply { value.keys.forEach { put(JSONObject().put("time", it.sourceTime).put("pose", pose(it.pose)).put("easing",it.easing)
+            .put("channels",JSONArray(it.channels.map{c->c.name}))
+            .put("channelCurves",JSONObject().apply{it.channelCurves.forEach{(c,v)->put(c.name,v)}})) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
         put("fillCanvas",value.fillCanvas)
         put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
@@ -41,7 +44,9 @@ internal object EditorFeatureCodec {
     fun appearance(json: JSONObject?): ClipAppearance {
         if (json == null) return ClipAppearance()
         return ClipAppearance(pose = pose(json.optJSONObject("pose")), keys = json.optJSONArray("keys")?.objects()?.map {
-            ClipMotionKey(it.getDouble("time"), pose(it.optJSONObject("pose")), it.optString("easing","linear")) } ?: emptyList(),
+            ClipMotionKey(it.getDouble("time"), pose(it.optJSONObject("pose")), it.optString("easing","linear"),
+                it.optJSONArray("channels")?.let{arr->(0 until arr.length()).mapNotNull{idx->ClipMotionChannel.entries.firstOrNull{c->c.name==arr.optString(idx)}}.toSet()}?:ClipMotionChannel.entries.toSet(),
+                it.optJSONObject("channelCurves")?.let{obj->ClipMotionChannel.entries.mapNotNull{c->obj.optString(c.name).takeIf{v->v.isNotBlank()}?.let{v->c to v}}.toMap()}?:emptyMap()) } ?: emptyList(),
             panZoomStart = json.optDouble("panZoomStart").takeIf { it.isFinite() },
             panZoomEnd = json.optDouble("panZoomEnd").takeIf { it.isFinite() },
             filter = json.optString("filter", "none"), brightness = json.optDouble("brightness", 0.0).toFloat(),

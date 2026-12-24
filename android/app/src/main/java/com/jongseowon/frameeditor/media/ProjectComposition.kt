@@ -241,8 +241,8 @@ object ProjectComposition {
                 val ay = 1-2*p.anchorY.coerceIn(0f,1f)
                 Matrix().apply {
                     setTranslate(-ax,-ay)
-                    postScale(zoom * animation.scaleX * (if (a.mirror) -1f else 1f),
-                        zoom * animation.scaleY)
+                    postScale(zoom * p.scaleX.coerceIn(.25f,4f) * animation.scaleX * (if (a.mirror) -1f else 1f),
+                        zoom * p.scaleY.coerceIn(.25f,4f) * animation.scaleY)
                     postRotate(p.rotation + animation.rotation)
                     postTranslate(ax + p.x + animation.x, ay + p.y + animation.y)
                 }

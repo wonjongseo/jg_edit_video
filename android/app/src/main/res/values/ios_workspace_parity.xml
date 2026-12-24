@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_changed_only">변경된 속성만</string>
+    <string name="frame_property_keys">속성별 키프레임</string>
+    <string name="frame_motion_x">가로 위치</string>
+    <string name="frame_motion_y">세로 위치</string>
+    <string name="frame_motion_scale">크기</string>
+    <string name="frame_motion_rotation">회전</string>
+    <string name="frame_motion_anchor_x">앵커 X</string>
+    <string name="frame_motion_anchor_y">앵커 Y</string>
+    <string name="frame_motion_scale_x">가로 크기</string>
+    <string name="frame_motion_scale_y">세로 크기</string>
+    <string name="frame_timeline_zoom">타임라인 확대·축소</string>
+    <string name="frame_zoom_in">확대</string>
+    <string name="frame_zoom_out">축소</string>
+    <string name="frame_timeline_settings">타임라인 표시 설정</string>
+    <string name="frame_waveform">파형 표시</string>
+    <string name="frame_lane_small">작게</string>
+    <string name="frame_lane_standard">표준</string>
+    <string name="frame_lane_large">크게</string>
+    <string name="frame_track_controls">트랙 제어</string>
+    <string name="frame_main_video">메인 영상</string>
+</resources>
