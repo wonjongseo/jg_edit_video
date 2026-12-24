@@ -5,8 +5,19 @@ import kotlin.math.abs
 
 /** 클립 키는 원본 초 단위로 보관하여 트림·분할·배속 변경에도 불필요한 키가 생성되지 않습니다. */
 data class ClipPose(val x: Float = 0f, val y: Float = 0f, val scale: Float = 1f, val rotation: Float = 0f,
-                    val anchorX: Float = .5f, val anchorY: Float = .5f)
-data class ClipMotionKey(val sourceTime: Double, val pose: ClipPose = ClipPose(), val easing: String = "linear")
+                    val anchorX: Float = .5f, val anchorY: Float = .5f, val scaleX:Float=1f, val scaleY:Float=1f)
+enum class ClipMotionChannel {
+    X,Y,SCALE,ROTATION,SCALE_X,SCALE_Y,ANCHOR_X,ANCHOR_Y;
+    fun get(p:ClipPose):Float=when(this) {
+        X->p.x; Y->p.y; SCALE->p.scale; ROTATION->p.rotation; ANCHOR_X->p.anchorX; ANCHOR_Y->p.anchorY; SCALE_X->p.scaleX; SCALE_Y->p.scaleY
+    }
+    fun set(p:ClipPose,v:Float):ClipPose=when(this) {
+        X->p.copy(x=v); Y->p.copy(y=v); SCALE->p.copy(scale=v); ROTATION->p.copy(rotation=v); ANCHOR_X->p.copy(anchorX=v); ANCHOR_Y->p.copy(anchorY=v); SCALE_X->p.copy(scaleX=v); SCALE_Y->p.copy(scaleY=v)
+    }
+}
+data class ClipMotionKey(val sourceTime: Double, val pose: ClipPose = ClipPose(), val easing: String = "linear",
+    val channels: Set<ClipMotionChannel> = ClipMotionChannel.entries.toSet(),
+    val channelCurves: Map<ClipMotionChannel,String> = emptyMap())
 
 /** Media3의 영상 내부 NDC 좌표를 캔버스 중심 대비 비율로 표시합니다. */
 object ClipPositionCoordinates {
@@ -61,6 +72,31 @@ data class ClipAppearance(
     fun withKey(source: Double, value: ClipPose): ClipAppearance =
         copy(keys = (keys.filter { abs(it.sourceTime - source) > 0.001 } +
             ClipMotionKey(source,value,keys.firstOrNull { abs(it.sourceTime-source) <= .001 }?.easing ?: "linear")).sortedBy { it.sourceTime })
+    fun channelKeys(channel:ClipMotionChannel)=keys.filter { channel in it.channels }.sortedBy{it.sourceTime}
+    fun withChannel(source:Double,channel:ClipMotionChannel,value:Float):ClipAppearance {
+        if(!source.isFinite() || !value.isFinite()) return this
+        val old=keys.firstOrNull{abs(it.sourceTime-source)<=.001}
+        val next=old?.copy(pose=channel.set(old.pose,value),channels=old.channels+channel)
+            ?:ClipMotionKey(source,channel.set(poseAt(source),value),channels=setOf(channel))
+        return copy(keys=(keys.filterNot{abs(it.sourceTime-source)<=.001}+next).sortedBy{it.sourceTime},
+            panZoomStart=null,panZoomEnd=null)
+    }
+    fun removeChannel(source:Double,channel:ClipMotionChannel):ClipAppearance =
+        copy(keys=keys.mapNotNull { k ->
+            if(abs(k.sourceTime-source)>.001) k else {
+                val remaining=k.channels-channel
+                if(remaining.isEmpty()) null else k.copy(channels=remaining,channelCurves=k.channelCurves-channel)
+            }
+        },panZoomStart=null,panZoomEnd=null)
+    fun channelCurve(source:Double,channel:ClipMotionChannel):String? {
+        val list=channelKeys(channel)
+        val i=list.indexOfFirst{abs(it.sourceTime-source)<=.001}
+        return if(i>=0&&i<list.lastIndex) list[i].channelCurves[channel]?:list[i].easing else null
+    }
+    fun withChannelCurve(source:Double,channel:ClipMotionChannel,curve:String):ClipAppearance =
+        if(channelCurve(source,channel)==null)this else copy(keys=keys.map{
+            if(abs(it.sourceTime-source)<=.001)it.copy(channelCurves=it.channelCurves+(channel to curve))else it
+        })
     fun curveAtKey(source: Double): String? {
         val index = keys.indexOfFirst { abs(it.sourceTime-source) <= .001 }
         return if (index >= 0 && index < keys.lastIndex) keys[index].easing else null
@@ -81,25 +117,26 @@ data class ClipAppearance(
 
 /** 합성 생성 시 한 번 정렬하고 프레임별 이진 검색으로 위치를 구합니다. */
 class ClipMotionEvaluator(private val fallback: ClipPose, keys: List<ClipMotionKey>) {
-    private val sorted = keys.sortedBy { it.sourceTime }
-    private val curves = sorted.map { ClipMotionCurves.evaluator(it.easing) }
-    fun poseAt(source: Double): ClipPose {
-        if (sorted.isEmpty()) return fallback
-        var low = 0
-        var high = sorted.size
-        while (low < high) {
-            val mid = (low + high) ushr 1
-            if (sorted[mid].sourceTime <= source) low = mid+1 else high = mid
+    private val tracks=ClipMotionChannel.entries.associateWith { channel ->
+        keys.filter{channel in it.channels}.sortedBy{it.sourceTime}.map{
+            Triple(it.sourceTime,channel.get(it.pose),ClipMotionCurves.evaluator(it.channelCurves[channel]?:it.easing))
         }
-        if (low == 0) return sorted.first().pose
-        val left = sorted[low-1]
-        if (low == sorted.size) return left.pose
-        val right = sorted[low]
-        val f = curves[low-1]((source-left.sourceTime)/(right.sourceTime-left.sourceTime)).toFloat()
-        fun lerp(a: Float, b: Float) = a + (b-a)*f
-        return ClipPose(lerp(left.pose.x,right.pose.x),lerp(left.pose.y,right.pose.y),
-            lerp(left.pose.scale,right.pose.scale),lerp(left.pose.rotation,right.pose.rotation),
-            lerp(left.pose.anchorX,right.pose.anchorX).coerceIn(0f,1f),lerp(left.pose.anchorY,right.pose.anchorY).coerceIn(0f,1f))
+    }
+    fun poseAt(source:Double):ClipPose {
+        var result=fallback
+        for(channel in ClipMotionChannel.entries) {
+            val points=tracks.getValue(channel)
+            if(points.isEmpty())continue
+            var low=0;var high=points.size
+            while(low<high){val mid=(low+high) ushr 1;if(points[mid].first<=source)low=mid+1 else high=mid}
+            val value=when {
+                low==0->points.first().second
+                low==points.size->points.last().second
+                else->{val a=points[low-1];val b=points[low];a.second+(b.second-a.second)*a.third((source-a.first)/(b.first-a.first)).toFloat()}
+            }
+            result=channel.set(result,if(channel==ClipMotionChannel.ANCHOR_X||channel==ClipMotionChannel.ANCHOR_Y)value.coerceIn(0f,1f)else value)
+        }
+        return result
     }
 }
 
