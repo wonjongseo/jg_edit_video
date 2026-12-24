@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -123,6 +124,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -271,6 +273,38 @@ private fun FrameApp() {
     var showCreationRatio by rememberSaveable { mutableStateOf(false) }
     var pendingCreationRatio by rememberSaveable { mutableStateOf("source") }
     var savingExport by remember { mutableStateOf(false) }
+    var pendingBackup by remember { mutableStateOf<EditProject?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    val backupPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val target=pendingBackup;pendingBackup=null
+        if(uri!=null && target!=null && !backupBusy) {
+            backupBusy=true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { repository.writeBackup(target,it) } ?: error("Cannot open destination")
+                    }
+                    android.widget.Toast.makeText(context,R.string.parity_completion_backup_done,android.widget.Toast.LENGTH_SHORT).show()
+                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message }
+                finally { backupBusy=false }
+            }
+        }
+    }
+    val restorePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null && !backupBusy && current==null) {
+            backupBusy=true
+            scope.launch {
+                try {
+                    val restored=withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { repository.restoreBackup(it) } ?: error("Cannot open backup")
+                    }
+                    projects.add(0,restored)
+                    android.widget.Toast.makeText(context,R.string.parity_completion_restore_done,android.widget.Toast.LENGTH_SHORT).show()
+                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message }
+                finally { backupBusy=false }
+            }
+        }
+    }
     var tutorialRevision by remember { mutableIntStateOf(0) }
     var showTutorialWelcome by remember { mutableStateOf(false) }
     var welcomeFromCenter by remember { mutableStateOf(false) }
@@ -381,6 +415,8 @@ private fun FrameApp() {
                 onRename = { renameProject = it; renameText = it.name },
                 onDuplicate = { project -> runCatching { repository.duplicate(project) }.onSuccess { projects.add(0, it) }.onFailure { error = it.message } },
                 onDelete = { deleteProject = it },
+                onBackup = { if(!backupBusy) { pendingBackup=it;backupPicker.launch(it.name+".frame.zip") } },
+                onRestore = { if(!backupBusy)restorePicker.launch(arrayOf("application/zip","application/octet-stream","application/x-zip-compressed")) },
             ) else key(editingProject.id) { EditorScreen(
                 initialProject = editingProject,
                 repository = activeRepository,
@@ -569,7 +605,8 @@ private fun FrameApp() {
                     }) { Text("저장 안 함") }
                 } })
         }
-        error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text(stringResource(R.string.android_shared_ui_008)) }, text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text(stringResource(R.string.android_shared_ui_049)) } }) }
+        if (backupBusy) AlertDialog(onDismissRequest={},title={Text(stringResource(R.string.parity_completion_backup_busy))},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
+    error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text(stringResource(R.string.android_shared_ui_008)) }, text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text(stringResource(R.string.android_shared_ui_049)) } }) }
         renameProject?.let { project -> AlertDialog(
             onDismissRequest = { renameProject = null }, title = { Text(stringResource(R.string.android_shared_ui_044)) },
             text = { androidx.compose.material3.OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text(stringResource(R.string.android_shared_ui_043)) }) },
@@ -590,6 +627,7 @@ private fun HomeScreen(
     projects: List<EditProject>, repository: ProjectRepository, tutorialsVisible: Boolean, onTutorials: () -> Unit,
     onPreferences: () -> Unit, onCreate: () -> Unit, onTemplate: () -> Unit, onOpen: (EditProject) -> Unit,
     onRename: (EditProject) -> Unit, onDuplicate: (EditProject) -> Unit, onDelete: (EditProject) -> Unit,
+    onBackup: (EditProject) -> Unit, onRestore: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var newestFirst by remember { mutableStateOf(true) }
@@ -664,19 +702,20 @@ private fun HomeScreen(
                 }
             } else if (shown.isEmpty()) item { Text(stringResource(R.string.home_no_results), Modifier.fillMaxWidth().padding(vertical = 24.dp), color = SecondaryText) }
             else if (list) items(shown, key = { "list:" + it.id }) { project ->
-                ProjectCard(project, repository, true, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) })
+                ProjectCard(project, repository, true, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) }, onBackup = { onBackup(project) })
             } else items(shown.chunked(columns), key = { row -> "grid:" + row.first().id }) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { project ->
                         key(project.id) {
                             Box(Modifier.weight(1f)) {
-                                ProjectCard(project, repository, false, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) })
+                                ProjectCard(project, repository, false, onClick = { onOpen(project) }, onRename = { onRename(project) }, onDuplicate = { onDuplicate(project) }, onDelete = { onDelete(project) }, onBackup = { onBackup(project) })
                             }
                         }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            item { TextButton(onClick=onRestore, modifier=Modifier.fillMaxWidth().heightIn(min=44.dp)) { Text(stringResource(R.string.parity_completion_restore)) } }
             if (tutorialsVisible) item {
                 HorizontalDivider(color = Elevated)
                 TextButton(onClick = onTutorials, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) { Text(stringResource(R.string.tutorial_title), color = SecondaryText) }
@@ -742,7 +781,7 @@ private fun ProjectCover(project: EditProject, repository: ProjectRepository, mo
 }
 
 @Composable
-private fun ProjectCard(project: EditProject, repository: ProjectRepository, list: Boolean, onClick: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectCard(project: EditProject, repository: ProjectRepository, list: Boolean, onClick: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit, onBackup: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val info: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -759,6 +798,7 @@ private fun ProjectCard(project: EditProject, repository: ProjectRepository, lis
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.home_rename)) }, onClick = { menu = false; onRename() })
                 DropdownMenuItem(text = { Text(stringResource(R.string.home_duplicate)) }, onClick = { menu = false; onDuplicate() })
+                DropdownMenuItem(text={Text(stringResource(R.string.parity_completion_backup))},onClick={menu=false;onBackup()})
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text(stringResource(R.string.home_delete), color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete() })
             }
@@ -815,6 +855,7 @@ private fun EditorScreen(
     var requestExport by remember { mutableStateOf(false) }
     var requestAudio by remember { mutableStateOf<String?>(null) }
     var requestPip by remember { mutableStateOf<String?>(null) }
+    var requestDrawing by remember { mutableStateOf<String?>(null) }
     var activeTool by remember(initialProject.id) { mutableStateOf(if (clipTapOpensTools) "편집" else "") }
     var textDialog by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("") }
@@ -1207,6 +1248,10 @@ private fun EditorScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 if (textTab == "입력" && draft.sticker) {
                     Column {
+                        if(draft.drawing!=null) TextButton(onClick={
+                            val updated=project.copy(overlays=project.overlays.map { if(it.id==draft.id)draft else it })
+                            if(commit(updated)){closeTextMode(false);requestDrawing=draft.id}
+                        }) { Text(stringResource(R.string.parity_completion_drawing)) }
                         KeyValueSlider("크기", draft.scale, .35f..10f, { value -> updateTextDraft { it.copy(scale = value) } }, {})
                         KeyValueSlider("X", draft.x, 0f..1f, { value -> updateTextDraft { it.copy(x = value) } }, {})
                         KeyValueSlider("Y", draft.y, 0f..1f, { value -> updateTextDraft { it.copy(y = value) } }, {})
@@ -1347,6 +1392,11 @@ private fun EditorScreen(
                             { value -> updateTextDraft { it.copy(start = value.toDouble().coerceIn(0.0, maxOf(0.0, it.end - minSpan)), keyframes = it.keyframes.filter { key -> key.time >= value.toDouble() }) } }, {})
                         KeyValueSlider("종료", draft.end.toFloat(), minOf(duration, draft.start.toFloat() + minSpan)..duration,
                             { value -> updateTextDraft { it.copy(end = value.toDouble(), keyframes = it.keyframes.filter { key -> key.time <= value.toDouble() }) } }, {})
+                        val savedLayer=project.overlays.any { it.id==draft.id }
+                        if(savedLayer) TextButton(enabled=draft.splitAt(playhead.toDouble())!=null && (draft.text.isNotBlank()||draft.imageFile!=null),onClick={
+                            val parts=draft.copy(text=textDraft.trim()).splitAt(playhead.toDouble())
+                            if(parts!=null && commit(project.copy(overlays=project.overlays.flatMap { if(it.id==draft.id)listOf(parts.first,parts.second)else listOf(it) })))closeTextMode(false)
+                        }) { Text(stringResource(R.string.parity_completion_split_overlay)) }
                         if (project.overlays.any { it.id == draft.id }) TextButton(onClick = {
                             commit(project.copy(overlays = project.overlays.filterNot { it.id == draft.id }))
                             closeTextMode(false)
@@ -1463,7 +1513,7 @@ private fun EditorScreen(
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     modifier = Modifier.weight(1f).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
-                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() })
+                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null })
                 toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
                     selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
                 }, onDuplicate = { selected?.let { clip ->
@@ -1512,7 +1562,7 @@ private fun EditorScreen(
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
             modifier = Modifier.fillMaxWidth().weight(0.75f).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
-        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() })
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null })
         toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
         }, onDuplicate = { selected?.let { clip ->

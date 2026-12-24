@@ -9,8 +9,10 @@ val sharedAudioDir = layout.buildDirectory.dir("generated/frameAudio")
 val syncFrameAudio by tasks.registering(Sync::class) {
     from(rootProject.file("../ios/VideoEditApp/BuiltInMusic")) { into("music"); include("catalog.json", "full_m4a/*.m4a", "*.md") }
     from(rootProject.file("../ios/VideoEditApp/BuiltInSounds")) { into("effects"); include("catalog.json", "full_m4a/*.m4a", "*.md") }
+    from(rootProject.file("../ios/VideoEditApp/StickerPack.json")) { into("stickers") }
     into(sharedAudioDir)
     doFirst {
+        require(rootProject.file("../ios/VideoEditApp/StickerPack.json").isFile)
         require(rootProject.file("../ios/VideoEditApp/BuiltInMusic/catalog.json").isFile)
         require(rootProject.file("../ios/VideoEditApp/BuiltInSounds/catalog.json").isFile)
     }

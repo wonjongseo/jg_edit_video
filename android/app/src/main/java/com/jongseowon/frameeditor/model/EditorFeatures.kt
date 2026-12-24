@@ -52,6 +52,7 @@ data class ClipAppearance(
     val animationLoop: String = "none",
     val videoEffects: List<AndroidClipEffect> = emptyList(),
     val fillCanvas: Boolean = false,
+    val mosaicRegions: List<MosaicRegion> = emptyList(),
 ) {
     fun poseAt(source: Double): ClipPose {
         return motionEvaluator().poseAt(source)
@@ -108,7 +109,7 @@ fun EditClip.isToolApplied(tool: String): Boolean {
     return when (tool) {
         "속도" -> abs(speed - 1.0) > .000001
         "효과" -> a.videoEffects.any { it.amount > 0f && it.sourceStart < end && it.sourceEnd > start } || a.filter != "none" || a.brightness != 0f || a.contrast != 0f ||
-            a.blur != 0f || a.mosaic != 0f || a.mirror || a.pose.rotation != 0f
+            a.blur != 0f || a.mosaic != 0f || a.mosaicRegions.isNotEmpty() || a.mirror || a.pose.rotation != 0f
         "음량" -> a.volume != 1f || a.fadeIn != 0.0 || a.fadeOut != 0.0
         "애니메이션" -> listOf(a.animationIn, a.animationOut, a.animationLoop).any { it != "none" }
         "화면전환" -> a.transition != "none"
@@ -156,6 +157,14 @@ fun EditClip.reversed(fileName: String, mediaDuration: Double): EditClip {
     val panB = appearance.panZoomEnd?.let(::mapped)
     return copy(fileName=fileName,start=0.0,end=duration.coerceAtMost(mediaDuration),speed=1.0,
         sourceDuration=mediaDuration,derivedEditLabel="역재생", appearance=appearance.copy(
+            mosaicRegions=appearance.mosaicRegions.mapNotNull { region ->
+                val lo=maxOf(start,region.start); val hi=minOf(end,region.end)
+                if(hi<=lo) null else {
+                    val evaluator=region.evaluator()
+                    val times=(listOf(lo,hi)+region.keys.map { it.time }.filter { it in lo..hi }).distinct()
+                    region.copy(start=mapped(hi),end=mapped(lo),keys=times.map { MosaicRegionKey(mapped(it),evaluator.boxAt(it)) }.sortedBy { it.time })
+                }
+            },
             videoEffects=appearance.videoEffects.mapNotNull { entry ->
                 val lo=maxOf(start,entry.sourceStart); val hi=minOf(end,entry.sourceEnd)
                 if(hi<=lo) null else entry.copy(sourceStart=mapped(hi),sourceEnd=mapped(lo))
@@ -192,6 +201,7 @@ data class AudioLayer(
     val fadeIn: Double = 0.0,
     val fadeOut: Double = 0.0,
     val gainKeys: List<AudioGainKey> = emptyList(),
+    val speed: Double = 1.0,
 ) {
     fun gainEvaluator() = AudioGainEvaluator(volume,gainKeys)
     fun withGainKey(sourceTime:Double,gain:Float):AudioLayer {
@@ -199,11 +209,13 @@ data class AudioLayer(
         return copy(gainKeys=(gainKeys.filterNot { abs(it.sourceTime-sourceTime)<.001 }+
             AudioGainKey(sourceTime,gain.coerceIn(0f,2f))).sortedBy { it.sourceTime })
     }
-    val duration: Double get() = (sourceEnd - sourceStart).coerceAtLeast(0.0)
+    val playbackSpeed: Double get() = speed.takeIf { it.isFinite() }?.coerceIn(.25,4.0) ?: 1.0
+    val duration: Double get() = (sourceEnd - sourceStart).coerceAtLeast(0.0)/playbackSpeed
+    fun sourceAt(time:Double) = sourceStart+(time-start).coerceIn(0.0,duration)*playbackSpeed
     val end: Double get() = start + duration
     fun split(time: Double): Pair<AudioLayer, AudioLayer>? {
         if (time <= start + 0.05 || time >= end - 0.05) return null
-        val source = sourceStart + time - start
+        val source = sourceAt(time)
         // 분할 경계에 새 페이드를 만들지 않고 양 끝의 기존 페이드만 유지합니다.
         return copy(sourceEnd = source, fadeOut = 0.0) to copy(id = UUID.randomUUID().toString().uppercase(),
             sourceStart = source, start = time, fadeIn = 0.0)
@@ -266,7 +278,7 @@ fun EditProject.timelineAnchors(): List<Double> = buildList {
     }
     overlays.forEach { layer -> add(layer.start); add(layer.end); addAll(layer.keyframes.map { it.time }) }
     audio.forEach { layer -> add(layer.start); add(layer.end)
-        layer.gainKeys.filter { it.sourceTime in layer.sourceStart..layer.sourceEnd }.forEach { add(layer.start+it.sourceTime-layer.sourceStart) }
+        layer.gainKeys.filter { it.sourceTime in layer.sourceStart..layer.sourceEnd }.forEach { add(layer.start+(it.sourceTime-layer.sourceStart)/layer.playbackSpeed) }
     }
     videoLayers.forEach { add(it.start); add(it.end) }
 }.distinct().sorted()

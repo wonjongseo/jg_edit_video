@@ -56,10 +56,11 @@ internal fun AdvancedEditorTools(
     practiceProgress: AndroidTutorialProgress?,
     tutorialHighlights: Boolean,
     onTutorialTip: (AndroidTutorialTopic) -> Unit,
-    pause: () -> Unit, commit: (EditProject) -> Unit, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
+    pause: () -> Unit, commit: (EditProject) -> Boolean, onSticker: (TextOverlay) -> Unit, onError: (String) -> Unit,
     onExport: (EditProject) -> Unit, exportRequested: Boolean, closeExport: () -> Unit,
     requestedAudio: String?, clearAudioRequest: () -> Unit, requestedPip: String?, clearPipRequest: () -> Unit,
     basicTool: (String) -> Unit, onImport: () -> Unit, onText: () -> Unit,
+    requestedDrawing: String? = null, clearDrawingRequest: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -80,6 +81,8 @@ internal fun AdvancedEditorTools(
     var reverseProgress by remember { mutableFloatStateOf(0f) }
     var audioId by remember { mutableStateOf<String?>(null) }
     var videoId by remember { mutableStateOf<String?>(null) }
+    var drawingId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(requestedDrawing) { if(requestedDrawing!=null){pause();drawingId=requestedDrawing;tool="그리기";clearDrawingRequest()} }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recordingStart by remember { mutableStateOf(0.0) }
@@ -207,12 +210,15 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.TRANSLATION -> "번역"
                         AndroidToolbarTool.CANVAS -> "비율"
                         AndroidToolbarTool.FIT_SIZE -> "크기"
+                        AndroidToolbarTool.DRAWING -> "그리기"
+                        AndroidToolbarTool.CAPTURE -> "프레임 캡처"
                         else -> return@forEach
                     }
-                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS)
+                    val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE)
                     TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
+                        if (entry == AndroidToolbarTool.DRAWING) drawingId=null
                         pendingTutorialTip = when (entry) {
                             AndroidToolbarTool.AUDIO -> AndroidTutorialTopic.AUDIO
                             AndroidToolbarTool.PIP -> AndroidTutorialTopic.LAYERS
@@ -229,7 +235,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
                             AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AndroidEditorToolTile(entry, selected?.isToolApplied(name) == true)
                             AndroidToolbarTool.FILTER -> AndroidEditorToolTile(entry, selected?.appearance?.filter?.let { it != "none" } == true)
-                            AndroidToolbarTool.MOSAIC -> AndroidEditorToolTile(entry, (selected?.appearance?.mosaic ?: 0f) > 0f)
+                            AndroidToolbarTool.MOSAIC -> AndroidEditorToolTile(entry, selected?.appearance?.let { it.mosaic > 0f || it.mosaicRegions.isNotEmpty() } == true)
                             AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> AndroidEditorToolTile(entry)
                             else -> AndroidEditorToolTile(entry)
                         }
@@ -328,6 +334,7 @@ internal fun AdvancedEditorTools(
         }
         "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick={tool="내장 스티커"},modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.android_shared_ui_017)) }
                 Text("기기의 이미지 또는 GIF를 선택하세요.")
                 TextButton(onClick = { stickerPicker.launch(arrayOf("image/png","image/jpeg","image/webp","image/gif")) }) { Text("이미지 / GIF 가져오기") }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) { listOf("❤️","⭐","🎉","👍","✨").forEach { emoji ->
@@ -339,6 +346,34 @@ internal fun AdvancedEditorTools(
                 } }
             }
         }, confirmButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
+        "내장 스티커" -> SharedStickerPackWorkspace(
+            dismiss={tool="스티커"},
+            choose={motif,style ->
+                if(!mediaBusy) {
+                    val base=latest.value;val start=latestTime.value.coerceIn(0.0,(base.duration-.1).coerceAtLeast(0.0))
+                    mediaBusy=true
+                    scope.launch {
+                        var output:File?=null
+                        try {
+                            val name="sticker_"+UUID.randomUUID()+".png"
+                            val file=repository.assetFile(base,name)
+                            output=file
+                            withContext(Dispatchers.IO) {
+                                file.parentFile?.mkdirs()
+                                val bitmap=SharedStickerPack.render(motif,style,768)
+                                try { file.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) } } finally { bitmap.recycle() }
+                            }
+                            check(latest.value==base)
+                            val overlay=TextOverlay(text=SharedStickerPack.label(context,motif.title),imageFile=name,style="clean",sticker=true,start=start,end=minOf(base.duration,start+3.0),
+                                animationLoop=if(style=="motion"&&motif.motion!=null) when(motif.motion) { "float","slide","swing" -> "float";"twinkle" -> "blink";else -> "pulse" } else "none")
+                            if(commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null }
+                            else onError("Sticker save failed")
+                        } catch(e:CancellationException) { throw e }
+                        catch(e:Exception) { onError(e.message ?: "Sticker render failed") }
+                        finally { output?.delete();mediaBusy=false }
+                    }
+                }
+            })
         "오디오" -> {
             val layer = project.audio.firstOrNull { it.id == audioId } ?: project.audio.lastOrNull()
             var draft by remember(layer) { mutableStateOf(layer) }
@@ -370,7 +405,8 @@ internal fun AdvancedEditorTools(
                         RangeControl("볼륨", a.volume, 0f..2f) { draft = a.copy(volume = it) }
                         RangeControl("페이드 인", a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }
                         RangeControl("페이드 아웃", a.fadeOut.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeOut = it.toDouble()) }
-                        val sourceAtCursor=a.sourceStart+(playhead.toDouble()-a.start).coerceIn(0.0,a.duration)
+                        RangeControl("×",a.playbackSpeed.toFloat(),.25f..4f,resetValue=1f) { draft=a.copy(speed=it.toDouble()) }
+                        val sourceAtCursor=a.sourceAt(playhead.toDouble())
                         val atKey=a.gainKeys.firstOrNull { kotlin.math.abs(it.sourceTime-sourceAtCursor)<.001 }
                         Text(stringResource(R.string.parity_audio_keys,a.gainKeys.count { it.sourceTime in a.sourceStart..a.sourceEnd }))
                         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -398,8 +434,8 @@ internal fun AdvancedEditorTools(
                     selected?.let { clip -> TextButton(onClick = {
                         val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
                         val detached = AudioLayer(fileName = clip.fileName, name = "원본 오디오", sourceDuration = clip.sourceDuration,
-                            sourceStart = clip.start, sourceEnd = clip.end, start = start)
-                        if (clip.speed != 1.0 || clip.isImage) { onError("원본 오디오 분리는 1배속 클립에서 해 주세요."); return@TextButton }
+                            sourceStart = clip.start, sourceEnd = clip.end, start = start, speed=clip.speed.coerceIn(.25,4.0),volume=clip.appearance.volume,fadeIn=clip.appearance.fadeIn,fadeOut=clip.appearance.fadeOut)
+                        if (clip.speed > 4.0 || clip.isImage || clip.appearance.volume<=0f) { onError("소리가 있는 0.25~4배속 영상에서 분리해 주세요."); return@TextButton }
                         commit(project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(appearance = it.appearance.copy(volume = 0f)) else it },
                             audio = project.audio + detached)); audioId = detached.id
                     }) { Text("선택 영상 오디오 분리") } }
@@ -468,6 +504,16 @@ internal fun AdvancedEditorTools(
         }
         "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> commit(updated); tool = null })
         "번역" -> TranslationDialog(project, { tool = null }, { updated -> commit(updated); tool = null })
+        "프레임 캡처" -> FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError)
+        "그리기" -> {
+            val existing=project.overlays.firstOrNull { it.id==drawingId && it.drawing!=null }
+            DrawingEditorWorkspace(project,repository,playhead.toDouble(),existing,{tool=null},onError) { doc ->
+                val start=playhead.toDouble().coerceIn(0.0,(project.duration-.05).coerceAtLeast(0.0))
+                val updated=if(existing!=null)project.copy(overlays=project.overlays.map { if(it.id==existing.id)it.copy(drawing=doc)else it })
+                    else project.copy(overlays=project.overlays+TextOverlay(text=context.getString(R.string.parity_completion_drawing),style="clean",start=start,end=minOf(project.duration,start+3.0),sticker=true,drawing=doc))
+                if(latest.value!=project){onError("Project changed");false}else commit(updated).also { if(it)tool=null }
+            }
+        }
         "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> commit(updated); tool = null }) }
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
             if (latest.value == project) commit(updated) else onError("분석 후 프로젝트가 변경되었습니다."); tool = null
@@ -550,6 +596,8 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.TRANSLATION -> Icons.Rounded.Translate
     AndroidToolbarTool.CANVAS -> Icons.Rounded.AspectRatio
     AndroidToolbarTool.FIT_SIZE -> Icons.Rounded.FitScreen
+    AndroidToolbarTool.DRAWING -> Icons.Rounded.Edit
+    AndroidToolbarTool.CAPTURE -> Icons.Rounded.CameraAlt
     else -> Icons.Rounded.Tune
 }
 
@@ -611,8 +659,34 @@ private fun RangeControl(label: String, value: Float, range: ClosedFloatingPoint
 internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
     // The selected filter is rendered by the existing composition preview.
     val choices = listOf("none" to R.string.parity_ui_filter_none, "mono" to R.string.parity_ui_filter_mono,
-        "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative)
-    choices.chunked(2).forEach { row ->
+        "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative,
+        "sepia" to R.string.parity_completion_filter_sepia,
+        "faded" to R.string.parity_completion_filter_faded,
+        "vivid" to R.string.parity_completion_filter_vivid,
+        "noir" to R.string.parity_completion_filter_noir,
+        "vintage" to R.string.parity_completion_filter_vintage,
+        "cinema" to R.string.parity_completion_filter_cinema,
+        "soft" to R.string.parity_completion_filter_soft,
+        "blue" to R.string.parity_completion_filter_blue,
+        "green" to R.string.parity_completion_filter_green,
+        "rose" to R.string.parity_completion_filter_rose,
+        "gold" to R.string.parity_completion_filter_gold,
+        "silver" to R.string.parity_completion_filter_silver)
+    val context=LocalContext.current
+    var category by remember { mutableStateOf(SharedColorGrades.get(selected)?.category ?: "basic") }
+    val categories=remember { SharedColorGrades.entries.map { it.category }.distinct() }
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected=category=="basic",onClick={category="basic"},label={Text(stringResource(R.string.parity_completion_filter_basic))})
+        categories.forEach { item ->
+            val label=context.resources.getIdentifier("parity_grade_category_"+item,"string",context.packageName)
+            FilterChip(selected=category==item,onClick={category=item},label={Text(if(label!=0)stringResource(label)else item)})
+        }
+    }
+    val visible=if(category=="basic") choices else SharedColorGrades.entries.filter { it.category==category }.mapNotNull { entry ->
+        val label=context.resources.getIdentifier("parity_"+entry.id,"string",context.packageName)
+        if(label!=0)entry.id to label else null
+    }
+    visible.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (id, label) ->
                 OutlinedCard(onClick = { choose(id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
@@ -643,6 +717,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
     var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
+    var regionId by remember(clip.id) { mutableStateOf<String?>(null) }
+    var mosaicTime by remember(clip.id) { mutableDoubleStateOf((clip.start+(cursor-(MainClipIndex(project.clips).start(clip.id)?:0.0))*clip.speed).coerceIn(clip.start,clip.end)) }
     val start = MainClipIndex(project.clips).start(clip.id) ?: 0.0
     var aTime by remember { mutableFloatStateOf((clip.appearance.panZoomStart ?: clip.start).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
     var bTime by remember { mutableFloatStateOf((clip.appearance.panZoomEnd ?: clip.end).toFloat().coerceIn(clip.start.toFloat(), clip.end.toFloat())) }
@@ -677,6 +753,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     val previewStart = when (mode) {
         "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
         "키프레임" -> start + (keyTime - clip.start) / clip.speed
+        "모자이크" -> (start + (mosaicTime-clip.start)/clip.speed).coerceIn(start,(start+clip.duration-.001).coerceAtLeast(start))
         "애니메이션" -> when (animationPreviewPart) {
             "시작" -> (start - minOf(2.0,project.clips.getOrNull(project.clips.indexOf(clip)-1)?.duration ?: 0.0)).coerceAtLeast(0.0)
             "종료" -> start+clip.duration-minOf(draft.animationSeconds,clip.duration/2)
@@ -750,8 +827,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 TextButton(onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)
                     "필터" -> draft.copy(filter = "none")
-                    "모자이크" -> draft.copy(mosaic = 0f)
-                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
+                    "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
+                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mosaicRegions = emptyList(), mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
                     "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
@@ -791,8 +868,42 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
                 "필터" -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }
                 "모자이크" -> {
-                    Text(stringResource(R.string.parity_ui_full_frame_mosaic), style = MaterialTheme.typography.bodySmall)
+
+                    Text(stringResource(R.string.parity_completion_mosaic_full), style = MaterialTheme.typography.titleSmall)
                     RangeControl(stringResource(R.string.parity_ui_mosaic), draft.mosaic, 0f..1f, percent = true) { draft = draft.copy(mosaic = it) }
+                    HorizontalDivider()
+                    Text(stringResource(R.string.parity_completion_regions),style=MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.parity_completion_manual_notice),style=MaterialTheme.typography.bodySmall)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+                        draft.mosaicRegions.forEachIndexed { i, region ->
+                            FilterChip(selected=(regionId?:draft.mosaicRegions.lastOrNull()?.id)==region.id,onClick={regionId=region.id},label={Text((i+1).toString())})
+                        }
+                        TextButton(enabled=draft.mosaicRegions.size<8,onClick={
+                            val region=MosaicRegion(start=clip.start,end=clip.end)
+                            regionId=region.id; draft=draft.copy(mosaicRegions=draft.mosaicRegions+region);playing=false
+                        }) { Text(stringResource(R.string.parity_add)) }
+                    }
+                    val region=draft.mosaicRegions.firstOrNull { it.id==regionId }?:draft.mosaicRegions.lastOrNull()
+                    if(region!=null) {
+                        fun update(value:MosaicRegion) { draft=draft.copy(mosaicRegions=draft.mosaicRegions.map { if(it.id==value.id)value else it });playing=false }
+                        val box=region.evaluator().boxAt(mosaicTime)
+                        fun changeBox(value:MosaicBox) { update(if(region.keys.isEmpty())region.copy(box=value.normalized())else region.withKey(mosaicTime,value)) }
+                        RangeControl(stringResource(R.string.parity_completion_frame),mosaicTime.toFloat(),clip.start.toFloat()..maxOf(clip.start.toFloat()+.0001f,clip.end.toFloat())) {
+                            mosaicTime=it.toDouble().coerceIn(clip.start,clip.end);playing=false
+                        }
+                        ChoiceRow(listOf("ellipse" to stringResource(R.string.parity_completion_ellipse),"rectangle" to stringResource(R.string.parity_completion_rectangle)),if(region.ellipse)"ellipse" else "rectangle") { update(region.copy(ellipse=it=="ellipse")) }
+                        RangeControl("X",box.x,0f..1f,percent=true) { changeBox(box.copy(x=it)) }
+                        RangeControl("Y",box.y,0f..1f,percent=true) { changeBox(box.copy(y=it)) }
+                        RangeControl(stringResource(R.string.parity_completion_width),box.width,.05f..1f,percent=true) { changeBox(box.copy(width=it)) }
+                        RangeControl(stringResource(R.string.parity_completion_height),box.height,.05f..1f,percent=true) { changeBox(box.copy(height=it)) }
+                        RangeControl(stringResource(R.string.parity_intensity, (region.strength*100).toInt()),region.strength,.05f..1f,percent=true) { update(region.copy(strength=it)) }
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            TextButton(enabled=region.keys.size<4096,onClick={update(region.withKey(mosaicTime,box))}) { Text(stringResource(R.string.android_shared_ui_038)) }
+                            TextButton(enabled=region.keys.any { kotlin.math.abs(it.time-mosaicTime)<.001 },onClick={update(region.copy(box=box,keys=region.keys.filterNot { kotlin.math.abs(it.time-mosaicTime)<.001 }))}) { Text(stringResource(R.string.android_shared_ui_037)) }
+                            TextButton(onClick={draft=draft.copy(mosaicRegions=draft.mosaicRegions.filterNot { it.id==region.id });regionId=null;playing=false}) { Text(stringResource(R.string.parity_remove)) }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState())) { region.keys.forEach { key -> TextButton(onClick={mosaicTime=key.time.coerceIn(clip.start,clip.end);playing=false}) { Text("◆ %.2f".format(key.time)) } } }
+                    }
                 }
                 "음량" -> {
                     Text("선택 영상의 원본 소리만 조절합니다. 별도 오디오 트랙은 유지됩니다.", fontSize = 11.sp)

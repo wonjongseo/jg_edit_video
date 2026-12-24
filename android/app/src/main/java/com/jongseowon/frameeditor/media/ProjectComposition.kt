@@ -181,9 +181,13 @@ object ProjectComposition {
                 val file = repository.assetFile(project, layer.fileName)
                 require(file.isFile) { "오디오 파일이 없습니다: ${layer.name}" }
                 if (layer.start - cursor > .000001) builder.addGap((layer.start - cursor).us())
-                val source = media(file, layer.sourceStart, layer.sourceStart + length)
+                val source = media(file, layer.sourceStart, minOf(layer.sourceEnd,layer.sourceStart + length*layer.playbackSpeed))
                 builder.addItem(EditedMediaItem.Builder(source).setDurationUs(layer.sourceDuration.us())
-                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart)), emptyList())).build())
+                    .setSpeed(object:SpeedProvider {
+                        override fun getSpeed(timeUs:Long)=layer.playbackSpeed.toFloat()
+                        override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
+                    })
+                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed)), emptyList())).build())
                 cursor = layer.start + length
             }
             val tail = duration - cursor
@@ -208,11 +212,13 @@ object ProjectComposition {
             "negative" -> effects.add(RgbFilter.createInvertedFilter())
             "warm" -> effects.add(RgbAdjustment.Builder().setRedScale(1.12f).setBlueScale(.82f).build())
             "cool" -> effects.add(RgbAdjustment.Builder().setRedScale(.85f).setBlueScale(1.12f).build())
+            else -> { val grade=SharedColorGrades.get(a.filter); if(grade!=null)effects.add(SharedColorGradeEffect(grade)) else AndroidColorPresets.matrix(a.filter)?.let { matrix -> effects.add(RgbMatrix { _, _ -> matrix.copyOf() }) } }
         }
         if (a.brightness != 0f) effects.add(Brightness(a.brightness.coerceIn(-1f, 1f)))
         if (a.contrast != 0f) effects.add(Contrast(a.contrast.coerceIn(-1f, 1f)))
         if (a.blur > 0f) effects.add(GaussianBlur(a.blur.coerceIn(.1f, 15f)))
         if (a.mosaic > 0f) effects.add(MosaicEffect(a.mosaic))
+        a.mosaicRegions.take(8).filter { it.end > clip.start && it.start < clip.end && it.strength > 0f }.forEach { effects.add(MosaicEffect(it.strength,it,clip.start,clip.speed)) }
         // The same ordered stack is used in CompositionPlayer and Transformer.
         for (entry in a.videoEffects) {
             if (entry.kind !in AndroidVideoEffects.ids || entry.sourceEnd <= clip.start || entry.sourceStart >= clip.end) continue
@@ -265,7 +271,7 @@ object ProjectComposition {
 @UnstableApi
 private class VolumeEnvelope(private val volume: Float, private val fadeIn: Double, private val fadeOut: Double,
                              private val duration: Double, private val gainKeys: AudioGainEvaluator? = null,
-                             private val sourceStart: Double = 0.0) : BaseAudioProcessor() {
+                             private val sourceStart: Double = 0.0, private val sourceSpeed:Double = 1.0) : BaseAudioProcessor() {
     private var frames = 0L
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
@@ -282,7 +288,7 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
             val t = frames.toDouble() / inputAudioFormat.sampleRate
             val incoming = if (fadeIn > 0) (t / fadeIn).coerceIn(0.0, 1.0) else 1.0
             val outgoing = if (fadeOut > 0) ((duration - t) / fadeOut).coerceIn(0.0, 1.0) else 1.0
-            val gain = (gainKeys?.gainAt(sourceStart+t) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
+            val gain = (gainKeys?.gainAt(sourceStart+t*sourceSpeed) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
             repeat(channels) { output.putShort((inputBuffer.short * gain).roundToInt().coerceIn(-32768, 32767).toShort()) }
             frames++
         }
