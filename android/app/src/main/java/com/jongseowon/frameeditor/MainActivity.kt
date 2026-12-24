@@ -134,6 +134,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.FormatAlignCenter
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -178,16 +192,24 @@ import java.util.Locale
 import java.util.ArrayDeque
 import kotlin.math.abs
 
-// Match the Apple Theme.swift dark palette; home uses its separate studio palette.
-private val Background = Color(0xFF0E0D16)
-private val SurfaceColor = Color(0xFF1A1826)
-private val Elevated = Color(0xFF29263B)
-private val Accent = Color(0xFFBAA8FF)
-private val AccentForeground = Color(0xFF170D2E)
-private val MainText = Color.White
-private val SecondaryText = Color(0xFF999EAB)
-private val HomeBackground = Color(0xFF121212)
-private val HomeSurface = Color(0xFF212121)
+// Apple Theme.swift adaptive color roles. Fixed media overlays remain white on black.
+private val FrameDarkColors = darkColorScheme(
+    background = Color(0xFF0E0D16), surface = Color(0xFF1A1826), surfaceVariant = Color(0xFF29263B),
+    primary = Color(0xFFBAA8FF), onPrimary = Color(0xFF170D2E),
+    onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = Color(0xFF999EAB))
+private val FrameLightColors = lightColorScheme(
+    background = Color(0xFFF5F7FA), surface = Color.White, surfaceVariant = Color(0xFFE6EBF2),
+    primary = Color(0xFF613DC4), onPrimary = Color.White,
+    onBackground = Color(0xFF1A1C21), onSurface = Color(0xFF1A1C21), onSurfaceVariant = Color(0xFF5C6370))
+private val Background: Color @Composable get() = MaterialTheme.colorScheme.background
+private val SurfaceColor: Color @Composable get() = MaterialTheme.colorScheme.surface
+private val Elevated: Color @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+private val Accent: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val AccentForeground: Color @Composable get() = MaterialTheme.colorScheme.onPrimary
+private val MainText: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+private val SecondaryText: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val HomeBackground: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF121212) else Color(0xFFF5F5F5)
+private val HomeSurface: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF212121) else Color.White
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -196,7 +218,18 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(14, 13, 22)
         window.navigationBarColor = android.graphics.Color.rgb(14, 13, 22)
         window.decorView.systemUiVisibility = 0
-        setContent { FrameApp() }
+        setContent {
+            val dark = isSystemInDarkTheme()
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !dark
+                controller.isAppearanceLightNavigationBars = !dark
+                val barColor = if (dark) android.graphics.Color.rgb(14, 13, 22) else android.graphics.Color.rgb(245, 247, 250)
+                window.statusBarColor = barColor
+                window.navigationBarColor = barColor
+            }
+            FrameApp()
+        }
     }
 }
 
@@ -322,7 +355,7 @@ private fun FrameApp() {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(background = Background, surface = SurfaceColor, primary = Accent, onPrimary = AccentForeground, onBackground = MainText, onSurface = MainText)) {
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) FrameDarkColors else FrameLightColors) {
         Surface(Modifier.fillMaxSize().background(Background).safeDrawingPadding(), color = Background) {
             val editingProject = practiceProject ?: current
             val isPracticeEditor = practiceSandbox != null
@@ -1058,29 +1091,36 @@ private fun EditorScreen(
             val focusManager = LocalFocusManager.current
             Column(modifier.background(SurfaceColor).padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { focusManager.clearFocus(); closeTextMode(false) }) { Text(stringResource(R.string.android_shared_ui_035), color = SecondaryText) }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (draft.sticker) "스티커 편집" else "텍스트 편집", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Text(stringResource(R.string.android_shared_ui_019), color = SecondaryText, fontSize = 10.sp)
+                    IconButton(modifier = Modifier.size(44.dp), onClick = { focusManager.clearFocus(); closeTextMode(false) }) {
+                        Icon(Icons.Rounded.Close, stringResource(R.string.android_shared_ui_035), tint = SecondaryText)
                     }
-                    Button(enabled = !dictation.busy && pendingDictationTarget == null,
-                        onClick = { focusManager.clearFocus(); closeTextMode(true) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)) { Text(stringResource(R.string.android_shared_ui_027)) }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (draft.sticker) "스티커 편집" else "텍스트 편집", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.android_shared_ui_019), color = SecondaryText, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    val canConfirm = !dictation.busy && pendingDictationTarget == null
+                    IconButton(modifier = Modifier.size(44.dp), enabled = canConfirm,
+                        onClick = { focusManager.clearFocus(); closeTextMode(true) }) {
+                        Box(Modifier.size(40.dp).background(Accent.copy(alpha = if (canConfirm) 1f else .4f), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Check, stringResource(R.string.android_shared_ui_027), tint = AccentForeground)
+                        }
+                    }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT).forEach { entry ->
                         val (tab, icon) = when (entry) {
-                            AndroidToolbarTool.ADJUST -> "입력" to "↔"
-                            AndroidToolbarTool.INPUT -> "입력" to "⌨"
-                            AndroidToolbarTool.STYLE -> "스타일" to "✦"
-                            AndroidToolbarTool.COLOR -> "색상" to "◉"
-                            AndroidToolbarTool.FONT -> "글꼴" to "Aa"
-                            AndroidToolbarTool.ALIGNMENT -> "정렬" to "☰"
-                            AndroidToolbarTool.ANIMATION -> "애니메이션" to "◌"
-                            AndroidToolbarTool.KEYFRAMES -> "키프레임" to "◇"
-                            AndroidToolbarTool.TIME -> "시간" to "◷"
+                            AndroidToolbarTool.ADJUST -> "입력" to Icons.Rounded.Tune
+                            AndroidToolbarTool.INPUT -> "입력" to Icons.Rounded.Keyboard
+                            AndroidToolbarTool.STYLE -> "스타일" to Icons.Rounded.AutoAwesome
+                            AndroidToolbarTool.COLOR -> "색상" to Icons.Rounded.ColorLens
+                            AndroidToolbarTool.FONT -> "글꼴" to Icons.Rounded.TextFields
+                            AndroidToolbarTool.ALIGNMENT -> "정렬" to Icons.Rounded.FormatAlignCenter
+                            AndroidToolbarTool.ANIMATION -> "애니메이션" to Icons.Rounded.Animation
+                            AndroidToolbarTool.KEYFRAMES -> "키프레임" to Icons.Rounded.Diamond
+                            AndroidToolbarTool.TIME -> "시간" to Icons.Rounded.Schedule
                             else -> return@forEach
                         }
                         val active = textTab == tab
@@ -1096,7 +1136,7 @@ private fun EditorScreen(
                                 if (tab == "애니메이션") animationPreviewSeconds = 0f
                             }.semantics { this.selected = active }.padding(horizontal = 8.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(icon, color = if (active) Accent else SecondaryText, fontSize = 20.sp)
+                            Icon(icon, null, tint = if (active) Accent else SecondaryText, modifier = Modifier.size(22.dp))
                             Text(stringResource(if (draft.sticker && tab == "입력") AndroidToolbarTool.ADJUST.titleRes else entry.titleRes), color = if (active) Accent else SecondaryText, fontSize = 11.sp)
                         }
                     }
@@ -1460,7 +1500,7 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 6.dp, vertical = 4.dp)) {
             Text("${clip.duration.timeLabel()} · ${String.format(Locale.US, "%.2g", clip.speed)}×${if (clip.appearance != ClipAppearance()) "  ✦" else ""}",
-                color = MainText, fontSize = 9.sp, maxLines = 1)
+                color = Color.White, fontSize = 9.sp, maxLines = 1)
         }
     }
 }
@@ -1625,7 +1665,7 @@ private fun previewSurface(
                 factory = { viewContext -> PlayerView(viewContext).apply { this.player = player; useController = false; resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT } },
                 update = { it.player = player },
             )
-        } else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.Movie, null, tint = Accent, modifier = Modifier.size(34.dp)); Text("클립을 선택하세요", color = SecondaryText) }
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.Movie, null, tint = Color(0xFFBAA8FF), modifier = Modifier.size(34.dp)); Text("클립을 선택하세요", color = Color.LightGray) }
         var videoSize by remember(player) { mutableStateOf(player.videoSize) }
         DisposableEffect(player) {
             val listener = object : Player.Listener {
