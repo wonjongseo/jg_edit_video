@@ -20,17 +20,19 @@ import java.util.Locale
 internal fun SpeedCurveWorkspace(project:EditProject,clip:EditClip,repository:ProjectRepository,dismiss:()->Unit,
                                  onError:(String)->Unit,save:(EditClip)->Boolean) {
     val original=clip.speedCurve
-    var points by remember(clip) { mutableStateOf(original?.points?.filter { it.source in clip.start..clip.end }?.takeIf{it.size>=2}
-        ?: (0..4).map { SpeedPoint(clip.start+(clip.end-clip.start)*it/4,original?.speedAt(clip.start+(clip.end-clip.start)*it/4)?:clip.speed) }) }
+    var points by remember(clip) { mutableStateOf(if(original!=null) (listOf(SpeedPoint(clip.start,original.speedAt(clip.start)))+
+        original.points.filter{it.source>clip.start&&it.source<clip.end}+SpeedPoint(clip.end,original.speedAt(clip.end))).distinctBy{it.source}
+        else (0..4).map { SpeedPoint(clip.start+(clip.end-clip.start)*it/4,clip.speed) }) }
+    var modified by remember(clip){mutableStateOf(false)}
     var easing by remember(clip) { mutableStateOf(original?.easing?:"smooth") }
     var constant by remember(clip) { mutableStateOf(original==null) }
     var rate by remember(clip) { mutableFloatStateOf(clip.speed.toFloat().coerceIn(.25f,10f)) }
     var selected by remember { mutableIntStateOf(0) }
-    val edited=clip.copy(speed=rate.toDouble(),speedCurve=if(constant)null else ClipSpeedCurve(points,easing).normalized())
+    val edited=if(!modified)clip else clip.copy(speed=rate.toDouble(),speedCurve=if(constant)null else ClipSpeedCurve(points,easing).normalized())
     var review by remember { mutableStateOf<EditClip?>(null) }
     val accent=MaterialTheme.colorScheme.primary
     val secondary=MaterialTheme.colorScheme.onSurfaceVariant
-    fun preset(values:List<Double>){points=values.mapIndexed { i,v->SpeedPoint(clip.start+(clip.end-clip.start)*i/(values.size-1),v) };constant=false;selected=0}
+    fun preset(values:List<Double>){points=values.mapIndexed { i,v->SpeedPoint(clip.start+(clip.end-clip.start)*i/(values.size-1),v) };constant=false;selected=0;modified=true}
     AndroidEditorWorkspace(onDismissRequest=dismiss,title={Text(stringResource(R.string.advanced_speed_curve))},text={
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val preview=review
@@ -40,12 +42,12 @@ internal fun SpeedCurveWorkspace(project:EditProject,clip:EditClip,repository:Pr
                 TextButton(onClick={review=null}){Text(stringResource(R.string.advanced_back_to_edit))}
             } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    FilterChip(constant,{constant=true},{Text(stringResource(R.string.tool_order_speed))})
-                    FilterChip(!constant,{constant=false},{Text(stringResource(R.string.advanced_speed_curve))})
+                    FilterChip(constant,{constant=true;modified=true},{Text(stringResource(R.string.tool_order_speed))})
+                    FilterChip(!constant,{constant=false;modified=true},{Text(stringResource(R.string.advanced_speed_curve))})
                 }
                 if(constant){
                     Text(String.format(Locale.US,"%.2f×",rate))
-                    Slider(rate,{rate=it},valueRange=.25f..10f)
+                    Slider(rate,{rate=it;modified=true},valueRange=.25f..10f)
                 }else{
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         listOf(R.string.advanced_speed_rise to listOf(.5, .75,1.0,2.0,3.0),
@@ -68,10 +70,28 @@ internal fun SpeedCurveWorkspace(project:EditProject,clip:EditClip,repository:Pr
                     }
                     val point=points[selected.coerceIn(0,points.lastIndex)]
                     Text(String.format(Locale.US,"%.2f×",point.speed))
-                    Slider(point.speed.toFloat(),{value->points=points.mapIndexed { i,p->if(i==selected)p.copy(speed=value.toDouble())else p }},valueRange=.25f..10f)
+                    Slider(point.speed.toFloat(),{value->modified=true;points=points.mapIndexed { i,p->if(i==selected)p.copy(speed=value.toDouble())else p }},valueRange=.25f..10f)
                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                        FilterChip(easing=="linear",{easing="linear"},{Text(stringResource(R.string.advanced_speed_linear))})
-                        FilterChip(easing=="smooth",{easing="smooth"},{Text(stringResource(R.string.advanced_speed_smooth))})
+                        TextButton(enabled=points.size<32 && points.zipWithNext().any{(a,b)->b.source-a.source>.1},onClick={
+                            val pair=points.zipWithNext().maxByOrNull{(a,b)->b.source-a.source}
+                            if(pair!=null){
+                                val at=(pair.first.source+pair.second.source)/2
+                                val p=SpeedPoint(at,curve.speedAt(at));points=(points+p).sortedBy{it.source};selected=points.indexOf(p);modified=true
+                            }
+                        }){Text(stringResource(R.string.parity_key_add))}
+                        TextButton(enabled=selected in 1 until points.lastIndex,onClick={
+                            points=points.filterIndexed{i,_->i!=selected};selected=(selected-1).coerceAtLeast(0);modified=true
+                        }){Text(stringResource(R.string.parity_key_remove))}
+                    }
+                    if(selected in 1 until points.lastIndex){
+                        val lo=points[selected-1].source+.01;val hi=points[selected+1].source-.01
+                        if(hi>lo)Slider(point.source.toFloat().coerceIn(lo.toFloat(),hi.toFloat()),{v->
+                            points=points.mapIndexed{i,p->if(i==selected)p.copy(source=v.toDouble())else p};modified=true
+                        },valueRange=lo.toFloat()..hi.toFloat())
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        FilterChip(easing=="linear",{easing="linear";modified=true},{Text(stringResource(R.string.advanced_speed_linear))})
+                        FilterChip(easing=="smooth",{easing="smooth";modified=true},{Text(stringResource(R.string.advanced_speed_smooth))})
                     }
                 }
                 Text(stringResource(R.string.advanced_duration,clip.duration,edited.duration))

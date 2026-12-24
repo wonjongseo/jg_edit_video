@@ -213,11 +213,12 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.DRAWING -> "그리기"
                         AndroidToolbarTool.CAPTURE -> "프레임 캡처"
                         AndroidToolbarTool.MULTICAM -> "멀티캠"
+                        AndroidToolbarTool.FREEZE -> "정지 프레임"
                         else -> return@forEach
                     }
                     val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE, AndroidToolbarTool.MULTICAM)
                     TextButton(modifier = highlight.width(76.dp).heightIn(min = 62.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
-                        (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART) || selected?.isImage != true), onClick = {
+                        (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART, AndroidToolbarTool.FREEZE) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
                         pendingTutorialTip = when (entry) {
@@ -257,6 +258,11 @@ internal fun AdvancedEditorTools(
         ExportSettings(project, repository, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     }
     when (val active = tool) {
+        "정지 프레임" -> selected?.let{clip->
+            FreezeFrameWorkspace(project,clip,repository,playhead.toDouble(),{tool=null},onError){updated->
+                if(commit(updated)){tool=null;true}else false
+            }
+        }
         "멀티캠" -> MulticamWorkspace(project,selected,repository,{tool=null},onError) { updated ->
             if(commit(updated)){tool=null;true}else false
         }
@@ -301,8 +307,7 @@ internal fun AdvancedEditorTools(
                             }
                             check(latest.value == base && clip in base.clips) { "프로젝트가 변경되었습니다. 다시 시도해 주세요." }
                             val reversed = clip.reversed(output.name,length)
-                            commit(base.copy(clips=base.clips.map { if(it.id==clip.id)reversed else it }))
-                            committed = true
+                            committed = commit(base.copy(clips=base.clips.map { if(it.id==clip.id)reversed else it }))
                         } catch (cancel: CancellationException) { throw cancel }
                         catch (error: Exception) {
                             if (latest.value == base) {
@@ -338,7 +343,7 @@ internal fun AdvancedEditorTools(
         }
         "크기", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
-                commit(project.applyVideoEffects(clip, appearance, all)); tool = null
+                if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
         }
         "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
@@ -608,6 +613,7 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.DRAWING -> Icons.Rounded.Edit
     AndroidToolbarTool.CAPTURE -> Icons.Rounded.CameraAlt
     AndroidToolbarTool.MULTICAM -> Icons.Rounded.VideoLibrary
+    AndroidToolbarTool.FREEZE -> Icons.Rounded.PauseCircle
     else -> Icons.Rounded.Tune
 }
 
@@ -842,7 +848,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 if (mode == "애니메이션" && !playing) { player.seekTo((previewStart*1000).toLong()); player.play() }
                 playing = !playing
             }) { Text(if (playing) "정지" else "재생") }
-                TextButton(onClick = { draft = when (mode) {
+                TextButton(enabled=trackingJob==null&&pendingTracking==null,onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)
                     "필터" -> draft.copy(filter = "none")
                     "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.PointF
 import android.media.FaceDetector
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import com.jongseowon.frameeditor.model.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -60,7 +61,15 @@ internal object SubjectMatcher {
 }
 internal object SubjectTracker {
     private fun frame(r:MediaMetadataRetriever,time:Double):Bitmap {
-        val source=requireNotNull(r.getFrameAtTime((time.coerceAtLeast(0.0)*1_000_000).toLong(),MediaMetadataRetriever.OPTION_CLOSEST)){"Cannot decode source frame"}
+        val timestamp=(time.coerceAtLeast(0.0)*1_000_000).toLong()
+        val width=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?:320
+        val height=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?:180
+        val rotation=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()?:0
+        val rotated=rotation%180!=0
+        val w0=if(rotated)height else width;val h0=if(rotated)width else height
+        val factor=minOf(1.0,320.0/maxOf(1,w0,h0))
+        val source=requireNotNull(if(Build.VERSION.SDK_INT>=27)r.getScaledFrameAtTime(timestamp,MediaMetadataRetriever.OPTION_CLOSEST,
+            maxOf(2,(w0*factor).toInt()),maxOf(2,(h0*factor).toInt())) else r.getFrameAtTime(timestamp,MediaMetadataRetriever.OPTION_CLOSEST)){"Cannot decode source frame"}
         val scale=minOf(1.0,320.0/maxOf(source.width,source.height))
         val w=maxOf(2,(source.width*scale).toInt()/2*2);val h=maxOf(2,(source.height*scale).toInt())
         return try { Bitmap.createScaledBitmap(source,w,h,true).let{ if(it===source)source.copy(Bitmap.Config.ARGB_8888,false) else it } } finally { source.recycle() }

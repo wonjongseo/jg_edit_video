@@ -92,7 +92,7 @@ assert "toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
 assert "detectDragGestures" in android_order and "change.consume()" in android_order
 assert "draft.replacing(active, null)" in android_order
 android_defaults = {
-    "GLOBAL": "EDIT SPEED ADD TEXT EFFECTS FILTER MOSAIC VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE AUDIO STICKER PIP SMART PROXY CAPTIONS TRANSLATION CANVAS FIT_SIZE CAPTURE DRAWING MULTICAM",
+    "GLOBAL": "EDIT SPEED ADD TEXT EFFECTS FILTER MOSAIC VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE AUDIO STICKER PIP SMART PROXY CAPTIONS TRANSLATION CANVAS FIT_SIZE CAPTURE DRAWING MULTICAM FREEZE",
     "VIDEO": "TRIM_START SPLIT TRIM_END DUPLICATE DELETE",
     "TEXT": "INPUT STYLE COLOR FONT ALIGNMENT ANIMATION KEYFRAMES TIME",
     "STICKER": "ADJUST ANIMATION KEYFRAMES TIME",
@@ -127,7 +127,7 @@ assert 'AndroidToolbarTool.MOSAIC -> "모자이크"' in advanced
 assert 'AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }' in advanced
 assert 'draft = draft.copy(mosaic = it)' in advanced
 assert 'parity_completion_mosaic_full' in advanced
-assert 'parity_completion_manual_notice' in advanced
+assert 'advanced_tracking_notice' in advanced and 'pendingTracking' in advanced and 'advanced_approve_tracking' in advanced
 assert 'draft.copy(mosaicRegions=' in advanced
 codec = (kotlin / "data/EditorFeatureCodec.kt").read_text()
 composition = (kotlin / "media/ProjectComposition.kt").read_text()
