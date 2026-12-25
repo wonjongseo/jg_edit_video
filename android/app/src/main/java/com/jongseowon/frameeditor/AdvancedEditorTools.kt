@@ -440,7 +440,7 @@ internal fun AdvancedEditorTools(
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             listOf(R.string.tool_order_volume to Icons.Rounded.VolumeUp,
                                 R.string.frame_audio_fade to Icons.Rounded.GraphicEq,
-                                R.string.tool_order_speed to Icons.Rounded.Speed,
+                                R.string.frame_audio_speed to Icons.Rounded.Speed,
                                 R.string.tool_order_keyframes to Icons.Rounded.Diamond,
                                 R.string.frame_audio_actions to Icons.Rounded.MoreHoriz).forEachIndexed { index,(title,icon) ->
                                 TextButton(onClick={audioTab=index},modifier=Modifier.width(74.dp)) {
@@ -458,8 +458,8 @@ internal fun AdvancedEditorTools(
                         RangeControl(stringResource(R.string.tool_order_volume), a.volume, 0f..2f,percent=true) { draft = a.copy(volume = it) }
                         }
                         if(audioTab==1) {
-                        RangeControl("페이드 인", a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }
-                        RangeControl("페이드 아웃", a.fadeOut.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeOut = it.toDouble()) }
+                        RangeControl(stringResource(R.string.frame_fade_in), a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }
+                        RangeControl(stringResource(R.string.frame_fade_out), a.fadeOut.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeOut = it.toDouble()) }
                         }
                         if(audioTab==2) RangeControl("×",a.playbackSpeed.toFloat(),.25f..4f,resetValue=1f) { draft=a.copy(speed=it.toDouble()) }
                         if(audioTab==3) {
@@ -495,7 +495,7 @@ internal fun AdvancedEditorTools(
                 }
             }, confirmButton = { TextButton(onClick = {
                 if (recorder != null) stopRecording(true)
-                else if (draft?.let { a -> if(a.end>project.duration+.001) {onError("Audio exceeds project duration");false} else commit(project.copy(audio = project.audio.map { if (it.id == a.id) a else it })) } == false) return@TextButton
+                else if (draft?.let { a -> if(a.end>project.duration+.001) {onError(context.getString(R.string.frame_audio_range_error));false} else commit(project.copy(audio = project.audio.map { if (it.id == a.id) a else it })) } == false) return@TextButton
                 tool = null
             }) { Text(stringResource(R.string.android_shared_ui_049)) } }, dismissButton = { TextButton(onClick = { stopRecording(false); tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
         }
@@ -514,8 +514,8 @@ internal fun AdvancedEditorTools(
                         }
                         if(originalTab==0) RangeControl(stringResource(R.string.tool_order_volume),draft.volume,0f..2f,percent=true){draft=draft.copy(volume=it)}
                         else {
-                            RangeControl("Fade in",draft.fadeIn.toFloat(),0f..minOf(5f,clip.duration.toFloat()).coerceAtLeast(.001f)){draft=draft.copy(fadeIn=it.toDouble())}
-                            RangeControl("Fade out",draft.fadeOut.toFloat(),0f..minOf(5f,clip.duration.toFloat()).coerceAtLeast(.001f)){draft=draft.copy(fadeOut=it.toDouble())}
+                            RangeControl(stringResource(R.string.frame_fade_in),draft.fadeIn.toFloat(),0f..minOf(5f,clip.duration.toFloat()).coerceAtLeast(.001f)){draft=draft.copy(fadeIn=it.toDouble())}
+                            RangeControl(stringResource(R.string.frame_fade_out),draft.fadeOut.toFloat(),0f..minOf(5f,clip.duration.toFloat()).coerceAtLeast(.001f)){draft=draft.copy(fadeOut=it.toDouble())}
                         }
                         TextButton(enabled=clip.speedCurve==null&&clip.speed in .25..4.0&&!clip.isImage,onClick={
                             val start=MainClipIndex(project.clips).start(clip.id) ?: return@TextButton
