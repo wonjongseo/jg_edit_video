@@ -1501,7 +1501,7 @@ internal fun EditorScreen(
                     }
                     tabs.forEach { (tab, icon, title) ->
                         val active = textTab == tab || (tab=="고급" && textTab in listOf("키프레임","시간","정렬"))
-                        Column(Modifier.width(74.dp).clip(RoundedCornerShape(10.dp))
+                        Column(Modifier.width(64.dp).clip(RoundedCornerShape(8.dp))
                             .background(if (active) Accent.copy(alpha = 0.14f) else Color.Transparent)
                             .clickable {
                                 if (tab != "입력") {
@@ -1511,10 +1511,10 @@ internal fun EditorScreen(
                                 }
                                 textTab = tab
                                 if (tab == "애니메이션") animationPreviewSeconds = 0f
-                            }.semantics { this.selected = active }.padding(horizontal = 8.dp, vertical = 7.dp),
+                            }.semantics { this.selected = active }.padding(horizontal = 4.dp, vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            if(tab=="키프레임") FrameKeyframeIcon(false,null,if(active)Accent else SecondaryText,Modifier.size(22.dp))
-                            else Icon(icon, null, tint = if (active) Accent else SecondaryText, modifier = Modifier.size(22.dp))
+                            if(tab=="키프레임") FrameKeyframeIcon(false,null,if(active)Accent else SecondaryText,Modifier.size(18.dp))
+                            else Icon(icon, null, tint = if (active) Accent else SecondaryText, modifier = Modifier.size(18.dp))
                             Text(stringResource(title), color = if (active) Accent else SecondaryText, fontSize = 11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                     }
@@ -2285,7 +2285,7 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
     val clipStart=selected?.let{MainClipIndex(project.clips).start(it.id)}
     val inside=trackKeyEnabled ?: (selected!=null&&clipStart!=null&&playhead.toDouble() in clipStart..(clipStart+selected.duration))
     val hasKey=inside && (trackKeyState ?: (selected?.let{clip->clip.appearance.keys.any{it.sourceTime in clip.start..clip.end && abs(clip.timeMap.localAt(it.sourceTime)-(playhead.toDouble()-(clipStart?:0.0)))<=1.0/60}}==true))
-    val canToggle=inside && (trackKeyEnabled!=null || hasKey || selected?.appearance?.panZoomStart==null || selected.appearance.panZoomEnd==null)
+    val canToggle=inside && (trackKeyEnabled!=null || hasKey || selected?.appearance?.panZoomStart==null || selected?.appearance?.panZoomEnd==null)
     BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).background(SurfaceColor)) {
         val button=minOf(44.dp,maxWidth/7)
         if(canOpenTrackKey || trackKeyEnabled==null&&selected!=null) Row(Modifier.align(Alignment.CenterStart)) {
