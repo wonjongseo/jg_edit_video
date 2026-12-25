@@ -1,6 +1,15 @@
 package com.jongseowon.frameeditor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import java.io.File
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,7 +26,7 @@ import com.jongseowon.frameeditor.media.CameraStabilizer
 import kotlinx.coroutines.*
 
 @Composable
-internal fun ChromaControls(settings:ChromaSettings?,onChange:(ChromaSettings?)->Unit){
+internal fun ChromaControls(settings:ChromaSettings?,sourceFile:File?=null,sourceTime:Double=0.0,isImage:Boolean=false,onChange:(ChromaSettings?)->Unit){
     val value=settings?:ChromaSettings()
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
@@ -32,6 +41,10 @@ internal fun ChromaControls(settings:ChromaSettings?,onChange:(ChromaSettings?)-
                     })
                 }
             }
+            val hex=value.color.and(0xffffff).toString(16).padStart(6,'0').uppercase(java.util.Locale.ROOT)
+            var input by remember(hex){mutableStateOf(hex)}
+            OutlinedTextField(input,{raw->input=raw.take(6).filter{it in "0123456789abcdefABCDEF"};if(input.length==6)input.toLongOrNull(16)?.let{onChange(value.copy(color=0xff000000L or it))}},singleLine=true,label={Text("#RRGGBB")},modifier=Modifier.fillMaxWidth())
+            if(sourceFile!=null)ChromaSourceSampler(sourceFile,sourceTime,isImage){onChange(value.copy(color=it))}
             Text(stringResource(R.string.frame_chroma_tolerance));Slider(value.tolerance,{onChange(value.copy(tolerance=it))},valueRange=.01f..1f)
             Text(stringResource(R.string.frame_chroma_softness));Slider(value.softness,{onChange(value.copy(softness=it))},valueRange=.001f.. .5f)
             Text(stringResource(R.string.frame_chroma_spill));Slider(value.spill,{onChange(value.copy(spill=it))})
@@ -87,5 +100,49 @@ internal fun PersonCutoutControls(settings:PersonCutout?,onChange:(PersonCutout?
             Text(stringResource(R.string.frame_cutout_threshold));Slider(value.threshold,{onChange(value.copy(threshold=it))},valueRange=.05f.. .95f)
             Text(stringResource(R.string.frame_chroma_softness));Slider(value.feather,{onChange(value.copy(feather=it))},valueRange=.001f.. .45f)
         }
+    }
+}
+
+@Composable
+private fun ChromaSourceSampler(file:File,time:Double,isImage:Boolean,onColor:(Long)->Unit){
+    var bitmap by remember(file,time){mutableStateOf<Bitmap?>(null)}
+    val latest=rememberUpdatedState(onColor)
+    LaunchedEffect(file,time,isImage){
+        bitmap=withContext(Dispatchers.IO){
+            runCatching{
+                if(isImage){
+                    val o=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath,o)
+                    o.inSampleSize=generateSequence(1){it*2}.first{maxOf(o.outWidth,o.outHeight)/it<=640}
+                    o.inJustDecodeBounds=false
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath,o)
+                }else{
+                    val r=MediaMetadataRetriever()
+                    try{
+                        r.setDataSource(file.absolutePath)
+                        val w=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?:640
+                        val h=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?:360
+                        val rotation=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()?:0
+                        val ratio=640.0/maxOf(w,h,1)
+                        val a=(w*ratio).toInt().coerceAtLeast(1);val b=(h*ratio).toInt().coerceAtLeast(1)
+                        val us=(time.coerceAtLeast(0.0)*1e6).toLong()
+                        if(android.os.Build.VERSION.SDK_INT>=27)r.getScaledFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST,if(rotation%180==0)a else b,if(rotation%180==0)b else a)
+                        else r.getFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST)
+                    }finally{r.release()}
+                }
+            }.getOrNull()
+        }
+    }
+    bitmap?.let{b->
+        Text(stringResource(R.string.frame_chroma_sample))
+        Image(b.asImageBitmap(),null,Modifier.fillMaxWidth().aspectRatio(b.width.toFloat()/b.height)
+            .pointerInput(b){detectTapGestures{p->
+                val x=(p.x/size.width*b.width).toInt().coerceIn(0,b.width-1)
+                val y=(p.y/size.height*b.height).toInt().coerceIn(0,b.height-1)
+                val colors=mutableListOf<Int>()
+                for(dy in -2..2)for(dx in -2..2)colors.add(b.getPixel((x+dx).coerceIn(0,b.width-1),(y+dy).coerceIn(0,b.height-1)))
+                fun median(shift:Int)=colors.map{(it shr shift) and 255}.sorted()[colors.size/2].toLong()
+                latest.value(0xff000000L or (median(16) shl 16) or (median(8) shl 8) or median(0))
+            }},contentScale=ContentScale.FillBounds)
     }
 }
