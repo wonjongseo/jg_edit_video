@@ -382,6 +382,10 @@ internal fun AdvancedEditorTools(
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.tool_order_translation),Icons.Rounded.Translate,project.overlays.any{!it.sticker}){tool="번역"}
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.parity_srt_import),Icons.Rounded.FileDownload,true){tool="SRT 가져오기"}
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.parity_srt_export),Icons.Rounded.FileUpload,project.overlays.any{!it.sticker&&it.text.isNotBlank()}){tool="SRT 내보내기"}
                     Spacer(Modifier.weight(1f))
                 }
             }
@@ -547,7 +551,7 @@ internal fun AdvancedEditorTools(
             val clip = project.clips.firstOrNull { "original:"+it.id==audioId && !it.originalAudioDetached }
             if(clip!=null) {
                 var draft by remember(clip) { mutableStateOf(clip.appearance) }
-                var originalTab by remember(clip.id,initialAudioTab) { mutableIntStateOf(initialAudioTab.coerceIn(0,1)) }
+                var originalTab by remember(clip.id,initialAudioTab) { mutableIntStateOf(initialAudioTab.coerceIn(0,2)) }
                 AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.frame_original_audio))},text={
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.frame_linked_audio),style=MaterialTheme.typography.labelMedium)
@@ -555,17 +559,37 @@ internal fun AdvancedEditorTools(
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected=originalTab==0,onClick={originalTab=0},label={Text(stringResource(R.string.tool_order_volume))})
                             FilterChip(selected=originalTab==1,onClick={originalTab=1},label={Text(stringResource(R.string.frame_audio_fade))})
+                            FilterChip(selected=originalTab==2,onClick={originalTab=2},label={Text(stringResource(R.string.tool_order_keyframes))})
                         }
                         if(originalTab==0) RangeControl(stringResource(R.string.tool_order_volume),draft.volume,0f..2f,percent=true){draft=draft.copy(volume=it)}
-                        else {
+                        else if(originalTab==1) {
                             RangeControl(stringResource(R.string.frame_fade_in),draft.fadeIn.toFloat(),0f..minOf(5f,clip.duration.toFloat()).coerceAtLeast(.001f)){draft=draft.copy(fadeIn=it.toDouble())}
                             RangeControl(stringResource(R.string.frame_fade_out),draft.fadeOut.toFloat(),0f..minOf(5f,clip.duration.toFloat()).coerceAtLeast(.001f)){draft=draft.copy(fadeOut=it.toDouble())}
+                        }
+                        if(originalTab==2) {
+                            val start=MainClipIndex(project.clips).start(clip.id)?:0.0
+                            var local by remember(clip.id){mutableFloatStateOf((playhead-start).toFloat().coerceIn(0f,clip.duration.toFloat()))}
+                            val source=clip.timeMap.sourceAt(local.toDouble())
+                            val key=draft.originalGainKeys.minByOrNull{abs(it.sourceTime-source)}?.takeIf{abs(clip.timeMap.localAt(it.sourceTime)-local)<=1.0/60}
+                            Slider(local,{local=it},valueRange=0f..clip.duration.toFloat().coerceAtLeast(.001f))
+                            Text(String.format(Locale.US,"%.2f s",start+local))
+                            TextButton(onClick={
+                                draft=if(key!=null)draft.copy(originalGainKeys=draft.originalGainKeys.filterNot{it==key})
+                                    else draft.withOriginalGainKey(source,AudioGainEvaluator(draft.volume,draft.originalGainKeys).gainAt(source))
+                            }){FrameKeyframeIcon(key!=null,null,MaterialTheme.colorScheme.primary,Modifier.size(18.dp));Text(stringResource(if(key==null)R.string.parity_key_add else R.string.parity_key_remove))}
+                            RangeControl(stringResource(R.string.tool_order_volume),AudioGainEvaluator(draft.volume,draft.originalGainKeys).gainAt(source),0f..2f,percent=true){v->
+                                draft=draft.withOriginalGainKey(key?.sourceTime?:source,v)
+                            }
+                            Row(Modifier.horizontalScroll(rememberScrollState())){
+                                draft.originalGainKeys.filter{it.sourceTime in clip.start..clip.end}.forEach{k->TextButton(onClick={local=clip.timeMap.localAt(k.sourceTime).toFloat()}){Text(String.format(Locale.US,"%.2f",start+clip.timeMap.localAt(k.sourceTime)))}}
+                            }
                         }
                         TextButton(enabled=clip.speedCurve==null&&clip.speed in .25..4.0&&!clip.isImage,onClick={
                             val start=MainClipIndex(project.clips).start(clip.id) ?: return@TextButton
                             val detached=AudioLayer(fileName=clip.fileName,name=context.getString(R.string.frame_original_audio),sourceDuration=clip.sourceDuration,
-                                sourceStart=clip.start,sourceEnd=clip.end,start=start,speed=clip.speed,volume=draft.volume,fadeIn=draft.fadeIn,fadeOut=draft.fadeOut)
-                            if(commit(project.copy(clips=project.clips.map { if(it.id==clip.id) it.copy(originalAudioDetached=true,appearance=draft.copy(volume=0f)) else it },
+                                sourceStart=clip.start,sourceEnd=clip.end,start=start,speed=clip.speed,volume=draft.volume,fadeIn=draft.fadeIn,fadeOut=draft.fadeOut,
+                                gainKeys=draft.originalGainKeys,originalClipId=clip.id)
+                            if(commit(project.copy(clips=project.clips.map { if(it.id==clip.id) it.copy(originalAudioDetached=true,appearance=draft) else it },
                                 audio=project.audio+detached))) { audioId=detached.id;tool="오디오 편집" }
                         }) {Icon(Icons.Rounded.LinkOff,null);Text(stringResource(R.string.frame_detach_audio))}
                     }
@@ -631,8 +655,9 @@ internal fun AdvancedEditorTools(
             }, confirmButton = { TextButton(onClick = { if(draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) } != false) tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
                 dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
-        "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = null }, { updated -> if(commit(updated))tool = null })
-        "번역" -> TranslationDialog(project, { tool = null }, { updated -> if(commit(updated))tool = null })
+        "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = "텍스트 추가" }, { updated -> if(commit(updated))tool = null })
+        "SRT 가져오기","SRT 내보내기" -> SubtitleDialog(project,selected,repository,{tool="텍스트 추가"},{updated->if(commit(updated))tool=null},srtAction=if(active=="SRT 가져오기")"import" else "export")
+        "번역" -> TranslationDialog(project, { tool = "텍스트 추가" }, { updated -> if(commit(updated))tool = null })
         "프레임 캡처" -> FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError)
         "그리기" -> {
             val existing=project.overlays.firstOrNull { it.id==drawingId && it.drawing!=null }
