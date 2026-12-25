@@ -34,7 +34,7 @@ internal fun EditProject.reconnectOriginalAudio(audioId:String):EditProject? {
             kotlin.math.abs(it.start-audioLayer.start)<.001&&kotlin.math.abs(it.sourceStart-audioLayer.sourceStart)<.001&&
             kotlin.math.abs(it.sourceEnd-audioLayer.sourceEnd)<.001))})return null
     val updated=owner.copy(originalAudioDetached=false,appearance=owner.appearance.copy(
-        volume=audioLayer.volume,fadeIn=audioLayer.fadeIn,fadeOut=audioLayer.fadeOut,originalGainKeys=audioLayer.gainKeys,noiseThreshold=audioLayer.noiseThreshold))
+        volume=audioLayer.volume,fadeIn=audioLayer.fadeIn,fadeOut=audioLayer.fadeOut,originalGainKeys=audioLayer.gainKeys,noiseThreshold=audioLayer.noiseThreshold,pitchSemitones=audioLayer.pitchSemitones))
     return copy(clips=clips.map{if(it.id==owner.id)updated else it},audio=audio.filterNot{it.id==audioId})
 }
 
