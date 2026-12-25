@@ -167,6 +167,7 @@ import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.FormatLineSpacing
@@ -1903,7 +1904,7 @@ internal fun EditorScreen(
 @Composable
 private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp,
                      fullWidthPx: Double, densityViewportWidthPx: Double,
-                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, onSelect: () -> Unit) {
+                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, hasOriginalAudio: Boolean = false, onSelect: () -> Unit) {
     val shape = RoundedCornerShape(7.dp)
     val density = LocalDensity.current
     val sourceDuration = if (clip.isImage) .05 else clip.end - clip.start
@@ -1929,6 +1930,14 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
                     .wrapContentWidth(Alignment.Start, unbounded = true)
                     .width(with(density) { (cell.right - cell.left).toDp() }).fillMaxHeight(),
                     clip.appearance.pose.rotation, clip.appearance.mirror, showPlaceholder = false)
+            }
+        }
+        if (hasOriginalAudio && visibleTo >= .999999) {
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)
+                .background(Color.Black.copy(alpha=.65f), RoundedCornerShape(4.dp)).padding(2.dp)) {
+                Icon(if (clip.originalAudioDetached) Icons.Rounded.LinkOff else Icons.Rounded.Link,
+                    contentDescription = null, tint = if (clip.originalAudioDetached) Color(0xFFFFA34D) else Color.White,
+                    modifier = Modifier.size(12.dp))
             }
         }
         if (visibleFrom <= 0.000001) {
@@ -2459,7 +2468,7 @@ internal fun timelinePanel(
                                         with(density){slice.width.toFloat().toDp()},
                                         fullWidthPx=w,densityViewportWidthPx=widthPx.toDouble(),
                                         modifier=Modifier.offset{xOffset(slice.left)} ,
-                                        visibleFrom=slice.from,visibleTo=slice.to,onSelect={onSelect(clip.id)})
+                                        visibleFrom=slice.from,visibleTo=slice.to,hasOriginalAudio=audioMetadata[clip.fileName]==true,onSelect={onSelect(clip.id)})
                                 }
                             }
                             if(source!=null && source in project.clips.indices) {
@@ -2467,7 +2476,7 @@ internal fun timelinePanel(
                                 val slice=TimelineViewport.clipSlice((fingerX-grabOffset).toDouble(),layout.widths[source].toDouble(),widthPx.toDouble())
                                 if(slice!=null) ClipTile(clip,repository.mediaFile(project,clip),true,with(density){slice.width.toFloat().toDp()},
                                     fullWidthPx=layout.widths[source].toDouble(),densityViewportWidthPx=widthPx.toDouble(),
-                                    modifier=Modifier.offset{xOffset(slice.left)},visibleFrom=slice.from,visibleTo=slice.to,onSelect={})
+                                    modifier=Modifier.offset{xOffset(slice.left)},visibleFrom=slice.from,visibleTo=slice.to,hasOriginalAudio=audioMetadata[clip.fileName]==true,onSelect={})
                             }
                             // Source key times are converted through the same speed map as the clip.
                             if(source==null) Canvas(Modifier.fillMaxSize()) {
