@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-25 — Android 타임라인·텍스트·오디오 Apple 비교 (EDITOR-PARITY-02)
+
+- 중간 커밋 cd6a50a Android 빌드/단위 테스트 작업 성공, Android 에뮬레이터 14개 중 13개 성공·1개 실패(`AndroidEditorPlaybackTest.playPauseFrameStepCrossClipEndAndReplay`, 종료 후 재시작 커서 3.0). 08febb3 Apple 정적/현지화 회귀 workflow 성공. 이후 마름모 탭 탐색, 원본 오디오 배지·투영 모델/테스트 추가되어 최신 커밋 CI 결과는 미확정이다. 실기기 및 전체 화면의 픽셀/동작 동등성 미검증. main 병합 보류.
+
 ## 2026-12-25 — Android 타임라인 썸네일 동등성 (TIMELINE-THUMB-ANDROID)
 
 - Android: 동일 Git blob의 순수 Kotlin 격자를 kotlinc/JVM 로컬 하네스로 컴파일하여 4개 시나리오(스크롤 표본 고정, 경계/클리핑, 짧고 긴 원본/비정상 입력, 확대와 dp 밀도) 통과. 저장소 JUnit 4개 작성. 전체 Gradle/Compose/Media3 빌드, JUnit runner 및 실기기 비교/프레임 디코드/성능 회귀 미실행. Apple 소스 변경 없음, Apple SDK 및 기기 회귀 미실행.
