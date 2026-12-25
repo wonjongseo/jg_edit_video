@@ -978,7 +978,8 @@ internal fun EditorScreen(
         if(preparePreview(target, resume = true)) player.play()
     }
 
-    fun commit(updated: EditProject, recordUndo: Boolean = true): Boolean {
+    fun commit(candidate: EditProject, recordUndo: Boolean = true): Boolean {
+        val updated = if(recordUndo) candidate.followDrawingFrames(project) else candidate
         if (updated == project) return true
         previewWatch.reset()
         player.pause()

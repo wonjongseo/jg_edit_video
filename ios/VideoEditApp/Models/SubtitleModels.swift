@@ -501,3 +501,12 @@ enum SubtitleGroupPolicy {
         }
     }
 }
+
+enum SubtitleLineLayout {
+    static func lines(_ text: String) -> [String] {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+    }
+    static func singleLine(_ text: String) -> String {
+        lines(text).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}

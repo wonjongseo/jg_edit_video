@@ -189,3 +189,74 @@ fun TextOverlay.splitAt(time:Double):Pair<TextOverlay,TextOverlay>? {
     return copy(end=time,keyframes=leftKeys,animationOut="none") to
         copy(id=UUID.randomUUID().toString().uppercase(),start=time,keyframes=rightKeys,animationIn="none")
 }
+
+/** 그리기는 기존 프로젝트 시간에서 살아남은 원본 프레임의 새 시간으로 이동합니다. */
+internal fun EditProject.followDrawingFrames(previous: EditProject): EditProject {
+    if(previous.overlays.none{it.drawing!=null})return this
+    if(clips.map{it.copy(appearance=ClipAppearance())}==previous.clips.map{it.copy(appearance=ClipAppearance())})return this
+    val oldIndex=MainClipIndex(previous.clips)
+    val newIndex=MainClipIndex(clips)
+    val oldIds=previous.clips.map{it.id}.toSet()
+    data class Span(val lo:Double,val hi:Double,val map:(Double)->Double)
+    val spans=mutableListOf<Span>()
+    val eps=.000001
+    for(old in previous.clips){
+        val i=clips.indexOfFirst{it.id==old.id}
+        if(i<0 || old.duration<=eps)continue
+        val first=clips[i]
+        val from=oldIndex.start(old.id)?:continue
+        if(first.fileName!=old.fileName){
+            val target=newIndex.start(first.id)?:continue
+            spans+=Span(from,from+old.duration){target+(it-from)*first.duration/old.duration}
+            continue
+        }
+        val parts=mutableListOf(first)
+        if(first.start>old.start+eps || first.end<old.end-eps){
+            var last=first.end
+            for(candidate in clips.drop(i+1)){
+                if(candidate.id in oldIds || candidate.fileName!=old.fileName || candidate.start<last-eps || candidate.end>old.end+eps)break
+                parts+=candidate;last=candidate.end
+            }
+        }
+        for(part in parts){
+            val target=newIndex.start(part.id)?:continue
+            val low=maxOf(old.start,part.start);val high=minOf(old.end,part.end)
+            if(high-low<=eps)continue
+            spans+=Span(from+old.timeMap.localAt(low),from+old.timeMap.localAt(high)){
+                target+part.timeMap.localAt(old.timeMap.sourceAt(it-from))
+            }
+        }
+    }
+    val ordered=spans.sortedBy{it.lo}
+    val groups=mutableListOf<MutableList<Span>>()
+    for(span in ordered){
+        val group=groups.lastOrNull()
+        val last=group?.lastOrNull()
+        if(group!=null && last!=null && kotlin.math.abs(last.hi-span.lo)<eps && kotlin.math.abs(last.map(last.hi)-span.map(span.lo))<eps)group.add(span)
+        else groups.add(mutableListOf(span))
+    }
+    val drawings=previous.overlays.filter{it.drawing!=null}.associateBy{it.id}
+    val replacement=drawings.mapValues{(_,item)->
+        val pieces=mutableListOf<TextOverlay>()
+        for(group in groups){
+            val lo=maxOf(item.start,group.first().lo);val hi=minOf(item.end,group.last().hi)
+            if(hi-lo<=eps)continue
+            fun map(t:Double):Double {
+                val span=group.firstOrNull{t<=it.hi+eps}?:group.last()
+                return span.map(t.coerceIn(span.lo,span.hi))
+            }
+            val start=map(lo);val end=map(hi)
+            if(end-start<=eps)continue
+            val full=kotlin.math.abs(lo-item.start)<eps&&kotlin.math.abs(hi-item.end)<eps
+            if(full && kotlin.math.abs(start-item.start)<eps && kotlin.math.abs(end-item.end)<eps &&
+                item.keyframes.all{kotlin.math.abs(map(it.time)-it.time)<eps}) {
+                pieces+=item;continue
+            }
+            val keys=if(item.keyframes.isEmpty())emptyList()else if(full)item.keyframes.map{it.copy(time=map(it.time))}.distinctBy{it.time}
+                else (listOf(TextKeyframe(lo,item.poseAt(lo)))+item.keyframes.filter{it.time>lo&&it.time<hi}+TextKeyframe(hi,item.poseAt(hi))).map{it.copy(time=map(it.time))}
+            pieces+=item.copy(id=if(pieces.isEmpty())item.id else UUID.randomUUID().toString().uppercase(),start=start,end=end,keyframes=keys)
+        }
+        pieces
+    }
+    return copy(overlays=overlays.flatMap{item->replacement[item.id]?:listOf(item)})
+}

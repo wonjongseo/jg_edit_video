@@ -27,6 +27,23 @@ jobs:
             sudo apt-get update && sudo apt-get install -y ffmpeg
           fi
           python3 ios/scripts/verify_recorded_sfx.py --require-decode
+  cross-platform-sdk:
+    if: startsWith(github.ref_name, 'fix/cross-platform-') || startsWith(github.head_ref, 'fix/cross-platform-')
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run shared drawing and translation regression on Apple
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("${{ matrix.device }}")))' )"
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/ProjectModelTests/testDrawingFollowsLeadingTrimAndSpeed -only-testing:VideoEditAppTests/ProjectModelTests/testDrawingFollowsSplitDeleteAndReorder -only-testing:VideoEditAppTests/ProjectModelTests/testTranslationLineLayoutPreservesExplicitEmptyLines test
+      - name: Compile Mac Catalyst
+        if: matrix.device == 'iPhone'
+        run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO -quiet build
   sticker-text-legibility-sdk:
     if: github.ref_name == 'fix/sticker-text-legibility' || github.ref_name == 'main' || github.ref_name == 'feat/unified-media-catalog-ux' || github.head_ref == 'feat/unified-media-catalog-ux' || github.ref_name == 'fix/apple-ci-runtime-regressions' || github.head_ref == 'fix/apple-ci-runtime-regressions'
     runs-on: macos-latest

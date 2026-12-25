@@ -394,6 +394,7 @@ extension EditorView {
         var next = project
         next.shiftLayers(afterRemoving: removedStart..<(removedStart + clip.duration), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
         next.clips.remove(at: index)
+        next.followDrawingFrames(from: project.clips, oldOverlays: project.overlays)
         let nextIndex = min(index, next.clips.count - 1)
         let nextClip = compoundInternalGroup.flatMap { group in next.compoundMembers(for: group).first } ?? next.clips[nextIndex]
         guard commitEditorChange(next) else { return false }

@@ -49,6 +49,7 @@ extension EditorView {
         let items = Array(next.clips[plan.movingRange])
         next.clips.removeSubrange(plan.movingRange)
         next.clips.insert(contentsOf: items, at: target)
+        next.followDrawingFrames(from: project.clips, oldOverlays: project.overlays)
         project = next
         let saved = persist()
         advanceTutorialGesture(.reorder, changed: saved)

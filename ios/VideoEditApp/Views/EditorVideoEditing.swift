@@ -2451,11 +2451,13 @@ extension EditorView {
             return copy
         }
         pausePlayback(); pushUndo()
+        let oldClips = project.clips, oldOverlays = project.overlays
         let boundary = clipStart(last) + last.duration
         project.shiftLayers(startingAt: boundary, by: copies.reduce(0) { $0 + $1.duration })
         project.clips[index].transitionOut = nil; project.clips[index].transitionTarget = nil
         project.clips[index].transitionDuration = nil; project.clips[index].transitionBefore = nil; project.clips[index].transitionAfter = nil
         project.clips.insert(contentsOf: copies, at: index + 1)
+        project.followDrawingFrames(from: oldClips, oldOverlays: oldOverlays)
         selectedClipID = copies.first?.id; playhead = boundary
         persist(); refreshPreview()
     }
@@ -2466,10 +2468,12 @@ extension EditorView {
               let first = members.first, let index = project.clips.firstIndex(where: { $0.id == first.id }),
               !members.contains(where: { $0.originalAudioDetached != true && $0.originalAudioSettings?.locked == true }) else { return }
         pausePlayback(); pushUndo()
+        let oldClips = project.clips, oldOverlays = project.overlays
         let start = clipStart(first)
         project.shiftLayers(afterRemoving: start..<(start + members.reduce(0) { $0 + $1.duration }),
                             audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
         project.clips.removeAll { $0.compoundGroupID == group }
+        project.followDrawingFrames(from: oldClips, oldOverlays: oldOverlays)
         let selected = project.clips[min(index, project.clips.count - 1)]
         selectedClipID = selected.id; playhead = clipStart(selected); compoundInternalGroup = nil
         persist(); refreshPreview()
