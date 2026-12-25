@@ -155,7 +155,7 @@ object ProjectComposition {
             if (clip.isImage) { main.addGap(clip.duration.us()); return@forEach }
             main.addItem(EditedMediaItem.Builder(media(repository.mediaFile(project, clip), clip.start, clip.end))
                 .setDurationUs(clip.sourceDuration.us()).setRemoveVideo(true)
-                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(VolumeEnvelope(if(clip.originalAudioDetached)0f else clip.appearance.volume, clip.appearance.fadeIn, clip.appearance.fadeOut, clip.duration)), emptyList())).build())
+                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(originalVolumeEnvelope(clip)), emptyList())).build())
         }
         return Composition.Builder(listOf(main.build()) + audioTracks(project, repository)).build()
     }
@@ -261,16 +261,24 @@ object ProjectComposition {
             if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
-            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0))
-                listOf(VolumeEnvelope(if(clip.originalAudioDetached)0f else a.volume, a.fadeIn, a.fadeOut, clip.duration)) else emptyList(), effects)).build()
+            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty()))
+                listOf(originalVolumeEnvelope(clip)) else emptyList(), effects)).build()
     }
 }
 
 /** 원본을 변경하지 않는 PCM16 볼륨과 페이드. */
 @UnstableApi
+private fun originalVolumeEnvelope(clip:EditClip):VolumeEnvelope {
+    val a=clip.appearance
+    return VolumeEnvelope(if(clip.originalAudioDetached)0f else a.volume,a.fadeIn,a.fadeOut,clip.duration,
+        if(!clip.originalAudioDetached&&a.originalGainKeys.isNotEmpty())AudioGainEvaluator(a.volume,a.originalGainKeys)else null,
+        sourceTime={t->clip.timeMap.sourceAt(t)})
+}
+
 private class VolumeEnvelope(private val volume: Float, private val fadeIn: Double, private val fadeOut: Double,
                              private val duration: Double, private val gainKeys: AudioGainEvaluator? = null,
-                             private val sourceStart: Double = 0.0, private val sourceSpeed:Double = 1.0) : BaseAudioProcessor() {
+                             private val sourceStart: Double = 0.0, private val sourceSpeed:Double = 1.0,
+                             private val sourceTime:((Double)->Double)?=null) : BaseAudioProcessor() {
     private var frames = 0L
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
@@ -287,7 +295,7 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
             val t = frames.toDouble() / inputAudioFormat.sampleRate
             val incoming = if (fadeIn > 0) (t / fadeIn).coerceIn(0.0, 1.0) else 1.0
             val outgoing = if (fadeOut > 0) ((duration - t) / fadeOut).coerceIn(0.0, 1.0) else 1.0
-            val gain = (gainKeys?.gainAt(sourceStart+t*sourceSpeed) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
+            val gain = (gainKeys?.gainAt(sourceTime?.invoke(t)?:sourceStart+t*sourceSpeed) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
             repeat(channels) { output.putShort((inputBuffer.short * gain).roundToInt().coerceIn(-32768, 32767).toShort()) }
             frames++
         }
