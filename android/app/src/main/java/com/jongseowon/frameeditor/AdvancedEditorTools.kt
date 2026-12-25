@@ -888,7 +888,7 @@ private fun RangeControl(label: String, value: Float, range: ClosedFloatingPoint
 }
 
 @Composable
-internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
+internal fun AndroidFilterGrid(selected: String, source:android.graphics.Bitmap?=null, choose: (String) -> Unit) {
     // The selected filter is rendered by the existing composition preview.
     val choices = listOf("none" to R.string.parity_ui_filter_none, "mono" to R.string.parity_ui_filter_mono,
         "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative,
@@ -923,9 +923,12 @@ internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
             row.forEach { (id, label) ->
                 OutlinedCard(onClick = { choose(id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (id == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(label), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (id == selected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Column(Modifier.fillMaxWidth().padding(5.dp)){
+                        FilterModeThumbnail(source,id,Modifier.fillMaxWidth().aspectRatio(16f/9f))
+                        Row(Modifier.fillMaxWidth().padding(4.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text(stringResource(label),Modifier.weight(1f),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            if(id==selected)Icon(Icons.Rounded.Check,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -1170,8 +1173,17 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     IconButton(enabled=!playing,onClick={val t=keyTime.toDouble();updateMotion(if(draft.keys.any{kotlin.math.abs(it.sourceTime-t)<=.001})draft.copy(keys=draft.keys.filterNot{kotlin.math.abs(it.sourceTime-t)<=.001})else draft.withKey(t,draft.poseAt(t)))}){FrameKeyframeIcon(draft.keys.any{kotlin.math.abs(it.sourceTime-keyTime)<=.001},stringResource(R.string.tool_order_keyframes),MaterialTheme.colorScheme.primary,Modifier.size(22.dp))}
                 }
             }
+            if(mode!="키프레임"){
+                EditorModeTransport(playbackClock.toFloat(),project.duration,playing,{fraction->
+                    playing=false;val target=(fraction*project.duration).coerceIn(start,start+clip.duration)
+                    player.pause();player.seekTo(PreviewSeekPolicy.framePosition(target,project.duration));playbackClock=target
+                },{toggleDetailPlayback()},enabled=!previewPreparing)
+            }
             previewError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
         }
+    }
+    val filterSample by produceState<android.graphics.Bitmap?>(null,clip.id,mode){
+        if(mode=="필터")value=withContext(Dispatchers.IO){loadModeSample(repository.mediaFile(project,clip),clip,cursor-start)}
     }
     val controlsContent: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1187,9 +1199,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "불투명도" -> draft.copy(pose=draft.pose.copy(opacity=1f),keys=draft.keys.map{it.copy(pose=it.pose.copy(opacity=1f))})
                     "위치" -> draft.copy(pose=draft.pose.copy(x=0f,y=0f))
                     "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
-                    "필터" -> draft.copy(filter = "none",lutFile=null,lutIntensity=1f)
+                    "필터" -> if(effectPage==1)draft.copy(brightness=0f,contrast=0f,blur=0f)else draft.copy(filter="none",lutFile=null,lutIntensity=1f)
                     "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
-                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mosaicRegions = emptyList(), mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
+                    "효과" -> draft.copy(videoEffects=emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
                     "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
@@ -1236,38 +1248,35 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     }
                 }
                 "효과" -> {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(R.string.tool_order_effects, R.string.parity_ui_filter, R.string.tool_order_adjust).forEachIndexed { index, label ->
-                            FilterChip(selected = effectPage == index, onClick = { effectPage = index }, label = { Text(stringResource(label)) })
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-                        Text(stringResource(R.string.parity_apply_all), Modifier.weight(1f))
+                    AndroidEffectStackEditor(clip,draft.videoEffects){draft=draft.copy(videoEffects=it)}
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text(stringResource(R.string.parity_apply_all),Modifier.weight(1f))
                         Switch(checked=allEffects,onCheckedChange={allEffects=it})
-                    }
-                    HorizontalDivider()
-                    when(effectPage) {
-                        0 -> AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
-                        1 -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it,lutFile=null) }
-                        2 -> {
-                            RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
-                            RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
-                            RangeControl("흐림", draft.blur, 0f..15f) { draft = draft.copy(blur = it) }
-                            RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
-                            RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
-                            Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.android_shared_ui_033)); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
-                        }
                     }
                 }
                 "필터" -> {
-                    TextButton(enabled=!lutBusy,onClick={lutPicker.launch(arrayOf("*/*"))}){Text(stringResource(R.string.frame_lut_import))}
-                    if(lutBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
-                    lutError?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-                    if(draft.lutFile!=null){
-                        RangeControl(stringResource(R.string.frame_lut_intensity),draft.lutIntensity,0f..1f,percent=true){draft=draft.copy(lutIntensity=it)}
-                        TextButton(onClick={draft=draft.copy(lutFile=null)}){Text(stringResource(R.string.parity_remove))}
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        listOf(R.string.parity_ui_filter,R.string.tool_order_adjust,R.string.frame_my_filters).forEachIndexed{index,label->
+                            FilterChip(selected=effectPage==index,onClick={effectPage=index},label={Text(stringResource(label),fontSize=11.sp)},modifier=Modifier.weight(1f))
+                        }
                     }
-                    AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it,lutFile=null) }
+                    when(effectPage){
+                        0 -> AndroidFilterGrid(draft.filter,source=filterSample){draft=draft.copy(filter=it,lutFile=null)}
+                        1 -> {
+                            RangeControl(stringResource(R.string.frame_brightness),draft.brightness,-1f..1f,resetValue=0f){draft=draft.copy(brightness=it)}
+                            RangeControl(stringResource(R.string.frame_contrast),draft.contrast,-1f..1f,resetValue=0f){draft=draft.copy(contrast=it)}
+                            RangeControl(stringResource(R.string.frame_blur),draft.blur,0f..15f,resetValue=0f){draft=draft.copy(blur=it)}
+                        }
+                        2 -> {
+                            TextButton(enabled=!lutBusy,onClick={lutPicker.launch(arrayOf("*/*"))}){Text(stringResource(R.string.frame_lut_import))}
+                            if(lutBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                            lutError?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                            if(draft.lutFile!=null){
+                                RangeControl(stringResource(R.string.frame_lut_intensity),draft.lutIntensity,0f..1f,percent=true){draft=draft.copy(lutIntensity=it)}
+                                TextButton(onClick={draft=draft.copy(lutFile=null)}){Text(stringResource(R.string.parity_remove))}
+                            }
+                        }
+                    }
                 }
                 "모자이크" -> {
 
