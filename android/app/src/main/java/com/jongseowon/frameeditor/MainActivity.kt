@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.MainClipIndex
+import com.jongseowon.frameeditor.model.linkedSourceAudioSpans
 import com.jongseowon.frameeditor.model.PreviewSeekQueue
 import com.jongseowon.frameeditor.model.PreviewSeekPolicy
 import com.jongseowon.frameeditor.model.PreviewProgressWatch
@@ -2305,17 +2306,11 @@ internal fun timelinePanel(
             }
         }
     }
-    val audioIndex = remember(project.clips) { MainClipIndex(project.clips) }
-    val originalAudioItems = project.clips.mapNotNull { clip ->
-        if (clip.isImage || clip.originalAudioDetached || audioMetadata[clip.fileName] != true) null
-        else {
-            val start = audioIndex.start(clip.id) ?: 0.0
-            TimelineLaneItem("original:"+clip.id, "", start, start+clip.duration, emptyList(),
-                { onAudioSelect("original:"+clip.id) }, {}, if(waveformVisible) audioFiles[clip.fileName] else null,
-                clip.start, clip.end, movable = false, sourceFraction = { fraction ->
-                    (clip.timeMap.sourceAt(clip.duration*fraction)-clip.start)/(clip.end-clip.start).coerceAtLeast(.000001)
-                })
-        }
+    val originalAudioItems = linkedSourceAudioSpans(project.clips) { audioMetadata[it.fileName] == true }.map { span ->
+        val clip = span.clip
+        TimelineLaneItem(span.id, "", span.start, span.end, emptyList(),
+            { onAudioSelect(span.id) }, {}, if(waveformVisible) audioFiles[clip.fileName] else null,
+            clip.start, clip.end, movable = false, sourceFraction = span::sourceFraction)
     }
     val latestAnchors = rememberUpdatedState(anchors)
     val latestSnap = rememberUpdatedState(snapStrength)
