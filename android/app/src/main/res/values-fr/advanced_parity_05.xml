@@ -43,4 +43,10 @@
     <string name="frame_noise_gate_hint">Une porte de bruit atténue les signaux faibles. Ce n’est pas une isolation vocale IA.</string>
     <string name="frame_sticker_replace">Remplacer le sticker</string>
     <string name="frame_chroma_sample">Touchez l’image source pour choisir la couleur.</string>
+    <string name="frame_lut_import">Importer une LUT externe</string>
+    <string name="frame_lut_intensity">Intensité de la LUT</string>
+    <string name="frame_lut_invalid">Impossible de lire la LUT.</string>
+    <string name="frame_font_import">Importer une police</string>
+    <string name="frame_font_custom">Police personnalisée</string>
+    <string name="frame_font_invalid">Impossible de lire la police.</string>
 </resources>
