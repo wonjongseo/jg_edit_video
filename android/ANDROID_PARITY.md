@@ -1,5 +1,9 @@
 # Android v1.1.40 — 동등성 작업
 
+## 2026-12-26 — Android localization audit (L10N-09)
+
+- Android user-facing editor, export, text, audio, sticker, PIP, filter/adjustment, caption/translation, timeline controls, project default names, motion presets and errors: 301 new resource keys in 7 locales (ko/en/ja/zh-Hans/es/fr/de). Model route IDs and previously saved user text unchanged. Android 13+ app language settings declared. Legacy engine diagnostics mapped at presentation boundary, unknown OS errors use localized fallback. New static all-resource coverage / direct literal guard and instrumented locale-switch test. Base main d080f09 had missing filter sample functions and resources; supplied source thumbnail + shared grade approximation and corrected source-contract tests. Actual screen QA, complete indirect-string audit and latest CI results are pending; do not label localization fully verified.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 기준 main 9770603: Android debug/JUnit, 15개 에뮬레이터 테스트, unsigned AAB/600개 공유 오디오 및 네이티브 ELF 정렬 검사 통과 (run 51793111096). Apple static 통과, SDK별 작업 일부 진행 중. 이번 브랜치: 길게 눌러 직접 다른 행 이동(동일 종류, 잠금/숨김 대상 거부, 시간 변경/충돌 재배치 원자화), 트랙 순서 직접 드래그, 크로마 원본 컬러 추출/HEX, .cube SDR 2–64³ LUT 가져오기·강도·렌더·백업, TTF/OTF/TTC 사용자 글꼴 가져오기·공유 렌더·백업, Apple 카탈로그 참고 문맥별 텍스트/스티커/그리기/오디오/PIP 도구 분리·순서. 전체 28개 P0–P2 대조표 RELEASE_PARITY_LEDGER.md 및 검사 추가. 신규 테스트 5개(모델 2, 실제 드래그 1, LUT 2) 작성. 7언어 신규 49개 키 일치 확인. 실기기/새 CI 미확정. optical flow, 일반 물체 분할, 회전/원근 보정, 복합 내부 workspace, 동시 live multicam, AI 음성 분리, 벡터 재편집, HDR/CFR, cloud sync, 합성 트림, background jobs 등 잔여 항목은 명시적으로 OPEN/PARTIAL/PENDING. Apple 앱 소스 유지.

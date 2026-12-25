@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-26 — Android localization audit (L10N-09)
+
+- Base main d080f09 Android CI failed for missing filter sample helpers and resources; Apple source-contract failures after editor host refactor. Added helpers and resource references; updated contract checks. Intermediate localization build 7b63320 failed due to ProjectRepository constructor context scope, fixed in a40f3d3. 301 resource keys authored in seven locales. New static and instrumented tests added; final CI, all actual screens and complete indirect catalog verification not yet confirmed. No Apple app source change.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 기준 main 9770603: Android debug/JUnit, 15개 에뮬레이터 테스트, unsigned AAB/600개 공유 오디오 및 네이티브 ELF 정렬 검사 통과 (run 51793111096). Apple static 통과, SDK별 작업 일부 진행 중. 이번 새 브랜치의 28행 ledger 구조 및 7언어 49키 일치를 원격 소스 조회로 검사 통과. 신규 JUnit/계측 테스트 실행 및 Android SDK/기기 검증은 미완료. ledger PENDING 6, PARTIAL 18, OPEN 4; 완전 동등 판정 금지. Apple 앱 소스 변경 없음. 이전 main 통과 결과를 새 브랜치 검증 결과로 기록하지 않음.

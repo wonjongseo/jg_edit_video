@@ -1,5 +1,9 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+## 2026-12-26 — Android localization audit (L10N-09)
+
+- Android: use string resources for visible static copy and accessibility labels, configuration locale for display; preserve persisted IDs, user text, file names, and existing user titles. Engine errors mapped to localized messages with fallback; do not expose raw platform messages from converted paths. 7 declared locales; system language follows on older Android. New keys use positional format arguments and are checked in CI. Apple app source unchanged.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 - Android direct hold gesture는 수평 시간/수직 대상 행을 한 번의 저장/Undo로 처리하고 이동 항목에 충돌 영역 우선권 부여; 잠금/숨김 대상 거부. 트랙 관리자 순서 드래그 및 크로마 HEX/원본 색상 추출. 사용자 .cube LUT(SDR, 2–64³, RGB domain, 16MB) 및 16MB 이하 TTF/OTF/TTC 사용자 폰트는 로컬 프로젝트 자산으로 저장/백업하고 preview/export 공통 렌더에 사용. Apple 기준 문맥 도구 순서 일부 일치. P0–P2 대조표의 미검증 행을 완전 동등으로 표시하지 않음.
