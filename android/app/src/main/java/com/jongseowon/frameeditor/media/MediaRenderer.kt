@@ -47,14 +47,14 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
     }
 
     fun export(project: EditProject, output: File, onProgress: (ExportProgress) -> Unit, onComplete: (Result<File>) -> Unit) {
-        check(transformer == null) { "이미 내보내는 중입니다." }
+        check(transformer == null) { appContext.getString(R.string.l10n_export_busy) }
         val directory = requireNotNull(output.parentFile)
-        check(directory.isDirectory || directory.mkdirs()) { "내보내기 폴더를 만들지 못했습니다." }
-        require(project.clips.isNotEmpty() && project.duration.isFinite() && project.duration > 0) { "No valid video clips to export." }
-        require(project.exportOptions.height in 144..4320 && project.exportOptions.bitrateMbps in 1..200 && project.exportOptions.codec in listOf("h264","hevc")) { "Invalid export settings." }
+        check(directory.isDirectory || directory.mkdirs()) { appContext.getString(R.string.l10n_export_folder) }
+        require(project.clips.isNotEmpty() && project.duration.isFinite() && project.duration > 0) { appContext.getString(R.string.l10n_empty_export) }
+        require(project.exportOptions.height in 144..4320 && project.exportOptions.bitrateMbps in 1..200 && project.exportOptions.codec in listOf("h264","hevc")) { appContext.getString(R.string.l10n_invalid_settings) }
         val reserve = 128L * 1024 * 1024
         val estimatedBytes = (project.duration * (project.exportOptions.bitrateMbps * 1_000_000L + 256_000) / 8).toLong()
-        check(directory.usableSpace >= reserve + estimatedBytes) { "예상 출력 파일을 저장할 공간이 부족합니다." }
+        check(directory.usableSpace >= reserve + estimatedBytes) { appContext.getString(R.string.l10n_export_space) }
         val start = SystemClock.elapsedRealtime()
         var encodingStart = start
         var peakPss = 0L
@@ -112,7 +112,7 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                         onComplete(Result.success(output))
                     } else {
                         output.delete()
-                        onComplete(Result.failure(IllegalStateException("출력 영상의 크기, 프레임 속도 또는 재생 길이가 올바르지 않습니다.")))
+                        onComplete(Result.failure(IllegalStateException(appContext.getString(R.string.l10n_export_invalid))))
                     }
                 }
 
@@ -152,7 +152,7 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                     nextDiskCheck = now + 5000
                     if (directory.usableSpace < reserve) {
                         cancel()
-                        onComplete(Result.failure(IllegalStateException("내보내기 중 저장 공간이 부족해졌습니다.")))
+                        onComplete(Result.failure(IllegalStateException(appContext.getString(R.string.l10n_export_space_lost))))
                         return
                     }
                 }

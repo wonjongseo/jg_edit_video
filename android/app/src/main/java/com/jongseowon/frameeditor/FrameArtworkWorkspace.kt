@@ -114,7 +114,7 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
                 val bitmap=Bitmap.createBitmap(surface.width,surface.height,Bitmap.Config.ARGB_8888)
                 PixelCopy.request(surface,bitmap,{result->
                     if(result==PixelCopy.SUCCESS){captured=bitmap;picker.launch("FRAME.png")}
-                    else{bitmap.recycle();busy=false;onError("Frame capture failed: "+result)}
+                    else{bitmap.recycle();busy=false;onError(context.getString(R.string.l10n_capture_failed)+result)}
                 },Handler(Looper.getMainLooper()))
             }else error("Unsupported preview surface")
         }catch(e:Exception){busy=false;captured?.recycle();captured=null;onError(e.message?:"Frame capture failed")}

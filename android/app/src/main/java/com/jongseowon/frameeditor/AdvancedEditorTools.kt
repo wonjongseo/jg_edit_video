@@ -122,10 +122,10 @@ internal fun AdvancedEditorTools(
                         val imported = repository.importAsset(context, base, uri); file = imported
                         repository.audioAsset(base, imported, start)
                     }
-                    check(latest.value == base) { "프로젝트가 변경되었습니다. 다시 가져와 주세요." }
+                    check(latest.value == base) { context.getString(R.string.l10n_changed_import) }
                     if (commit(base.copy(audio = base.audio + layer))) { audioId = layer.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)} }
                     else file?.delete()
-                } catch (e: Exception) { file?.delete(); onError(e.message ?: "오디오를 가져오지 못했습니다.") }
+                } catch (e: Exception) { file?.delete(); onError(e.message ?: context.getString(R.string.l10n_audio_import_failed)) }
                 finally { mediaBusy = false }
             }
         }
@@ -142,15 +142,15 @@ internal fun AdvancedEditorTools(
                             file = imported
                             val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             android.graphics.BitmapFactory.decodeFile(imported.absolutePath, options)
-                            require(options.outWidth > 0 && options.outHeight > 0) { "지원하는 이미지가 아닙니다." }
-                            require(options.outMimeType != "image/gif" || maxOf(options.outWidth, options.outHeight) <= 1024) { "GIF의 최대 크기는 1024px입니다." }
-                            if (options.outMimeType == "image/gif") require(android.graphics.Movie.decodeFile(imported.absolutePath) != null) { "GIF를 재생할 수 없습니다." }
+                            require(options.outWidth > 0 && options.outHeight > 0) { context.getString(R.string.l10n_image_invalid) }
+                            require(options.outMimeType != "image/gif" || maxOf(options.outWidth, options.outHeight) <= 1024) { context.getString(R.string.l10n_gif_limit) }
+                            if (options.outMimeType == "image/gif") require(android.graphics.Movie.decodeFile(imported.absolutePath) != null) { context.getString(R.string.l10n_gif_failed) }
                         }
                     }
-                    check(latest.value == base) { "프로젝트가 변경되었습니다." }
+                    check(latest.value == base) { context.getString(R.string.l10n_project_changed) }
                     val overlay=TextOverlay(text = "스티커", imageFile = newFile.name, style = "clean", start = start,end = minOf(base.duration, start + 3.0))
                     if(replacementStickerId!=null){if(!replaceSticker(base,overlay))newFile.delete()}else onSticker(overlay)
-                } catch (e: Exception) { file?.delete(); onError(e.message ?: "스티커를 가져오지 못했습니다.") }
+                } catch (e: Exception) { file?.delete(); onError(e.message ?: context.getString(R.string.l10n_sticker_import_failed)) }
                 finally { mediaBusy = false }
             }
         }
@@ -164,11 +164,11 @@ internal fun AdvancedEditorTools(
                 try {
                     val imported = withContext(Dispatchers.IO) { repository.importClips(context, base.id, listOf(uri)).single() }
                     clip = imported
-                    check(latest.value == base) { "프로젝트가 변경되었습니다." }
+                    check(latest.value == base) { context.getString(R.string.l10n_project_changed) }
                     val layer = VideoLayer(clip = imported.copy(end = minOf(imported.end, start.let { base.duration - it })), start = start)
                     if (commit(base.copy(videoLayers = base.videoLayers + layer))) { videoId = layer.id; tool = null;onLayerSelected(layer.id) }
                     else repository.mediaFile(base, imported).delete()
-                } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(e.message ?: "PIP를 가져오지 못했습니다.") }
+                } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(e.message ?: context.getString(R.string.l10n_pip_import_failed)) }
                 finally { mediaBusy = false }
             }
         }
@@ -186,7 +186,7 @@ internal fun AdvancedEditorTools(
             r.prepare(); r.start()
             recorder = r; recordingFile = file
             recordingStart = latestTime.value.coerceIn(0.0, (base.duration - .01).coerceAtLeast(0.0))
-        } catch (e: Exception) { r.release(); file.delete(); onError(e.message ?: "녹음에 실패했습니다.") }
+        } catch (e: Exception) { r.release(); file.delete(); onError(e.message ?: context.getString(R.string.l10n_record_failed)) }
     }
     fun stopRecording(save: Boolean) {
         val r = recorder ?: return
@@ -195,15 +195,15 @@ internal fun AdvancedEditorTools(
         val stopped = runCatching { r.stop() }; r.release()
         if (file == null) return
         if (!save || stopped.isFailure) {
-            file.delete(); if (save) onError("녹음이 너무 짧거나 완료되지 않았습니다."); return
+            file.delete(); if (save) onError(context.getString(R.string.l10n_record_short)); return
         }
         val base = latest.value
         runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
             if (commit(base.copy(audio = base.audio + it))) { audioId = it.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(it.id)} } else file.delete()
-        }.onFailure { file.delete(); onError(it.message ?: "녹음을 저장하지 못했습니다.") }
+        }.onFailure { file.delete(); onError(it.message ?: context.getString(R.string.l10n_record_save_failed)) }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) beginRecording() else onError("마이크 권한을 허용해 주세요.")
+        if (it) beginRecording() else onError(context.getString(R.string.l10n_mic_permission))
     }
     DisposableEffect(Unit) { onDispose { recorder?.let { runCatching { it.stop() }; it.release() }; recordingFile?.delete() } }
     LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; initialAudioTab=requestedAudioTab; tool = if(requestedAudio.startsWith("original:")) "원본 오디오" else "오디오 편집"; clearAudioRequest() } }
@@ -351,7 +351,7 @@ internal fun AdvancedEditorTools(
                                     }
                                 }
                             }
-                            check(latest.value == base && clip in base.clips) { "프로젝트가 변경되었습니다. 다시 시도해 주세요." }
+                            check(latest.value == base && clip in base.clips) { context.getString(R.string.l10n_changed_retry) }
                             val reversed = clip.reversed(output.name,length)
                             committed = commit(base.copy(clips=base.clips.map { if(it.id==clip.id)reversed else it }))
                         } catch (cancel: CancellationException) { throw cancel }
@@ -360,10 +360,10 @@ internal fun AdvancedEditorTools(
                                 val suggestion = withContext(Dispatchers.IO) { ReverseVideoRenderer.retrySuggestion(repository.mediaFile(base,clip),choice) }
                                 if (latest.value == base) {
                                     reverseRetry = suggestion
-                                    reverseRetryMessage = "처리 실패: ${error.message ?: "역재생 영상 생성 실패"}\n설정을 확인한 뒤 다시 시도해 주세요."
+                                    reverseRetryMessage = context.getString(R.string.l10n_reverse_retry,error.message ?: context.getString(R.string.l10n_reverse_failed))
                                     tool = "역재생"
-                                } else onError(error.message ?: "역재생 영상 생성 실패")
-                            } else onError(error.message ?: "역재생 영상 생성 실패")
+                                } else onError(error.message ?: context.getString(R.string.l10n_reverse_failed))
+                            } else onError(error.message ?: context.getString(R.string.l10n_reverse_failed))
                         }
                         finally {
                             if(!committed) output.delete()
@@ -480,7 +480,7 @@ internal fun AdvancedEditorTools(
                                 animationLoop=if(style=="motion"&&motif.motion!=null) when(motif.motion) { "float","slide","swing" -> "float";"twinkle" -> "blink";else -> "pulse" } else "none")
                             val replacing=replacementStickerId!=null
                             if(if(replacing)replaceSticker(base,overlay)else commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null;if(!replacing)onLayerSelected(overlay.id) }
-                            else onError("Sticker save failed")
+                            else onError(context.getString(R.string.l10n_sticker_save))
                         } catch(e:CancellationException) { throw e }
                         catch(e:Exception) { onError(e.message ?: "Sticker render failed") }
                         finally { output?.delete();mediaBusy=false }
@@ -561,12 +561,12 @@ internal fun AdvancedEditorTools(
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = {
                                 val split = a.split(playhead.toDouble())
-                                if (split == null) onError("재생 커서를 오디오 안쪽에 놓아 주세요.")
+                                if (split == null) onError(context.getString(R.string.l10n_audio_split))
                                 else if (commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) }))) audioId = split.first.id
                             }) { Text(stringResource(R.string.android_shared_ui_012)) }
                             TextButton(onClick = {
                                 val updated = project.copy(audio = project.audio.map { if (it.id == a.id) a else it }).duplicateAudio(a.id)
-                                if (updated.audio.size == project.audio.size) onError("복제할 시간 공간이 부족합니다.") else commit(updated)
+                                if (updated.audio.size == project.audio.size) onError(context.getString(R.string.l10n_duplicate_space)) else commit(updated)
                             }) { Text(stringResource(R.string.android_shared_ui_011)) }
                             TextButton(onClick = { if(commit(project.copy(audio = project.audio.filterNot { it.id == a.id }))) { audioId = null; tool = null } }) { Text(stringResource(R.string.android_shared_ui_015)) }
                         }
@@ -638,13 +638,13 @@ internal fun AdvancedEditorTools(
             if(latest.value==project) {
                 if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)}}
                 else repository.assetFile(project,layer.fileName).delete()
-            } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
+            } else { repository.assetFile(project,layer.fileName).delete();onError(context.getString(R.string.l10n_project_changed));tool="오디오" }
         })
         "음성 생성" -> VoiceGenerationDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={layer ->
             if(latest.value==project) {
                 if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)}}
                 else repository.assetFile(project,layer.fileName).delete()
-            } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
+            } else { repository.assetFile(project,layer.fileName).delete();onError(context.getString(R.string.l10n_project_changed));tool="오디오" }
         })
         "PIP 추가" -> Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick={tool=null},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
@@ -708,14 +708,14 @@ internal fun AdvancedEditorTools(
                 val start=playhead.toDouble().coerceIn(0.0,(project.duration-.05).coerceAtLeast(0.0))
                 val updated=if(existing!=null)project.copy(overlays=project.overlays.map { if(it.id==existing.id)it.copy(drawing=doc)else it })
                     else project.copy(overlays=project.overlays+TextOverlay(text=context.getString(R.string.parity_completion_drawing),style="clean",start=start,end=minOf(project.duration,start+3.0),sticker=true,drawing=doc))
-                if(latest.value!=project){onError("Project changed");false}else commit(updated).also { if(it)tool=null }
+                if(latest.value!=project){onError(context.getString(R.string.l10n_project_changed));false}else commit(updated).also { if(it)tool=null }
             }
         }
         "프로젝트 프록시" -> ProjectProxyWorkspace(project,repository,{tool=null},{updated->if(commit(updated))tool=null})
         "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> if(commit(updated))tool = null }) }
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
             if (latest.value == project) { if(commit(updated))tool = null }
-            else onError("분석 후 프로젝트가 변경되었습니다.")
+            else onError(context.getString(R.string.l10n_analysis_changed))
         }) }
     }
     }
@@ -1257,16 +1257,16 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
                 "필터" -> {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                        listOf(R.string.parity_ui_filter,R.string.tool_order_adjust,R.string.frame_my_filters).forEachIndexed{index,label->
+                        listOf(R.string.parity_ui_filter,R.string.tool_order_adjust,R.string.l10n_my_filters).forEachIndexed{index,label->
                             FilterChip(selected=effectPage==index,onClick={effectPage=index},label={Text(stringResource(label),fontSize=11.sp)},modifier=Modifier.weight(1f))
                         }
                     }
                     when(effectPage){
                         0 -> AndroidFilterGrid(draft.filter,source=filterSample){draft=draft.copy(filter=it,lutFile=null)}
                         1 -> {
-                            RangeControl(stringResource(R.string.frame_brightness),draft.brightness,-1f..1f,resetValue=0f){draft=draft.copy(brightness=it)}
-                            RangeControl(stringResource(R.string.frame_contrast),draft.contrast,-1f..1f,resetValue=0f){draft=draft.copy(contrast=it)}
-                            RangeControl(stringResource(R.string.frame_blur),draft.blur,0f..15f,resetValue=0f){draft=draft.copy(blur=it)}
+                            RangeControl(stringResource(R.string.l10n_brightness),draft.brightness,-1f..1f,resetValue=0f){draft=draft.copy(brightness=it)}
+                            RangeControl(stringResource(R.string.l10n_contrast),draft.contrast,-1f..1f,resetValue=0f){draft=draft.copy(contrast=it)}
+                            RangeControl(stringResource(R.string.l10n_blur),draft.blur,0f..15f,resetValue=0f){draft=draft.copy(blur=it)}
                         }
                         2 -> {
                             TextButton(enabled=!lutBusy,onClick={lutPicker.launch(arrayOf("*/*"))}){Text(stringResource(R.string.frame_lut_import))}
@@ -1387,10 +1387,10 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
                 "화면전환" -> {
                     if (project.clips.lastOrNull()?.id == clip.id) Text(stringResource(R.string.l10n_no_transition))
-                    ChoiceRow(listOf("none" to "없음","dissolve" to stringResource(R.string.l10n_dissolve),"black" to stringResource(R.string.l10n_black)), draft.transition) { draft = draft.copy(transition = it); playing = true }
+                    ChoiceRow(listOf("none" to stringResource(R.string.l10n_none),"dissolve" to stringResource(R.string.l10n_dissolve),"black" to stringResource(R.string.l10n_black)), draft.transition) { draft = draft.copy(transition = it); playing = true }
                     RangeControl(stringResource(R.string.l10n_duration), draft.transitionSeconds.toFloat(), .1f..3f) { draft = draft.copy(transitionSeconds = it.toDouble()) }
                 }
-                "마스크" -> ChoiceRow(listOf("none" to "없음","circle" to "원형","rectangle" to "사각형"), draft.mask) { draft = draft.copy(mask = it) }
+                "마스크" -> ChoiceRow(listOf("none" to stringResource(R.string.l10n_none),"circle" to stringResource(R.string.l10n_circle),"rectangle" to stringResource(R.string.l10n_rectangle)), draft.mask) { draft = draft.copy(mask = it) }
                 "Pan & Zoom" -> {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(R.string.parity_ui_zoom_in to (ClipPose() to ClipPose(scale=1.8f)),
@@ -1866,7 +1866,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
                 }
             }) { Text(stringResource(R.string.l10n_analyze)) }
         }
-    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = { runCatching { SmartEditor.apply(project, clip, result) }.onSuccess(save).onFailure { error = "분석 후보를 현재 영상에 적용할 수 없습니다. 프로젝트는 변경되지 않았습니다." } }) { Text(stringResource(R.string.android_shared_ui_032)) } },
+    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = { runCatching { SmartEditor.apply(project, clip, result) }.onSuccess(save).onFailure { error = context.getString(R.string.l10n_analysis_apply_failed) } }) { Text(stringResource(R.string.android_shared_ui_032)) } },
         dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text(stringResource(R.string.android_shared_ui_035)) } })
 }
 
@@ -1907,11 +1907,11 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
                         val ms = runCatching { retriever.setDataSource(file.absolutePath); retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L }.getOrDefault(0L)
                         retriever.release()
                         if (ms + 50 < clip.sourceDuration * 1000 || !file.renameTo(target)) {
-                            file.delete(); error = "원본과 길이가 다른 프록시이거나 저장에 실패했습니다."
+                            file.delete(); error = context.getString(R.string.l10n_proxy_invalid)
                         } else {
                             repository.cleanProxyCache(target); save(project.copy(proxySources = project.proxySources + clip.fileName))
                         }
-                    }.onFailure { error = it.message ?: "프록시 생성 실패" }
+                    }.onFailure { error = it.message ?: context.getString(R.string.l10n_proxy_failed) }
                 }
             }.onFailure { busy = false; error = it.message }
         }) { Text(stringResource(if(enabled) R.string.l10n_proxy_off else if(target.isFile) R.string.l10n_use else R.string.l10n_generate)) }

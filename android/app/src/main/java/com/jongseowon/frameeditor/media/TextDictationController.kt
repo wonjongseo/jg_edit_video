@@ -1,5 +1,7 @@
 package com.jongseowon.frameeditor.media
 
+import com.jongseowon.frameeditor.R
+
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -35,7 +37,7 @@ class TextDictationController(context: Context) {
         if (busy) return
         // EXTRA_PREFER_OFFLINE만으로는 네트워크 미사용을 보장할 수 없습니다.
         if (Build.VERSION.SDK_INT < 31 || !isSupported()) {
-            onError("기기 내 음성 인식을 지원하지 않습니다. 키보드를 이용해 주세요."); return
+            onError(context.getString(R.string.l10n_no_dictation)); return
         }
         val id = ++generation
         gotSpeech = false
@@ -77,7 +79,7 @@ class TextDictationController(context: Context) {
                 override fun onResults(results: Bundle?) {
                     if (generation != id) return
                     receive(results)
-                    finish(id, if (gotSpeech) null else "말을 인식하지 못했습니다. 다시 시도해 주세요.")
+                    finish(id, if (gotSpeech) null else context.getString(R.string.l10n_no_match))
                 }
                 override fun onPartialResults(partialResults: Bundle?) { receive(partialResults) }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -90,11 +92,11 @@ class TextDictationController(context: Context) {
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
             handler.postDelayed({
-                if (generation == id && phase == Phase.PREPARING) finish(id, "음성 인식 준비 시간이 초과되었습니다. 다시 시도해 주세요.")
+                if (generation == id && phase == Phase.PREPARING) finish(id, context.getString(R.string.l10n_dictation_timeout))
             }, 15_000L)
             service.startListening(intent)
         } catch (e: Exception) {
-            finish(id, "마이크를 시작하지 못했습니다: " + (e.localizedMessage ?: "음성 인식 서비스 오류"))
+            finish(id, context.getString(R.string.l10n_mic_start_failed) + (e.localizedMessage ?: context.getString(R.string.l10n_dictation_error)))
         }
     }
 
@@ -105,7 +107,7 @@ class TextDictationController(context: Context) {
                 val id = generation
                 awaitFinal(id)
                 try { recognizer?.stopListening() } catch (_: Exception) {
-                    finish(id, if (gotSpeech) null else "음성 입력을 완료하지 못했습니다.")
+                    finish(id, if (gotSpeech) null else context.getString(R.string.l10n_dictation_incomplete))
                 }
             }
             else -> Unit
@@ -117,7 +119,7 @@ class TextDictationController(context: Context) {
         phase = Phase.FINISHING
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({
-            if (generation == id) finish(id, if (gotSpeech) null else "말을 인식하지 못했습니다. 다시 시도해 주세요.")
+            if (generation == id) finish(id, if (gotSpeech) null else context.getString(R.string.l10n_no_match))
         }, 3_000L)
     }
 
@@ -141,11 +143,11 @@ class TextDictationController(context: Context) {
     }
 
     private fun errorMessage(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "설정에서 마이크 접근을 허용해 주세요."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> context.getString(R.string.l10n_mic_settings)
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-            "선택한 언어의 기기 내 음성 인식을 사용할 수 없습니다. 언어 모델을 확인하거나 다른 언어를 선택해 주세요."
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "말을 인식하지 못했습니다. 다시 시도해 주세요."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "음성 인식 서비스가 사용 중입니다. 잠시 후 다시 시도해 주세요."
-        else -> "기기 내 음성 입력을 완료하지 못했습니다 (오류 $error). 다시 시도하거나 키보드를 이용해 주세요."
+            context.getString(R.string.l10n_dictation_lang)
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> context.getString(R.string.l10n_no_match)
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> context.getString(R.string.l10n_dictation_busy)
+        else -> context.getString(R.string.l10n_dictation_code,error)
     }
 }

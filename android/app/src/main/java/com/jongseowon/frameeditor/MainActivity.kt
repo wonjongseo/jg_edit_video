@@ -281,7 +281,7 @@ private fun FrameApp() {
     val initialProjects = remember(repository) { runCatching { repository.projects() } }
     val projects = remember { mutableStateListOf<EditProject>().apply { addAll(initialProjects.getOrDefault(emptyList())) } }
     var current by remember { mutableStateOf<EditProject?>(null) }
-    var error by remember { mutableStateOf<String?>(initialProjects.exceptionOrNull()?.let { "프로젝트 목록을 읽지 못했습니다. 원본 데이터는 유지됩니다. " + it.message }) }
+    var error by remember { mutableStateOf<String?>(initialProjects.exceptionOrNull()?.let { context.getString(R.string.l10n_project_list) + it.message }) }
     var exportFile by remember { mutableStateOf<File?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
@@ -401,7 +401,7 @@ private fun FrameApp() {
                     if (existing == null) projects.add(0, updated)
                     current = updated
                 } catch (failure: CancellationException) { throw failure }
-                catch (failure: Exception) { error = failure.message ?: "미디어를 가져오지 못했습니다." }
+                catch (failure: Exception) { error = failure.message ?: context.getString(R.string.l10n_media_import_failed) }
                 finally { importing = false }
             }
         }
@@ -414,11 +414,11 @@ private fun FrameApp() {
                 try {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { input -> input.copyTo(output) } }
-                            ?: error("저장 위치를 열지 못했습니다.")
+                            ?: error(context.getString(R.string.l10n_destination_failed))
                     }
                     source.delete()
                     exportFile = null
-                } catch (failure: Exception) { error = failure.message ?: "내보낸 영상을 저장하지 못했습니다." }
+                } catch (failure: Exception) { error = failure.message ?: context.getString(R.string.l10n_save_output_failed) }
                 finally { savingExport = false }
             }
         }
@@ -482,7 +482,7 @@ private fun FrameApp() {
                             current?.let(repository::save)
                             repository.projects()
                         }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); current = null }
-                            .onFailure { error = it.message ?: "프로젝트 저장 실패" }
+                            .onFailure { error = it.message ?: context.getString(R.string.l10n_project_save_failed) }
                     }
                 },
                 onProjectChange = { updated ->
@@ -491,7 +491,7 @@ private fun FrameApp() {
                     } else if (current?.id == updated.id) current = updated
                 },
                 onExport = { project ->
-                    if (project.clips.isEmpty()) { error = "내보낼 영상 클립이 없습니다."; return@EditorScreen }
+                    if (project.clips.isEmpty()) { error = context.getString(R.string.l10n_empty_export); return@EditorScreen }
                     exporting = true
                     exportResultSummary = null
                     exportProgress = ExportProgress()
@@ -508,10 +508,10 @@ private fun FrameApp() {
                             exportResultSummary = exportProgress.summary
                             if (exportResultSummary == null) exporterPicker.launch(exportName)
                         }
-                            .onFailure { error = it.message ?: "MP4 내보내기에 실패했습니다." }
+                            .onFailure { error = it.message ?: context.getString(R.string.l10n_export_failed) }
                     } }.onFailure {
                         exporting = false
-                        error = it.message ?: "내보내기를 시작하지 못했습니다."
+                        error = it.message ?: context.getString(R.string.l10n_export_start_failed)
                     }
                 },
                 onImport = { if (practiceSandbox == null) picker.launch(arrayOf("video/*", "image/*")) },
@@ -656,13 +656,13 @@ private fun FrameApp() {
         renameProject?.let { project -> AlertDialog(
             onDismissRequest = { renameProject = null }, title = { Text(stringResource(R.string.android_shared_ui_044)) },
             text = { androidx.compose.material3.OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text(stringResource(R.string.android_shared_ui_043)) }) },
-            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = it.message ?: "프로젝트 이름 변경 실패" } }) { Text(stringResource(R.string.android_shared_ui_031)) } },
+            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = it.message ?: context.getString(R.string.l10n_rename_failed) } }) { Text(stringResource(R.string.android_shared_ui_031)) } },
             dismissButton = { TextButton(onClick = { renameProject = null }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         ) }
         deleteProject?.let { project -> AlertDialog(
             onDismissRequest = { deleteProject = null }, title = { Text(stringResource(R.string.android_shared_ui_042)) },
             text = { Text(stringResource(R.string.l10n_delete_project_notice)) },
-            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = it.message ?: "프로젝트 삭제 실패" } }) { Text(stringResource(R.string.android_shared_ui_015)) } },
+            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = it.message ?: context.getString(R.string.l10n_delete_failed) } }) { Text(stringResource(R.string.android_shared_ui_015)) } },
             dismissButton = { TextButton(onClick = { deleteProject = null }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         ) }
     }
@@ -1025,7 +1025,7 @@ internal fun EditorScreen(
         } catch (failure: Exception) {
             previewSeeks.clear(); preparedProject = null
             runCatching { player.stop() }
-            onError(failure.message ?: "미리보기를 준비하지 못했습니다.")
+            onError(failure.message ?: context.getString(R.string.l10n_preview_prepare))
             return false
         }
     }
@@ -1065,7 +1065,7 @@ internal fun EditorScreen(
         previewWatch.reset()
         player.pause()
         try { repository.save(updated) }
-        catch (e: Exception) { onError(e.message ?: "프로젝트 저장 실패"); return false }
+        catch (e: Exception) { onError(e.message ?: context.getString(R.string.l10n_project_save_failed)); return false }
         if (recordUndo) {
             undoStack.addLast(ProjectSnapshot.of(project))
             while (undoStack.size > 50) undoStack.removeFirst()
@@ -1074,7 +1074,7 @@ internal fun EditorScreen(
         val oldPreview = previewModel(project)
         project = updated
         runCatching { repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList()) }
-            .onFailure { onError(it.message ?: "편집 이력 저장 실패") }
+            .onFailure { onError(it.message ?: context.getString(R.string.l10n_history_failed)) }
         onProjectChange(updated)
         if (practiceProgress != null) onPracticeSave(updated)
         selectedId = updated.clips.firstOrNull { it.id == selectedId }?.id
@@ -1147,7 +1147,7 @@ internal fun EditorScreen(
             override fun onPlayerError(error: PlaybackException) {
                 showPause = false; isPlaying = false; previewSeeks.clear(); preparedProject = null
                 player.pause()
-                onError(error.errorCodeName + ": " + (error.message ?: "미리보기 재생에 실패했습니다."))
+                onError(error.errorCodeName + ": " + (error.message ?: context.getString(R.string.l10n_preview_failed)))
             }
         }
         player.addListener(listener)
@@ -1163,7 +1163,7 @@ internal fun EditorScreen(
                         player.seekTo(pending)
                 } catch (failure: Exception) {
                     preparedProject = null; player.pause()
-                    onError(failure.message ?: "미리보기 탐색에 실패했습니다.")
+                    onError(failure.message ?: context.getString(R.string.l10n_seek_failed))
                 }
             } else if (preparedProject != null && (player.isPlaying ||
                     (player.playWhenReady && player.playbackState == Player.STATE_ENDED))) {
@@ -1189,7 +1189,7 @@ internal fun EditorScreen(
                         player.pause()
                         preparedProject=null
                         player.stop()
-                        onError("미리보기 재생이 멈췄습니다. 다시 재생해 주세요. (PREVIEW_STALLED)")
+                        onError(context.getString(R.string.l10n_preview_stalled))
                     }
                 }
             } else previewWatch.reset()
@@ -1315,7 +1315,7 @@ internal fun EditorScreen(
         pendingDictationTarget = null
         if (target != null && textDialog && textTab == "입력" && draftOverlay?.id == target) {
             if (granted) beginDictation(target)
-            else dictationError = "설정에서 마이크 접근을 허용해 주세요."
+            else dictationError = context.getString(R.string.l10n_mic_settings)
         }
     }
     val lifecycle = remember(context) {
@@ -1677,7 +1677,7 @@ internal fun EditorScreen(
                                 else {
                                     dictationError = null
                                     if (!dictation.isSupported()) {
-                                        dictationError = "Android 12 이상에서 기기 내 음성 인식 서비스가 필요합니다. 키보드를 이용해 주세요."
+                                        dictationError = context.getString(R.string.l10n_dictation_android)
                                     } else {
                                         player.pause()
                                         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -1690,7 +1690,7 @@ internal fun EditorScreen(
                                 }
                             }) {
                                 Icon(if (dictation.busy) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                                    contentDescription = if (dictation.busy) "음성 입력 중지" else "음성으로 텍스트 입력",
+                                    contentDescription = stringResource(if(dictation.busy) R.string.l10n_dictation_stop else R.string.l10n_dictation_start),
                                     tint = if (dictation.busy) Color(0xFFFF7777) else Accent)
                             }
                         }
