@@ -21,3 +21,23 @@ internal fun FrameKeyframeIcon(filled: Boolean, label: String?, tint: Color, mod
         if (filled) drawPath(path,tint) else drawPath(path,tint,style=Stroke(1.8.dp.toPx()))
     }
 }
+
+/** Apple WorkspaceKeyframeCurveIcon: endpoints and the cubic between them. */
+@Composable
+internal fun FrameKeyframeCurveIcon(label:String, tint:Color, modifier:Modifier=Modifier) {
+    Canvas(modifier.semantics { contentDescription=label }) {
+        val scale=size.minDimension/24f
+        val ox=(size.width-24f*scale)/2f
+        val oy=(size.height-24f*scale)/2f
+        fun x(v:Float)=ox+v*scale
+        fun y(v:Float)=oy+v*scale
+        val path=Path().apply {
+            moveTo(x(6.8f),y(19f))
+            cubicTo(x(15f),y(19f),x(9f),y(5f),x(17.2f),y(5f))
+        }
+        val stroke=Stroke(width=1.7.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
+        drawPath(path,tint,style=stroke)
+        drawCircle(tint,2.2f*scale,androidx.compose.ui.geometry.Offset(x(4.5f),y(19f)),style=stroke)
+        drawCircle(tint,2.2f*scale,androidx.compose.ui.geometry.Offset(x(19.5f),y(5f)),style=stroke)
+    }
+}
