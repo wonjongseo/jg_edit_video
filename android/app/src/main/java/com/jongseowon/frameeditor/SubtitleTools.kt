@@ -78,7 +78,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
                 status = context.getString(R.string.l10n_model_installing)
                 try { withContext(Dispatchers.IO) { SubtitleEngine.installModel(context, uri) }; model = SubtitleEngine.modelDirectory(context); status = context.getString(R.string.l10n_model_installed) }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { status = e.message ?: context.getString(R.string.l10n_model_failed) }
+                catch (e: Exception) { status = editorFailure(context,e,R.string.l10n_model_failed) }
                 finally { job = null }
             }
         }
@@ -126,7 +126,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
                         } else withContext(Dispatchers.IO) { SubtitleEngine.generate(project, clips, repository, installed, { progress = it }) }
                         status = if (result.isEmpty()) context.getString(R.string.l10n_no_speech) else context.getString(R.string.l10n_caption_count,result.size)
                     } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { status = e.message ?: context.getString(R.string.l10n_recognition_failed) }
+                    catch (e: Exception) { status = editorFailure(context,e,R.string.l10n_recognition_failed) }
                     finally { job = null }
                 }
             }) { Text(stringResource(R.string.l10n_captions)) }
@@ -186,7 +186,7 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
                         } finally { translator.close() }
                     } catch (e: TimeoutCancellationException) { message = context.getString(R.string.l10n_translation_timeout) }
                     catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { message = e.message ?: context.getString(R.string.l10n_translation_failed) }
+                    catch (e: Exception) { message = editorFailure(context,e,R.string.l10n_translation_failed) }
                     finally { job = null }
                 }
             }) { Text(stringResource(R.string.android_shared_ui_009)) }

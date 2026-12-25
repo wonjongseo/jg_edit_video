@@ -125,7 +125,7 @@ internal fun AdvancedEditorTools(
                     check(latest.value == base) { context.getString(R.string.l10n_changed_import) }
                     if (commit(base.copy(audio = base.audio + layer))) { audioId = layer.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)} }
                     else file?.delete()
-                } catch (e: Exception) { file?.delete(); onError(e.message ?: context.getString(R.string.l10n_audio_import_failed)) }
+                } catch (e: Exception) { file?.delete(); onError(editorFailure(context,e,R.string.l10n_audio_import_failed)) }
                 finally { mediaBusy = false }
             }
         }
@@ -150,7 +150,7 @@ internal fun AdvancedEditorTools(
                     check(latest.value == base) { context.getString(R.string.l10n_project_changed) }
                     val overlay=TextOverlay(text = context.getString(R.string.l10n_sticker), imageFile = newFile.name, style = "clean", start = start,end = minOf(base.duration, start + 3.0))
                     if(replacementStickerId!=null){if(!replaceSticker(base,overlay))newFile.delete()}else onSticker(overlay)
-                } catch (e: Exception) { file?.delete(); onError(e.message ?: context.getString(R.string.l10n_sticker_import_failed)) }
+                } catch (e: Exception) { file?.delete(); onError(editorFailure(context,e,R.string.l10n_sticker_import_failed)) }
                 finally { mediaBusy = false }
             }
         }
@@ -168,7 +168,7 @@ internal fun AdvancedEditorTools(
                     val layer = VideoLayer(clip = imported.copy(end = minOf(imported.end, start.let { base.duration - it })), start = start)
                     if (commit(base.copy(videoLayers = base.videoLayers + layer))) { videoId = layer.id; tool = null;onLayerSelected(layer.id) }
                     else repository.mediaFile(base, imported).delete()
-                } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(e.message ?: context.getString(R.string.l10n_pip_import_failed)) }
+                } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(editorFailure(context,e,R.string.l10n_pip_import_failed)) }
                 finally { mediaBusy = false }
             }
         }
@@ -186,7 +186,7 @@ internal fun AdvancedEditorTools(
             r.prepare(); r.start()
             recorder = r; recordingFile = file
             recordingStart = latestTime.value.coerceIn(0.0, (base.duration - .01).coerceAtLeast(0.0))
-        } catch (e: Exception) { r.release(); file.delete(); onError(e.message ?: context.getString(R.string.l10n_record_failed)) }
+        } catch (e: Exception) { r.release(); file.delete(); onError(editorFailure(context,e,R.string.l10n_record_failed)) }
     }
     fun stopRecording(save: Boolean) {
         val r = recorder ?: return
@@ -200,7 +200,7 @@ internal fun AdvancedEditorTools(
         val base = latest.value
         runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
             if (commit(base.copy(audio = base.audio + it))) { audioId = it.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(it.id)} } else file.delete()
-        }.onFailure { file.delete(); onError(it.message ?: context.getString(R.string.l10n_record_save_failed)) }
+        }.onFailure { file.delete(); onError(editorFailure(context,it,R.string.l10n_record_save_failed)) }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) beginRecording() else onError(context.getString(R.string.l10n_mic_permission))
@@ -360,10 +360,10 @@ internal fun AdvancedEditorTools(
                                 val suggestion = withContext(Dispatchers.IO) { ReverseVideoRenderer.retrySuggestion(repository.mediaFile(base,clip),choice) }
                                 if (latest.value == base) {
                                     reverseRetry = suggestion
-                                    reverseRetryMessage = context.getString(R.string.l10n_reverse_retry,error.message ?: context.getString(R.string.l10n_reverse_failed))
+                                    reverseRetryMessage = context.getString(R.string.l10n_reverse_retry,editorFailure(context,error,R.string.l10n_reverse_failed))
                                     tool = "역재생"
-                                } else onError(error.message ?: context.getString(R.string.l10n_reverse_failed))
-                            } else onError(error.message ?: context.getString(R.string.l10n_reverse_failed))
+                                } else onError(editorFailure(context,error,R.string.l10n_reverse_failed))
+                            } else onError(editorFailure(context,error,R.string.l10n_reverse_failed))
                         }
                         finally {
                             if(!committed) output.delete()
@@ -482,7 +482,7 @@ internal fun AdvancedEditorTools(
                             if(if(replacing)replaceSticker(base,overlay)else commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null;if(!replacing)onLayerSelected(overlay.id) }
                             else onError(context.getString(R.string.l10n_sticker_save))
                         } catch(e:CancellationException) { throw e }
-                        catch(e:Exception) { onError(e.message ?: "Sticker render failed") }
+                        catch(e:Exception) { onError(editorFailure(context,e,R.string.l10n_sticker_render)) }
                         finally { output?.delete();mediaBusy=false }
                     }
                 }
@@ -983,7 +983,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     }
                     draft=draft.copy(filter="none",lutFile=output.name,lutIntensity=1f)
                 }catch(e:CancellationException){output.delete();throw e}
-                catch(e:Exception){output.delete();lutError=e.message?:context.getString(R.string.frame_lut_invalid)}
+                catch(e:Exception){output.delete();lutError=editorFailure(context,e,R.string.frame_lut_invalid)}
                 finally{lutBusy=false}
             }
         }
@@ -1034,7 +1034,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     DisposableEffect(player) {
         builtAppearance=null
         val listener=object:Player.Listener{override fun onPlayerError(error:PlaybackException){
-            builtAppearance=null;previewError=error.errorCodeName+": "+error.message;playing=false;player.pause()
+            builtAppearance=null;previewError=error.errorCodeName+": "+editorFailure(context,error,R.string.l10n_preview_failed);playing=false;player.pause()
         }}
         player.addListener(listener)
         onDispose{player.removeListener(listener);player.release()}
@@ -1070,7 +1070,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             builtAppearance = effective
             previewError = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { builtAppearance = null; previewError = e.message; playing = false }
+        catch (e: Exception) { builtAppearance = null; previewError = editorFailure(context,e,R.string.l10n_preview_prepare); playing = false }
         finally { previewPreparing = false }
     }
     // Rapid keyframe scrubs are conflated; an unchanged draft reuses the graph.
@@ -1297,7 +1297,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                         trackingJob=trackingScope.launch {
                             try{trackingFaces=withContext(Dispatchers.IO){SubjectTracker.faces(repository.mediaFile(project,clip),time)}
                                 if(trackingFaces.isEmpty())trackingError=context.getString(R.string.advanced_tracking_no_face)
-                            }catch(e:CancellationException){throw e}catch(e:Exception){trackingError=e.message?:context.getString(R.string.advanced_tracking_failed)}
+                            }catch(e:CancellationException){throw e}catch(e:Exception){trackingError=editorFailure(context,e,R.string.advanced_tracking_failed)}
                             finally{trackingJob=null}
                         }
                     }){Text(stringResource(R.string.advanced_detect_faces))}
@@ -1333,7 +1333,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                                     }}
                                     if(result.keys.size<2)trackingError=context.getString(R.string.advanced_tracking_failed)
                                     else{pendingTracking=region.id to result;mosaicTime=result.keys.first().time}
-                                }catch(e:CancellationException){throw e}catch(e:Exception){trackingError=e.message?:context.getString(R.string.advanced_tracking_failed)}
+                                }catch(e:CancellationException){throw e}catch(e:Exception){trackingError=editorFailure(context,e,R.string.advanced_tracking_failed)}
                                 finally{trackingJob=null}
                             }
                         }){Text(stringResource(R.string.advanced_track_subject))}
@@ -1911,9 +1911,9 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
                         } else {
                             repository.cleanProxyCache(target); save(project.copy(proxySources = project.proxySources + clip.fileName))
                         }
-                    }.onFailure { error = it.message ?: context.getString(R.string.l10n_proxy_failed) }
+                    }.onFailure { error = editorFailure(context,it,R.string.l10n_proxy_failed) }
                 }
-            }.onFailure { busy = false; error = it.message }
+            }.onFailure { busy = false; error = editorFailure(context,it,R.string.l10n_proxy_failed) }
         }) { Text(stringResource(if(enabled) R.string.l10n_proxy_off else if(target.isFile) R.string.l10n_use else R.string.l10n_generate)) }
     }, dismissButton = { TextButton(onClick = { renderer.cancel(); dismiss() }) { Text(stringResource(if(busy) R.string.l10n_cancel else R.string.l10n_close)) } })
 }

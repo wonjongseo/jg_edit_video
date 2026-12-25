@@ -177,7 +177,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         try {
             val clips = importClips(context, id, uris)
             val now = Instant.now().toString()
-            return EditProject(id = id, createdAt = now, modifiedAt = now, clips = clips, canvasRatio = ProjectCanvasRatios.normalized(canvasRatio)).also(::save)
+            return EditProject(id = id, name=context.getString(R.string.l10n_new_project), createdAt = now, modifiedAt = now, clips = clips, canvasRatio = ProjectCanvasRatios.normalized(canvasRatio)).also(::save)
         } catch (error: Throwable) { folder.deleteRecursively(); throw error }
     }
 

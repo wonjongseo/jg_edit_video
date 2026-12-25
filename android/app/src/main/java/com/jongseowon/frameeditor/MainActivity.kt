@@ -281,7 +281,7 @@ private fun FrameApp() {
     val initialProjects = remember(repository) { runCatching { repository.projects() } }
     val projects = remember { mutableStateListOf<EditProject>().apply { addAll(initialProjects.getOrDefault(emptyList())) } }
     var current by remember { mutableStateOf<EditProject?>(null) }
-    var error by remember { mutableStateOf<String?>(initialProjects.exceptionOrNull()?.let { context.getString(R.string.l10n_project_list) + it.message }) }
+    var error by remember { mutableStateOf<String?>(initialProjects.exceptionOrNull()?.let { editorFailure(context,it,R.string.l10n_project_list) }) }
     var exportFile by remember { mutableStateOf<File?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
@@ -314,7 +314,7 @@ private fun FrameApp() {
                         context.contentResolver.openOutputStream(uri)?.use { repository.writeBackup(target,it) } ?: error("Cannot open destination")
                     }
                     android.widget.Toast.makeText(context,R.string.parity_completion_backup_done,android.widget.Toast.LENGTH_SHORT).show()
-                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message }
+                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=editorFailure(context,e,R.string.l10n_backup_failed) }
                 finally { backupBusy=false }
             }
         }
@@ -329,7 +329,7 @@ private fun FrameApp() {
                     }
                     projects.add(0,restored)
                     android.widget.Toast.makeText(context,R.string.parity_completion_restore_done,android.widget.Toast.LENGTH_SHORT).show()
-                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message }
+                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=editorFailure(context,e,R.string.l10n_backup_failed) }
                 finally { backupBusy=false }
             }
         }
@@ -401,7 +401,7 @@ private fun FrameApp() {
                     if (existing == null) projects.add(0, updated)
                     current = updated
                 } catch (failure: CancellationException) { throw failure }
-                catch (failure: Exception) { error = failure.message ?: context.getString(R.string.l10n_media_import_failed) }
+                catch (failure: Exception) { error = editorFailure(context,failure,R.string.l10n_media_import_failed) }
                 finally { importing = false }
             }
         }
@@ -418,7 +418,7 @@ private fun FrameApp() {
                     }
                     source.delete()
                     exportFile = null
-                } catch (failure: Exception) { error = failure.message ?: context.getString(R.string.l10n_save_output_failed) }
+                } catch (failure: Exception) { error = editorFailure(context,failure,R.string.l10n_save_output_failed) }
                 finally { savingExport = false }
             }
         }
@@ -449,7 +449,7 @@ private fun FrameApp() {
                         scope.launch {
                             try { val copy = withContext(Dispatchers.IO) { repository.duplicate(project) }; projects.add(0, copy) }
                             catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { error = e.message ?: "Project copy failed" }
+                            catch (e: Exception) { error = editorFailure(context,e,R.string.l10n_copy_failed) }
                             finally { importing = false }
                         }
                     }
@@ -482,7 +482,7 @@ private fun FrameApp() {
                             current?.let(repository::save)
                             repository.projects()
                         }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); current = null }
-                            .onFailure { error = it.message ?: context.getString(R.string.l10n_project_save_failed) }
+                            .onFailure { error = editorFailure(context,it,R.string.l10n_project_save_failed) }
                     }
                 },
                 onProjectChange = { updated ->
@@ -508,10 +508,10 @@ private fun FrameApp() {
                             exportResultSummary = exportProgress.summary
                             if (exportResultSummary == null) exporterPicker.launch(exportName)
                         }
-                            .onFailure { error = it.message ?: context.getString(R.string.l10n_export_failed) }
+                            .onFailure { error = editorFailure(context,it,R.string.l10n_export_failed) }
                     } }.onFailure {
                         exporting = false
-                        error = it.message ?: context.getString(R.string.l10n_export_start_failed)
+                        error = editorFailure(context,it,R.string.l10n_export_start_failed)
                     }
                 },
                 onImport = { if (practiceSandbox == null) picker.launch(arrayOf("video/*", "image/*")) },
@@ -656,13 +656,13 @@ private fun FrameApp() {
         renameProject?.let { project -> AlertDialog(
             onDismissRequest = { renameProject = null }, title = { Text(stringResource(R.string.android_shared_ui_044)) },
             text = { androidx.compose.material3.OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text(stringResource(R.string.android_shared_ui_043)) }) },
-            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = it.message ?: context.getString(R.string.l10n_rename_failed) } }) { Text(stringResource(R.string.android_shared_ui_031)) } },
+            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = editorFailure(context,it,R.string.l10n_rename_failed) } }) { Text(stringResource(R.string.android_shared_ui_031)) } },
             dismissButton = { TextButton(onClick = { renameProject = null }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         ) }
         deleteProject?.let { project -> AlertDialog(
             onDismissRequest = { deleteProject = null }, title = { Text(stringResource(R.string.android_shared_ui_042)) },
             text = { Text(stringResource(R.string.l10n_delete_project_notice)) },
-            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = it.message ?: context.getString(R.string.l10n_delete_failed) } }) { Text(stringResource(R.string.android_shared_ui_015)) } },
+            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = editorFailure(context,it,R.string.l10n_delete_failed) } }) { Text(stringResource(R.string.android_shared_ui_015)) } },
             dismissButton = { TextButton(onClick = { deleteProject = null }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         ) }
     }
@@ -958,7 +958,7 @@ internal fun EditorScreen(
                         draftOverlay=draftOverlay?.copy(font="asset:"+output.name)
                         keep=true
                     }
-                }catch(e:CancellationException){throw e}catch(e:Exception){onError(e.message?:context.getString(R.string.frame_font_invalid))}
+                }catch(e:CancellationException){throw e}catch(e:Exception){onError(editorFailure(context,e,R.string.frame_font_invalid))}
                 finally{if(!keep)output.delete();fontBusy=false}
             }
         }
@@ -1025,7 +1025,7 @@ internal fun EditorScreen(
         } catch (failure: Exception) {
             previewSeeks.clear(); preparedProject = null
             runCatching { player.stop() }
-            onError(failure.message ?: context.getString(R.string.l10n_preview_prepare))
+            onError(editorFailure(context,failure,R.string.l10n_preview_prepare))
             return false
         }
     }
@@ -1065,7 +1065,7 @@ internal fun EditorScreen(
         previewWatch.reset()
         player.pause()
         try { repository.save(updated) }
-        catch (e: Exception) { onError(e.message ?: context.getString(R.string.l10n_project_save_failed)); return false }
+        catch (e: Exception) { onError(editorFailure(context,e,R.string.l10n_project_save_failed)); return false }
         if (recordUndo) {
             undoStack.addLast(ProjectSnapshot.of(project))
             while (undoStack.size > 50) undoStack.removeFirst()
@@ -1074,7 +1074,7 @@ internal fun EditorScreen(
         val oldPreview = previewModel(project)
         project = updated
         runCatching { repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList()) }
-            .onFailure { onError(it.message ?: context.getString(R.string.l10n_history_failed)) }
+            .onFailure { onError(editorFailure(context,it,R.string.l10n_history_failed)) }
         onProjectChange(updated)
         if (practiceProgress != null) onPracticeSave(updated)
         selectedId = updated.clips.firstOrNull { it.id == selectedId }?.id
@@ -1147,7 +1147,7 @@ internal fun EditorScreen(
             override fun onPlayerError(error: PlaybackException) {
                 showPause = false; isPlaying = false; previewSeeks.clear(); preparedProject = null
                 player.pause()
-                onError(error.errorCodeName + ": " + (error.message ?: context.getString(R.string.l10n_preview_failed)))
+                onError(error.errorCodeName + ": " + (editorFailure(context,error,R.string.l10n_preview_failed)))
             }
         }
         player.addListener(listener)
@@ -1163,7 +1163,7 @@ internal fun EditorScreen(
                         player.seekTo(pending)
                 } catch (failure: Exception) {
                     preparedProject = null; player.pause()
-                    onError(failure.message ?: context.getString(R.string.l10n_seek_failed))
+                    onError(editorFailure(context,failure,R.string.l10n_seek_failed))
                 }
             } else if (preparedProject != null && (player.isPlaying ||
                     (player.playWhenReady && player.playbackState == Player.STATE_ENDED))) {

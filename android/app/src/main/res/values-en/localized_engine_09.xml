@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l10n_reverse_duration">Reverse is supported for video segments up to 30 seconds.</string>
+    <string name="l10n_interpolation_source">Frame blending requires the full source and a higher target FPS.</string>
+    <string name="l10n_reverse_space">Not enough space for reversed video.</string>
+    <string name="l10n_reverse_encoder">The encoder does not support the selected reverse resolution or FPS.</string>
+    <string name="l10n_blend_aac">Frame blending requires AAC audio or a silent video.</string>
+    <string name="l10n_encoder_timeout">Reverse encoder is not responding.</string>
+    <string name="l10n_reverse_space_lost">Storage ran out during reverse processing.</string>
+    <string name="l10n_source_frame">Could not read source frame.</string>
+    <string name="l10n_reverse_frames">Reverse frame count does not match the settings.</string>
+    <string name="l10n_reverse_result">Reverse output resolution or duration is invalid.</string>
+    <string name="l10n_gpu_failed">GPU frame processing failed</string>
+    <string name="l10n_encoder_frame">Could not deliver frame to encoder</string>
+    <string name="l10n_motion_unreliable">Not enough reliable camera motion for stabilization.</string>
+    <string name="l10n_mix_empty">Audio mix is empty.</string>
+    <string name="l10n_video_layers_limit">Too many simultaneous video layers.</string>
+    <string name="l10n_audio_layers_limit">Too many simultaneous audio layers.</string>
+    <string name="l10n_missing_audio">Missing audio file: %1$s</string>
+    <string name="l10n_missing_media">Missing project media: %1$s</string>
+    <string name="l10n_lut_line">Invalid LUT line.</string>
+    <string name="l10n_lut_format">Unsupported or invalid 3D LUT.</string>
+    <string name="l10n_lut_incomplete">Incomplete 3D LUT.</string>
+    <string name="l10n_fps_unknown">Cannot determine source FPS. Select a frame rate.</string>
+    <string name="l10n_no_audio_track">The selected file has no audio track.</string>
+    <string name="l10n_no_video_track">The selected file has no video track.</string>
+    <string name="l10n_project_not_found">Project not found.</string>
+    <string name="l10n_archive_entry">Invalid or duplicate archive entry.</string>
+    <string name="l10n_archive_manifest">Backup manifest is too large.</string>
+    <string name="l10n_archive_size">Backup too large or insufficient storage.</string>
+    <string name="l10n_archive_mismatch">Backup media does not match its manifest.</string>
+    <string name="l10n_copy_failed">Could not copy project.</string>
+    <string name="l10n_backup_failed">Project backup or restore failed.</string>
+    <string name="l10n_processing_failed">Video processing failed.</string>
+    <string name="l10n_freeze_failed">Could not create freeze frame.</string>
+    <string name="l10n_capture_error">Frame capture failed.</string>
+    <string name="l10n_save_failed">Saving failed.</string>
+    <string name="l10n_preview_error">Preview error.</string>
+    <string name="l10n_sticker_render">Could not render sticker.</string>
+    <string name="l10n_pcm_format">Unsupported PCM format.</string>
+    <string name="l10n_audio_decoder">Audio decoder is not responding.</string>
+</resources>

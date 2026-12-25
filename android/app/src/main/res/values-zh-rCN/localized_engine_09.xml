@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l10n_reverse_duration">倒放支持30秒以内的视频片段。</string>
+    <string name="l10n_interpolation_source">帧混合需要完整素材和更高的目标帧率。</string>
+    <string name="l10n_reverse_space">倒放视频存储空间不足。</string>
+    <string name="l10n_reverse_encoder">编码器不支持所选倒放分辨率或帧率。</string>
+    <string name="l10n_blend_aac">帧混合需要 AAC 音频或无声视频。</string>
+    <string name="l10n_encoder_timeout">倒放编码器无响应。</string>
+    <string name="l10n_reverse_space_lost">倒放处理期间存储空间不足。</string>
+    <string name="l10n_source_frame">无法读取原始帧。</string>
+    <string name="l10n_reverse_frames">倒放帧数与设置不符。</string>
+    <string name="l10n_reverse_result">倒放输出的分辨率或时长无效。</string>
+    <string name="l10n_gpu_failed">GPU 帧处理失败</string>
+    <string name="l10n_encoder_frame">无法向编码器传递帧</string>
+    <string name="l10n_motion_unreliable">没有足够可靠的相机运动用于防抖。</string>
+    <string name="l10n_mix_empty">混音为空。</string>
+    <string name="l10n_video_layers_limit">同时播放的视频图层过多。</string>
+    <string name="l10n_audio_layers_limit">同时播放的音频轨道过多。</string>
+    <string name="l10n_missing_audio">音频文件缺失：%1$s</string>
+    <string name="l10n_missing_media">项目素材缺失：%1$s</string>
+    <string name="l10n_lut_line">LUT 行无效。</string>
+    <string name="l10n_lut_format">不支持或无效的 3D LUT。</string>
+    <string name="l10n_lut_incomplete">3D LUT 不完整。</string>
+    <string name="l10n_fps_unknown">无法确认原始帧率，请选择帧率。</string>
+    <string name="l10n_no_audio_track">所选文件没有音轨。</string>
+    <string name="l10n_no_video_track">所选文件没有视频轨道。</string>
+    <string name="l10n_project_not_found">找不到项目。</string>
+    <string name="l10n_archive_entry">无效或重复的归档条目。</string>
+    <string name="l10n_archive_manifest">备份清单过大。</string>
+    <string name="l10n_archive_size">备份过大或存储空间不足。</string>
+    <string name="l10n_archive_mismatch">备份素材与清单不符。</string>
+    <string name="l10n_copy_failed">无法复制项目。</string>
+    <string name="l10n_backup_failed">项目备份或恢复失败。</string>
+    <string name="l10n_processing_failed">视频处理失败。</string>
+    <string name="l10n_freeze_failed">无法创建定格帧。</string>
+    <string name="l10n_capture_error">帧捕获失败。</string>
+    <string name="l10n_save_failed">保存失败。</string>
+    <string name="l10n_preview_error">预览错误。</string>
+    <string name="l10n_sticker_render">无法渲染贴纸。</string>
+    <string name="l10n_pcm_format">不支持的 PCM 格式。</string>
+    <string name="l10n_audio_decoder">音频解码器无响应。</string>
+</resources>

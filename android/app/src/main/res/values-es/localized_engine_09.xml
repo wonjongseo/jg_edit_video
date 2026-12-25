@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l10n_reverse_duration">La inversión admite segmentos de hasta 30 segundos.</string>
+    <string name="l10n_interpolation_source">La mezcla requiere la fuente completa y un FPS superior.</string>
+    <string name="l10n_reverse_space">Espacio insuficiente para el vídeo invertido.</string>
+    <string name="l10n_reverse_encoder">El codificador no admite la resolución o FPS elegidos.</string>
+    <string name="l10n_blend_aac">La mezcla requiere audio AAC o vídeo sin sonido.</string>
+    <string name="l10n_encoder_timeout">El codificador no responde.</string>
+    <string name="l10n_reverse_space_lost">Se agotó el espacio durante la inversión.</string>
+    <string name="l10n_source_frame">No se pudo leer el fotograma original.</string>
+    <string name="l10n_reverse_frames">El número de fotogramas no coincide con los ajustes.</string>
+    <string name="l10n_reverse_result">Resolución o duración de salida no válida.</string>
+    <string name="l10n_gpu_failed">Error de procesamiento GPU</string>
+    <string name="l10n_encoder_frame">Error al enviar el fotograma al codificador</string>
+    <string name="l10n_motion_unreliable">No hay movimiento fiable suficiente para estabilizar.</string>
+    <string name="l10n_mix_empty">La mezcla de audio está vacía.</string>
+    <string name="l10n_video_layers_limit">Demasiadas capas de vídeo simultáneas.</string>
+    <string name="l10n_audio_layers_limit">Demasiadas capas de audio simultáneas.</string>
+    <string name="l10n_missing_audio">Falta el archivo de audio: %1$s</string>
+    <string name="l10n_missing_media">Falta el medio: %1$s</string>
+    <string name="l10n_lut_line">Línea LUT no válida.</string>
+    <string name="l10n_lut_format">LUT 3D no compatible o no válida.</string>
+    <string name="l10n_lut_incomplete">LUT 3D incompleta.</string>
+    <string name="l10n_fps_unknown">No se pudo determinar el FPS original. Elige una frecuencia.</string>
+    <string name="l10n_no_audio_track">El archivo no tiene pista de audio.</string>
+    <string name="l10n_no_video_track">El archivo no tiene pista de vídeo.</string>
+    <string name="l10n_project_not_found">Proyecto no encontrado.</string>
+    <string name="l10n_archive_entry">Entrada de archivo no válida o duplicada.</string>
+    <string name="l10n_archive_manifest">El manifiesto de copia es demasiado grande.</string>
+    <string name="l10n_archive_size">Copia demasiado grande o espacio insuficiente.</string>
+    <string name="l10n_archive_mismatch">Los medios no coinciden con el manifiesto.</string>
+    <string name="l10n_copy_failed">No se pudo copiar el proyecto.</string>
+    <string name="l10n_backup_failed">Error de copia o restauración.</string>
+    <string name="l10n_processing_failed">Error de procesamiento de vídeo.</string>
+    <string name="l10n_freeze_failed">No se pudo crear el fotograma congelado.</string>
+    <string name="l10n_capture_error">Error de captura de fotograma.</string>
+    <string name="l10n_save_failed">Error al guardar.</string>
+    <string name="l10n_preview_error">Error de vista previa.</string>
+    <string name="l10n_sticker_render">No se pudo renderizar la pegatina.</string>
+    <string name="l10n_pcm_format">Formato PCM no compatible.</string>
+    <string name="l10n_audio_decoder">El decodificador de audio no responde.</string>
+</resources>

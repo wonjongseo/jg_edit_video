@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l10n_reverse_duration">역재생은 동영상 30초 이하 구간에서 지원합니다.</string>
+    <string name="l10n_interpolation_source">Interpolation requires a full source and a higher target FPS</string>
+    <string name="l10n_reverse_space">역재생 파일 저장 공간이 부족합니다.</string>
+    <string name="l10n_reverse_encoder">선택한 역재생 해상도/FPS를 기기 인코더가 지원하지 않습니다.</string>
+    <string name="l10n_blend_aac">Frame blending currently requires AAC audio</string>
+    <string name="l10n_encoder_timeout">역재생 인코더가 응답하지 않습니다.</string>
+    <string name="l10n_reverse_space_lost">역재생 중 저장 공간이 부족합니다.</string>
+    <string name="l10n_source_frame">역재생의 원본 프레임을 읽지 못했습니다.</string>
+    <string name="l10n_reverse_frames">역재생 프레임 수가 선택한 설정과 일치하지 않습니다.</string>
+    <string name="l10n_reverse_result">역재생 결과의 해상도 또는 재생 길이가 올바르지 않습니다.</string>
+    <string name="l10n_gpu_failed">역재생 프레임 GPU 처리 실패</string>
+    <string name="l10n_encoder_frame">역재생 인코더 프레임 전달 실패</string>
+    <string name="l10n_motion_unreliable">Insufficient reliable camera motion</string>
+    <string name="l10n_mix_empty">오디오 믹스가 비어 있습니다.</string>
+    <string name="l10n_video_layers_limit">동시에 재생되는 영상 레이어가 너무 많습니다.</string>
+    <string name="l10n_audio_layers_limit">동시에 재생되는 오디오 레이어가 너무 많습니다.</string>
+    <string name="l10n_missing_audio">오디오 파일이 없습니다: %1$s</string>
+    <string name="l10n_missing_media">프로젝트 미디어가 없습니다: %1$s</string>
+    <string name="l10n_lut_line">Invalid LUT line</string>
+    <string name="l10n_lut_format">Unsupported or invalid 3D LUT</string>
+    <string name="l10n_lut_incomplete">Incomplete 3D LUT</string>
+    <string name="l10n_fps_unknown">원본 FPS를 확인하지 못했습니다. 프레임 속도를 선택해 주세요.</string>
+    <string name="l10n_no_audio_track">The selected file has no audio track.</string>
+    <string name="l10n_no_video_track">The selected file has no video track.</string>
+    <string name="l10n_project_not_found">Project not found</string>
+    <string name="l10n_archive_entry">Invalid or duplicate archive entry</string>
+    <string name="l10n_archive_manifest">Backup manifest too large</string>
+    <string name="l10n_archive_size">Backup too large or insufficient storage</string>
+    <string name="l10n_archive_mismatch">Backup media mismatch</string>
+    <string name="l10n_copy_failed">Project copy failed</string>
+    <string name="l10n_backup_failed">백업 작업 실패</string>
+    <string name="l10n_processing_failed">영상 처리 실패</string>
+    <string name="l10n_freeze_failed">Freeze frame failed</string>
+    <string name="l10n_capture_error">Frame capture failed</string>
+    <string name="l10n_save_failed">Save failed</string>
+    <string name="l10n_preview_error">Preview error</string>
+    <string name="l10n_sticker_render">Sticker render failed</string>
+    <string name="l10n_pcm_format">지원하지 않는 PCM 형식입니다.</string>
+    <string name="l10n_audio_decoder">오디오 디코더가 응답하지 않습니다.</string>
+</resources>
