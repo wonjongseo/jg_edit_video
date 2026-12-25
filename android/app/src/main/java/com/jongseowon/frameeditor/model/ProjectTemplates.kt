@@ -6,7 +6,7 @@ internal data class FrameProjectTemplate(val id:String,val title:String,val rati
     fun apply(project:EditProject,addTitle:Boolean):EditProject {
         val updated=project.copy(canvasRatio=ratio,recentTemplateId=id,clips=project.clips.mapIndexed{i,c->
             val length=minOf(.75,c.duration/2).coerceAtLeast(.001)
-            val a=c.appearance.copy(filter=filter,keys=emptyList(),panZoomStart=null,panZoomEnd=null,pose=ClipPose(),
+            val a=c.appearance.copy(filter=filter,keys=emptyList(),panZoomStart=null,panZoomEnd=null,
                 animationIn=motion,animationOut="none",animationLoop="none",animationSeconds=length,
                 transition=if(i<project.clips.lastIndex)transition else "none",
                 transitionSeconds=if(i<project.clips.lastIndex)minOf(seconds,minOf(c.duration,project.clips[i+1].duration)*.45)else .5)
