@@ -52,7 +52,7 @@ internal object HdrExportPolicy {
             val a=clip.appearance
             a.filter=="none"&&a.lutFile==null&&a.chroma==null&&a.personCutout==null&&a.transition=="none"&&
                 a==ClipAppearance().copy(pose=a.pose,keys=a.keys,volume=a.volume,fadeIn=a.fadeIn,fadeOut=a.fadeOut,
-                    originalGainKeys=a.originalGainKeys,noiseThreshold=a.noiseThreshold,crop=a.crop,fillCanvas=a.fillCanvas,mirror=a.mirror,
+                    originalGainKeys=a.originalGainKeys,noiseThreshold=a.noiseThreshold,pitchSemitones=a.pitchSemitones,crop=a.crop,fillCanvas=a.fillCanvas,mirror=a.mirror,
                     stabilization=a.stabilization)
         }){"HDR currently supports source clips with basic geometric and audio adjustments only."}
         require(project.clips.distinctBy{it.fileName}.all{matchesSource(readColor(repository.mediaFile(project,it)),mode)}){"Every video source must already use the requested BT.2020 HLG or PQ transfer function."}
