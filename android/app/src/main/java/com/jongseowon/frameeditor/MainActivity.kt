@@ -1146,13 +1146,13 @@ internal fun EditorScreen(
         if(undoStack.isEmpty())return
         val previous=undoStack.removeLast();redoStack.addLast(ProjectSnapshot.of(project))
         if(!commit(previous.applyTo(project),false)){redoStack.removeLast();undoStack.addLast(previous)}
-        else editorNotice=android.os.SystemClock.uptimeMillis() to undoNotice
+        else { selectedId=null;selectedTrackId=null;activeTool="";editorNotice=android.os.SystemClock.uptimeMillis() to undoNotice }
     }
     fun redoEditor() {
         if(redoStack.isEmpty())return
         val next=redoStack.removeLast();undoStack.addLast(ProjectSnapshot.of(project))
         if(!commit(next.applyTo(project),false)){undoStack.removeLast();redoStack.addLast(next)}
-        else editorNotice=android.os.SystemClock.uptimeMillis() to redoNotice
+        else { selectedId=null;selectedTrackId=null;activeTool="";editorNotice=android.os.SystemClock.uptimeMillis() to redoNotice }
     }
     fun basicVideoAction(entry:AndroidToolbarTool) {
         val clip=selected?:return
@@ -1167,6 +1167,11 @@ internal fun EditorScreen(
         }
         next?.let{commit(it)}
     }
+    fun trimSelectedEdge(id:String,leading:Boolean,delta:Double) {
+        val clip=project.clips.firstOrNull{it.id==id}?:return
+        val trimmed=trimTimelineEdge(clip,leading,delta)
+        if(trimmed!=clip)commit(project.copy(clips=project.clips.map{if(it.id==id)trimmed else it}))
+    }
     fun toggleWorkspaceKey() {
         val track = selectedTrackId
         if(track!=null) {
@@ -1174,12 +1179,14 @@ internal fun EditorScreen(
             val audio=project.audio.firstOrNull{it.id==track}
             val t=playhead.toDouble()
             if(overlay!=null && t in overlay.start..overlay.end) {
-                val next=if(overlay.keyframes.any{abs(it.time-t)<=.001})overlay.copy(keyframes=overlay.keyframes.filterNot{abs(it.time-t)<=.001})
+                val key=nearestWorkspaceKey(overlay.keyframes.map{it.time},t)
+                val next=if(key!=null)overlay.copy(keyframes=overlay.keyframes.filterNot{abs(it.time-key)<=.001})
                     else overlay.withKey(t,overlay.poseAt(t))
                 commit(project.copy(overlays=project.overlays.map{if(it.id==overlay.id)next else it}))
             } else if(audio!=null && t in audio.start..audio.end) {
                 val source=audio.sourceAt(t)
-                val next=if(audio.gainKeys.any{abs(it.sourceTime-source)<=.001})audio.copy(gainKeys=audio.gainKeys.filterNot{abs(it.sourceTime-source)<=.001})
+                val key=audio.gainKeys.minByOrNull{abs(it.sourceTime-source)}?.takeIf{abs(it.sourceTime-source)/audio.playbackSpeed<=1.0/60}
+                val next=if(key!=null)audio.copy(gainKeys=audio.gainKeys.filterNot{it==key})
                     else audio.withGainKey(source,audio.gainEvaluator().gainAt(source))
                 commit(project.copy(audio=project.audio.map{if(it.id==audio.id)next else it}))
             }
@@ -1190,7 +1197,10 @@ internal fun EditorScreen(
         if(local !in 0.0..clip.duration)return
         val time=clip.timeMap.sourceAt(local)
         val a=clip.appearance
-        val next=if(a.keys.any{kotlin.math.abs(it.sourceTime-time)<=.001})a.copy(keys=a.keys.filterNot{kotlin.math.abs(it.sourceTime-time)<=.001},panZoomStart=null,panZoomEnd=null)
+        val key=a.keys.filter{it.sourceTime in clip.start..clip.end}.minByOrNull{abs(clip.timeMap.localAt(it.sourceTime)-local)}
+            ?.takeIf{abs(clip.timeMap.localAt(it.sourceTime)-local)<=1.0/60}
+        if(key==null && a.panZoomStart!=null && a.panZoomEnd!=null)return
+        val next=if(key!=null)a.copy(keys=a.keys.filterNot{it==key},panZoomStart=null,panZoomEnd=null)
             else a.withKey(time,a.poseAt(time)).copy(panZoomStart=null,panZoomEnd=null)
         commit(project.copy(clips=project.clips.map{if(it.id==clip.id)it.copy(appearance=next)else it}))
     }
@@ -1330,8 +1340,8 @@ internal fun EditorScreen(
     }
     val trackHasKey=when {
         selectedTrackId==null -> null
-        trackOverlay!=null -> trackOverlay.keyframes.any{abs(it.time-playhead)<=.001}
-        trackAudio!=null -> trackAudio.gainKeys.any{abs(it.sourceTime-trackAudio.sourceAt(playhead.toDouble()))<=.001}
+        trackOverlay!=null -> nearestWorkspaceKey(trackOverlay.keyframes.map{it.time},playhead.toDouble())!=null
+        trackAudio!=null -> trackAudio.gainKeys.any{abs(it.sourceTime-trackAudio.sourceAt(playhead.toDouble()))/trackAudio.playbackSpeed<=1.0/60}
         else -> false
     }
     fun openSelectedMotion() {
@@ -1824,7 +1834,7 @@ internal fun EditorScreen(
             Column(Modifier.weight(1.15f).fillMaxHeight()) {
                 previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
                 playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
+                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,canOpenTrackKey=trackOverlay!=null||trackAudio!=null,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 editorHeader(project, undoStack, redoStack, onBack, { player.pause(); onPreferences() }, onUndo = ::undoEditor, onRedo = ::redoEditor, onExport = { requestExport = true },
@@ -1859,7 +1869,7 @@ internal fun EditorScreen(
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
                     if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
-                }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},
+                }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -1873,7 +1883,7 @@ internal fun EditorScreen(
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(previewFraction), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         WorkspaceResizeHandle(onDelta={previewFraction=(previewFraction+it/600f).coerceIn(.22f,.72f)})
         playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
+                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,canOpenTrackKey=trackOverlay!=null||trackAudio!=null,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
         AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab,requestedProxy=requestProxy,clearProxyRequest={requestProxy=false})
         if(selectedTrackId!=null) selectedTrackToolbar()
         toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
@@ -1903,7 +1913,7 @@ internal fun EditorScreen(
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
             if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
-        }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},
+        }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -1927,7 +1937,7 @@ internal fun EditorScreen(
 @Composable
 private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp,
                      fullWidthPx: Double, densityViewportWidthPx: Double,
-                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, hasOriginalAudio: Boolean = false, onSelect: () -> Unit) {
+                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, hasOriginalAudio: Boolean = false, onTrim:((Boolean,Float)->Unit)?=null,onTrimBegin:()->Unit={},onSelect: () -> Unit) {
     val shape = RoundedCornerShape(7.dp)
     val density = LocalDensity.current
     val sourceDuration = if (clip.isImage) .05 else clip.end - clip.start
@@ -1955,6 +1965,10 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
                     clip.appearance.pose.rotation, clip.appearance.mirror, showPlaceholder = false)
             }
         }
+        if(selected && onTrim!=null) {
+            if(visibleFrom<=.000001) TimelineTrimHandle(Modifier.align(Alignment.CenterStart),true,clip.id,onTrimBegin){onTrim(true,it)}
+            if(visibleTo>=.999999) TimelineTrimHandle(Modifier.align(Alignment.CenterEnd),false,clip.id,onTrimBegin){onTrim(false,it)}
+        }
         if (hasOriginalAudio && visibleTo >= .999999) {
             Box(Modifier.align(Alignment.TopEnd).padding(4.dp)
                 .background(Color.Black.copy(alpha=.65f), RoundedCornerShape(4.dp)).padding(2.dp)) {
@@ -1970,6 +1984,23 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
                     fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace, maxLines = 1)
             }
         }
+    }
+}
+
+@Composable
+private fun TimelineTrimHandle(modifier:Modifier,leading:Boolean,id:String,onBegin:()->Unit,onFinish:(Float)->Unit) {
+    val begin=rememberUpdatedState(onBegin)
+    val finish=rememberUpdatedState(onFinish)
+    var dragging by remember { mutableStateOf(false) }
+    val color=if(dragging)Color(0xFFFF7777)else Accent
+    Box(modifier.width(18.dp).fillMaxHeight().testTag("timeline-trim-"+id+(if(leading)"-start" else "-end"))
+        .pointerInput(id,leading){
+            var delta=0f
+            detectHorizontalDragGestures(onDragStart={delta=0f;dragging=true;begin.value()},
+                onDragEnd={dragging=false;finish.value(delta)},
+                onDragCancel={dragging=false;delta=0f}) { change,amount->change.consume();delta+=amount }
+        },contentAlignment=Alignment.Center) {
+        Box(Modifier.width(4.dp).fillMaxHeight(.72f).background(color,RoundedCornerShape(2.dp)))
     }
 }
 
@@ -2247,18 +2278,19 @@ private fun previewSurface(
 @Composable
 private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,project:EditProject,selected:EditClip?,
     onSeek:(Float)->Unit,onTogglePlayback:()->Unit,onToggleKey:()->Unit,onOpenMotion:()->Unit,zoom:Float,onZoom:(Float)->Unit,
-    laneDensity:Int,onDensity:(Int)->Unit,waveform:Boolean,onWaveform:(Boolean)->Unit,trackKeyEnabled:Boolean?=null,trackKeyState:Boolean?=null,
+    laneDensity:Int,onDensity:(Int)->Unit,waveform:Boolean,onWaveform:(Boolean)->Unit,trackKeyEnabled:Boolean?=null,trackKeyState:Boolean?=null,canOpenTrackKey:Boolean=false,
     fitZoom:Float=1f,collapsedGroups:List<String> = emptyList(),onToggleGroup:(String)->Unit={}) {
     var zoomMenu by remember{mutableStateOf(false)}
     var settingsMenu by remember{mutableIntStateOf(0)}
     val clipStart=selected?.let{MainClipIndex(project.clips).start(it.id)}
     val inside=trackKeyEnabled ?: (selected!=null&&clipStart!=null&&playhead.toDouble() in clipStart..(clipStart+selected.duration))
-    val hasKey=trackKeyState ?: (inside&&selected?.let{clip->clip.appearance.keys.any{kotlin.math.abs(it.sourceTime-clip.timeMap.sourceAt(playhead.toDouble()-(clipStart?:0.0)))<=.001}}==true)
+    val hasKey=inside && (trackKeyState ?: (selected?.let{clip->clip.appearance.keys.any{it.sourceTime in clip.start..clip.end && abs(clip.timeMap.localAt(it.sourceTime)-(playhead.toDouble()-(clipStart?:0.0)))<=1.0/60}}==true))
+    val canToggle=inside && (trackKeyEnabled!=null || hasKey || selected?.appearance?.panZoomStart==null || selected.appearance.panZoomEnd==null)
     BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).background(SurfaceColor)) {
         val button=minOf(44.dp,maxWidth/7)
-        if(trackKeyEnabled==true || trackKeyEnabled==null&&selected!=null) Row(Modifier.align(Alignment.CenterStart)) {
-            val toggleColor=if(!inside)SecondaryText.copy(alpha=.35f) else if(hasKey)Accent else MainText
-            IconButton(onClick=onToggleKey,enabled=inside,modifier=Modifier.size(button,44.dp)){FrameKeyframeIcon(hasKey,stringResource(if(hasKey)R.string.parity_key_remove else R.string.parity_key_add),toggleColor,Modifier.size(24.dp))}
+        if(canOpenTrackKey || trackKeyEnabled==null&&selected!=null) Row(Modifier.align(Alignment.CenterStart)) {
+            val toggleColor=if(!canToggle)SecondaryText.copy(alpha=.35f) else if(hasKey)Accent else MainText
+            IconButton(onClick=onToggleKey,enabled=canToggle,modifier=Modifier.size(button,44.dp)){FrameKeyframeIcon(hasKey,stringResource(if(hasKey)R.string.parity_key_remove else R.string.parity_key_add),toggleColor,Modifier.size(24.dp))}
             IconButton(onClick=onOpenMotion,modifier=Modifier.size(button,44.dp)){FrameKeyframeCurveIcon(stringResource(R.string.frame_key_detail),MainText,Modifier.size(18.dp))}
         }
         Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
@@ -2340,7 +2372,7 @@ internal fun timelinePanel(
     onPipMove: (VideoLayer, Double) -> Unit,
     modifier: Modifier,
     selectedTrackId:String?=null,
-    collapsedGroups:List<String> = emptyList(),onFitZoom:(Float)->Unit={},
+    collapsedGroups:List<String> = emptyList(),onFitZoom:(Float)->Unit={},onTrimEdge:(String,Boolean,Double)->Unit={_,_,_->},
 ) {
     val duration = project.duration
     val density = LocalDensity.current
@@ -2398,7 +2430,7 @@ internal fun timelinePanel(
     BoxWithConstraints(modifier.fillMaxWidth().background(SurfaceColor).clipToBounds()) {
         val header=if(expandedHeader&&maxWidth>=320.dp)176.dp else minOf(if(landscape)78.dp else 94.dp,(maxWidth-1.dp).coerceAtLeast(1.dp))
         val widthPx = with(density) { (maxWidth-header).coerceAtLeast(1.dp).toPx() }
-        val fit=(widthPx/(with(density){60.dp.toPx()}*duration.coerceAtLeast(.001))).toFloat().coerceIn(.05f,16f)
+        val fit=fitTimelineZoom(widthPx,with(density){60.dp.toPx()},duration)
         LaunchedEffect(fit){onFitZoom(fit)}
         val center = if (dragSource != null) dragTime else playhead.toDouble()
         val view = TimelineViewport(duration, pps.toDouble(), widthPx.toDouble(), center)
@@ -2526,7 +2558,9 @@ internal fun timelinePanel(
                                         with(density){slice.width.toFloat().toDp()},
                                         fullWidthPx=w,densityViewportWidthPx=widthPx.toDouble(),
                                         modifier=Modifier.offset{xOffset(slice.left)} ,
-                                        visibleFrom=slice.from,visibleTo=slice.to,hasOriginalAudio=audioMetadata[clip.fileName]==true,onSelect={onSelect(clip.id)})
+                                        visibleFrom=slice.from,visibleTo=slice.to,hasOriginalAudio=audioMetadata[clip.fileName]==true,
+                                        onTrim=if(source==null) { leading,dx -> onTrimEdge(clip.id,leading,dx.toDouble()/pps) } else null,
+                                        onTrimBegin=onDragBegin,onSelect={onSelect(clip.id)})
                                 }
                             }
                             if(source!=null && source in project.clips.indices) {
