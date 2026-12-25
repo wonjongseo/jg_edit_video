@@ -67,7 +67,10 @@ object ProjectComposition {
         }
         val visualTracks = mutableListOf<MutableList<CompositedLayer>>()
         // 최근 PIP를 위에, 전환 트랙을 아래에 배치합니다.
-        for (layer in visibleLayers) {
+        if(project.tracks.order.isNotEmpty()){
+            val ids=project.videoLayers.associate{it.clip.id to it.id}
+            visibleLayers.groupBy{project.trackId(ids[it.clip.id].orEmpty())?:it.clip.id}.values.forEach{visualTracks.add(it.toMutableList())}
+        }else for (layer in visibleLayers) {
             val track = visualTracks.firstOrNull { list -> list.none{other->layer.start<other.end&&other.start<layer.end} }
                 ?: mutableListOf<CompositedLayer>().also { visualTracks.add(it) }
             track.add(layer)
@@ -214,8 +217,6 @@ object ProjectComposition {
     private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
-        a.personCutout?.let{effects.add(PersonCutoutEffect(it))}
-        a.chroma?.let{effects.add(ChromaKeyEffect(it))}
         val crop=a.crop.normalized()
         if(crop!=ClipCrop())effects.add(Crop(crop.left*2-1,crop.right*2-1,1-crop.bottom*2,1-crop.top*2))
         when (a.filter) {
@@ -271,6 +272,8 @@ object ProjectComposition {
             })
         }
         if (a.mask != "none") effects.add(OverlayEffect(listOf(ShapeMask(a.mask))))
+        a.personCutout?.let{effects.add(PersonCutoutEffect(it))}
+        a.chroma?.let{effects.add(ChromaKeyEffect(it))}
         if(hideVideo)effects.add(RgbMatrix{_,_->floatArrayOf(0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,1f)})
         outputSize?.let { effects.add(Presentation.createForWidthAndHeight(it.width, it.height,
             if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
