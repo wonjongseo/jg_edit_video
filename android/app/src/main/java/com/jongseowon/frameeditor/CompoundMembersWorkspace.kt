@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.jongseowon.frameeditor.data.ProjectRepository
 import com.jongseowon.frameeditor.model.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CompoundMembersWorkspace(project:EditProject,group:CompoundGroup,repository:ProjectRepository,
                                       onClose:()->Unit,onSave:(EditProject)->Unit){
