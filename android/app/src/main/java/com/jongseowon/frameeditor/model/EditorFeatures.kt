@@ -74,6 +74,8 @@ data class ClipAppearance(
     val mosaicRegions: List<MosaicRegion> = emptyList(),
     val originalGainKeys:List<AudioGainKey> = emptyList(),
     val crop:ClipCrop=ClipCrop(),
+    val chroma:ChromaSettings?=null,
+    val stabilization:StabilizationSettings?=null,
 ) {
     fun poseAt(source: Double): ClipPose {
         return motionEvaluator().poseAt(source)
