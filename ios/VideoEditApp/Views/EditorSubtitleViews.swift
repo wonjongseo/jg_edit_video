@@ -698,7 +698,24 @@ struct SubtitleTranslationView: View {
                     return
                 }
             }
-            let windows = SubtitleContextWindow.plan(batch, rows: rows, duration: duration,
+            let multiline = batch.filter { SubtitleLineLayout.lines($0.text ?? "").count > 1 }
+            for item in multiline {
+                var translatedLines: [String] = []
+                for line in SubtitleLineLayout.lines(item.text ?? "") {
+                    try Task.checkCancellation()
+                    guard activeAttempt == attempt else { return }
+                    if line.trimmingCharacters(in: .whitespaces).isEmpty { translatedLines.append(line); continue }
+                    let response = try await session.translate(line)
+                    guard activeAttempt == attempt, !Task.isCancelled else { return }
+                    let value = SubtitleLineLayout.singleLine(response.targetText)
+                    guard !value.isEmpty else {
+                        cancelRequest(); errorMessage = AppString.someSubtitlesCouldNotBeTranslatedCheckTheLanguage.rawValue; return
+                    }
+                    translatedLines.append(value)
+                }
+                results[item.id] = translatedLines.joined(separator: "\n")
+            }
+            let windows = SubtitleContextWindow.plan(batch.filter { SubtitleLineLayout.lines($0.text ?? "").count == 1 }, rows: rows, duration: duration,
                 sourceLanguage: attempt.languages.sourceLanguage, enabled: attempt.useContext)
             var pending: [CanvasOverlay] = []
             for window in windows {
@@ -740,6 +757,9 @@ struct SubtitleTranslationView: View {
             }
             if !pending.isEmpty { try await translateIndividually(pending, session: session, attempt: attempt) }
             guard activeAttempt == attempt, !Task.isCancelled else { return }
+            for item in batch where SubtitleLineLayout.lines(item.text ?? "").count == 1 {
+                results[item.id] = SubtitleLineLayout.singleLine(results[item.id] ?? "")
+            }
             guard batch.allSatisfy({ !(results[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
                 cancelRequest(); errorMessage = AppString.someSubtitlesCouldNotBeTranslatedCheckTheLanguage.rawValue; return
             }

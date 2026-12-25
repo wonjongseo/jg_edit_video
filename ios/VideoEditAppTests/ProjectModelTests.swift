@@ -7,6 +7,11 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testTranslationLineLayoutPreservesExplicitEmptyLines() {
+        XCTAssertEqual(SubtitleLineLayout.lines("\n첫 줄\r\n\n둘째 줄\n"), ["", "첫 줄", "", "둘째 줄", ""])
+        XCTAssertEqual(SubtitleLineLayout.singleLine("one\n\n two\r\n"), "one two")
+    }
+
     func testWorkflowOverwriteOverlayRowPreservesBothSides() throws {
         let clip = EditClip(fileName: "a.mov", sourceDuration: 20, end: 20)
         var original = CanvasOverlay(text: "A", x: 0.3, y: 0.8, visibleFrom: 10, visibleUntil: 15)
