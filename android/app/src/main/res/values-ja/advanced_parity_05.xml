@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">トラック管理</string>
+    <string name="frame_track_locked_notice">ロックされたトラックは編集できません。</string>
+    <string name="frame_track_rename">名前を変更</string>
+    <string name="frame_track_lock">ロック</string>
+    <string name="frame_track_visible">表示</string>
+    <string name="frame_track_up">上へ</string>
+    <string name="frame_track_down">下へ</string>
+    <string name="frame_track_move_here">選択項目を移動</string>
+    <string name="frame_project_proxy">プロジェクトプロキシ</string>
+    <string name="frame_project_proxy_hint">全動画の低解像度コピーをプレビューに使用します。書き出しは元の素材を使用します。</string>
+    <string name="frame_proxy_invalid">プロキシの生成または長さの検証に失敗しました。</string>
+    <string name="frame_proxy_all_generate">すべて生成して使用</string>
+    <string name="frame_user_template_save">現在のスタイルを保存</string>
+    <string name="frame_user_template_delete">ユーザーテンプレートを削除</string>
+</resources>
