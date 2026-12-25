@@ -570,7 +570,7 @@ internal fun AdvancedEditorTools(
                             val start=MainClipIndex(project.clips).start(clip.id)?:0.0
                             var local by remember(clip.id){mutableFloatStateOf((playhead-start).toFloat().coerceIn(0f,clip.duration.toFloat()))}
                             val source=clip.timeMap.sourceAt(local.toDouble())
-                            val key=draft.originalGainKeys.minByOrNull{abs(it.sourceTime-source)}?.takeIf{abs(clip.timeMap.localAt(it.sourceTime)-local)<=1.0/60}
+                            val key=draft.originalGainKeys.minByOrNull{kotlin.math.abs(it.sourceTime-source)}?.takeIf{kotlin.math.abs(clip.timeMap.localAt(it.sourceTime)-local)<=1.0/60}
                             Slider(local,{local=it},valueRange=0f..clip.duration.toFloat().coerceAtLeast(.001f))
                             Text(String.format(Locale.US,"%.2f s",start+local))
                             TextButton(onClick={
