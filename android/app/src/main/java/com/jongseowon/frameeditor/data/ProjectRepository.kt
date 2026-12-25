@@ -437,6 +437,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     private fun encodeTextDesign(d: TextDesign) = JSONObject().apply {
         d.background?.let { put("background", it) }
         put("lineSpacing", d.lineSpacing);put("letterSpacing",d.letterSpacing)
+        d.gradientEnd?.let{put("gradientEnd",it)};put("gradientAngle",d.gradientAngle);put("curve",d.curve)
         put("outlineColor", d.outlineColor); put("outlineWidth", d.outlineWidth)
         put("shadowColor", d.shadowColor); put("shadowRadius", d.shadowRadius); put("shadowDistance", d.shadowDistance)
         d.bold?.let { put("bold", it) }; put("italic", d.italic)
@@ -451,6 +452,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             outlineColor = d.optLong("outlineColor", 0xFF000000L), outlineWidth = number("outlineWidth", 0.0, 0f, 8f),
             shadowColor = d.optLong("shadowColor", 0xFF000000L), shadowRadius = number("shadowRadius", 0.0, 0f, 12f),
             shadowDistance = number("shadowDistance", 2.0, 0f, 12f),
+            gradientEnd=if(d.has("gradientEnd")&&!d.isNull("gradientEnd"))d.optLong("gradientEnd")else null,
+            gradientAngle=number("gradientAngle",0.0,-360f,360f),curve=number("curve",0.0,-80f,80f),
             bold = if (d.has("bold") && !d.isNull("bold")) d.optBoolean("bold") else null, italic = d.optBoolean("italic"),
         )
     }
