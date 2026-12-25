@@ -2,6 +2,8 @@ package com.jongseowon.frameeditor.model
 
 import kotlin.math.*
 
+data class PersonCutout(val threshold:Float=.5f,val feather:Float=.12f)
+
 data class ChromaSettings(val color:Long=0xFF00FF00,val tolerance:Float=.28f,val softness:Float=.12f,val spill:Float=.5f){
     fun normalized()=copy(tolerance=tolerance.takeIf{it.isFinite()}?.coerceIn(.01f,1f)?:.28f,
         softness=softness.takeIf{it.isFinite()}?.coerceIn(.001f,.5f)?:.12f,spill=spill.takeIf{it.isFinite()}?.coerceIn(0f,1f)?:.5f)
