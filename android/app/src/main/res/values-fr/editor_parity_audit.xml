@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_reconnect_audio">Reconnecter l’audio original</string>
+    <string name="frame_text_letter_spacing">Espacement des lettres</string>
+    <string name="frame_text_use_default_position">Utiliser la position par défaut</string>
+    <string name="frame_text_save_default_position">Enregistrer la position par défaut</string>
+    <string name="frame_text_apply_all_positions">Appliquer la position à tous les textes</string>
+    <string name="frame_template_style_hint">Applique le format, le filtre, la transition et l’animation. Les médias et calques sont conservés.</string>
+    <string name="frame_template_intro">Ajouter un texte d’introduction</string>
+    <string name="frame_template_basic">Montage de base</string>
+    <string name="frame_template_vlog">Vlog quotidien</string>
+    <string name="frame_template_reels">Vidéo courte</string>
+    <string name="frame_template_travel">Carnet de voyage</string>
+    <string name="frame_template_film">Film vintage</string>
+    <string name="frame_template_food">Cuisine</string>
+    <string name="frame_template_cinema">Cinématique</string>
+    <string name="frame_template_photo">Journal photo</string>
+    <string name="frame_template_night">Nuit</string>
+    <string name="frame_template_beauty">Beauté</string>
+    <string name="frame_template_review">Avis produit</string>
+    <string name="frame_template_memory">Célébrations</string>
+    <string name="frame_template_minimal">Minimaliste</string>
+</resources>
