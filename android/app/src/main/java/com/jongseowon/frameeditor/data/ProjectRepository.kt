@@ -326,8 +326,9 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         name!="." && name!=".." && name.none { it=='/' || it=='\\' || it.code<32 } && File(name).name==name
 
     private fun backupAssets(project:EditProject):Set<String> = buildSet {
-        project.clips.forEach { add(it.fileName) };project.videoLayers.forEach { add(it.clip.fileName) }
-        project.multicamGroups.forEach { group->group.angles.forEach { add(it.clip.fileName) } }
+        fun addClip(c:EditClip){add(c.fileName);c.interpolationOriginalFile?.let{add(it)}}
+        project.clips.forEach(::addClip);project.videoLayers.forEach{addClip(it.clip)}
+        project.multicamGroups.forEach{g->g.angles.forEach{addClip(it.clip)}}
         project.audio.forEach { add(it.fileName) };project.overlays.mapNotNull { it.imageFile }.forEach { add(it) }
     }.also { require(it.all(::validBackupName)) }
 
@@ -405,6 +406,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("appearance", EditorFeatureCodec.appearance(clip.appearance)); put("isImage", clip.isImage)
         clip.derivedEditLabel?.let { put("derivedEditLabel", it) }
         if (clip.originalAudioDetached) put("originalAudioDetached", true)
+        clip.interpolationOriginalFile?.let{put("interpolationOriginalFile",it)}
         clip.speedCurve?.let { c -> put("speedCurve",JSONObject().put("easing",c.easing).put("points",JSONArray().apply { c.points.forEach { put(JSONObject().put("source",it.source).put("speed",it.speed)) } })) }
     }
 
@@ -414,6 +416,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         if (clip.has("derivedEditLabel") && !clip.isNull("derivedEditLabel")) clip.getString("derivedEditLabel") else null,
         clip.optJSONObject("speedCurve")?.let { c -> val p=c.optJSONArray("points")?:JSONArray(); ClipSpeedCurve((0 until minOf(p.length(),32)).mapNotNull { i -> p.optJSONObject(i)?.let { SpeedPoint(it.optDouble("source"),it.optDouble("speed")) } },c.optString("easing")).normalized().takeIf { it.points.size>=2 } },
         clip.optBoolean("originalAudioDetached", false),
+        clip.optString("interpolationOriginalFile").takeIf{it.isNotBlank()&&it!="null"},
     )
 
     private fun encodeOverlay(item: TextOverlay) = JSONObject().apply {
