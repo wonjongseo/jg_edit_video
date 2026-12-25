@@ -211,6 +211,7 @@ object ProjectComposition {
     private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
+        a.chroma?.let{effects.add(ChromaKeyEffect(it))}
         val crop=a.crop.normalized()
         if(crop!=ClipCrop())effects.add(Crop(crop.left*2-1,crop.right*2-1,1-crop.bottom*2,1-crop.top*2))
         when (a.filter) {
@@ -234,13 +235,15 @@ object ProjectComposition {
                 effects.add(OverlayEffect(listOf(CamcorderHudOverlay(entry, clip.start, clip.speed,clip.timeMap))))
             }
         }
-        if (a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none" || a.animationLoop != "none") {
+        if (a.stabilization!=null || a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none" || a.animationLoop != "none") {
             val motion = a.motionEvaluator()
             effects.add(MatrixTransformation { us ->
                 val seconds = (us / 1_000_000.0).coerceIn(0.0, clip.duration)
                 val p = motion.poseAt(clip.timeMap.sourceAt(seconds))
                 val animation = ClipAnimationCatalog.sample(a.animationIn,a.animationOut,a.animationLoop,a.animationSeconds,clip.duration,seconds)
-                val zoom = p.scale.coerceIn(.1f,10f)
+                val stab=a.stabilization
+                val correction=stab?.offset(clip.timeMap.sourceAt(seconds))?: (0f to 0f)
+                val zoom = p.scale.coerceIn(.1f,10f)*(if(stab==null)1f else 1f+(stab.zoom-1f)*stab.strength)
                 val ax = 2*p.anchorX.coerceIn(0f,1f)-1
                 val ay = 1-2*p.anchorY.coerceIn(0f,1f)
                 Matrix().apply {
@@ -248,7 +251,7 @@ object ProjectComposition {
                     postScale(zoom * p.scaleX.coerceIn(.25f,4f) * animation.scaleX * (if (a.mirror) -1f else 1f),
                         zoom * p.scaleY.coerceIn(.25f,4f) * animation.scaleY)
                     postRotate(p.rotation + animation.rotation)
-                    postTranslate(ax + p.x + animation.x, ay + p.y + animation.y)
+                    postTranslate(ax + p.x + animation.x+correction.first, ay + p.y + animation.y+correction.second)
                 }
             })
         }
