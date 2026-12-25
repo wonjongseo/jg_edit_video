@@ -1480,32 +1480,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             }
         }
     }
-    if(mode=="키프레임"){
-        androidx.compose.ui.window.Dialog(onDismissRequest=dismiss,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
-            Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-                BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()){
-                    val wide=maxWidth>maxHeight&&maxWidth>=560.dp
-                    val panel:@Composable (Modifier)->Unit={modifier->
-                        Column(modifier.background(MaterialTheme.colorScheme.surface)){
-                            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
-                                IconButton(onClick=dismiss){Icon(Icons.Rounded.Close,stringResource(R.string.android_shared_ui_035))}
-                                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
-                                    Text(stringResource(R.string.tool_order_keyframes),fontSize=15.sp)
-                                    Text(stringResource(R.string.frame_auto_key)+" "+(if(autoKey)"ON"else"OFF"),fontSize=10.sp)
-                                }
-                                IconButton(onClick={save(effective,false)},modifier=Modifier.size(44.dp)){
-                                    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Rounded.Check,stringResource(R.string.android_shared_ui_049),tint=MaterialTheme.colorScheme.onPrimary)}
-                                }
-                            }
-                            controlsContent(Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp))
-                        }
-                    }
-                    if(wide)Row(Modifier.fillMaxSize()){previewContent(Modifier.weight(.45f).fillMaxHeight());panel(Modifier.weight(.55f).fillMaxHeight())}
-                    else Column(Modifier.fillMaxSize()){previewContent(Modifier.weight(.35f).fillMaxWidth());panel(Modifier.weight(.65f).fillMaxWidth())}
-                }
-            }
-        }
-    }else AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
+    val detailTitle=stringResource(when(mode) {
         "크기" -> R.string.android_shared_ui_036
         "회전" -> R.string.frame_video_rotate
         "자르기" -> R.string.frame_video_crop
@@ -1524,23 +1499,30 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         "Pan & Zoom" -> R.string.tool_order_pan_zoom
         "키프레임" -> R.string.tool_order_keyframes
         else -> R.string.tool_order_edit
-    })) }, text = {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val previewHeight = (maxHeight * .38f).coerceAtMost(320.dp)
-            if (maxWidth > maxHeight && maxWidth >= 560.dp) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    previewContent(Modifier.weight(1f).fillMaxHeight())
-                    controlsContent(Modifier.weight(1f).fillMaxHeight())
+    })
+    val panel:@Composable (Modifier)->Unit={modifier->
+        Column(modifier.background(MaterialTheme.colorScheme.surface)){
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick=dismiss,modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.Close,stringResource(R.string.android_shared_ui_035))}
+                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
+                    Text(detailTitle,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(mode=="키프레임")Text(stringResource(R.string.frame_auto_key)+" "+(if(autoKey)"ON"else"OFF"),fontSize=10.sp)
                 }
-            } else {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    previewContent(Modifier.fillMaxWidth().height(previewHeight))
-                    controlsContent(Modifier.weight(1f).fillMaxWidth())
+                IconButton(enabled=!lutBusy&&trackingJob==null&&pendingTracking==null&&(mode!="Pan & Zoom"||bTime>aTime),onClick={save(effective,mode=="효과"&&allEffects)},modifier=Modifier.size(44.dp)){
+                    Icon(Icons.Rounded.Check,stringResource(R.string.android_shared_ui_049),tint=MaterialTheme.colorScheme.primary)
                 }
             }
+            HorizontalDivider()
+            controlsContent(Modifier.weight(1f).fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp))
         }
-    }, confirmButton = { TextButton(enabled = !lutBusy && trackingJob==null && pendingTracking==null && (mode != "Pan & Zoom" || bTime > aTime), onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
+    }
+    val body:@Composable ()->Unit={FrameEditorSplit("visual-"+mode,previewContent,panel)}
+    if(LocalInlineEditorMode.current!=null){
+        androidx.activity.compose.BackHandler(onBack=dismiss)
+        body()
+    }else androidx.compose.ui.window.Dialog(onDismissRequest=dismiss,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.fillMaxSize().safeDrawingPadding()){body()}
+    }
 }
 
 @Composable
