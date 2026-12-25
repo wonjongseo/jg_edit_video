@@ -1,5 +1,9 @@
 # Android v1.1.40 — 동등성 작업
 
+## 2026-12-25 — Apple 고급 기능 Android 구현 (APPLE-PARITY-07)
+
+기준 main b09872c Android 빌드/단위/에뮬레이터/출시 패키지 워크플로 성공(run 51795394440). Apple 앱 소스 변경 없음. 추가: HLG/PQ HDR 유지 출력 선택·HEVC 강제·입력 BT.2020 전송함수 및 결과 Main10 메타데이터 검증(동일 HDR 소스, Android 13+, 기본 기하/오디오만, 복합 레이어·SDR 변환 미지원); 멀티캠 2–4개 단일 CompositionPlayer 시간축 동시 재생/현재 시간 컷 삽입(속도곡선 미지원, 모니터 마스터/첫 카메라 음성); 복합 클립 내부 멤버 편집 초안(트림/순서/속도/볼륨/불투명도/필터/미리보기, 원자 저장/Undo); 실제 내보내기 foreground service, 진행/완료 알림, 취소, 화면꺼짐 및 활동 재생성 시 작업 보존, 프로세스 종료 시 중단 안내/완료 출력 복구; 독립 음정 ±12반음 Sonic, 원본 오디오 분리/재연결/멀티캠 마스터 포함. 7언어 13개 키. 최신 CI 및 실제 기기 검증 미완료. 남은 범위: 광학 흐름, 일반 물체 분할, 회전/원근 안정화, 고정 FPS, HDR 변환/복합 레이어, AI 음성 분리/ducking, 클라우드 동기화, 전체 시각/성능 검증 등. 완전 동일 판정 금지.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 기준 main 9770603: Android debug/JUnit, 15개 에뮬레이터 테스트, unsigned AAB/600개 공유 오디오 및 네이티브 ELF 정렬 검사 통과 (run 51793111096). Apple static 통과, SDK별 작업 일부 진행 중. 이번 브랜치: 길게 눌러 직접 다른 행 이동(동일 종류, 잠금/숨김 대상 거부, 시간 변경/충돌 재배치 원자화), 트랙 순서 직접 드래그, 크로마 원본 컬러 추출/HEX, .cube SDR 2–64³ LUT 가져오기·강도·렌더·백업, TTF/OTF/TTC 사용자 글꼴 가져오기·공유 렌더·백업, Apple 카탈로그 참고 문맥별 텍스트/스티커/그리기/오디오/PIP 도구 분리·순서. 전체 28개 P0–P2 대조표 RELEASE_PARITY_LEDGER.md 및 검사 추가. 신규 테스트 5개(모델 2, 실제 드래그 1, LUT 2) 작성. 7언어 신규 49개 키 일치 확인. 실기기/새 CI 미확정. optical flow, 일반 물체 분할, 회전/원근 보정, 복합 내부 workspace, 동시 live multicam, AI 음성 분리, 벡터 재편집, HDR/CFR, cloud sync, 합성 트림, background jobs 등 잔여 항목은 명시적으로 OPEN/PARTIAL/PENDING. Apple 앱 소스 유지.
