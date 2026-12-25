@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_reconnect_audio">重新连接原始音频</string>
+    <string name="frame_text_letter_spacing">字间距</string>
+    <string name="frame_text_use_default_position">使用项目默认位置</string>
+    <string name="frame_text_save_default_position">保存为项目默认位置</string>
+    <string name="frame_text_apply_all_positions">将位置应用于所有文本</string>
+    <string name="frame_template_style_hint">应用比例、滤镜、转场和动画。保留原始素材和图层。</string>
+    <string name="frame_template_intro">添加片头文字</string>
+    <string name="frame_template_basic">基础编辑</string>
+    <string name="frame_template_vlog">日常Vlog</string>
+    <string name="frame_template_reels">短视频精选</string>
+    <string name="frame_template_travel">旅行日记</string>
+    <string name="frame_template_film">复古胶片</string>
+    <string name="frame_template_food">美食短片</string>
+    <string name="frame_template_cinema">电影感</string>
+    <string name="frame_template_photo">照片日记</string>
+    <string name="frame_template_night">夜景</string>
+    <string name="frame_template_beauty">美妆</string>
+    <string name="frame_template_review">产品评测</string>
+    <string name="frame_template_memory">庆典</string>
+    <string name="frame_template_minimal">极简</string>
+    <string name="frame_video_crop">裁剪</string>
+    <string name="frame_video_opacity">不透明度</string>
+    <string name="frame_crop_left">左</string>
+    <string name="frame_crop_top">上</string>
+    <string name="frame_crop_right">右</string>
+    <string name="frame_crop_bottom">下</string>
+</resources>

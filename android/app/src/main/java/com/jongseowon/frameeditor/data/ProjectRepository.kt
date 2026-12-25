@@ -14,6 +14,7 @@ import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.TextDesign
+import com.jongseowon.frameeditor.model.TextPosition
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.ProjectCanvasRatios
 import com.jongseowon.frameeditor.model.TextKeyframe
@@ -137,6 +138,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             snapshot.exportOptions?.let { put("exportOptions", EditorFeatureCodec.export(it)) }
             snapshot.canvasRatio?.let { put("canvasRatio",it) }
             snapshot.multicamGroups?.let { put("multicamGroups",encodeMulticam(it)) }
+            snapshot.defaultTextPosition?.let{put("defaultTextPosition",JSONObject().put("x",it.x).put("y",it.y))}
+            snapshot.recentTemplateId?.let{put("recentTemplateId",it)}
         }) }
     }
 
@@ -150,7 +153,9 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
                 (value as? JSONObject)?.optJSONArray("videoLayers")?.let { EditorFeatureCodec.videos(it, ::decodeClip) },
                 (value as? JSONObject)?.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export),
                 (value as? JSONObject)?.takeIf { it.has("canvasRatio") }?.optString("canvasRatio")?.let(ProjectCanvasRatios::normalized),
-                (value as? JSONObject)?.optJSONArray("multicamGroups")?.let(::decodeMulticam))
+                (value as? JSONObject)?.optJSONArray("multicamGroups")?.let(::decodeMulticam),
+                (value as? JSONObject)?.optJSONObject("defaultTextPosition")?.let(::decodeTextPosition),
+                (value as? JSONObject)?.takeIf{it.has("recentTemplateId")}?.optString("recentTemplateId"))
         }
     } ?: emptyList()
 
@@ -364,6 +369,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("proxySources", JSONArray(project.proxySources.toList()))
         put("canvasRatio",project.canvasRatio)
         put("multicamGroups",encodeMulticam(project.multicamGroups))
+        put("defaultTextPosition",JSONObject().put("x",project.defaultTextPosition.x).put("y",project.defaultTextPosition.y))
+        put("recentTemplateId",project.recentTemplateId)
     }
 
     private fun encodeMulticam(groups:List<MulticamGroup>)=JSONArray().apply{groups.forEach { group ->
@@ -414,7 +421,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     private fun encodeTextDesign(d: TextDesign) = JSONObject().apply {
         d.background?.let { put("background", it) }
-        put("lineSpacing", d.lineSpacing)
+        put("lineSpacing", d.lineSpacing);put("letterSpacing",d.letterSpacing)
         put("outlineColor", d.outlineColor); put("outlineWidth", d.outlineWidth)
         put("shadowColor", d.shadowColor); put("shadowRadius", d.shadowRadius); put("shadowDistance", d.shadowDistance)
         d.bold?.let { put("bold", it) }; put("italic", d.italic)
@@ -425,7 +432,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             d.optDouble(key, fallback).toFloat().takeIf { it.isFinite() }?.coerceIn(min, max) ?: fallback.toFloat()
         return TextDesign(
             background = if (d.has("background") && !d.isNull("background")) d.optLong("background") else null,
-            lineSpacing = number("lineSpacing", 0.0, 0f, 30f),
+            lineSpacing = number("lineSpacing", 0.0, 0f, 30f),letterSpacing=number("letterSpacing",0.0,-.1f,.5f),
             outlineColor = d.optLong("outlineColor", 0xFF000000L), outlineWidth = number("outlineWidth", 0.0, 0f, 8f),
             shadowColor = d.optLong("shadowColor", 0xFF000000L), shadowRadius = number("shadowRadius", 0.0, 0f, 12f),
             shadowDistance = number("shadowDistance", 2.0, 0f, 12f),
@@ -448,6 +455,10 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat(), item.optString("imageFile").takeIf { it.isNotBlank() }, item.optBoolean("sticker", item.optString("imageFile").isNotBlank() || item.has("drawing")), item.optJSONArray("drawing")?.let(DrawingCodec::decode), item.optBoolean("fitExplicitLines", false), decodeTextDesign(item.optJSONObject("textDesign")))
     }
 
+    private fun decodeTextPosition(json:JSONObject):TextPosition {
+        fun axis(key:String)=json.optDouble(key,.5).takeIf{it.isFinite()}?.toFloat()?.coerceIn(0f,1f)?:.5f
+        return TextPosition(axis("x"),axis("y"))
+    }
     private fun decode(json: JSONObject): EditProject {
         val clipsJson = json.getJSONArray("clips")
         val clips = (0 until clipsJson.length()).map { index -> decodeClip(clipsJson.getJSONObject(index)) }
@@ -457,6 +468,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             json.optJSONArray("videoLayers")?.let { EditorFeatureCodec.videos(it, ::decodeClip) } ?: emptyList(),
             json.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export) ?: com.jongseowon.frameeditor.model.ExportOptions(),
             json.optJSONArray("proxySources")?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() } ?: emptySet(),
-            ProjectCanvasRatios.normalized(json.optString("canvasRatio","source")),json.optJSONArray("multicamGroups")?.let(::decodeMulticam)?:emptyList())
+            ProjectCanvasRatios.normalized(json.optString("canvasRatio","source")),json.optJSONArray("multicamGroups")?.let(::decodeMulticam)?:emptyList(),
+            json.optJSONObject("defaultTextPosition")?.let(::decodeTextPosition)?:TextPosition(),json.optString("recentTemplateId","basic"))
     }
 }

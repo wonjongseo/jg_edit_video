@@ -27,7 +27,7 @@ import java.util.Locale
 import java.util.UUID
 
 @Composable
-internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repository: ProjectRepository, dismiss: () -> Unit, save: (EditProject) -> Unit) {
+internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repository: ProjectRepository, dismiss: () -> Unit, save: (EditProject) -> Unit, srtAction:String?=null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var model by remember { mutableStateOf(SubtitleEngine.modelDirectory(context)) }
@@ -83,14 +83,25 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
             }
         }
     }
-    AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_030)) }, text = {
+    LaunchedEffect(srtAction) {
+        when(srtAction){
+            "import" -> srtImport.launch(arrayOf("*/*"))
+            "export" -> srtPicker.launch("FRAME.srt")
+        }
+    }
+    AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(when(srtAction) {
+        "import" -> R.string.parity_srt_import
+        "export" -> R.string.parity_srt_export
+        else -> R.string.android_shared_ui_030
+    })) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("영상의 원본 음성 또는 전체 오디오 믹스를 기기 내에서 인식합니다. 최초 한 번 음성 언어에 맞는 무료 Vosk 모바일 모델 ZIP을 설치해 주세요.", fontSize = 12.sp)
-            TextButton(enabled=!busy,onClick={srtImport.launch(arrayOf("*/*"))}) { Text(stringResource(R.string.parity_srt_import)) }
-            TextButton(enabled=!busy&&project.overlays.any { !it.sticker && it.text.isNotBlank() },onClick={srtPicker.launch("FRAME.srt")}) {
+            if(srtAction==null) Text("영상의 원본 음성 또는 전체 오디오 믹스를 기기 내에서 인식합니다. 최초 한 번 음성 언어에 맞는 무료 Vosk 모바일 모델 ZIP을 설치해 주세요.", fontSize = 12.sp)
+            if(srtAction!="export") TextButton(enabled=!busy,onClick={srtImport.launch(arrayOf("*/*"))}) { Text(stringResource(R.string.parity_srt_import)) }
+            if(srtAction!="import") TextButton(enabled=!busy&&project.overlays.any { !it.sticker && it.text.isNotBlank() },onClick={srtPicker.launch("FRAME.srt")}) {
                 Text(stringResource(R.string.parity_srt_export))
             }
             srtStatus?.let { Text(stringResource(if(it)R.string.parity_srt_saved else R.string.parity_srt_error)) }
+            if(srtAction==null) {
             TextButton(enabled = !busy, onClick = {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://alphacephei.com/vosk/models"))) }
             }) { Text("무료 모델 목록 열기") }
@@ -119,6 +130,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
                     finally { job = null }
                 }
             }) { Text("자동 자막 생성") }
+            }
             if (busy) LinearProgressIndicator(progress = { progress })
             status?.let { Text(it) }
             result.take(30).forEach { item ->
@@ -127,9 +139,9 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
             }
             if (result.size > 30) Text("외 ${result.size - 30}개 · 추가 후 개별 편집 가능", fontSize = 11.sp)
         }
-    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = {
+    }, confirmButton = { if(srtAction=="export") TextButton(onClick=dismiss){Text(stringResource(R.string.parity_close))} else TextButton(enabled = !busy && result.any{it.text.isNotBlank()}, onClick = {
         save(project.copy(overlays = project.overlays + result.filter { it.text.isNotBlank() }))
-    }) { Text("자막 추가") } }, dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text(if (busy) "중단" else "취소") } })
+    }) { Text(stringResource(R.string.parity_apply)) } }, dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text(if (busy) "중단" else "취소") } })
 }
 
 @Composable

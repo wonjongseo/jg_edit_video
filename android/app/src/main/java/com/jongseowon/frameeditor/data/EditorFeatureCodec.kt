@@ -6,12 +6,12 @@ import org.json.JSONObject
 
 internal object EditorFeatureCodec {
     private fun pose(value: ClipPose) = JSONObject().put("x", value.x).put("y", value.y)
-        .put("scale", value.scale).put("rotation", value.rotation).put("anchorX", value.anchorX).put("anchorY", value.anchorY).put("scaleX",value.scaleX).put("scaleY",value.scaleY)
+        .put("scale", value.scale).put("rotation", value.rotation).put("anchorX", value.anchorX).put("anchorY", value.anchorY).put("scaleX",value.scaleX).put("scaleY",value.scaleY).put("opacity",value.opacity)
     private fun pose(json: JSONObject?) = ClipPose(json?.optDouble("x", 0.0)?.toFloat() ?: 0f,
         json?.optDouble("y", 0.0)?.toFloat() ?: 0f, json?.optDouble("scale", 1.0)?.toFloat() ?: 1f,
         json?.optDouble("rotation", 0.0)?.toFloat() ?: 0f,
         json?.optDouble("anchorX", .5)?.toFloat() ?: .5f, json?.optDouble("anchorY", .5)?.toFloat() ?: .5f,
-        json?.optDouble("scaleX",1.0)?.toFloat()?:1f,json?.optDouble("scaleY",1.0)?.toFloat()?:1f)
+        json?.optDouble("scaleX",1.0)?.toFloat()?:1f,json?.optDouble("scaleY",1.0)?.toFloat()?:1f,json?.optDouble("opacity",1.0)?.takeIf{it.isFinite()}?.toFloat()?.coerceIn(0f,1f)?:1f)
     private fun box(value: MosaicBox) = JSONObject().put("x",value.x).put("y",value.y).put("width",value.width).put("height",value.height)
     private fun box(value: JSONObject?) = MosaicBox(value?.optDouble("x",.5)?.toFloat()?:.5f,
         value?.optDouble("y",.5)?.toFloat()?:.5f,value?.optDouble("width",.4)?.toFloat()?:.4f,value?.optDouble("height",.4)?.toFloat()?:.4f).normalized()
@@ -22,6 +22,7 @@ internal object EditorFeatureCodec {
             .put("channelCurves",JSONObject().apply{it.channelCurves.forEach{(c,v)->put(c.name,v)}})) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
         put("fillCanvas",value.fillCanvas)
+        if(value.crop!=ClipCrop())put("crop",JSONObject().put("left",value.crop.left).put("top",value.crop.top).put("right",value.crop.right).put("bottom",value.crop.bottom))
         put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
         put("blur", value.blur); put("mosaic", value.mosaic);
         put("mosaicRegions",JSONArray().apply { value.mosaicRegions.forEach { region -> put(JSONObject()
@@ -32,6 +33,7 @@ internal object EditorFeatureCodec {
         put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds); put("animationLoop", value.animationLoop)
         put("transition", value.transition); put("transitionSeconds", value.transitionSeconds)
         put("volume", value.volume); put("fadeIn", value.fadeIn); put("fadeOut", value.fadeOut)
+        put("originalGainKeys",JSONArray().apply{value.originalGainKeys.forEach{put(JSONObject().put("time",it.sourceTime).put("gain",it.gain))}})
         put("videoEffects", JSONArray().apply { value.videoEffects.forEach { item ->
             put(JSONObject().put("id", item.id).put("kind", item.kind).put("start", item.sourceStart)
                 .put("end", item.sourceEnd).put("intensity", item.intensity).apply {
@@ -45,7 +47,7 @@ internal object EditorFeatureCodec {
         if (json == null) return ClipAppearance()
         return ClipAppearance(pose = pose(json.optJSONObject("pose")), keys = json.optJSONArray("keys")?.objects()?.map {
             ClipMotionKey(it.getDouble("time"), pose(it.optJSONObject("pose")), it.optString("easing","linear"),
-                it.optJSONArray("channels")?.let{arr->(0 until arr.length()).mapNotNull{idx->ClipMotionChannel.entries.firstOrNull{c->c.name==arr.optString(idx)}}.toSet()}?:ClipMotionChannel.entries.toSet(),
+                it.optJSONArray("channels")?.let{arr->(0 until arr.length()).mapNotNull{idx->ClipMotionChannel.entries.firstOrNull{c->c.name==arr.optString(idx)}}.toSet()}?:ClipMotionChannel.entries.filter{c->c!=ClipMotionChannel.OPACITY||it.optJSONObject("pose")?.has("opacity")==true}.toSet(),
                 it.optJSONObject("channelCurves")?.let{obj->ClipMotionChannel.entries.mapNotNull{c->obj.optString(c.name).takeIf{v->v.isNotBlank()}?.let{v->c to v}}.toMap()}?:emptyMap()) } ?: emptyList(),
             panZoomStart = json.optDouble("panZoomStart").takeIf { it.isFinite() },
             panZoomEnd = json.optDouble("panZoomEnd").takeIf { it.isFinite() },
@@ -56,8 +58,12 @@ internal object EditorFeatureCodec {
             animationSeconds = json.optDouble("animationSeconds", 0.5),
             transition = json.optString("transition", "none"), transitionSeconds = json.optDouble("transitionSeconds", 0.5),
             volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0),
+            originalGainKeys=json.optJSONArray("originalGainKeys")?.objects()?.mapNotNull{key->
+                val time=key.optDouble("time");val gain=key.optDouble("gain");if(time.isFinite()&&gain.isFinite())AudioGainKey(time,gain.coerceIn(0.0,2.0).toFloat())else null
+            }?:emptyList(),
             animationLoop = json.optString("animationLoop","none"),
             fillCanvas = json.optBoolean("fillCanvas"),
+            crop=json.optJSONObject("crop")?.let{ClipCrop(it.optDouble("left",0.0).toFloat(),it.optDouble("top",0.0).toFloat(),it.optDouble("right",1.0).toFloat(),it.optDouble("bottom",1.0).toFloat()).normalized()}?:ClipCrop(),
             mosaicRegions = json.optJSONArray("mosaicRegions")?.objects()?.take(8)?.mapNotNull { region ->
                 val start=region.optDouble("start");val end=region.optDouble("end")
                 if(!start.isFinite()||!end.isFinite()||end<=start) null else MosaicRegion(
@@ -86,7 +92,7 @@ internal object EditorFeatureCodec {
         put(JSONObject().put("id", item.id).put("fileName", item.fileName).put("name", item.name)
             .put("sourceDuration", item.sourceDuration).put("sourceStart", item.sourceStart).put("sourceEnd", item.sourceEnd)
             .put("start", item.start).put("speed", item.playbackSpeed).put("volume", item.volume).put("fadeIn", item.fadeIn).put("fadeOut", item.fadeOut)
-            .put("gainKeys",JSONArray().apply { item.gainKeys.forEach { key -> put(JSONObject().put("time",key.sourceTime).put("gain",key.gain)) } }))
+            .put("gainKeys",JSONArray().apply { item.gainKeys.forEach { key -> put(JSONObject().put("time",key.sourceTime).put("gain",key.gain)) } }).apply{item.originalClipId?.let{put("originalClipId",it)}})
     } }
     fun audio(json: JSONArray) = json.objects().map {
         AudioLayer(it.getString("id"), it.getString("fileName"), it.getString("name"), it.getDouble("sourceDuration"),
@@ -95,7 +101,8 @@ internal object EditorFeatureCodec {
             gainKeys=it.optJSONArray("gainKeys")?.objects()?.mapNotNull { key ->
                 val time=key.optDouble("time");val gain=key.optDouble("gain")
                 if(time.isFinite()&&gain.isFinite())AudioGainKey(time,gain.coerceIn(0.0,2.0).toFloat()) else null
-            } ?: emptyList(), speed=it.optDouble("speed",1.0).takeIf { value -> value.isFinite() }?.coerceIn(.25,4.0) ?: 1.0)
+            } ?: emptyList(), speed=it.optDouble("speed",1.0).takeIf { value -> value.isFinite() }?.coerceIn(.25,4.0) ?: 1.0,
+            originalClipId=it.optString("originalClipId").takeIf{v->v.isNotBlank()&&v!="null"})
     }
     fun videos(items: List<VideoLayer>, encodeClip: (EditClip) -> JSONObject) = JSONArray().apply {
         items.forEach { item -> put(JSONObject().put("id", item.id).put("clip", encodeClip(item.clip)).put("start", item.start)

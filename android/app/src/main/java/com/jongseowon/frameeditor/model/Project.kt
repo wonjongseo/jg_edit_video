@@ -54,7 +54,10 @@ data class TextDesign(
     val shadowDistance: Float = 2f,
     val bold: Boolean? = null,
     val italic: Boolean = false,
+    val letterSpacing:Float = 0f,
 )
+
+data class TextPosition(val x:Float=.5f,val y:Float=.5f)
 
 data class EditProject(
     val id: String = UUID.randomUUID().toString().uppercase(),
@@ -70,6 +73,8 @@ data class EditProject(
     val proxySources: Set<String> = emptySet(),
     val canvasRatio: String = "source",
     val multicamGroups: List<MulticamGroup> = emptyList(),
+    val defaultTextPosition:TextPosition = TextPosition(),
+    val recentTemplateId:String = "basic",
 ) {
     val duration: Double get() = clips.sumOf(EditClip::duration)
 }
@@ -101,10 +106,10 @@ class MainClipIndex(val clips: List<EditClip>) {
     }
 }
 
-data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null, val canvasRatio: String? = null, val multicamGroups:List<MulticamGroup>?=null) {
+data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null, val canvasRatio: String? = null, val multicamGroups:List<MulticamGroup>?=null,val defaultTextPosition:TextPosition?=null,val recentTemplateId:String?=null) {
     // 기존 clips 배열 이력은 오늘의 텍스트를 삭제하지 않습니다.
-    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions, canvasRatio = canvasRatio ?: project.canvasRatio, multicamGroups=multicamGroups?:project.multicamGroups)
-    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions, project.canvasRatio,project.multicamGroups) }
+    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions, canvasRatio = canvasRatio ?: project.canvasRatio, multicamGroups=multicamGroups?:project.multicamGroups,defaultTextPosition=defaultTextPosition?:project.defaultTextPosition,recentTemplateId=recentTemplateId?:project.recentTemplateId)
+    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions, project.canvasRatio,project.multicamGroups,project.defaultTextPosition,project.recentTemplateId) }
 }
 
 data class TextPose(val x: Float, val y: Float, val scale: Float = 1f, val rotation: Float = 0f, val opacity: Float = 1f)
@@ -187,7 +192,7 @@ fun TextOverlay.animationPose(time: Double, suppress: Boolean = false): TextAnim
 
 object ProjectCanvasRatios {
     val choices=linkedMapOf("source" to null, "16:9" to 16.0/9, "9:16" to 9.0/16, "1:1" to 1.0,
-        "4:3" to 4.0/3, "3:4" to 3.0/4, "4:5" to 4.0/5, "5:4" to 5.0/4, "2.35:1" to 2.35)
+        "4:3" to 4.0/3, "3:4" to 3.0/4, "4:5" to 4.0/5, "5:4" to 5.0/4, "2.35:1" to 2.35, "21:9" to 21.0/9)
     fun normalized(id:String)=id.takeIf { it in choices } ?: "source"
     fun dimensions(shortSide:Int, ratio:Double):Pair<Int,Int>{
         val r=ratio.takeIf { it.isFinite()&&it>0 }?.coerceIn(.25,4.0)?:16.0/9
@@ -275,4 +280,11 @@ internal fun EditProject.followDrawingFrames(previous: EditProject): EditProject
         pieces
     }
     return copy(overlays=overlays.flatMap{item->replacement[item.id]?:listOf(item)})
+}
+
+/** Translate existing keyed positions by the same offset rather than resetting motion. */
+internal fun TextOverlay.withBasePosition(x:Float,y:Float):TextOverlay {
+    val nx=x.coerceIn(0f,1f);val ny=y.coerceIn(0f,1f)
+    val dx=nx-this.x;val dy=ny-this.y
+    return copy(x=nx,y=ny,keyframes=keyframes.map{k->k.copy(pose=k.pose.copy(x=(k.pose.x+dx).coerceIn(0f,1f),y=(k.pose.y+dy).coerceIn(0f,1f)))})
 }

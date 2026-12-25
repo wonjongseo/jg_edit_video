@@ -73,6 +73,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = item.fontSize.coerceIn(8f, 96f) * unit
                 color = item.color.toInt()
+                letterSpacing = item.design.letterSpacing.coerceIn(-.1f,.5f)
                 val family = when (item.font) { "serif" -> "serif"; "mono" -> "monospace"; else -> "sans-serif" }
                 val bold = item.design.bold ?: (item.style != "cinema")
                 typeface = Typeface.create(family, (if (bold) Typeface.BOLD else Typeface.NORMAL) or (if (item.design.italic) Typeface.ITALIC else Typeface.NORMAL))

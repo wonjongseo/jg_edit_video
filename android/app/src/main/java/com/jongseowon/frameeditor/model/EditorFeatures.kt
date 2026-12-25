@@ -5,14 +5,14 @@ import kotlin.math.abs
 
 /** 클립 키는 원본 초 단위로 보관하여 트림·분할·배속 변경에도 불필요한 키가 생성되지 않습니다. */
 data class ClipPose(val x: Float = 0f, val y: Float = 0f, val scale: Float = 1f, val rotation: Float = 0f,
-                    val anchorX: Float = .5f, val anchorY: Float = .5f, val scaleX:Float=1f, val scaleY:Float=1f)
+                    val anchorX: Float = .5f, val anchorY: Float = .5f, val scaleX:Float=1f, val scaleY:Float=1f,val opacity:Float=1f)
 enum class ClipMotionChannel {
-    X,Y,SCALE,ROTATION,SCALE_X,SCALE_Y,ANCHOR_X,ANCHOR_Y;
+    X,Y,SCALE,ROTATION,SCALE_X,SCALE_Y,ANCHOR_X,ANCHOR_Y,OPACITY;
     fun get(p:ClipPose):Float=when(this) {
-        X->p.x; Y->p.y; SCALE->p.scale; ROTATION->p.rotation; ANCHOR_X->p.anchorX; ANCHOR_Y->p.anchorY; SCALE_X->p.scaleX; SCALE_Y->p.scaleY
+        X->p.x; Y->p.y; SCALE->p.scale; ROTATION->p.rotation; ANCHOR_X->p.anchorX; ANCHOR_Y->p.anchorY; SCALE_X->p.scaleX; SCALE_Y->p.scaleY; OPACITY->p.opacity
     }
     fun set(p:ClipPose,v:Float):ClipPose=when(this) {
-        X->p.copy(x=v); Y->p.copy(y=v); SCALE->p.copy(scale=v); ROTATION->p.copy(rotation=v); ANCHOR_X->p.copy(anchorX=v); ANCHOR_Y->p.copy(anchorY=v); SCALE_X->p.copy(scaleX=v); SCALE_Y->p.copy(scaleY=v)
+        X->p.copy(x=v); Y->p.copy(y=v); SCALE->p.copy(scale=v); ROTATION->p.copy(rotation=v); ANCHOR_X->p.copy(anchorX=v); ANCHOR_Y->p.copy(anchorY=v); SCALE_X->p.copy(scaleX=v); SCALE_Y->p.copy(scaleY=v); OPACITY->p.copy(opacity=v.coerceIn(0f,1f))
     }
 }
 data class ClipMotionKey(val sourceTime: Double, val pose: ClipPose = ClipPose(), val easing: String = "linear",
@@ -40,6 +40,14 @@ fun pipPlacement(x: Float, y: Float, scale: Float): OffscreenPipPlacement {
     val sy = (by-targetY)/scale.coerceAtLeast(.001f)
     return OffscreenPipPlacement(bx,by,sx.coerceIn(-1f,1f),sy.coerceIn(-1f,1f),abs(sx) <= 1f && abs(sy) <= 1f)
 }
+data class ClipCrop(val left:Float=0f,val top:Float=0f,val right:Float=1f,val bottom:Float=1f) {
+    fun normalized():ClipCrop {
+        val l=left.takeIf{it.isFinite()}?.coerceIn(0f,.95f)?:0f
+        val t=top.takeIf{it.isFinite()}?.coerceIn(0f,.95f)?:0f
+        return ClipCrop(l,t,right.takeIf{it.isFinite()}?.coerceIn(l+.05f,1f)?:1f,bottom.takeIf{it.isFinite()}?.coerceIn(t+.05f,1f)?:1f)
+    }
+}
+
 data class ClipAppearance(
     val pose: ClipPose = ClipPose(),
     val keys: List<ClipMotionKey> = emptyList(),
@@ -64,6 +72,8 @@ data class ClipAppearance(
     val videoEffects: List<AndroidClipEffect> = emptyList(),
     val fillCanvas: Boolean = false,
     val mosaicRegions: List<MosaicRegion> = emptyList(),
+    val originalGainKeys:List<AudioGainKey> = emptyList(),
+    val crop:ClipCrop=ClipCrop(),
 ) {
     fun poseAt(source: Double): ClipPose {
         return motionEvaluator().poseAt(source)
@@ -152,6 +162,8 @@ fun EditClip.isToolApplied(tool: String): Boolean {
         "애니메이션" -> listOf(a.animationIn, a.animationOut, a.animationLoop).any { it != "none" }
         "화면전환" -> a.transition != "none"
         "마스크" -> a.mask != "none"
+        "자르기" -> a.crop!=ClipCrop()
+        "불투명도" -> a.pose.opacity!=1f||a.keys.any{ClipMotionChannel.OPACITY in it.channels&&it.pose.opacity!=1f}
         "Pan & Zoom" -> a.panZoomStart != null && a.panZoomEnd != null
         "키프레임" -> a.keys.isNotEmpty()
         "역재생" -> derivedEditLabel == "역재생"
@@ -240,6 +252,7 @@ data class AudioLayer(
     val fadeOut: Double = 0.0,
     val gainKeys: List<AudioGainKey> = emptyList(),
     val speed: Double = 1.0,
+    val originalClipId:String? = null,
 ) {
     fun gainEvaluator() = AudioGainEvaluator(volume,gainKeys)
     fun withGainKey(sourceTime:Double,gain:Float):AudioLayer {
@@ -296,7 +309,7 @@ fun snapTimelineTime(raw: Double, anchors: List<Double>, secondsPerPixel: Double
 fun EditProject.duplicateAudio(id: String): EditProject {
     val item = audio.firstOrNull { it.id == id } ?: return this
     if (item.end + item.duration > duration + 0.001) return this
-    val duplicate = item.copy(id = UUID.randomUUID().toString().uppercase(), start = item.end)
+    val duplicate = item.copy(id = UUID.randomUUID().toString().uppercase(), start = item.end, originalClipId=null)
     var occupiedUntil = duplicate.end
     val shifted = audio.sortedBy { it.start }.map { layer ->
         if (layer.id != id && layer.start >= item.end - .001 && layer.start < occupiedUntil) {

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_reconnect_audio">元の音声を再接続</string>
+    <string name="frame_text_letter_spacing">文字間隔</string>
+    <string name="frame_text_use_default_position">プロジェクトの既定位置を使用</string>
+    <string name="frame_text_save_default_position">プロジェクトの既定位置として保存</string>
+    <string name="frame_text_apply_all_positions">すべてのテキストに位置を適用</string>
+    <string name="frame_template_style_hint">比率、フィルター、トランジション、アニメーションを適用します。元の素材とレイヤーは保持されます。</string>
+    <string name="frame_template_intro">イントロテキストを追加</string>
+    <string name="frame_template_basic">基本編集</string>
+    <string name="frame_template_vlog">日常Vlog</string>
+    <string name="frame_template_reels">ショート動画</string>
+    <string name="frame_template_travel">旅行日記</string>
+    <string name="frame_template_film">ヴィンテージフィルム</string>
+    <string name="frame_template_food">フードリール</string>
+    <string name="frame_template_cinema">シネマティック</string>
+    <string name="frame_template_photo">写真日記</string>
+    <string name="frame_template_night">夜景</string>
+    <string name="frame_template_beauty">ビューティー</string>
+    <string name="frame_template_review">商品レビュー</string>
+    <string name="frame_template_memory">記念日</string>
+    <string name="frame_template_minimal">ミニマル</string>
+    <string name="frame_video_crop">クロップ</string>
+    <string name="frame_video_opacity">不透明度</string>
+    <string name="frame_crop_left">左</string>
+    <string name="frame_crop_top">上</string>
+    <string name="frame_crop_right">右</string>
+    <string name="frame_crop_bottom">下</string>
+</resources>

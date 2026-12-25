@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_reconnect_audio">Reconectar audio original</string>
+    <string name="frame_text_letter_spacing">Espaciado entre letras</string>
+    <string name="frame_text_use_default_position">Usar posición predeterminada</string>
+    <string name="frame_text_save_default_position">Guardar posición predeterminada</string>
+    <string name="frame_text_apply_all_positions">Aplicar posición a todo el texto</string>
+    <string name="frame_template_style_hint">Aplica proporción, filtro, transición y animación. Conserva los archivos y capas originales.</string>
+    <string name="frame_template_intro">Añadir texto de introducción</string>
+    <string name="frame_template_basic">Edición básica</string>
+    <string name="frame_template_vlog">Vlog diario</string>
+    <string name="frame_template_reels">Destacados cortos</string>
+    <string name="frame_template_travel">Diario de viaje</string>
+    <string name="frame_template_film">Película vintage</string>
+    <string name="frame_template_food">Reels de comida</string>
+    <string name="frame_template_cinema">Cinematográfico</string>
+    <string name="frame_template_photo">Diario fotográfico</string>
+    <string name="frame_template_night">Noche</string>
+    <string name="frame_template_beauty">Belleza</string>
+    <string name="frame_template_review">Reseña de producto</string>
+    <string name="frame_template_memory">Celebraciones</string>
+    <string name="frame_template_minimal">Minimalista</string>
+    <string name="frame_video_crop">Recortar</string>
+    <string name="frame_video_opacity">Opacidad</string>
+    <string name="frame_crop_left">Izquierda</string>
+    <string name="frame_crop_top">Arriba</string>
+    <string name="frame_crop_right">Derecha</string>
+    <string name="frame_crop_bottom">Abajo</string>
+</resources>
