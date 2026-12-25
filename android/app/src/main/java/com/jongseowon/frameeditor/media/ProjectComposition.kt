@@ -72,7 +72,7 @@ object ProjectComposition {
                 ?: mutableListOf<CompositedLayer>().also { visualTracks.add(it) }
             track.add(layer)
         }
-        if (transitions.isNotEmpty()) visualTracks.add(transitions)
+        if (transitions.isNotEmpty()&&project.tracks.states["main"]?.hidden!=true) visualTracks.add(transitions)
         require(visualTracks.size <= 5) { "동시에 재생되는 영상 레이어가 너무 많습니다." }
         val sequences = mutableListOf<EditedMediaItemSequence>()
         for (track in visualTracks) {
