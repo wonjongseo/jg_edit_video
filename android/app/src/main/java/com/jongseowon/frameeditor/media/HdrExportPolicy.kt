@@ -38,7 +38,7 @@ internal object HdrExportPolicy {
     }
     fun matchesOutput(color:VideoColor?,mode:String):Boolean =
         matchesSource(color,mode)&&color?.mime==MediaFormat.MIMETYPE_VIDEO_HEVC&&
-            color.profile in setOf(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10,
+            color?.profile in setOf(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10,
                 MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10,MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus)
     fun validate(project:EditProject,repository:ProjectRepository){
         val mode=project.exportOptions.colorMode
