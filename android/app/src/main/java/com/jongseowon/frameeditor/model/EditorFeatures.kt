@@ -64,6 +64,7 @@ data class ClipAppearance(
     val videoEffects: List<AndroidClipEffect> = emptyList(),
     val fillCanvas: Boolean = false,
     val mosaicRegions: List<MosaicRegion> = emptyList(),
+    val originalGainKeys:List<AudioGainKey> = emptyList(),
 ) {
     fun poseAt(source: Double): ClipPose {
         return motionEvaluator().poseAt(source)
@@ -240,6 +241,7 @@ data class AudioLayer(
     val fadeOut: Double = 0.0,
     val gainKeys: List<AudioGainKey> = emptyList(),
     val speed: Double = 1.0,
+    val originalClipId:String? = null,
 ) {
     fun gainEvaluator() = AudioGainEvaluator(volume,gainKeys)
     fun withGainKey(sourceTime:Double,gain:Float):AudioLayer {
@@ -296,7 +298,7 @@ fun snapTimelineTime(raw: Double, anchors: List<Double>, secondsPerPixel: Double
 fun EditProject.duplicateAudio(id: String): EditProject {
     val item = audio.firstOrNull { it.id == id } ?: return this
     if (item.end + item.duration > duration + 0.001) return this
-    val duplicate = item.copy(id = UUID.randomUUID().toString().uppercase(), start = item.end)
+    val duplicate = item.copy(id = UUID.randomUUID().toString().uppercase(), start = item.end, originalClipId=null)
     var occupiedUntil = duplicate.end
     val shifted = audio.sortedBy { it.start }.map { layer ->
         if (layer.id != id && layer.start >= item.end - .001 && layer.start < occupiedUntil) {
