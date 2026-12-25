@@ -43,4 +43,10 @@
     <string name="frame_noise_gate_hint">噪声门降低安静信号，不是AI人声分离。</string>
     <string name="frame_sticker_replace">替换贴纸</string>
     <string name="frame_chroma_sample">点击原始画面以选取要移除的颜色。</string>
+    <string name="frame_lut_import">导入外部 LUT</string>
+    <string name="frame_lut_intensity">LUT 强度</string>
+    <string name="frame_lut_invalid">无法读取 LUT。</string>
+    <string name="frame_font_import">导入字体</string>
+    <string name="frame_font_custom">自定义字体</string>
+    <string name="frame_font_invalid">无法读取字体。</string>
 </resources>
