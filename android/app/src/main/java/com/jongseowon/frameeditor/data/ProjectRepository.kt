@@ -15,6 +15,8 @@ import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.TextDesign
 import com.jongseowon.frameeditor.model.TextPosition
+import com.jongseowon.frameeditor.model.TimelineTracks
+import com.jongseowon.frameeditor.model.TrackState
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.ProjectCanvasRatios
 import com.jongseowon.frameeditor.model.TextKeyframe
@@ -140,6 +142,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             snapshot.multicamGroups?.let { put("multicamGroups",encodeMulticam(it)) }
             snapshot.defaultTextPosition?.let{put("defaultTextPosition",JSONObject().put("x",it.x).put("y",it.y))}
             snapshot.recentTemplateId?.let{put("recentTemplateId",it)}
+            snapshot.tracks?.let{put("tracks",encodeTracks(it))}
+            snapshot.proxySources?.let{put("proxySources",JSONArray(it.toList()))}
         }) }
     }
 
@@ -155,7 +159,9 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
                 (value as? JSONObject)?.takeIf { it.has("canvasRatio") }?.optString("canvasRatio")?.let(ProjectCanvasRatios::normalized),
                 (value as? JSONObject)?.optJSONArray("multicamGroups")?.let(::decodeMulticam),
                 (value as? JSONObject)?.optJSONObject("defaultTextPosition")?.let(::decodeTextPosition),
-                (value as? JSONObject)?.takeIf{it.has("recentTemplateId")}?.optString("recentTemplateId"))
+                (value as? JSONObject)?.takeIf{it.has("recentTemplateId")}?.optString("recentTemplateId"),
+                (value as? JSONObject)?.optJSONObject("tracks")?.let(::decodeTracks),
+                (value as? JSONObject)?.optJSONArray("proxySources")?.let{a->(0 until a.length()).map{a.getString(it)}.toSet()})
         }
     } ?: emptyList()
 
@@ -371,6 +377,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("multicamGroups",encodeMulticam(project.multicamGroups))
         put("defaultTextPosition",JSONObject().put("x",project.defaultTextPosition.x).put("y",project.defaultTextPosition.y))
         put("recentTemplateId",project.recentTemplateId)
+        put("tracks",encodeTracks(project.tracks))
     }
 
     private fun encodeMulticam(groups:List<MulticamGroup>)=JSONArray().apply{groups.forEach { group ->
@@ -455,6 +462,19 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat(), item.optString("imageFile").takeIf { it.isNotBlank() }, item.optBoolean("sticker", item.optString("imageFile").isNotBlank() || item.has("drawing")), item.optJSONArray("drawing")?.let(DrawingCodec::decode), item.optBoolean("fitExplicitLines", false), decodeTextDesign(item.optJSONObject("textDesign")))
     }
 
+    private fun encodeTracks(t:TimelineTracks)=JSONObject().apply{
+        put("assignments",JSONObject(t.assignments))
+        put("states",JSONObject().apply{t.states.forEach{(id,state)->put(id,JSONObject().put("name",state.name).put("locked",state.locked).put("hidden",state.hidden))}})
+        put("order",JSONArray(t.order))
+    }
+    private fun decodeTracks(j:JSONObject):TimelineTracks {
+        val a=j.optJSONObject("assignments")?:JSONObject()
+        val s=j.optJSONObject("states")?:JSONObject()
+        val o=j.optJSONArray("order")?:JSONArray()
+        return TimelineTracks(a.keys().asSequence().take(100000).associateWith{a.optString(it)},
+            s.keys().asSequence().take(10000).associateWith{key->val v=s.optJSONObject(key)?:JSONObject();TrackState(v.optString("name").take(80),v.optBoolean("locked"),v.optBoolean("hidden"))},
+            (0 until minOf(o.length(),10000)).map{o.optString(it)}.distinct())
+    }
     private fun decodeTextPosition(json:JSONObject):TextPosition {
         fun axis(key:String)=json.optDouble(key,.5).takeIf{it.isFinite()}?.toFloat()?.coerceIn(0f,1f)?:.5f
         return TextPosition(axis("x"),axis("y"))
@@ -469,6 +489,6 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             json.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export) ?: com.jongseowon.frameeditor.model.ExportOptions(),
             json.optJSONArray("proxySources")?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() } ?: emptySet(),
             ProjectCanvasRatios.normalized(json.optString("canvasRatio","source")),json.optJSONArray("multicamGroups")?.let(::decodeMulticam)?:emptyList(),
-            json.optJSONObject("defaultTextPosition")?.let(::decodeTextPosition)?:TextPosition(),json.optString("recentTemplateId","basic"))
+            json.optJSONObject("defaultTextPosition")?.let(::decodeTextPosition)?:TextPosition(),json.optString("recentTemplateId","basic"),json.optJSONObject("tracks")?.let(::decodeTracks)?:TimelineTracks())
     }
 }
