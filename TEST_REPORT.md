@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-25 — Android 편집기 제어 UI Apple 비교 (EDITOR-CONTROLS-03)
+
+- 기준 main 5b42dca Android 빌드·단위 테스트 성공, Android 런타임 실패 1건(종료 후 재생 cursor=3.0). 새 브랜치 중간 정적 회귀에서 도구 순서 및 튜토리얼 버튼 폭 관련 기대값 불일치 확인 후 실제 새 사양과 검사 갱신. 최신 Gradle/CI/실기기 회귀 결과 미확정. TimelineClipEditingTest 3개 작성(반 프레임, 트림 원본 시간, 줌 맞춤), 실행 결과 미확정. Apple 앱 코드 변경 없음, Apple 기기 검증 미실행. main 병합 보류.
+
 ## 2026-12-25 — Android 타임라인·텍스트·오디오 Apple 비교 (EDITOR-PARITY-02)
 
 - 중간 커밋 cd6a50a Android 빌드/단위 테스트 작업 성공, Android 에뮬레이터 14개 중 13개 성공·1개 실패(`AndroidEditorPlaybackTest.playPauseFrameStepCrossClipEndAndReplay`, 종료 후 재시작 커서 3.0). 08febb3 Apple 정적/현지화 회귀 workflow 성공. 이후 마름모 탭 탐색, 원본 오디오 배지·투영 모델/테스트 추가되어 최신 커밋 CI 결과는 미확정이다. 실기기 및 전체 화면의 픽셀/동작 동등성 미검증. main 병합 보류.
