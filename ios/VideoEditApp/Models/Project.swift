@@ -371,6 +371,8 @@ struct EditProject: Identifiable, Codable, Hashable {
     // 원본이 변경되지 않았을 때만 속도를 한 번 적용하고 뒤쪽 레이어를 이동합니다.
     @discardableResult
     mutating func applyMainClipSpeed(_ draft: MainClipSpeedDraft) -> Bool {
+        let oldClips = clips, oldOverlays = overlays
+        defer { if clips != oldClips { followDrawingFrames(from: oldClips, oldOverlays: oldOverlays) } }
         guard draft.hasChanges, draft.proposedDuration.isFinite, draft.proposedDuration > 0,
               let index = clips.firstIndex(where: { $0.id == draft.original.id }),
               clips[index] == draft.original else { return false }
@@ -399,6 +401,8 @@ struct EditProject: Identifiable, Codable, Hashable {
     // 기존 전환은 기존 오른쪽 클립 앞 경계로 옮기고 새 미디어 사이에 임의로 적용하지 않습니다.
     @discardableResult
     mutating func insertMainMedia(_ imported: [EditClip], before rightID: UUID?, internalGroup: UUID? = nil) -> Double? {
+        let oldClips = clips, oldOverlays = overlays
+        defer { if clips != oldClips { followDrawingFrames(from: oldClips, oldOverlays: oldOverlays) } }
         guard !imported.isEmpty, imported.allSatisfy({ $0.duration.isFinite && $0.duration > 0 }) else { return nil }
         let index: Int
         if let rightID {
@@ -451,6 +455,8 @@ struct EditProject: Identifiable, Codable, Hashable {
     }
 
     mutating func duplicateMainClip(id: UUID) -> EditClip? {
+        let oldClips = clips, oldOverlays = overlays
+        defer { if clips != oldClips { followDrawingFrames(from: oldClips, oldOverlays: oldOverlays) } }
         guard let index = clips.firstIndex(where: { $0.id == id }),
               clips[index].duration.isFinite, clips[index].duration > 0 else { return nil }
         let original = clips[index]
@@ -478,6 +484,8 @@ struct EditProject: Identifiable, Codable, Hashable {
     // 사진의 논리 길이만 변경합니다. 기존 파일과 모든 레이어 소스는 그대로 유지합니다.
     // 구형 사진의 변환은 사용자 확인과 실제 트랙 검증을 마친 호출자에게만 허용합니다.
     mutating func setPhotoDuration(id: UUID, seconds: Double, confirmedLegacyPhoto: Bool = false) -> Bool {
+        let oldClips = clips, oldOverlays = overlays
+        defer { if clips != oldClips { followDrawingFrames(from: oldClips, oldOverlays: oldOverlays) } }
         func editedPhoto(_ original: EditClip, duration: Double) -> EditClip? {
             guard original.isStillImage || (confirmedLegacyPhoto && original.stillImage == nil) else { return nil }
             var photo = original
@@ -1219,5 +1227,114 @@ extension EditProject {
         next.clips.replaceSubrange(index...index, with: parts)
         self = next
         return true
+    }
+}
+
+extension EditProject {
+    /// 그리기는 메인 영상에서 살아남은 원본 프레임을 따릅니다. 잠긴 레이어는 고정합니다.
+    mutating func followDrawingFrames(from oldClips: [EditClip], oldOverlays: [CanvasOverlay]?) {
+        guard let oldOverlays, oldOverlays.contains(where: { $0.drawing != nil && $0.locked != true }) else { return }
+        let epsilon = 0.000001
+        struct Segment {
+            let oldStart: Double, oldEnd: Double, newStart: Double, newEnd: Double
+            var rate: Double { (newEnd-newStart)/(oldEnd-oldStart) }
+            func map(_ t: Double) -> Double { newStart+(t-oldStart)*rate }
+        }
+        var oldOffsets: [UUID: Double] = [:], newOffsets: [UUID: Double] = [:]
+        var oldDuration = 0.0, newDuration = 0.0
+        for clip in oldClips { oldOffsets[clip.id] = oldDuration; oldDuration += clip.duration }
+        for clip in clips { newOffsets[clip.id] = newDuration; newDuration += clip.duration }
+        let oldIDs = Set(oldClips.map(\.id))
+        let newByID = Dictionary(uniqueKeysWithValues: clips.map { ($0.id, $0) })
+        var segments: [Segment] = []
+        for old in oldClips {
+            guard let main = newByID[old.id], let base = oldOffsets[old.id], old.duration > epsilon,
+                  let target = newOffsets[main.id], main.duration > epsilon else { continue }
+            if main.fileName != old.fileName {
+                segments.append(Segment(oldStart: base, oldEnd: base+old.duration, newStart: target, newEnd: target+main.duration))
+                continue
+            }
+            var descendants = [main]
+            if main.start > old.start+epsilon || main.end < old.end-epsilon,
+               let index = clips.firstIndex(where: { $0.id == main.id }) {
+                var last = main.end
+                for candidate in clips.dropFirst(index+1) {
+                    guard !oldIDs.contains(candidate.id), candidate.fileName == old.fileName,
+                          candidate.start >= last-epsilon, candidate.end <= old.end+epsilon else { break }
+                    descendants.append(candidate); last = candidate.end
+                }
+            }
+            for clip in descendants {
+                guard let offset = newOffsets[clip.id], clip.duration > epsilon, clip.end > clip.start,
+                      old.end > old.start else { continue }
+                let lower = max(old.start, clip.start), upper = min(old.end, clip.end)
+                guard upper-lower > epsilon else { continue }
+                segments.append(Segment(oldStart: base+(lower-old.start)*old.duration/(old.end-old.start),
+                    oldEnd: base+(upper-old.start)*old.duration/(old.end-old.start),
+                    newStart: offset+(lower-clip.start)*clip.duration/(clip.end-clip.start),
+                    newEnd: offset+(upper-clip.start)*clip.duration/(clip.end-clip.start)))
+            }
+        }
+        segments.sort { $0.oldStart < $1.oldStart }
+        var merged: [Segment] = []
+        for segment in segments {
+            if let last = merged.last, abs(last.oldEnd-segment.oldStart) < epsilon,
+               abs(last.newEnd-segment.newStart) < epsilon, abs(last.rate-segment.rate) < epsilon {
+                merged[merged.count-1] = Segment(oldStart:last.oldStart,oldEnd:segment.oldEnd,newStart:last.newStart,newEnd:segment.newEnd)
+            } else { merged.append(segment) }
+        }
+        if merged.count == 1, let only = merged.first, abs(only.oldStart) < epsilon,
+           abs(only.oldEnd-oldDuration) < epsilon, abs(only.newStart) < epsilon,
+           abs(only.newEnd-oldDuration) < epsilon, abs(only.rate-1) < epsilon { return }
+        let originals = oldOverlays.filter { $0.drawing != nil && $0.locked != true }
+        let originalIDs = Set(originals.map(\.id))
+        var replacement: [UUID: [CanvasOverlay]] = [:]
+        for item in originals {
+            let range = item.interval(duration: oldDuration)
+            var pieces: [CanvasOverlay] = []
+            for segment in merged {
+                let lo = max(range.lowerBound,segment.oldStart), hi = min(range.upperBound,segment.oldEnd)
+                guard hi-lo > epsilon else { continue }
+                var piece = item
+                if !pieces.isEmpty { piece.id = UUID() }
+                let start = segment.map(lo), end = segment.map(hi)
+                let full = abs(lo-range.lowerBound) < epsilon && abs(hi-range.upperBound) < epsilon
+                if abs(start-lo) < epsilon && abs(end-hi) < epsilon && full { pieces.append(piece); continue }
+                piece.visibleFrom = start; piece.visibleUntil = end
+                piece.mapAnimationReference(segment.map)
+                func remap(_ tracks: VisualMotionTracks) -> VisualMotionTracks {
+                    var output = tracks
+                    for channel in VisualMotionChannel.allCases {
+                        if let keys = tracks[channel], !keys.isEmpty {
+                            if full {
+                                output[channel] = keys.map { var p = $0; p.time = segment.map(p.time); return p }
+                            } else {
+                                output[channel] = MotionPoint.slice(keys, from: lo, to: hi)?.map {
+                                    var p = $0; p.time = segment.map(lo+p.time); return p
+                                }
+                            }
+                        }
+                    }
+                    return output
+                }
+                piece.visualTracks = remap(item.visualTracks)
+                if var tracking = item.subjectTracking {
+                    tracking.original = remap(tracking.original); tracking.generated = remap(tracking.generated)
+                    piece.subjectTracking = tracking
+                }
+                piece.animationKeyframeCache = nil
+                pieces.append(piece)
+            }
+            replacement[item.id] = pieces
+        }
+        var result: [CanvasOverlay] = []
+        var emitted = Set<UUID>()
+        for item in overlays ?? [] {
+            if originalIDs.contains(item.id) {
+                if emitted.insert(item.id).inserted { result += replacement[item.id] ?? [] }
+            } else { result.append(item) }
+        }
+        for item in originals where !emitted.contains(item.id) { result += replacement[item.id] ?? [] }
+        overlays = result
     }
 }

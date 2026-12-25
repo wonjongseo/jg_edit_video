@@ -3079,6 +3079,7 @@ extension EditorView {
             if retained == 0...draft.total || next.trimCompoundGroup(group, keeping: retained,
                 audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts) {
                 let ids = Set(draft.original.compoundMembers(for: group).map(\.id))
+                next.followDrawingFrames(from: draft.original.clips, oldOverlays: draft.original.overlays)
                 project = next
                 selectedClipID = next.clips.first(where: { ids.contains($0.id) })?.id
                 draft.retained = retained; compoundTrimDraft = draft
@@ -3226,6 +3227,9 @@ extension EditorView {
                         }
                     }
                     project.shiftLayers(startingAt: clipStart(edited) + originalDuration, by: edited.duration - originalDuration)
+                    if let original = trimUndoSnapshot {
+                        project.followDrawingFrames(from: original.clips, oldOverlays: original.overlays)
+                    }
                 }
                 trimUndoSnapshot = nil
                 if let edited = project.clips.first(where: { $0.id == clip.id }) {
