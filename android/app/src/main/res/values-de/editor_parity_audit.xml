@@ -20,4 +20,10 @@
     <string name="frame_template_review">Produktreview</string>
     <string name="frame_template_memory">Feiern</string>
     <string name="frame_template_minimal">Minimalistisch</string>
+    <string name="frame_video_crop">Zuschneiden</string>
+    <string name="frame_video_opacity">Deckkraft</string>
+    <string name="frame_crop_left">Links</string>
+    <string name="frame_crop_top">Oben</string>
+    <string name="frame_crop_right">Rechts</string>
+    <string name="frame_crop_bottom">Unten</string>
 </resources>
