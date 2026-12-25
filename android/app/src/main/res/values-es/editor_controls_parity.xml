@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_history_undo">Edición deshecha</string>
+    <string name="frame_history_redo">Edición rehecha</string>
+    <string name="frame_project_options">Opciones del proyecto</string>
+    <string name="frame_preview_settings">Ajustes de vista previa</string>
+    <string name="frame_edit_settings">Ajustes de edición</string>
+    <string name="frame_project_template">Plantilla del proyecto</string>
+    <string name="frame_preview_originals">Previsualizar originales</string>
+    <string name="frame_preview_proxy">Preparar previsualización proxy</string>
+    <string name="frame_key_detail">Edición detallada de fotogramas clave</string>
+    <string name="frame_zoom_fit">Ajustar línea de tiempo</string>
+    <string name="frame_track_height">Altura de pista</string>
+    <string name="frame_group_display">Mostrar grupos</string>
+    <string name="frame_group_display_hint">Los grupos plegados solo se ocultan en la línea de tiempo. La composición y la exportación no cambian.</string>
+    <string name="frame_video_rotate">Girar</string>
+    <string name="frame_video_position">Posición</string>
+    <string name="frame_video_scale">Escala</string>
+    <string name="frame_speed_curve">Curva de velocidad</string>
+</resources>
