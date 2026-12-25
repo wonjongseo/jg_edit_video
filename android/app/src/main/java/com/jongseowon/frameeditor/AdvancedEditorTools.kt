@@ -373,7 +373,7 @@ internal fun AdvancedEditorTools(
         }
         "복합 클립" -> CompoundWorkspace(project,selected,{tool=null},{updated->if(commit(updated))tool=null})
         "손떨림 보정" -> selected?.let{clip->StabilizationWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated))tool=null})}
-        "크기", "회전", "위치", "배율", "자르기", "불투명도", "크로마키", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "크기", "회전", "위치", "배율", "자르기", "불투명도", "크로마키", "배경 제거", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
                 if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
@@ -403,7 +403,7 @@ internal fun AdvancedEditorTools(
                     R.string.tool_order_reverse to "역재생",R.string.parity_completion_freeze to "정지 프레임",
                     R.string.tool_order_keyframes to "키프레임",R.string.tool_order_smart to SmartMode.SECTION_TITLE,
                     R.string.tool_order_transition to "화면전환",R.string.tool_order_volume to "음량",R.string.advanced_multicam to "멀티캠",
-                    R.string.frame_chroma_key to "크로마키",R.string.frame_stabilization to "손떨림 보정",R.string.frame_compound to "복합 클립")
+                    R.string.frame_chroma_key to "크로마키",R.string.frame_person_cutout to "배경 제거",R.string.frame_stabilization to "손떨림 보정",R.string.frame_compound to "복합 클립")
                 items.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         row.forEach { (label,route) ->
@@ -655,6 +655,7 @@ internal fun AdvancedEditorTools(
                         AppliedToolText(stringResource(R.string.android_shared_ui_013), layer?.opacity?.let { it != 1f } == true)
                         RangeControl("불투명도", v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
                         ChromaControls(v.clip.appearance.chroma){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(chroma=it)))}
+                        PersonCutoutControls(v.clip.appearance.personCutout){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(personCutout=it)))}
                         TextButton(onClick = { if(commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id }))) videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                     }
                 }
@@ -1097,6 +1098,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "회전" -> draft.copy(pose=draft.pose.copy(rotation=0f),mirror=false)
                     "자르기" -> draft.copy(crop=ClipCrop())
                     "크로마키" -> draft.copy(chroma=null)
+                    "배경 제거" -> draft.copy(personCutout=null)
                     "불투명도" -> draft.copy(pose=draft.pose.copy(opacity=1f),keys=draft.keys.map{it.copy(pose=it.pose.copy(opacity=1f))})
                     "위치" -> draft.copy(pose=draft.pose.copy(x=0f,y=0f))
                     "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
@@ -1112,6 +1114,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text(stringResource(R.string.android_shared_ui_034)) } }
             when (mode) {
                 "크로마키" -> ChromaControls(draft.chroma){draft=draft.copy(chroma=it)}
+                "배경 제거" -> PersonCutoutControls(draft.personCutout){draft=draft.copy(personCutout=it)}
                 "자르기" -> {
                     val c=draft.crop.normalized()
                     RangeControl(stringResource(R.string.frame_crop_left),c.left,0f..(c.right-.05f).coerceAtLeast(.001f),percent=true){draft=draft.copy(crop=c.copy(left=it).normalized())}
@@ -1414,6 +1417,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         "회전" -> R.string.frame_video_rotate
         "자르기" -> R.string.frame_video_crop
         "크로마키" -> R.string.frame_chroma_key
+        "배경 제거" -> R.string.frame_person_cutout
         "불투명도" -> R.string.frame_video_opacity
         "위치" -> R.string.frame_video_position
         "배율" -> R.string.frame_video_scale
