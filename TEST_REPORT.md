@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-25 — Apple 고급 기능 Android 구현 (APPLE-PARITY-07)
+
+기준 main b09872c Android 빌드/단위/에뮬레이터/출시 패키지 워크플로 성공(run 51795394440). Apple 앱 소스 변경 없음. 이번 브랜치 신규 테스트 4개 작성, 실제 HDR 인코딩/멀티캠 동시 디코딩/서비스 lifecycle/음정 PCM 검증 미실행. 최종 Android 및 Apple CI 결과 미확정. 이전 main 통과를 이번 변경의 합격으로 처리하지 않음. P0–P2 ledger 미해결 유지. 광학 흐름, 클라우드, full HDR/CFR 및 기타 미구현 기능을 통과 처리하지 않음.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 기준 main 9770603: Android debug/JUnit, 15개 에뮬레이터 테스트, unsigned AAB/600개 공유 오디오 및 네이티브 ELF 정렬 검사 통과 (run 51793111096). Apple static 통과, SDK별 작업 일부 진행 중. 이번 새 브랜치의 28행 ledger 구조 및 7언어 49키 일치를 원격 소스 조회로 검사 통과. 신규 JUnit/계측 테스트 실행 및 Android SDK/기기 검증은 미완료. ledger PENDING 6, PARTIAL 18, OPEN 4; 완전 동등 판정 금지. Apple 앱 소스 변경 없음. 이전 main 통과 결과를 새 브랜치 검증 결과로 기록하지 않음.
