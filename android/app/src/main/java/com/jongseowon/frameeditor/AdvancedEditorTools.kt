@@ -702,7 +702,8 @@ private fun AndroidEditorToolTile(entry: AndroidToolbarTool, applied: Boolean = 
     Column(Modifier.fillMaxWidth().then(if (applied) Modifier.semantics { stateDescription = "✓" } else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
-            Icon(androidEditorToolIcon(entry), null, tint = color, modifier = Modifier.size(22.dp))
+            if(entry==AndroidToolbarTool.KEYFRAMES) FrameKeyframeIcon(applied,null,color,Modifier.size(22.dp))
+            else Icon(androidEditorToolIcon(entry), null, tint = color, modifier = Modifier.size(22.dp))
             if (applied) Icon(Icons.Rounded.Check, null, tint = color, modifier = Modifier.align(Alignment.TopEnd).size(10.dp))
         }
         Text(stringResource(entry.titleRes), fontSize = 11.sp, lineHeight = 12.sp,
@@ -1252,7 +1253,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                                     val cursor=(clip.timeMap.localAt(keyTime.toDouble())/clip.duration.coerceAtLeast(.001)*size.width).toFloat()
                                     drawLine(accent,androidx.compose.ui.geometry.Offset(cursor,0f),androidx.compose.ui.geometry.Offset(cursor,size.height),1.dp.toPx())
                                     lane.forEach{k->
-                                        val x=(clip.timeMap.localAt(k.sourceTime)/clip.duration.coerceAtLeast(.001)*size.width).toFloat();val y=size.height/2;val r=5.dp.toPx()
+                                        val x=(clip.timeMap.localAt(k.sourceTime)/clip.duration.coerceAtLeast(.001)*size.width).toFloat();val y=size.height/2;val r=5.5.dp.toPx()
                                         drawPath(androidx.compose.ui.graphics.Path().apply{moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()},if(kotlin.math.abs(k.sourceTime-keyTime)<=.001)accent else muted)
                                     }
                                 }
