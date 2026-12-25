@@ -1694,7 +1694,7 @@ internal fun EditorScreen(
                                 "외곽선" -> updateDesign{it.copy(outlineWidth=0f,outlineColor=0xFF000000L)}
                                 "그림자" -> updateDesign{it.copy(shadowRadius=0f,shadowDistance=2f,shadowColor=0xFF000000L)}
                                 "텍스트 상자" -> updateTextDraft{it.withBasePosition(.5f,.5f).copy(scale=1f,alignment="center")}
-                                "고급" -> updateDesign{it.copy(bold=null,italic=false)}
+                                "고급" -> updateDesign{it.copy(bold=null,italic=false,gradientEnd=null,gradientAngle=0f,curve=0f)}
                             }
                         }) { Text(stringResource(R.string.android_shared_ui_034)) }
                         when(textTab) {
@@ -1751,6 +1751,14 @@ internal fun EditorScreen(
                                     Text(stringResource(R.string.frame_text_italic),Modifier.weight(1f))
                                     androidx.compose.material3.Switch(checked=design.italic,onCheckedChange={v->updateDesign{it.copy(italic=v)}})
                                 }
+                                Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.frame_text_gradient),Modifier.weight(1f));androidx.compose.material3.Switch(design.gradientEnd!=null,{v->updateDesign{it.copy(gradientEnd=if(v)0xFFBAA8FFL else null)}})}
+                                if(design.gradientEnd!=null){
+                                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                        for(c in listOf(0xFFFFFFFFL,0xFFBAA8FFL,0xFFFF5577L,0xFFFFD166L,0xFF59A6FFL))androidx.compose.material3.FilterChip(design.gradientEnd==c,{updateDesign{it.copy(gradientEnd=c)}},{Box(Modifier.size(18.dp).background(Color(c)))})
+                                    }
+                                    KeyValueSlider(stringResource(R.string.frame_text_gradient_angle),design.gradientAngle,-180f..180f,{v->updateDesign{it.copy(gradientAngle=v)}},{})
+                                }
+                                KeyValueSlider(stringResource(R.string.frame_text_curve),design.curve,-80f..80f,{v->updateDesign{it.copy(curve=v)}},{})
                                 TextButton(onClick={textTab="키프레임"}) { FrameKeyframeIcon(false,null,Accent,Modifier.size(22.dp));Text(stringResource(R.string.tool_order_keyframes)) }
                                 TextButton(onClick={textTab="시간"}) { Text(stringResource(AndroidToolbarTool.TIME.titleRes)) }
                             }
