@@ -37,7 +37,7 @@ object ProjectComposition {
         require(project.clips.isNotEmpty())
         val duration = project.duration
         val outputSize = repository.canvasSize(project, if (preview) 720 else project.exportOptions.height)
-        val visibleLayers = project.videoLayers.filter { it.start >= 0 && it.start < duration && it.clip.duration > 0 }
+        val visibleLayers = project.visibleVideoLayers().filter { it.start >= 0 && it.start < duration && it.clip.duration > 0 }
             .map { CompositedLayer(it.clip, it.start, minOf(it.end, duration), it.x, it.y, it.scale, it.opacity, layout = it.layout) }
         // 디졸브는 다음 클립의 첫 부분을 현재 클립 끝에 겹칩니다.
         // 주 시간축 경계를 유지하고 겹치지 않는 전환에 디코더를 공유합니다.
@@ -67,8 +67,8 @@ object ProjectComposition {
         }
         val visualTracks = mutableListOf<MutableList<CompositedLayer>>()
         // 최근 PIP를 위에, 전환 트랙을 아래에 배치합니다.
-        for (layer in visibleLayers.sortedByDescending { it.start }) {
-            val track = visualTracks.firstOrNull { list -> list.lastOrNull()?.start?.let { layer.end <= it } ?: true }
+        for (layer in visibleLayers) {
+            val track = visualTracks.firstOrNull { list -> list.none{other->layer.start<other.end&&other.start<layer.end} }
                 ?: mutableListOf<CompositedLayer>().also { visualTracks.add(it) }
             track.add(layer)
         }
@@ -102,7 +102,7 @@ object ProjectComposition {
                 animationIn = if (i > 0 && appearance.animationIn == "fade") "none" else appearance.animationIn,
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
-            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas))
+            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas, hideVideo=project.tracks.states["main"]?.hidden==true, hideOriginal=project.tracks.states["original"]?.hidden==true))
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))
@@ -146,7 +146,7 @@ object ProjectComposition {
         val effects = mutableListOf<Effect>()
         if (!preview) {
             if (project.exportOptions.fpsLimit > 0) effects.add(FrameDropEffect.createDefaultFrameDropEffect(project.exportOptions.fpsLimit.toFloat()))
-            if (project.overlays.isNotEmpty()) effects.add(OverlayEffect(listOf(ProjectTextOverlay(project.overlays) { repository.assetFile(project, it) })))
+            if (project.visibleOverlays().isNotEmpty()) effects.add(OverlayEffect(listOf(ProjectTextOverlay(project.visibleOverlays()) { repository.assetFile(project, it) })))
         }
         return composition.setEffects(Effects(emptyList(), effects)).build()
     }
@@ -157,7 +157,7 @@ object ProjectComposition {
             if (clip.isImage) { main.addGap(clip.duration.us()); return@forEach }
             main.addItem(EditedMediaItem.Builder(media(repository.mediaFile(project, clip), clip.start, clip.end))
                 .setDurationUs(clip.sourceDuration.us()).setRemoveVideo(true)
-                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(originalVolumeEnvelope(clip)), emptyList())).build())
+                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(if(project.tracks.states["original"]?.hidden==true)VolumeEnvelope(0f,0.0,0.0,clip.duration) else originalVolumeEnvelope(clip)), emptyList())).build())
         }
         return Composition.Builder(listOf(main.build()) + audioTracks(project, repository)).build()
     }
@@ -165,7 +165,7 @@ object ProjectComposition {
     private fun audioTracks(project: EditProject, repository: ProjectRepository): List<EditedMediaItemSequence> {
         val duration = project.duration
         val tracks = mutableListOf<MutableList<AudioLayer>>()
-        for (layer in project.audio.sortedBy { it.start }) {
+        for (layer in project.visibleAudio().sortedBy { it.start }) {
             if (layer.start < 0 || layer.start >= duration || layer.duration <= .001) continue
             val track = tracks.firstOrNull { it.last().end <= layer.start + .000001 }
                 ?: mutableListOf<AudioLayer>().also { tracks.add(it) }
@@ -208,7 +208,7 @@ object ProjectComposition {
         override fun getSpeed(timeUs:Long)=map.rateAt(clip.start+timeUs/1_000_000.0).toFloat()
         override fun getNextSpeedChangeTimeUs(timeUs:Long):Long = map.nextSourceChange(clip.start+timeUs/1_000_000.0)?.let { maxOf(timeUs+1,((it-clip.start)*1_000_000).roundToLong()) }?:C.TIME_UNSET
     }
-    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false): EditedMediaItem {
+    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
         val crop=a.crop.normalized()
@@ -264,12 +264,13 @@ object ProjectComposition {
             })
         }
         if (a.mask != "none") effects.add(OverlayEffect(listOf(ShapeMask(a.mask))))
+        if(hideVideo)effects.add(RgbMatrix{_,_->floatArrayOf(0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,1f)})
         outputSize?.let { effects.add(Presentation.createForWidthAndHeight(it.width, it.height,
             if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
-            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty()))
-                listOf(originalVolumeEnvelope(clip)) else emptyList(), effects)).build()
+            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty()))
+                listOf(if(hideOriginal)VolumeEnvelope(0f,0.0,0.0,clip.duration)else originalVolumeEnvelope(clip)) else emptyList(), effects)).build()
     }
 }
 
