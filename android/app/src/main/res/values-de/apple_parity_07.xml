@@ -12,4 +12,5 @@
     <string name="frame_export_failed">Export fehlgeschlagen</string>
     <string name="frame_export_pending">Ein Export läuft oder eine Ausgabe wurde noch nicht gespeichert.</string>
     <string name="frame_export_background_hint">Der Export läuft im Hintergrund oder bei ausgeschaltetem Bildschirm weiter. Erlaube Benachrichtigungen für den Fortschritt.</string>
+    <string name="frame_audio_pitch">Tonhöhe (Halbtöne)</string>
 </resources>
