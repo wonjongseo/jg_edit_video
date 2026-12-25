@@ -1444,45 +1444,72 @@ internal fun EditorScreen(
     val selectedTrackToolbar:@Composable ()->Unit = {
         val tools=mutableListOf<FrameTrackAction>()
         if(trackOverlay!=null) {
-            if(trackOverlay.sticker&&trackOverlay.drawing==null)tools.add(FrameTrackAction(R.string.frame_sticker_replace,Icons.Rounded.Star){requestSticker=trackOverlay.id})
-            if(trackOverlay.drawing!=null)tools.add(FrameTrackAction(R.string.frame_text_edit,Icons.Rounded.Edit){requestDrawing=trackOverlay.id})
-            else tools.add(FrameTrackAction(R.string.frame_text_edit,Icons.Rounded.Edit){startTextMode(trackOverlay)})
-            tools.add(FrameTrackAction(R.string.frame_text_box,Icons.Rounded.CropFree){startTextMode(trackOverlay,if(trackOverlay.sticker)"입력" else "텍스트 상자")})
-            tools.add(FrameTrackAction(AndroidToolbarTool.ANIMATION.titleRes,Icons.Rounded.Animation){startTextMode(trackOverlay,"애니메이션")})
-            tools.add(FrameTrackAction(R.string.tool_order_keyframes,Icons.Rounded.Diamond){startTextMode(trackOverlay,"키프레임")})
-            tools.add(FrameTrackAction(R.string.parity_completion_split_overlay,Icons.Rounded.ContentCut,trackOverlay.splitAt(playhead.toDouble())!=null){
-                trackOverlay.splitAt(playhead.toDouble())?.let{parts->if(commit(project.copy(overlays=project.overlays.flatMap{if(it.id==trackOverlay.id)listOf(parts.first,parts.second)else listOf(it)})))selectTrack(parts.first.id)}
-            })
-            if(trackOverlay.drawing==null)tools.add(FrameTrackAction(R.string.tool_order_duplicate,Icons.Rounded.ContentCopy){
-                val copy=trackOverlay.copy(id=java.util.UUID.randomUUID().toString().uppercase())
+            val item=trackOverlay
+            fun action(label:Int,icon:androidx.compose.ui.graphics.vector.ImageVector,tab:String)=
+                FrameTrackAction(label,icon){startTextMode(item,tab)}
+            val split=FrameTrackAction(R.string.parity_completion_split_overlay,Icons.Rounded.ContentCut,item.splitAt(playhead.toDouble())!=null){
+                item.splitAt(playhead.toDouble())?.let{parts->if(commit(project.copy(overlays=project.overlays.flatMap{if(it.id==item.id)listOf(parts.first,parts.second)else listOf(it)})))selectTrack(parts.first.id)}
+            }
+            val duplicate=FrameTrackAction(R.string.tool_order_duplicate,Icons.Rounded.ContentCopy){
+                val copy=item.copy(id=java.util.UUID.randomUUID().toString().uppercase())
                 if(commit(project.copy(overlays=project.overlays+copy)))selectTrack(copy.id)
-            })
-            tools.add(FrameTrackAction(R.string.frame_audio_actions,Icons.Rounded.MoreHoriz){startTextMode(trackOverlay,"시간")})
-            tools.add(FrameTrackAction(R.string.android_shared_ui_039,Icons.Rounded.Delete){commit(project.copy(overlays=project.overlays.filterNot{it.id==trackOverlay.id}))})
+            }
+            val delete=FrameTrackAction(R.string.android_shared_ui_039,Icons.Rounded.Delete){if(commit(project.copy(overlays=project.overlays.filterNot{it.id==item.id})))clearTimelineSelection()}
+            val more=action(R.string.frame_audio_actions,Icons.Rounded.MoreHoriz,if(item.sticker)"시간" else "고급")
+            when{
+                item.drawing!=null->{
+                    tools.add(split)
+                    tools.add(FrameTrackAction(R.string.frame_text_edit,Icons.Rounded.Edit){requestDrawing=item.id})
+                    tools.add(action(AndroidToolbarTool.ADJUST.titleRes,Icons.Rounded.CropFree,"입력"))
+                    tools.add(action(AndroidToolbarTool.ANIMATION.titleRes,Icons.Rounded.Animation,"애니메이션"))
+                    tools.add(action(R.string.tool_order_keyframes,Icons.Rounded.Diamond,"키프레임"))
+                    tools.add(more);tools.add(delete)
+                }
+                item.sticker->{
+                    tools.add(FrameTrackAction(R.string.frame_sticker_replace,Icons.Rounded.Star){requestSticker=item.id})
+                    tools.add(split)
+                    tools.add(action(AndroidToolbarTool.ADJUST.titleRes,Icons.Rounded.CropFree,"입력"))
+                    tools.add(action(AndroidToolbarTool.ANIMATION.titleRes,Icons.Rounded.Animation,"애니메이션"))
+                    tools.add(FrameTrackAction(R.string.advanced_track_subject,Icons.Rounded.CenterFocusStrong){startTextMode(item,"키프레임");showOverlayTracking=true})
+                    tools.add(duplicate);tools.add(delete);tools.add(more)
+                }
+                else->{
+                    tools.add(action(R.string.frame_text_edit,Icons.Rounded.Edit,"입력"));tools.add(split)
+                    tools.add(action(AndroidToolbarTool.STYLE.titleRes,Icons.Rounded.AutoAwesome,"스타일"))
+                    tools.add(action(AndroidToolbarTool.FONT.titleRes,Icons.Rounded.TextFields,"글꼴"))
+                    tools.add(action(AndroidToolbarTool.COLOR.titleRes,Icons.Rounded.ColorLens,"색상"))
+                    tools.add(action(AndroidToolbarTool.TEXT_BACKGROUND.titleRes,Icons.Rounded.Layers,"배경"))
+                    tools.add(action(AndroidToolbarTool.ANIMATION.titleRes,Icons.Rounded.Animation,"애니메이션"))
+                    tools.add(duplicate);tools.add(delete);tools.add(more)
+                }
+            }
         } else if(trackAudio!=null || trackOriginal!=null) {
             val id=selectedTrackId.orEmpty()
-            tools.add(FrameTrackAction(R.string.tool_order_volume,Icons.Rounded.VolumeUp){openAudioDetail(id,0)})
-            tools.add(FrameTrackAction(R.string.frame_audio_fade,Icons.Rounded.GraphicEq){openAudioDetail(id,1)})
             if(trackAudio!=null) {
-                tools.add(FrameTrackAction(R.string.frame_audio_speed,Icons.Rounded.Speed){openAudioDetail(id,2)})
-                tools.add(FrameTrackAction(R.string.tool_order_keyframes,Icons.Rounded.Diamond){openAudioDetail(id,3)})
                 tools.add(FrameTrackAction(R.string.android_shared_ui_012,Icons.Rounded.ContentCut,trackAudio.split(playhead.toDouble())!=null){
                     trackAudio.split(playhead.toDouble())?.let{parts->if(commit(project.copy(audio=project.audio.flatMap{if(it.id==trackAudio.id)listOf(parts.first,parts.second)else listOf(it)})))selectTrack(parts.first.id)}
                 })
+                tools.add(FrameTrackAction(R.string.frame_audio_speed,Icons.Rounded.Speed){openAudioDetail(id,2)})
+            }
+            tools.add(FrameTrackAction(R.string.tool_order_volume,Icons.Rounded.VolumeUp){openAudioDetail(id,0)})
+            tools.add(FrameTrackAction(R.string.frame_audio_fade,Icons.Rounded.GraphicEq){openAudioDetail(id,1)})
+            if(trackAudio!=null) {
                 tools.add(FrameTrackAction(R.string.android_shared_ui_011,Icons.Rounded.ContentCopy){
                     val next=project.duplicateAudio(trackAudio.id)
                     if(next!=project)commit(next) else onError(context.getString(R.string.frame_audio_range_error))
                 })
                 val reconnect=project.reconnectOriginalAudio(id)
-                if(reconnect!=null)tools.add(FrameTrackAction(R.string.frame_reconnect_audio,Icons.Rounded.Link){commit(reconnect);clearTimelineSelection()})
-                tools.add(FrameTrackAction(R.string.frame_audio_actions,Icons.Rounded.MoreHoriz){openAudioDetail(id,4)})
-                tools.add(FrameTrackAction(R.string.android_shared_ui_015,Icons.Rounded.Delete){commit(project.copy(audio=project.audio.filterNot{it.id==trackAudio.id}))})
+                if(reconnect!=null)tools.add(FrameTrackAction(R.string.frame_reconnect_audio,Icons.Rounded.Link){if(commit(reconnect))clearTimelineSelection()})
+                tools.add(FrameTrackAction(R.string.frame_noise_gate,Icons.Rounded.Mic){openAudioDetail(id,4)})
+                tools.add(FrameTrackAction(R.string.android_shared_ui_015,Icons.Rounded.Delete){if(commit(project.copy(audio=project.audio.filterNot{it.id==trackAudio.id})))clearTimelineSelection()})
             } else {
-                tools.add(FrameTrackAction(R.string.tool_order_keyframes,Icons.Rounded.Diamond){openAudioDetail(id,2)})
                 tools.add(FrameTrackAction(R.string.frame_detach_audio,Icons.Rounded.LinkOff){openAudioDetail(id,0)})
+                tools.add(FrameTrackAction(R.string.frame_noise_gate,Icons.Rounded.Mic){openAudioDetail(id,0)})
             }
         } else if(trackPip!=null) {
             tools.add(FrameTrackAction(AndroidToolbarTool.ADJUST.titleRes,Icons.Rounded.Tune){requestPip=trackPip.id})
+            tools.add(FrameTrackAction(R.string.frame_manage_tracks,Icons.Rounded.Layers){showTrackManager=true})
+            tools.add(FrameTrackAction(R.string.android_shared_ui_039,Icons.Rounded.Delete){if(commit(project.copy(videoLayers=project.videoLayers.filterNot{it.id==trackPip.id})))clearTimelineSelection()})
         }
         FrameTrackToolbar(if(selectedTrackId?.let{project.trackState(it).locked}==true)emptyList() else tools,{clearTimelineSelection()})
     }
