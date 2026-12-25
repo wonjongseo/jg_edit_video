@@ -1982,8 +1982,8 @@ internal fun EditorScreen(
         }
     }
     }
-    if(showProjectTemplate) CreationRatioWorkspace(onClose={showProjectTemplate=false},onChoose={ratio->
-        if(commit(project.copy(canvasRatio=ratio)))showProjectTemplate=false
+    if(showProjectTemplate) ProjectTemplateWorkspace(project,onClose={showProjectTemplate=false},onApply={template,title->
+        if(commit(template.apply(project,title)))showProjectTemplate=false
     })
 }
 
@@ -2873,3 +2873,41 @@ internal fun Double.timeLabel(): String {
 }
 
 
+
+@Composable
+private fun ProjectTemplateWorkspace(project:EditProject,onClose:()->Unit,onApply:(FrameProjectTemplate,Boolean)->Unit) {
+    val catalog=FrameProjectTemplate.catalog
+    val context=LocalContext.current
+    var selected by remember(project.id){mutableStateOf(catalog.firstOrNull{it.id==project.recentTemplateId}?:catalog.first())}
+    var addTitle by remember{mutableStateOf(false)}
+    AndroidEditorWorkspace(onDismissRequest=onClose,title={Text(stringResource(R.string.frame_project_template))},text={
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(stringResource(R.string.frame_template_style_hint),fontSize=12.sp,color=SecondaryText)
+            catalog.chunked(2).forEach{row->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    row.forEach{template->
+                        val label=context.resources.getIdentifier("frame_template_"+template.id,"string",context.packageName)
+                        androidx.compose.material3.OutlinedCard(onClick={selected=template},modifier=Modifier.weight(1f),
+                            border=androidx.compose.foundation.BorderStroke(1.dp,if(selected==template)Accent else Elevated)){
+                            Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                val ratio=ProjectCanvasRatios.choices[template.ratio]?:16.0/9
+                                Box(Modifier.fillMaxWidth().height(48.dp),contentAlignment=Alignment.Center){
+                                    Box(Modifier.width((48*minOf(1.0,ratio)).dp).height((48/maxOf(1.0,ratio)).dp)
+                                        .border(2.dp,if(selected==template)Accent else SecondaryText,RoundedCornerShape(4.dp)))
+                                }
+                                Text(if(label!=0)stringResource(label)else template.title,fontSize=12.sp,maxLines=2)
+                                Text(template.ratio,fontSize=10.sp,color=SecondaryText)
+                            }
+                        }
+                    }
+                    if(row.size==1)Spacer(Modifier.weight(1f))
+                }
+            }
+            if(selected.intro.isNotEmpty())Row(verticalAlignment=Alignment.CenterVertically){
+                Text(stringResource(R.string.frame_template_intro),Modifier.weight(1f))
+                androidx.compose.material3.Switch(addTitle,{addTitle=it})
+            }
+        }
+    },confirmButton={TextButton(onClick={onApply(selected,addTitle&&selected.intro.isNotEmpty())}){Text(stringResource(R.string.parity_apply))}},
+    dismissButton={TextButton(onClick=onClose){Text(stringResource(R.string.editor_back))}})
+}
