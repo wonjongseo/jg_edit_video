@@ -1,5 +1,10 @@
 # Android v1.1.40 — 동등성 작업
 
+## 2026-12-25 — Android 편집기 제어 UI Apple 비교 (EDITOR-CONTROLS-03)
+
+- Apple EditorView/EditorPlaybackBar/EditorTimeline/EditorVideoEditing/EditorToolOrder/EditorCommands를 직접 비교. 상단 프로젝트 메뉴와 미리보기/편집 설정/템플릿 진입, 재생 행 마름모+곡선 아이콘 및 반 프레임 탐색, 14/11dp 마커, 타임라인 확대·축소·전체 맞춤 및 높이/그룹 표시, Undo/Redo 스낵바, 전역 10도구 및 48dp 행/56dp 버튼, 편집 시작·종료 대신 트림 핸들 및 More, 텍스트 생성 분기, 회전/배율/위치 구현. iOS/iPadOS/Mac Catalyst 앱 소스 변경 없음.
+- 남은 차이: Android 프로젝트 템플릿은 비율 선택만 연결됨(Apple 스타일/사용자 템플릿 미구현), 프록시는 선택 영상 단위, Apple 크롭·불투명도·복합 선택 및 고급 More 전체, SRT 가져오기/내보내기, 트랙 관리·원본 오디오 키프레임/재연결, 전체 화면의 기기 검증 미완료. 종료 후 재생 실패 대응은 새 컴포지션 재준비로 변경했으나 런타임 결과 미확정.
+
 ## 2026-12-25 — Android 타임라인·텍스트·오디오 Apple 비교 (EDITOR-PARITY-02)
 
 - `EditorTimeline.swift`, `EditorText.swift`, `EditorAudio.swift`, `EditorPlaybackBar.swift`를 기준으로 Android 원본 오디오 표시 전용 행, 링크/해제 배지, 선택형 키프레임 마름모(11dp/7dp, 28×26dp 탐색 영역), 텍스트·오디오 선택별 도구, 텍스트 디자인 11탭 및 저장/출력 렌더링, 오디오 추가/편집 경로 분리, 7개 언어 신규 문구를 구현했다. iOS/iPadOS/Mac Catalyst 앱 소스는 유지한다.

@@ -72,6 +72,7 @@ internal fun AdvancedEditorTools(
     requestedDrawing: String? = null, clearDrawingRequest: () -> Unit = {},
     contextual:Boolean=false,onBasicAction:(AndroidToolbarTool)->Unit={},requestedMotion:Boolean=false,clearMotionRequest:()->Unit={},
     showToolbar:Boolean=true, requestedAudioTab:Int=0,
+    requestedProxy:Boolean=false,clearProxyRequest:()->Unit={},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -196,7 +197,8 @@ internal fun AdvancedEditorTools(
     LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; initialAudioTab=requestedAudioTab; tool = if(requestedAudio.startsWith("original:")) "원본 오디오" else "오디오 편집"; clearAudioRequest() } }
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
     LaunchedEffect(requestedMotion){if(requestedMotion){pause();tool="키프레임";clearMotionRequest()}}
-    if(showToolbar) Row(Modifier.fillMaxWidth().height(62.dp),verticalAlignment=Alignment.CenterVertically){
+    LaunchedEffect(requestedProxy){if(requestedProxy){pause();tool="프록시";clearProxyRequest()}}
+    if(showToolbar) Row(Modifier.fillMaxWidth().height(48.dp),verticalAlignment=Alignment.CenterVertically){
         if(contextual)IconButton(onClick={basicTool("")},modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val items=if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)
@@ -204,11 +206,11 @@ internal fun AdvancedEditorTools(
             val highlight = Modifier.tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
                 AndroidToolbarTool.SPLIT,AndroidToolbarTool.TRIM_START,AndroidToolbarTool.TRIM_END,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.DELETE ->
-                    TextButton(modifier=highlight.width(62.dp).height(56.dp),contentPadding=PaddingValues(2.dp),enabled=selected!=null&&(entry!=AndroidToolbarTool.DELETE||project.clips.size>1),onClick={onBasicAction(entry)}){AndroidEditorToolTile(entry)}
-                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
-                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = selected != null, onClick = { if(practiceProgress!=null || selected?.isImage==true){onTutorialTip(AndroidTutorialTopic.VIDEO);basicTool("속도")}else{pause();basicTool("");tool="속도 곡선"} }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
-                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); onText() }) { AndroidEditorToolTile(entry) }
-                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
+                    TextButton(modifier=highlight.width(56.dp).height(46.dp),contentPadding=PaddingValues(2.dp),enabled=selected!=null&&(entry!=AndroidToolbarTool.DELETE||project.clips.size>1),onClick={onBasicAction(entry)}){AndroidEditorToolTile(entry)}
+                AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO);pause();basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); if(practiceProgress!=null)onText() else tool="텍스트 추가" }) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
                         AndroidToolbarTool.EFFECTS -> "효과"
@@ -230,6 +232,10 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.TRANSLATION -> "번역"
                         AndroidToolbarTool.CANVAS -> "비율"
                         AndroidToolbarTool.FIT_SIZE -> "크기"
+                        AndroidToolbarTool.VIDEO_ROTATE -> "회전"
+                        AndroidToolbarTool.VIDEO_POSITION -> "위치"
+                        AndroidToolbarTool.VIDEO_SCALE -> "배율"
+                        AndroidToolbarTool.MORE -> "영상 더보기"
                         AndroidToolbarTool.DRAWING -> "그리기"
                         AndroidToolbarTool.CAPTURE -> "프레임 캡처"
                         AndroidToolbarTool.MULTICAM -> "멀티캠"
@@ -237,7 +243,7 @@ internal fun AdvancedEditorTools(
                         else -> return@forEach
                     }
                     val global = entry in listOf(AndroidToolbarTool.AUDIO, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.CANVAS, AndroidToolbarTool.DRAWING, AndroidToolbarTool.CAPTURE, AndroidToolbarTool.MULTICAM)
-                    TextButton(modifier = highlight.width(62.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
+                    TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0 && (global || selected != null) &&
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART, AndroidToolbarTool.FREEZE) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
@@ -251,7 +257,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.FILTER, AndroidToolbarTool.MOSAIC -> AndroidTutorialTopic.EFFECTS
                             else -> AndroidTutorialTopic.VIDEO
                         }
-                        pause(); basicTool(""); tool = name
+                        pause(); if(!contextual)basicTool(""); tool = name
                     }) {
                         when (entry) {
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
@@ -363,11 +369,47 @@ internal fun AdvancedEditorTools(
             },confirmButton={TextButton(onClick={if(commit(project.copy(canvasRatio=ratio)))tool=null}){Text(stringResource(R.string.parity_apply))}},
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
-        "크기", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "크기", "회전", "위치", "배율", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
                 if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
         }
+        "텍스트 추가" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_ui_text))},text={
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.frame_text_input),Icons.Rounded.TextFields,true){tool=null;onText()}
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.tool_order_captions),Icons.Rounded.Subtitles,true){tool="자동 자막"}
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.tool_order_translation),Icons.Rounded.Translate,project.overlays.any{!it.sticker}){tool="번역"}
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        },confirmButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}},
+            dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.editor_back))}})
+        "영상 더보기" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.frame_audio_actions))},text={
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                val items=listOf(
+                    R.string.parity_ui_mosaic to "모자이크",R.string.tool_order_effects to "효과",R.string.parity_ui_filter to "필터",
+                    R.string.parity_size to "크기",R.string.tool_order_pan_zoom to "Pan & Zoom",R.string.frame_speed_curve to "속도 곡선",
+                    R.string.tool_order_reverse to "역재생",R.string.parity_completion_freeze to "정지 프레임",
+                    R.string.tool_order_keyframes to "키프레임",R.string.tool_order_smart to SmartMode.SECTION_TITLE,
+                    R.string.tool_order_transition to "화면전환",R.string.tool_order_volume to "음량",R.string.advanced_multicam to "멀티캠")
+                items.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        row.forEach { (label,route) ->
+                            OutlinedButton(onClick={if(route=="역재생"){reverseRetry=null;reverseRetryMessage=null};tool=route},
+                                enabled=selected!=null && (selected.isImage!=true || route !in listOf("역재생","속도 곡선","정지 프레임")),
+                                modifier=Modifier.weight(1f),contentPadding=PaddingValues(6.dp)) {
+                                Text(stringResource(label),fontSize=11.sp,textAlign=TextAlign.Center)
+                            }
+                        }
+                        repeat(3-row.size){Spacer(Modifier.weight(1f))}
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}},
+            dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.editor_back))}})
         "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick={tool="내장 스티커"},modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.android_shared_ui_017)) }
@@ -611,11 +653,11 @@ internal fun AdvancedEditorTools(
 
 @Composable
 private fun AndroidAudioSourceTile(modifier: Modifier, title: String, icon: ImageVector, enabled: Boolean, action: () -> Unit) {
-    OutlinedCard(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 80.dp),
+    OutlinedCard(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 64.dp),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current, modifier = Modifier.size(24.dp))
-            Text(title, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current, modifier = Modifier.size(22.dp))
+            Text(title, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -667,6 +709,10 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.DUPLICATE -> Icons.Rounded.ContentCopy
     AndroidToolbarTool.DELETE -> Icons.Rounded.Delete
     AndroidToolbarTool.EDIT -> Icons.Rounded.ContentCut
+    AndroidToolbarTool.VIDEO_ROTATE -> Icons.Rounded.RotateRight
+    AndroidToolbarTool.VIDEO_POSITION -> Icons.Rounded.OpenWith
+    AndroidToolbarTool.VIDEO_SCALE -> Icons.Rounded.ZoomOutMap
+    AndroidToolbarTool.MORE -> Icons.Rounded.MoreHoriz
     AndroidToolbarTool.SPEED -> Icons.Rounded.Speed
     AndroidToolbarTool.ADD -> Icons.Rounded.Add
     AndroidToolbarTool.EFFECTS -> Icons.Rounded.AutoAwesome
@@ -700,13 +746,13 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
 private fun AndroidEditorToolTile(entry: AndroidToolbarTool, applied: Boolean = false) {
     val color = if (applied) MaterialTheme.colorScheme.primary else LocalContentColor.current
     Column(Modifier.fillMaxWidth().then(if (applied) Modifier.semantics { stateDescription = "✓" } else Modifier),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
-            if(entry==AndroidToolbarTool.KEYFRAMES) FrameKeyframeIcon(applied,null,color,Modifier.size(22.dp))
-            else Icon(androidEditorToolIcon(entry), null, tint = color, modifier = Modifier.size(22.dp))
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if(entry==AndroidToolbarTool.KEYFRAMES) FrameKeyframeIcon(applied,null,color,Modifier.size(18.dp))
+            else Icon(androidEditorToolIcon(entry), null, tint = color, modifier = Modifier.size(18.dp))
             if (applied) Icon(Icons.Rounded.Check, null, tint = color, modifier = Modifier.align(Alignment.TopEnd).size(10.dp))
         }
-        Text(stringResource(entry.titleRes), fontSize = 11.sp, lineHeight = 12.sp,
+        Text(stringResource(entry.titleRes), fontSize = 10.sp, lineHeight = 11.sp,
             color = color, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -986,7 +1032,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     drawLine(trackColor,androidx.compose.ui.geometry.Offset(0f,size.height/2),androidx.compose.ui.geometry.Offset(size.width,size.height/2),1.dp.toPx())
                     draft.keys.filter{it.sourceTime in clip.start..clip.end}.forEach { key ->
                         val x=(clip.timeMap.localAt(key.sourceTime)/clip.duration.coerceAtLeast(.001)*size.width).toFloat()
-                        val y=size.height/2;val r=4.dp.toPx()
+                        val y=size.height/2;val r=7.dp.toPx()
                         drawPath(androidx.compose.ui.graphics.Path().apply{moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()},markColor)
                     }
                     val local = if(playing) (playbackClock-start).coerceIn(0.0,clip.duration) else clip.timeMap.localAt(keyTime.toDouble())
@@ -1014,6 +1060,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             }) { Text(if (playing) "정지" else "재생") }
                 TextButton(enabled=trackingJob==null&&pendingTracking==null,onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)
+                    "회전" -> draft.copy(pose=draft.pose.copy(rotation=0f),mirror=false)
+                    "위치" -> draft.copy(pose=draft.pose.copy(x=0f,y=0f))
+                    "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
                     "필터" -> draft.copy(filter = "none")
                     "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
                     "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mosaicRegions = emptyList(), mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
@@ -1025,6 +1074,23 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     else -> draft
                 }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text(stringResource(R.string.android_shared_ui_034)) } }
             when (mode) {
+                "회전" -> {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick={draft=draft.copy(pose=draft.pose.copy(rotation=(draft.pose.rotation-90f)%360f))},modifier=Modifier.weight(1f)){Icon(Icons.Rounded.RotateLeft,null)}
+                        OutlinedButton(onClick={draft=draft.copy(pose=draft.pose.copy(rotation=(draft.pose.rotation+90f)%360f))},modifier=Modifier.weight(1f)){Icon(Icons.Rounded.RotateRight,null)}
+                        OutlinedButton(onClick={draft=draft.copy(mirror=!draft.mirror)},modifier=Modifier.weight(1f)){Icon(Icons.Rounded.SwapHoriz,null)}
+                    }
+                    RangeControl(stringResource(R.string.frame_video_rotate),draft.pose.rotation,-360f..360f){draft=draft.copy(pose=draft.pose.copy(rotation=it))}
+                }
+                "위치" -> {
+                    RangeControl("X",draft.pose.x,-1.5f..1.5f,percent=true){draft=draft.copy(pose=draft.pose.copy(x=it))}
+                    RangeControl("Y",draft.pose.y,-1.5f..1.5f,percent=true){draft=draft.copy(pose=draft.pose.copy(y=it))}
+                }
+                "배율" -> {
+                    RangeControl(stringResource(R.string.frame_video_scale),draft.pose.scale,.25f..5f,percent=true){draft=draft.copy(pose=draft.pose.copy(scale=it))}
+                    RangeControl("X",draft.pose.scaleX,.25f..4f,percent=true){draft=draft.copy(pose=draft.pose.copy(scaleX=it))}
+                    RangeControl("Y",draft.pose.scaleY,.25f..4f,percent=true){draft=draft.copy(pose=draft.pose.copy(scaleY=it))}
+                }
                 "크기" -> {
                     ChoiceRow(listOf("fit" to stringResource(R.string.parity_fit),"fill" to stringResource(R.string.parity_fill)),if(draft.fillCanvas)"fill" else "fit") {
                         draft=draft.copy(fillCanvas=it=="fill")
@@ -1253,7 +1319,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                                     val cursor=(clip.timeMap.localAt(keyTime.toDouble())/clip.duration.coerceAtLeast(.001)*size.width).toFloat()
                                     drawLine(accent,androidx.compose.ui.geometry.Offset(cursor,0f),androidx.compose.ui.geometry.Offset(cursor,size.height),1.dp.toPx())
                                     lane.forEach{k->
-                                        val x=(clip.timeMap.localAt(k.sourceTime)/clip.duration.coerceAtLeast(.001)*size.width).toFloat();val y=size.height/2;val r=5.5.dp.toPx()
+                                        val x=(clip.timeMap.localAt(k.sourceTime)/clip.duration.coerceAtLeast(.001)*size.width).toFloat();val y=size.height/2;val r=7.dp.toPx()
                                         drawPath(androidx.compose.ui.graphics.Path().apply{moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()},if(kotlin.math.abs(k.sourceTime-keyTime)<=.001)accent else muted)
                                     }
                                 }
@@ -1294,6 +1360,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         }
     }else AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
         "크기" -> R.string.android_shared_ui_036
+        "회전" -> R.string.frame_video_rotate
+        "위치" -> R.string.frame_video_position
+        "배율" -> R.string.frame_video_scale
         "효과" -> R.string.tool_order_effects
         "필터" -> R.string.parity_ui_filter
         "모자이크" -> R.string.parity_ui_mosaic

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_history_undo">已撤销编辑</string>
+    <string name="frame_history_redo">已重做编辑</string>
+    <string name="frame_project_options">项目选项</string>
+    <string name="frame_preview_settings">预览设置</string>
+    <string name="frame_edit_settings">编辑设置</string>
+    <string name="frame_project_template">项目模板</string>
+    <string name="frame_preview_originals">预览原始素材</string>
+    <string name="frame_preview_proxy">准备代理预览</string>
+    <string name="frame_key_detail">详细关键帧编辑</string>
+    <string name="frame_zoom_fit">适配时间线</string>
+    <string name="frame_track_height">轨道高度</string>
+    <string name="frame_group_display">分组显示</string>
+    <string name="frame_group_display_hint">折叠的组仅在时间线上隐藏。合成和导出不受影响。</string>
+    <string name="frame_video_rotate">旋转</string>
+    <string name="frame_video_position">位置</string>
+    <string name="frame_video_scale">缩放</string>
+    <string name="frame_speed_curve">速度曲线</string>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_history_undo">Modification annulée</string>
+    <string name="frame_history_redo">Modification rétablie</string>
+    <string name="frame_project_options">Options du projet</string>
+    <string name="frame_preview_settings">Paramètres d’aperçu</string>
+    <string name="frame_edit_settings">Paramètres de montage</string>
+    <string name="frame_project_template">Modèle de projet</string>
+    <string name="frame_preview_originals">Afficher les originaux</string>
+    <string name="frame_preview_proxy">Préparer les proxys</string>
+    <string name="frame_key_detail">Édition détaillée des images clés</string>
+    <string name="frame_zoom_fit">Ajuster la timeline</string>
+    <string name="frame_track_height">Hauteur des pistes</string>
+    <string name="frame_group_display">Affichage des groupes</string>
+    <string name="frame_group_display_hint">Les groupes repliés sont masqués uniquement dans la timeline. La composition et l’export restent inchangés.</string>
+    <string name="frame_video_rotate">Rotation</string>
+    <string name="frame_video_position">Position</string>
+    <string name="frame_video_scale">Échelle</string>
+    <string name="frame_speed_curve">Courbe de vitesse</string>
+</resources>

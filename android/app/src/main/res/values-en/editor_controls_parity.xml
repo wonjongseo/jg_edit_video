@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_history_undo">Edit undone</string>
+    <string name="frame_history_redo">Edit redone</string>
+    <string name="frame_project_options">Project options</string>
+    <string name="frame_preview_settings">Preview settings</string>
+    <string name="frame_edit_settings">Editing settings</string>
+    <string name="frame_project_template">Project template</string>
+    <string name="frame_preview_originals">Preview originals</string>
+    <string name="frame_preview_proxy">Prepare proxy preview</string>
+    <string name="frame_key_detail">Detailed keyframe editing</string>
+    <string name="frame_zoom_fit">Fit timeline</string>
+    <string name="frame_track_height">Track height</string>
+    <string name="frame_group_display">Group display</string>
+    <string name="frame_group_display_hint">Collapsed groups are hidden only on the timeline. Composition and export are unchanged.</string>
+    <string name="frame_video_rotate">Rotate</string>
+    <string name="frame_video_position">Position</string>
+    <string name="frame_video_scale">Scale</string>
+    <string name="frame_speed_curve">Speed curve</string>
+</resources>

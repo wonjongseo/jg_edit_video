@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_history_undo">Bearbeitung rückgängig gemacht</string>
+    <string name="frame_history_redo">Bearbeitung wiederholt</string>
+    <string name="frame_project_options">Projektoptionen</string>
+    <string name="frame_preview_settings">Vorschaueinstellungen</string>
+    <string name="frame_edit_settings">Bearbeitungseinstellungen</string>
+    <string name="frame_project_template">Projektvorlage</string>
+    <string name="frame_preview_originals">Originale anzeigen</string>
+    <string name="frame_preview_proxy">Proxy-Vorschau vorbereiten</string>
+    <string name="frame_key_detail">Detaillierte Keyframe-Bearbeitung</string>
+    <string name="frame_zoom_fit">Timeline einpassen</string>
+    <string name="frame_track_height">Spurhöhe</string>
+    <string name="frame_group_display">Gruppenanzeige</string>
+    <string name="frame_group_display_hint">Eingeklappte Gruppen sind nur in der Timeline ausgeblendet. Komposition und Export bleiben unverändert.</string>
+    <string name="frame_video_rotate">Drehen</string>
+    <string name="frame_video_position">Position</string>
+    <string name="frame_video_scale">Skalieren</string>
+    <string name="frame_speed_curve">Geschwindigkeitskurve</string>
+</resources>
