@@ -382,7 +382,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     }
 
     private fun encodeMulticam(groups:List<MulticamGroup>)=JSONArray().apply{groups.forEach { group ->
-        put(JSONObject().put("id",group.id).put("angles",JSONArray().apply{group.angles.forEach { angle -> put(JSONObject().put("clip",encodeClip(angle.clip)).put("offset",angle.offset)) }})
+        put(JSONObject().put("id",group.id).apply{group.masterAngleId?.let{put("masterAngleId",it)}}.put("angles",JSONArray().apply{group.angles.forEach { angle -> put(JSONObject().put("clip",encodeClip(angle.clip)).put("offset",angle.offset)) }})
             .put("cuts",JSONArray().apply{group.cuts.forEach { cut -> put(JSONObject().put("id",cut.id).put("time",cut.time).put("angleId",cut.angleId)) }}))
     }}
     private fun decodeMulticam(array:JSONArray):List<MulticamGroup> = (0 until minOf(array.length(),256)).mapNotNull{ i ->
@@ -392,7 +392,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         if(a.length() !in 2..4 || c.length() !in 1..256)return@mapNotNull null
         val angles=(0 until a.length()).map{j->val x=a.getJSONObject(j);MulticamAngle(decodeClip(x.getJSONObject("clip")),x.optDouble("offset"))}
         val cuts=(0 until c.length()).map{j->val x=c.getJSONObject(j);MulticamCut(x.optString("id"),x.optDouble("time"),x.optString("angleId"))}
-        MulticamGroup(g.optString("id"),angles,cuts).takeIf{it.valid}
+        MulticamGroup(g.optString("id"),angles,cuts,g.optString("masterAngleId").takeIf{v->v.isNotBlank()&&angles.any{it.clip.id==v}}).takeIf{it.valid}
     }
 
     private fun encodeClip(clip: EditClip) = JSONObject().apply {
