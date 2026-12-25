@@ -192,7 +192,8 @@ fun TextOverlay.splitAt(time:Double):Pair<TextOverlay,TextOverlay>? {
 
 /** 그리기는 기존 프로젝트 시간에서 살아남은 원본 프레임의 새 시간으로 이동합니다. */
 internal fun EditProject.followDrawingFrames(previous: EditProject): EditProject {
-    if(clips==previous.clips || previous.overlays.none{it.drawing!=null})return this
+    if(previous.overlays.none{it.drawing!=null})return this
+    if(clips.map{it.copy(appearance=ClipAppearance())}==previous.clips.map{it.copy(appearance=ClipAppearance())})return this
     val oldIndex=MainClipIndex(previous.clips)
     val newIndex=MainClipIndex(clips)
     val oldIds=previous.clips.map{it.id}.toSet()
@@ -231,7 +232,7 @@ internal fun EditProject.followDrawingFrames(previous: EditProject): EditProject
     for(span in ordered){
         val group=groups.lastOrNull()
         val last=group?.lastOrNull()
-        if(last!=null && kotlin.math.abs(last.hi-span.lo)<eps && kotlin.math.abs(last.map(last.hi)-span.map(span.lo))<eps)group.add(span)
+        if(group!=null && last!=null && kotlin.math.abs(last.hi-span.lo)<eps && kotlin.math.abs(last.map(last.hi)-span.map(span.lo))<eps)group.add(span)
         else groups.add(mutableListOf(span))
     }
     val drawings=previous.overlays.filter{it.drawing!=null}.associateBy{it.id}
@@ -247,6 +248,10 @@ internal fun EditProject.followDrawingFrames(previous: EditProject): EditProject
             val start=map(lo);val end=map(hi)
             if(end-start<=eps)continue
             val full=kotlin.math.abs(lo-item.start)<eps&&kotlin.math.abs(hi-item.end)<eps
+            if(full && kotlin.math.abs(start-item.start)<eps && kotlin.math.abs(end-item.end)<eps &&
+                item.keyframes.all{kotlin.math.abs(map(it.time)-it.time)<eps}) {
+                pieces+=item;continue
+            }
             val keys=if(item.keyframes.isEmpty())emptyList()else if(full)item.keyframes.map{it.copy(time=map(it.time))}.distinctBy{it.time}
                 else (listOf(TextKeyframe(lo,item.poseAt(lo)))+item.keyframes.filter{it.time>lo&&it.time<hi}+TextKeyframe(hi,item.poseAt(hi))).map{it.copy(time=map(it.time))}
             pieces+=item.copy(id=if(pieces.isEmpty())item.id else UUID.randomUUID().toString().uppercase(),start=start,end=end,keyframes=keys)

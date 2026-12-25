@@ -1,7 +1,7 @@
 name: Android editor parity
 on:
   push:
-    branches: [main, 'feat/android-*', 'fix/android-*']
+    branches: [main, 'feat/android-*', 'fix/android-*', 'fix/cross-platform-*']
   pull_request:
   workflow_dispatch:
 permissions:

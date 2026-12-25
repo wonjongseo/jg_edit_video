@@ -7,6 +7,47 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testDrawingFollowsLeadingTrimAndSpeed() throws {
+        let clip = EditClip(fileName: "original.mov", sourceDuration: 20, end: 20)
+        let item = CanvasOverlay(text: nil, x: 0.5, y: 0.5,
+            motion: [MotionPoint(time: 10, x: 0.5, y: 0.5), MotionPoint(time: 15, x: 0.7, y: 0.5)],
+            visibleFrom: 10, visibleUntil: 15, drawing: DrawingDocument())
+        let original = EditProject(name: "drawing", clips: [clip], overlays: [item])
+        var trimmed = original
+        trimmed.clips[0].start = 5
+        trimmed.followDrawingFrames(from: original.clips, oldOverlays: original.overlays)
+        let moved = try XCTUnwrap(trimmed.overlays?.first)
+        XCTAssertEqual(moved.id, item.id)
+        XCTAssertEqual(moved.visibleFrom, 5); XCTAssertEqual(moved.visibleUntil, 10)
+        XCTAssertEqual(moved.motion?.map(\.time), [5,10])
+        var speed = original
+        speed.clips[0].speed = 2
+        speed.followDrawingFrames(from: original.clips, oldOverlays: original.overlays)
+        XCTAssertEqual(speed.overlays?.first?.visibleFrom, 5)
+        XCTAssertEqual(speed.overlays?.first?.visibleUntil, 7.5)
+    }
+
+    func testDrawingFollowsSplitDeleteAndReorder() throws {
+        let clip = EditClip(fileName: "original.mov", sourceDuration: 20, end: 20)
+        let item = CanvasOverlay(text: nil, x: 0.5, y: 0.5, visibleFrom: 10, visibleUntil: 15, drawing: DrawingDocument())
+        let original = EditProject(name: "drawing", clips: [clip], overlays: [item])
+        var split = original
+        var left = clip; left.end = 5
+        var right = clip; right.id = UUID(); right.start = 5
+        split.clips = [left,right]
+        split.followDrawingFrames(from: original.clips, oldOverlays: original.overlays)
+        XCTAssertEqual(split.overlays, original.overlays)
+        var deleted = split; deleted.clips = [right]
+        deleted.followDrawingFrames(from: split.clips, oldOverlays: split.overlays)
+        XCTAssertEqual(deleted.overlays?.first?.visibleFrom, 5)
+        var reordered = split; reordered.clips = [right,left]
+        reordered.followDrawingFrames(from: split.clips, oldOverlays: split.overlays)
+        XCTAssertEqual(reordered.overlays?.first?.visibleFrom, 5)
+        var removed = split; removed.clips = [left]
+        removed.followDrawingFrames(from: split.clips, oldOverlays: split.overlays)
+        XCTAssertEqual(removed.overlays?.count, 0)
+    }
+
     func testTranslationLineLayoutPreservesExplicitEmptyLines() {
         XCTAssertEqual(SubtitleLineLayout.lines("\n첫 줄\r\n\n둘째 줄\n"), ["", "첫 줄", "", "둘째 줄", ""])
         XCTAssertEqual(SubtitleLineLayout.singleLine("one\n\n two\r\n"), "one two")
