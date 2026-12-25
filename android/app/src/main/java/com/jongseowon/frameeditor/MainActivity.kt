@@ -2759,7 +2759,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
             held=null;delta=0.0
         }))
     Row(Modifier.fillMaxWidth().height(height)) {
-        TimelineTrackLabel(icon,label,header,color,onManage?:{items.firstOrNull()?.select?.invoke()})
+        TimelineTrackLabel(icon,label,header,color,onManage?:{items.firstOrNull()?.select?.invoke();Unit})
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(Elevated.copy(alpha=.45f))
             .timelineGesture(items.map{it.id}){callbacks.value}){
             for(item in items.sortedBy{it.id==held}){
