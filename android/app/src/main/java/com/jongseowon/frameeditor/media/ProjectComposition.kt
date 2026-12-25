@@ -110,7 +110,7 @@ object ProjectComposition {
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))
-        val composition = Composition.Builder(sequences).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+        val composition = Composition.Builder(sequences).setHdrMode(if(!preview&&project.exportOptions.colorMode!="sdr") Composition.HDR_MODE_KEEP_HDR else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
         if (visualTracks.isNotEmpty()) {
             // 각 물리 트랙은 일반적으로 겹치지 않습니다. 시간 색인을 한 번 생성해
             // 긴 프로젝트에서 모든 이전 레이어를 프레임마다 순회하지 않습니다.
