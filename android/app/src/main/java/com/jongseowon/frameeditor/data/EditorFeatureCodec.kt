@@ -27,6 +27,7 @@ internal object EditorFeatureCodec {
         value.stabilization?.let{st->put("stabilization",JSONObject().put("strength",st.strength).put("zoom",st.zoom).put("points",JSONArray().apply{st.points.forEach{put(JSONObject().put("time",it.sourceTime).put("x",it.x).put("y",it.y))}}))}
         if(value.crop!=ClipCrop())put("crop",JSONObject().put("left",value.crop.left).put("top",value.crop.top).put("right",value.crop.right).put("bottom",value.crop.bottom))
         put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
+        value.lutFile?.let{put("lutFile",it)};put("lutIntensity",value.lutIntensity)
         put("blur", value.blur); put("mosaic", value.mosaic);
         put("mosaicRegions",JSONArray().apply { value.mosaicRegions.forEach { region -> put(JSONObject()
             .put("id",region.id).put("start",region.start).put("end",region.end).put("box",box(region.box))
@@ -54,6 +55,8 @@ internal object EditorFeatureCodec {
                 it.optJSONObject("channelCurves")?.let{obj->ClipMotionChannel.entries.mapNotNull{c->obj.optString(c.name).takeIf{v->v.isNotBlank()}?.let{v->c to v}}.toMap()}?:emptyMap()) } ?: emptyList(),
             panZoomStart = json.optDouble("panZoomStart").takeIf { it.isFinite() },
             panZoomEnd = json.optDouble("panZoomEnd").takeIf { it.isFinite() },
+            lutFile=json.optString("lutFile").takeIf{it.matches(Regex("[A-Za-z0-9_-]+[.]cube"))},
+            lutIntensity=json.optDouble("lutIntensity",1.0).takeIf{it.isFinite()}?.toFloat()?.coerceIn(0f,1f)?:1f,
             filter = json.optString("filter", "none"), brightness = json.optDouble("brightness", 0.0).toFloat(),
             contrast = json.optDouble("contrast", 0.0).toFloat(), blur = json.optDouble("blur", 0.0).toFloat(), mosaic = json.optDouble("mosaic", 0.0).toFloat(),
             mirror = json.optBoolean("mirror"), mask = json.optString("mask", "none"),
