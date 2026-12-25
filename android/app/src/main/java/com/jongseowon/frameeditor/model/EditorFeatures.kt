@@ -76,6 +76,7 @@ data class ClipAppearance(
     val crop:ClipCrop=ClipCrop(),
     val chroma:ChromaSettings?=null,
     val personCutout:PersonCutout?=null,
+    val noiseThreshold:Float=0f,
     val stabilization:StabilizationSettings?=null,
 ) {
     fun poseAt(source: Double): ClipPose {
@@ -256,6 +257,7 @@ data class AudioLayer(
     val gainKeys: List<AudioGainKey> = emptyList(),
     val speed: Double = 1.0,
     val originalClipId:String? = null,
+    val noiseThreshold:Float=0f,
 ) {
     fun gainEvaluator() = AudioGainEvaluator(volume,gainKeys)
     fun withGainKey(sourceTime:Double,gain:Float):AudioLayer {
