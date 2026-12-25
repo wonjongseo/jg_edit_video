@@ -148,7 +148,7 @@ internal fun AdvancedEditorTools(
                         }
                     }
                     check(latest.value == base) { context.getString(R.string.l10n_project_changed) }
-                    val overlay=TextOverlay(text = "스티커", imageFile = newFile.name, style = "clean", start = start,end = minOf(base.duration, start + 3.0))
+                    val overlay=TextOverlay(text = context.getString(R.string.l10n_sticker), imageFile = newFile.name, style = "clean", start = start,end = minOf(base.duration, start + 3.0))
                     if(replacementStickerId!=null){if(!replaceSticker(base,overlay))newFile.delete()}else onSticker(overlay)
                 } catch (e: Exception) { file?.delete(); onError(e.message ?: context.getString(R.string.l10n_sticker_import_failed)) }
                 finally { mediaBusy = false }
@@ -941,7 +941,7 @@ internal fun AndroidFilterGrid(selected: String, source:android.graphics.Bitmap?
 @Composable
 private fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        items.forEach { (id, label) -> FilterChip(selected = id == selected, onClick = { change(id) }, label = { Text(label) }) }
+        items.forEach { (id, label) -> FilterChip(selected = id == selected, onClick = { change(id) }, label = { Text(editorPresetLabel(label)) }) }
     }
 }
 
@@ -1587,7 +1587,7 @@ private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (Strin
                         for(i in 0..24){val x=i/24f*size.width;val y=(1-ClipMotionCurves.progress(id,i/24.0)).toFloat()*size.height;if(i==0)path.moveTo(x,y)else path.lineTo(x,y)}
                         drawPath(path,if(id==easing)color else secondary,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
                     }
-                    Text(label,fontSize=11.sp,color=if(id==easing)color else secondary)
+                    Text(editorPresetLabel(label),fontSize=11.sp,color=if(id==easing)color else secondary)
                 }
             }
             repeat(3-row.size){Spacer(Modifier.weight(1f))}
@@ -1824,7 +1824,7 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
     AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.tool_order_smart)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             SmartMode.entries.forEach { item -> Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = mode == item, enabled = !busy, onClick = { mode = item; result = emptyList(); error = null }); Text(item.title)
+                RadioButton(selected = mode == item, enabled = !busy, onClick = { mode = item; result = emptyList(); error = null }); Text(editorPresetLabel(item.title))
             } }
             Text(stringResource(R.string.l10n_smart_hint), fontSize = 11.sp)
             if (busy) CircularProgressIndicator()
@@ -1852,14 +1852,14 @@ private fun SmartEditorDialog(project: EditProject, clip: EditClip, repository: 
                             val candidates = SmartEditor.propose(analysis, selectedMode, clip.start, clip.end)
                             candidates to SmartEditor.noChangeReason(analysis, selectedMode, candidates, clip.start, clip.end)
                         }
-                        error = reason
+                        error = reason?.let{editorPresetLabel(context,it)}
                         result = if (reason == null) spans else emptyList()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) {
                         error = when (selectedMode) {
-                            SmartMode.BEAT -> "선택 구간의 오디오 믹스를 분석할 수 없습니다. 재생되는 소리가 있는지 확인해 주세요."
-                            SmartMode.HIGHLIGHT -> "선택 영상의 화면·음량을 분석할 수 없습니다. 영상 재생 상태를 확인해 주세요."
-                            else -> "원본 오디오를 읽을 수 없습니다. 영상의 소리가 정상 재생되는지 확인해 주세요."
+                            SmartMode.BEAT -> context.getString(R.string.l10n_smart_mix_error)
+                            SmartMode.HIGHLIGHT -> context.getString(R.string.l10n_smart_visual_error)
+                            else -> context.getString(R.string.l10n_smart_audio_error)
                         }
                     }
                     finally { job = null }

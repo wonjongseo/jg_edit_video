@@ -1908,7 +1908,7 @@ internal fun EditorScreen(
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             when (textTab) {
-                                "스타일" -> listOf("기본" to "default", "클린" to "clean", "페이퍼" to "paper", "바이올렛" to "violet", "시네마" to "cinema").forEach { (label, value) ->
+                                "스타일" -> listOf(stringResource(R.string.l10n_default_style) to "default", stringResource(R.string.l10n_clean_style) to "clean", stringResource(R.string.l10n_paper_style) to "paper", stringResource(R.string.l10n_violet_style) to "violet", stringResource(R.string.l10n_cinema_style) to "cinema").forEach { (label, value) ->
                                     TextFormatCard(label, draft.style == value, onClick = {
                                         updateTextDraft { it.copy(style = value, color = if (value == "paper") 0xFF1F1F1FL else 0xFFFFFFFFL) }
                                     }) {
@@ -1923,12 +1923,12 @@ internal fun EditorScreen(
                                         Box(Modifier.size(28.dp).background(Color(value), CircleShape).border(1.dp, SecondaryText, CircleShape))
                                     }
                                 }
-                                "글꼴" -> listOf("시스템" to "system", "명조" to "serif", "고정폭" to "mono").forEach { (label, value) ->
+                                "글꼴" -> listOf(stringResource(R.string.l10n_system_font) to "system", stringResource(R.string.l10n_serif_font) to "serif", stringResource(R.string.l10n_mono_font) to "mono").forEach { (label, value) ->
                                     TextFormatCard(label, draft.font == value, onClick = { updateTextDraft { it.copy(font = value) } }) {
                                         Text("Aa", color = MainText, fontSize = 22.sp, fontFamily = textFontFamily(value))
                                     }
                                 }
-                                "정렬" -> listOf(stringResource(R.string.l10n_left) to "left", "가운데" to "center", stringResource(R.string.l10n_right) to "right").forEach { (label, value) ->
+                                "정렬" -> listOf(stringResource(R.string.l10n_left) to "left", stringResource(R.string.l10n_center) to "center", stringResource(R.string.l10n_right) to "right").forEach { (label, value) ->
                                     TextFormatCard(label, draft.alignment == value, onClick = { updateTextDraft { it.copy(alignment = value) } }) {
                                         Column(Modifier.width(28.dp), horizontalAlignment = when (value) {
                                             "left" -> Alignment.Start
