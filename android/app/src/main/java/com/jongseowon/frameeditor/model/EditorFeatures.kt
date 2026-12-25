@@ -78,6 +78,8 @@ data class ClipAppearance(
     val personCutout:PersonCutout?=null,
     val noiseThreshold:Float=0f,
     val stabilization:StabilizationSettings?=null,
+    val lutFile:String?=null,
+    val lutIntensity:Float=1f,
 ) {
     fun poseAt(source: Double): ClipPose {
         return motionEvaluator().poseAt(source)
