@@ -39,7 +39,7 @@ internal fun TrackManagementWorkspace(project:EditProject,selectedItem:String?,o
                     "original"->R.string.frame_original_audio
                     "audio"->R.string.tool_order_audio
                     "pip"->R.string.tool_order_pip
-                    "drawing"->R.string.tool_order_drawing
+                    "drawing"->R.string.parity_completion_drawing
                     "sticker"->R.string.tool_order_sticker
                     else->R.string.tool_order_group_text
                 })
