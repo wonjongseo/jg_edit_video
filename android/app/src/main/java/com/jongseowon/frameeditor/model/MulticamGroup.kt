@@ -22,7 +22,7 @@ data class MulticamGroup(val id:String=UUID.randomUUID().toString().uppercase(),
         val startAt=MainClipIndex(project.clips).start(cuts.first().id)?:return null
         return AudioLayer(id="multicam-master:"+id,fileName=c.fileName,name="Multicam master",sourceDuration=c.sourceDuration,
             sourceStart=c.timeMap.sourceAt(start-angle.offset),sourceEnd=c.timeMap.sourceAt(end-angle.offset),start=startAt,speed=c.speed,
-            volume=c.appearance.volume,fadeIn=c.appearance.fadeIn,fadeOut=c.appearance.fadeOut,gainKeys=c.appearance.originalGainKeys,noiseThreshold=c.appearance.noiseThreshold)
+            volume=c.appearance.volume,fadeIn=c.appearance.fadeIn,fadeOut=c.appearance.fadeOut,gainKeys=c.appearance.originalGainKeys,noiseThreshold=c.appearance.noiseThreshold,pitchSemitones=c.appearance.pitchSemitones)
     }
     fun render():List<EditClip>{
         require(valid)
