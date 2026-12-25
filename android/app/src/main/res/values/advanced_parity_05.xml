@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">트랙 관리</string>
+    <string name="frame_track_locked_notice">잠긴 트랙은 편집할 수 없습니다.</string>
+    <string name="frame_track_rename">이름 변경</string>
+    <string name="frame_track_lock">잠금</string>
+    <string name="frame_track_visible">표시</string>
+    <string name="frame_track_up">위로</string>
+    <string name="frame_track_down">아래로</string>
+    <string name="frame_track_move_here">선택 항목 이동</string>
+    <string name="frame_project_proxy">프로젝트 프록시</string>
+    <string name="frame_project_proxy_hint">전체 영상의 저해상도 복사본을 미리보기에 사용합니다. 내보내기는 원본을 사용합니다.</string>
+    <string name="frame_proxy_invalid">프록시 생성 또는 길이 검증 실패</string>
+    <string name="frame_proxy_all_generate">전체 생성 및 사용</string>
+    <string name="frame_user_template_save">현재 스타일 저장</string>
+    <string name="frame_user_template_delete">사용자 템플릿 삭제</string>
+</resources>
