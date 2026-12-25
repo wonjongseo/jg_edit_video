@@ -1356,7 +1356,19 @@ internal fun EditorScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT).forEach { entry ->
+                    val tabs = if (!draft.sticker) listOf(
+                        Triple("입력",Icons.Rounded.Keyboard,if(project.overlays.any{it.id==draft.id})R.string.frame_text_edit else R.string.frame_text_input),
+                        Triple("스타일",Icons.Rounded.AutoAwesome,AndroidToolbarTool.STYLE.titleRes),
+                        Triple("글꼴",Icons.Rounded.TextFields,AndroidToolbarTool.FONT.titleRes),
+                        Triple("색상",Icons.Rounded.ColorLens,AndroidToolbarTool.COLOR.titleRes),
+                        Triple("배경",Icons.Rounded.Layers,R.string.frame_text_background),
+                        Triple("간격",Icons.Rounded.FormatLineSpacing,R.string.frame_text_spacing),
+                        Triple("외곽선",Icons.Rounded.TextFields,R.string.frame_text_outline),
+                        Triple("그림자",Icons.Rounded.Layers,R.string.frame_text_shadow),
+                        Triple("텍스트 상자",Icons.Rounded.CropFree,R.string.frame_text_box),
+                        Triple("고급",Icons.Rounded.Tune,R.string.frame_text_advanced),
+                        Triple("애니메이션",Icons.Rounded.Animation,AndroidToolbarTool.ANIMATION.titleRes)
+                    ) else toolOrder.items(AndroidToolOrderGroup.STICKER).mapNotNull { entry ->
                         val (tab, icon) = when (entry) {
                             AndroidToolbarTool.ADJUST -> "입력" to Icons.Rounded.Tune
                             AndroidToolbarTool.INPUT -> "입력" to Icons.Rounded.Keyboard
@@ -1367,10 +1379,13 @@ internal fun EditorScreen(
                             AndroidToolbarTool.ANIMATION -> "애니메이션" to Icons.Rounded.Animation
                             AndroidToolbarTool.KEYFRAMES -> "키프레임" to Icons.Rounded.Diamond
                             AndroidToolbarTool.TIME -> "시간" to Icons.Rounded.Schedule
-                            else -> return@forEach
+                            else -> return@mapNotNull null
                         }
-                        val active = textTab == tab
-                        Column(Modifier.clip(RoundedCornerShape(10.dp))
+                        Triple(tab,icon,if(tab=="입력")AndroidToolbarTool.ADJUST.titleRes else entry.titleRes)
+                    }
+                    tabs.forEach { (tab, icon, title) ->
+                        val active = textTab == tab || (tab=="고급" && textTab in listOf("키프레임","시간","정렬"))
+                        Column(Modifier.width(74.dp).clip(RoundedCornerShape(10.dp))
                             .background(if (active) Accent.copy(alpha = 0.14f) else Color.Transparent)
                             .clickable {
                                 if (tab != "입력") {
@@ -1382,8 +1397,9 @@ internal fun EditorScreen(
                                 if (tab == "애니메이션") animationPreviewSeconds = 0f
                             }.semantics { this.selected = active }.padding(horizontal = 8.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(icon, null, tint = if (active) Accent else SecondaryText, modifier = Modifier.size(22.dp))
-                            Text(stringResource(if (draft.sticker && tab == "입력") AndroidToolbarTool.ADJUST.titleRes else entry.titleRes), color = if (active) Accent else SecondaryText, fontSize = 11.sp)
+                            if(tab=="키프레임") FrameKeyframeIcon(false,null,if(active)Accent else SecondaryText,Modifier.size(22.dp))
+                            else Icon(icon, null, tint = if (active) Accent else SecondaryText, modifier = Modifier.size(22.dp))
+                            Text(stringResource(title), color = if (active) Accent else SecondaryText, fontSize = 11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1492,6 +1508,71 @@ internal fun EditorScreen(
                             },
                             confirmButton = { TextButton(onClick = { showDictationLanguages = false }) { Text(stringResource(R.string.android_shared_ui_006)) } })
                     }
+                } else if (textTab in listOf("배경","간격","외곽선","그림자","텍스트 상자","고급")) {
+                    Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        val design=draft.design
+                        fun updateDesign(change:(TextDesign)->TextDesign) { updateTextDraft{it.copy(design=change(it.design))} }
+                        TextButton(onClick={
+                            when(textTab) {
+                                "배경" -> updateDesign{it.copy(background=null)}
+                                "간격" -> updateDesign{it.copy(lineSpacing=0f)}
+                                "외곽선" -> updateDesign{it.copy(outlineWidth=0f,outlineColor=0xFF000000L)}
+                                "그림자" -> updateDesign{it.copy(shadowRadius=0f,shadowDistance=2f,shadowColor=0xFF000000L)}
+                                "텍스트 상자" -> updateTextDraft{it.copy(x=.5f,y=.5f,scale=1f,alignment="center")}
+                                "고급" -> updateDesign{it.copy(bold=null,italic=false)}
+                            }
+                        }) { Text(stringResource(R.string.android_shared_ui_034)) }
+                        when(textTab) {
+                            "배경","외곽선","그림자" -> {
+                                val selectedColor=when(textTab) {
+                                    "배경" -> design.background
+                                    "외곽선" -> design.outlineColor
+                                    else -> design.shadowColor
+                                }
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                                    for(value in listOf(0x00000000L,0xA6000000L,0xFF000000L,0xFFFFFFFFL,0xFFFF334FL,0xFFFFD84DL,0xFF58A6FFL,0xFFB48BFFL)) {
+                                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color(value))
+                                            .border(if(selectedColor==value)3.dp else 1.dp,if(selectedColor==value)Accent else SecondaryText,CircleShape)
+                                            .clickable{updateDesign{d->when(textTab) {
+                                                "배경" -> d.copy(background=value)
+                                                "외곽선" -> d.copy(outlineColor=value,outlineWidth=if(d.outlineWidth==0f)2f else d.outlineWidth)
+                                                else -> d.copy(shadowColor=value,shadowRadius=if(d.shadowRadius==0f)4f else d.shadowRadius)
+                                            }}},contentAlignment=Alignment.Center) {
+                                            if(value==0L)Text("×",color=MainText)
+                                        }
+                                    }
+                                }
+                                if(textTab=="외곽선") KeyValueSlider(stringResource(R.string.frame_text_outline),design.outlineWidth,0f..8f,{v->updateDesign{it.copy(outlineWidth=v)}},{})
+                                if(textTab=="그림자") {
+                                    KeyValueSlider(stringResource(R.string.frame_text_blur),design.shadowRadius,0f..12f,{v->updateDesign{it.copy(shadowRadius=v)}},{})
+                                    KeyValueSlider(stringResource(R.string.frame_text_distance),design.shadowDistance,0f..12f,{v->updateDesign{it.copy(shadowDistance=v)}},{})
+                                }
+                            }
+                            "간격" -> KeyValueSlider(stringResource(R.string.frame_text_line_spacing),design.lineSpacing,0f..30f,{v->updateDesign{it.copy(lineSpacing=v)}},{})
+                            "텍스트 상자" -> {
+                                KeyValueSlider("X",draft.x,0f..1f,{v->updateTextDraft{it.copy(x=v)}},{})
+                                KeyValueSlider("Y",draft.y,0f..1f,{v->updateTextDraft{it.copy(y=v)}},{})
+                                KeyValueSlider(stringResource(R.string.android_shared_ui_036),draft.scale,.35f..2f,{v->updateTextDraft{it.copy(scale=v)}},{})
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    for((value,label) in listOf("left" to "←","center" to "↔","right" to "→")) {
+                                        androidx.compose.material3.FilterChip(selected=draft.alignment==value,onClick={updateTextDraft{it.copy(alignment=value)}},label={Text(label)})
+                                    }
+                                }
+                            }
+                            "고급" -> {
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.frame_text_bold),Modifier.weight(1f))
+                                    androidx.compose.material3.Switch(checked=design.bold?: (draft.style!="cinema"),onCheckedChange={v->updateDesign{it.copy(bold=v)}})
+                                }
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.frame_text_italic),Modifier.weight(1f))
+                                    androidx.compose.material3.Switch(checked=design.italic,onCheckedChange={v->updateDesign{it.copy(italic=v)}})
+                                }
+                                TextButton(onClick={textTab="키프레임"}) { FrameKeyframeIcon(false,null,Accent,Modifier.size(22.dp));Text(stringResource(R.string.tool_order_keyframes)) }
+                                TextButton(onClick={textTab="시간"}) { Text(stringResource(AndroidToolbarTool.TIME.titleRes)) }
+                            }
+                        }
+                    }
                 } else if (textTab == "키프레임") {
                     val keyTime = playhead.toDouble().coerceIn(draft.start, draft.end)
                     val pose = draft.poseAt(keyTime)
@@ -1513,7 +1594,7 @@ internal fun EditorScreen(
                                     if (existing) item.copy(keyframes = item.keyframes.filter { kotlin.math.abs(it.time - keyTime) >= 0.002 })
                                     else item.withKey(keyTime, pose)
                                 }
-                            }) { Text(if (existing) "◇ 삭제" else "◇ 추가") }
+                            }) { FrameKeyframeIcon(existing,null,Accent,Modifier.size(22.dp));Text(stringResource(if(existing)R.string.parity_key_remove else R.string.parity_key_add)) }
                         }
                         Slider(value = keyTime.toFloat(), valueRange = draft.start.toFloat()..maxOf(draft.start.toFloat() + 0.001f, draft.end.toFloat()),
                             onValueChange = { if (project.duration > 0) seekToTimeline((it / project.duration).toFloat()) })
@@ -1631,7 +1712,7 @@ internal fun EditorScreen(
             }
         }
         if (landscape) Row(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(1f).fillMaxHeight()); panel(Modifier.weight(1f).fillMaxHeight()) }
-        else Column(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(1f).fillMaxWidth()); panel(Modifier.fillMaxWidth()) }
+        else Column(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(.45f).fillMaxWidth()); panel(Modifier.weight(.55f).fillMaxWidth()) }
     } else     if (landscape) {
         Row(Modifier.fillMaxSize().background(Background).padding(bottom = 4.dp)) {
             Column(Modifier.weight(1.15f).fillMaxHeight()) {
