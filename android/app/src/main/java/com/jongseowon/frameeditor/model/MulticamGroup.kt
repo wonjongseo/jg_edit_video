@@ -76,3 +76,29 @@ object MulticamAudioAlignment {
         return if(best.second>=.65&&best.second-rival>=.06)best.first*step else null
     }
 }
+
+/** Build a transient video-wall composition. One composition clock keeps all
+ * camera angles synchronized without independent player drift. The review
+ * audio is the chosen master (or first camera); final cuts use their own mix. */
+internal fun MulticamGroup.monitorProject(project:EditProject):EditProject? {
+    if(!valid||angles.any{it.clip.speedCurve!=null})return null
+    val parts=angles.mapIndexed{i,a->
+        val c=a.clip
+        c.copy(id="monitor:"+i+":"+c.id,start=c.timeMap.sourceAt(start-a.offset),
+            end=c.timeMap.sourceAt(end-a.offset),appearance=ClipAppearance())
+    }
+    if(parts.any{kotlin.math.abs(it.duration-duration)>.002})return null
+    val masterIndex=angles.indexOfFirst{it.clip.id==masterAngleId}.coerceAtLeast(0)
+    val main=parts[masterIndex].copy(id="monitor-main",originalAudioDetached=angles[masterIndex].clip.originalAudioDetached)
+    val layers=parts.mapIndexed{i,c->
+        val rows=if(parts.size<=2)1 else 2
+        val col=i%2
+        val row=i/2
+        val x=if(parts.size==3&&i==2).5 else (col+.5)/2
+        val y=(row+.5)/rows
+        VideoLayer(id="monitor-layer:"+i,clip=c,start=0.0,layout=LayoutCell(x,y,.5,1.0/rows,false))
+    }
+    return project.copy(clips=listOf(main),audio=emptyList(),overlays=emptyList(),videoLayers=layers,
+        canvasRatio="16:9",tracks=TimelineTracks(states=mapOf("main" to TrackState(hidden=true))),
+        multicamGroups=emptyList(),compoundGroups=emptyList(),exportOptions=ExportOptions())
+}
