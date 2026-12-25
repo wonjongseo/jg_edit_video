@@ -80,7 +80,9 @@ assert "EditorToolOrder.swift in Sources" in (ios / "VideoEditApp.xcodeproj/proj
 assert len(re.findall(r"@AppStorage\(EditorToolOrder.preferenceKey\)", order)) == 2
 assert "editor.tools.customOrder.v1" in android_order
 assert "private val resolved" in android_order
-assert "(stored.mapNotNull(byID::get) + defaults).distinct()" in android_order
+assert "(migrated.mapNotNull(byID::get) + defaults).distinct()" in android_order
+assert '"ALIGNMENT" -> AndroidToolbarTool.TEXT_BOX.name' in android_order
+assert '"KEYFRAMES", "TIME" -> AndroidToolbarTool.TEXT_ADVANCED.name' in android_order
 assert "AndroidToolOrderDialog(toolOrder" in main
 assert "AndroidToolOrder.decode(preferences.getString(" in main
 assert "putString(AndroidToolOrder.PREFERENCE_KEY, order.encode())" in main
@@ -97,7 +99,7 @@ assert "draft.replacing(active, null)" in android_order
 android_defaults = {
     "GLOBAL": "EDIT AUDIO TEXT STICKER PIP EFFECTS FILTER CANVAS ADD CAPTURE DRAWING SPEED MOSAIC VOLUME ANIMATION TRANSITION MASK PAN_ZOOM KEYFRAMES REVERSE SMART PROXY CAPTIONS TRANSLATION FIT_SIZE MULTICAM FREEZE",
     "VIDEO": "SPLIT SPEED TRIM_START TRIM_END DUPLICATE PAN_ZOOM FIT_SIZE REVERSE FREEZE ANIMATION MASK MOSAIC EFFECTS FILTER TRANSITION DELETE",
-    "TEXT": "INPUT STYLE COLOR FONT ALIGNMENT ANIMATION KEYFRAMES TIME",
+    "TEXT": "INPUT STYLE FONT COLOR TEXT_BACKGROUND TEXT_SPACING TEXT_OUTLINE TEXT_SHADOW TEXT_BOX TEXT_ADVANCED ANIMATION",
     "STICKER": "ADJUST ANIMATION KEYFRAMES TIME",
 }
 for group, ids in android_defaults.items():
