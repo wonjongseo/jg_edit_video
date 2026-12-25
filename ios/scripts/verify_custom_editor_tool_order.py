@@ -86,7 +86,8 @@ assert '"KEYFRAMES", "TIME" -> AndroidToolbarTool.TEXT_ADVANCED.name' in android
 assert "AndroidToolOrderDialog(toolOrder" in main
 assert "AndroidToolOrder.decode(preferences.getString(" in main
 assert "putString(AndroidToolOrder.PREFERENCE_KEY, order.encode())" in main
-assert main.count("AdvancedEditorTools(project, selected, playhead, repository, toolOrder") == 2
+assert main.count("AdvancedEditorTools(project, selected, playhead, repository, toolOrder") == 1
+assert "editorContent=normalWorkspace" in main
 assert main.count("toolPanel(project, selected, activeTool, toolOrder") == 2
 assert "toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT)" in main
 assert "if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced

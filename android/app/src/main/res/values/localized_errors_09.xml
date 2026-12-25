@@ -73,7 +73,7 @@
     <string name="l10n_blur">흐림</string>
     <string name="l10n_circle">원형</string>
     <string name="l10n_rectangle">사각형</string>
-    <string name="l10n_invalid_settings">Invalid export settings.</string>
-    <string name="l10n_sticker_save">Sticker save failed</string>
-    <string name="l10n_capture_failed">Frame capture failed: </string>
+    <string name="l10n_invalid_settings">내보내기 설정이 올바르지 않습니다.</string>
+    <string name="l10n_sticker_save">스티커 저장 실패</string>
+    <string name="l10n_capture_failed">프레임 캡처 실패: </string>
 </resources>

@@ -76,7 +76,7 @@ internal fun ProjectProxyWorkspace(project:EditProject,repository:ProjectReposit
                 repository.cleanProxyCache(protected)
                 check(sources.all{repository.proxyFile(project,it).let{f->f.isFile&&f.length()>0}})
                 onSave(project.copy(proxySources=sources.map{it.fileName}.toSet()))
-            }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:context.getString(R.string.frame_proxy_invalid)}
+            }catch(e:CancellationException){throw e}catch(e:Exception){error=editorFailure(context,e,R.string.frame_proxy_invalid)}
             finally{job=null}
         }
     }){Text(stringResource(R.string.frame_proxy_all_generate))}},dismissButton={TextButton(onClick={if(busy){job?.cancel();renderer.cancel()}else onClose()}){Text(stringResource(R.string.parity_close))}})

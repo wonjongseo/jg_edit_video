@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.jongseowon.frameeditor.model.*
@@ -21,6 +22,7 @@ import java.util.Locale
 @Composable
 internal fun FreezeFrameWorkspace(project:EditProject,clip:EditClip,repository:ProjectRepository,cursor:Double,
                                   dismiss:()->Unit,onError:(String)->Unit,save:(EditProject)->Boolean){
+    val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val start=MainClipIndex(project.clips).start(clip.id)?:0.0
     var seconds by remember{mutableFloatStateOf(2f)}
@@ -64,7 +66,7 @@ internal fun FreezeFrameWorkspace(project:EditProject,clip:EditClip,repository:P
                 }
                 val updated=requireNotNull(project.insertFreeze(clip.id,source,name,seconds.toDouble()))
                 if(save(updated))file=null
-            }catch(e:CancellationException){throw e}catch(e:Exception){onError(e.message?:"Freeze frame failed")}
+            }catch(e:CancellationException){throw e}catch(e:Exception){onError(editorFailure(context,e,R.string.l10n_freeze_failed))}
             finally{file?.delete();job=null}
         }
     }){Text(stringResource(R.string.parity_apply))}},dismissButton={TextButton(onClick={if(job!=null)job?.cancel()else dismiss()}){Text(stringResource(R.string.parity_close))}})

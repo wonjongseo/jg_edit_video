@@ -31,6 +31,7 @@ import java.time.Instant
 import java.util.UUID
 
 class ProjectRepository(context: Context, practiceDirectory: File? = null) {
+    private val appContext=context.applicationContext
     private val proxyRoot = File(practiceDirectory ?: context.cacheDir, "FRAME-Proxies").apply { mkdirs() }
     private val root = File(practiceDirectory ?: context.filesDir, "Projects").apply { mkdirs() }
     private val index = File(practiceDirectory ?: context.filesDir, "projects.json")
@@ -118,7 +119,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     fun audioAsset(project: EditProject, file: File, start: Double): AudioLayer {
         val retriever = MediaMetadataRetriever()
         val duration = try { retriever.setDataSource(file.absolutePath); require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes") { "The selected file has no audio track." }; (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0 } finally { retriever.release() }
-        require(duration > 0 && start < project.duration) { context.getString(R.string.l10n_audio_invalid) }
+        require(duration > 0 && start < project.duration) { appContext.getString(R.string.l10n_audio_invalid) }
         return AudioLayer(fileName = file.name, name = file.name, sourceDuration = duration, sourceEnd = minOf(duration, project.duration - start), start = start)
     }
 
@@ -233,7 +234,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         try {
             check(source.copyRecursively(destination, overwrite = false))
             val now = Instant.now().toString()
-            return project.copy(id = newId, name = context.getString(R.string.l10n_copy_project,project.name), createdAt = now, modifiedAt = now).also(::save)
+            return project.copy(id = newId, name = appContext.getString(R.string.l10n_copy_project,project.name), createdAt = now, modifiedAt = now).also(::save)
         } catch (e: Throwable) {
             destination.deleteRecursively()
             throw e
@@ -351,7 +352,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         require(project.videoLayers.map { it.id }.distinct().size==project.videoLayers.size)
     }
 
-    fun rename(project: EditProject, name: String) = save(project.copy(name = name.trim().ifBlank { context.getString(R.string.l10n_new_project) }))
+    fun rename(project: EditProject, name: String) = save(project.copy(name = name.trim().ifBlank { appContext.getString(R.string.l10n_new_project) }))
 
     private fun writeAtomic(destination: File, content: String) {
         val atomic = AtomicFile(destination)

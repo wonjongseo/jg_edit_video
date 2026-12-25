@@ -55,7 +55,7 @@ internal fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:
     DisposableEffect(player) {
         val listener=object:Player.Listener {
             override fun onRenderedFirstFrame(){rendered=true}
-            override fun onPlayerError(error:PlaybackException){rendered=false;onFailure(error.message?:"Preview error")}
+            override fun onPlayerError(error:PlaybackException){rendered=false;onFailure(editorFailure(context,error,R.string.l10n_preview_error))}
         }
         player.addListener(listener)
         onDispose{view?.player=null;player.removeListener(listener);player.release();onReady(null,false)}
@@ -69,7 +69,7 @@ internal fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:
             val t=time.coerceIn(0.0,(project.duration-.001).coerceAtLeast(0.0))
             player.setComposition(ProjectComposition.build(review,repository,preview=false),(t*1000).toLong())
             player.prepare();player.pause()
-        }catch(e:CancellationException){throw e}catch(e:Exception){onFailure(e.message?:"Preview error")}
+        }catch(e:CancellationException){throw e}catch(e:Exception){onFailure(editorFailure(context,e,R.string.l10n_preview_error))}
     }
     LaunchedEffect(view,rendered){onReady(view,rendered)}
     BoxWithConstraints(modifier.background(Color.Black),contentAlignment=Alignment.Center){
@@ -99,7 +99,7 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
         else if(uri==null){bitmap.recycle();busy=false}
         else scope.launch {
             try{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }?:error("Cannot open destination")}}
-            catch(e:CancellationException){throw e}catch(e:Exception){onError(e.message?:"Save failed")}
+            catch(e:CancellationException){throw e}catch(e:Exception){onError(editorFailure(context,e,R.string.l10n_save_failed))}
             finally{bitmap.recycle();busy=false}
         }
     }
@@ -114,10 +114,10 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
                 val bitmap=Bitmap.createBitmap(surface.width,surface.height,Bitmap.Config.ARGB_8888)
                 PixelCopy.request(surface,bitmap,{result->
                     if(result==PixelCopy.SUCCESS){captured=bitmap;picker.launch("FRAME.png")}
-                    else{bitmap.recycle();busy=false;onError(context.getString(R.string.l10n_capture_failed)+result)}
+                    else{bitmap.recycle();busy=false;onError(context.getString(R.string.l10n_capture_error)+" ("+result+")")}
                 },Handler(Looper.getMainLooper()))
             }else error("Unsupported preview surface")
-        }catch(e:Exception){busy=false;captured?.recycle();captured=null;onError(e.message?:"Frame capture failed")}
+        }catch(e:Exception){busy=false;captured?.recycle();captured=null;onError(editorFailure(context,e,R.string.l10n_capture_error))}
     }
     AndroidEditorWorkspace(onDismissRequest={if(!busy)dismiss()},title={Text(stringResource(R.string.parity_completion_capture))},
         text={Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){
