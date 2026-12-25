@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_history_undo">操作を取り消しました</string>
+    <string name="frame_history_redo">操作をやり直しました</string>
+    <string name="frame_project_options">プロジェクトオプション</string>
+    <string name="frame_preview_settings">プレビュー設定</string>
+    <string name="frame_edit_settings">編集設定</string>
+    <string name="frame_project_template">プロジェクトテンプレート</string>
+    <string name="frame_preview_originals">元の動画でプレビュー</string>
+    <string name="frame_preview_proxy">プロキシプレビューを準備</string>
+    <string name="frame_key_detail">キーフレーム詳細編集</string>
+    <string name="frame_zoom_fit">タイムライン全体表示</string>
+    <string name="frame_track_height">トラックの高さ</string>
+    <string name="frame_group_display">グループ表示</string>
+    <string name="frame_group_display_hint">折りたたんだグループはタイムライン上のみ非表示になります。合成と書き出しは変わりません。</string>
+    <string name="frame_video_rotate">回転</string>
+    <string name="frame_video_position">位置</string>
+    <string name="frame_video_scale">拡大縮小</string>
+    <string name="frame_speed_curve">速度カーブ</string>
+</resources>
