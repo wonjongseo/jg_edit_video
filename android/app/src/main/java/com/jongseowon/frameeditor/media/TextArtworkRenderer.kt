@@ -16,6 +16,7 @@ import android.text.TextPaint
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.CanvasOverlay
 import com.jongseowon.frameeditor.model.TextOverlay
+import com.jongseowon.frameeditor.model.TextDesign
 import com.jongseowon.frameeditor.model.SubtitleLineLayout
 import com.jongseowon.frameeditor.model.TextPreviewCorner
 import com.jongseowon.frameeditor.model.animationPose
@@ -44,7 +45,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
         stickers.put(name, result); return result
     }
     private data class Key(val text: String, val font: String, val style: String, val alignment: String,
-                           val color: Long, val fontSize: Float, val width: Int, val height: Int, val fitExplicitLines: Boolean)
+                           val color: Long, val fontSize: Float, val width: Int, val height: Int, val fitExplicitLines: Boolean, val design: TextDesign)
     private data class Artwork(val layout: StaticLayout, val paddingX: Float, val paddingY: Float)
     private val cache = object : LinkedHashMap<Key, Artwork>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Artwork>?) = size > 32
@@ -64,7 +65,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
     }
 
     private fun artwork(item: TextOverlay, width: Int, height: Int): Artwork {
-        val key = Key(item.text, item.font, item.style, item.alignment, item.color, item.fontSize, width, height, item.fitExplicitLines)
+        val key = Key(item.text, item.font, item.style, item.alignment, item.color, item.fontSize, width, height, item.fitExplicitLines, item.design)
         return cache.getOrPut(key) {
             val unit = min(width, height).coerceAtLeast(1) / 360f
             val horizontal = 9f * unit
@@ -73,7 +74,8 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
                 textSize = item.fontSize.coerceIn(8f, 96f) * unit
                 color = item.color.toInt()
                 val family = when (item.font) { "serif" -> "serif"; "mono" -> "monospace"; else -> "sans-serif" }
-                typeface = Typeface.create(family, if (item.style == "cinema") Typeface.NORMAL else Typeface.BOLD)
+                val bold = item.design.bold ?: (item.style != "cinema")
+                typeface = Typeface.create(family, (if (bold) Typeface.BOLD else Typeface.NORMAL) or (if (item.design.italic) Typeface.ITALIC else Typeface.NORMAL))
             }
             val text = (if(item.fitExplicitLines) SubtitleLineLayout.lines(item.text).joinToString("\n") else item.text).ifEmpty { " " }
             val maxWidth = (width * .96f - horizontal * 2).toInt().coerceAtLeast(1)
@@ -98,7 +100,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
                 else -> Layout.Alignment.ALIGN_CENTER
             }
             Artwork(StaticLayout.Builder.obtain(text, 0, text.length, textPaint, textWidth)
-                .setAlignment(alignment).setIncludePad(true).build(), horizontal, vertical)
+                .setAlignment(alignment).setIncludePad(true).setLineSpacing(item.design.lineSpacing * unit, 1f).build(), horizontal, vertical)
         }
     }
 
@@ -129,7 +131,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             val bounds = if(drawing!=null)DrawingArtworkRenderer.bounds(drawing,width,height) else RectF(-halfWidth, -halfHeight, halfWidth, halfHeight)
             val saved = canvas.save()
             canvas.translate(x, y); canvas.rotate(pose.rotation); canvas.scale(scale, scale)
-            val background = when (item.style) {
+            val background = item.design.background?.toInt() ?: when (item.style) {
                 "paper" -> Color.WHITE
                 "violet" -> 0xFF5731BA.toInt()
                 "clean", "cinema" -> Color.TRANSPARENT
@@ -145,8 +147,29 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             canvas.drawRoundRect(bounds, art.paddingY * 1.33f, art.paddingY * 1.33f, paint)
             val textOrigin = canvas.save()
             canvas.translate(-art.layout.width / 2f, -art.layout.height / 2f)
-            art.layout.paint.alpha = (Color.alpha(item.color.toInt()) * alpha).toInt()
+            val unit = min(width, height).coerceAtLeast(1) / 360f
+            val textPaint = art.layout.paint
+            val design = item.design
+            textPaint.clearShadowLayer()
+            if (design.shadowRadius > 0f) {
+                val shadow = design.shadowColor.toInt()
+                textPaint.setShadowLayer(design.shadowRadius * unit, design.shadowDistance * unit,
+                    design.shadowDistance * unit, (shadow and 0x00FFFFFF) or ((Color.alpha(shadow) * alpha).toInt() shl 24))
+            }
+            if (design.outlineWidth > 0f) {
+                textPaint.style = Paint.Style.STROKE
+                textPaint.strokeJoin = Paint.Join.ROUND
+                textPaint.strokeWidth = design.outlineWidth * unit
+                textPaint.color = design.outlineColor.toInt()
+                textPaint.alpha = (Color.alpha(design.outlineColor.toInt()) * alpha).toInt()
+                art.layout.draw(canvas)
+                textPaint.clearShadowLayer()
+            }
+            textPaint.style = Paint.Style.FILL
+            textPaint.color = item.color.toInt()
+            textPaint.alpha = (Color.alpha(item.color.toInt()) * alpha).toInt()
             art.layout.draw(canvas)
+            textPaint.clearShadowLayer()
             canvas.restoreToCount(textOrigin)
             } else {
                 paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true; paint.alpha = (alpha * 255).toInt()
