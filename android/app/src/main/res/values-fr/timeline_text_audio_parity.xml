@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_audio">Audio original</string>
+    <string name="frame_edit_audio">Modifier l’audio</string>
+    <string name="frame_audio_fade">Fondu</string>
+    <string name="frame_audio_actions">Plus</string>
+    <string name="frame_linked_audio">Audio original lié à la vidéo</string>
+    <string name="frame_detach_audio">Détacher l’audio</string>
+    <string name="frame_text_edit">Modifier le texte</string>
+    <string name="frame_text_input">Saisir le texte</string>
+    <string name="frame_text_background">Arrière-plan</string>
+    <string name="frame_text_spacing">Espacement</string>
+    <string name="frame_text_outline">Contour</string>
+    <string name="frame_text_shadow">Ombre</string>
+    <string name="frame_text_box">Zone de texte</string>
+    <string name="frame_text_advanced">Avancé</string>
+    <string name="frame_text_blur">Flou</string>
+    <string name="frame_text_distance">Distance</string>
+    <string name="frame_text_line_spacing">Interligne</string>
+    <string name="frame_text_bold">Gras</string>
+    <string name="frame_text_italic">Italique</string>
+    <string name="frame_audio_speed">Vitesse</string>
+    <string name="frame_fade_in">Fondu entrant</string>
+    <string name="frame_fade_out">Fondu sortant</string>
+    <string name="frame_audio_range_error">La durée audio dépasse celle du projet.</string>
+</resources>

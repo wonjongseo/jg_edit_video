@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_audio">원본 오디오</string>
+    <string name="frame_edit_audio">오디오 편집</string>
+    <string name="frame_audio_fade">페이드</string>
+    <string name="frame_audio_actions">더보기</string>
+    <string name="frame_linked_audio">영상과 연결된 원본 소리</string>
+    <string name="frame_detach_audio">오디오 분리</string>
+    <string name="frame_text_edit">텍스트 수정</string>
+    <string name="frame_text_input">텍스트 입력</string>
+    <string name="frame_text_background">배경</string>
+    <string name="frame_text_spacing">간격</string>
+    <string name="frame_text_outline">외곽선</string>
+    <string name="frame_text_shadow">그림자</string>
+    <string name="frame_text_box">텍스트 상자</string>
+    <string name="frame_text_advanced">고급</string>
+    <string name="frame_text_blur">흐림</string>
+    <string name="frame_text_distance">거리</string>
+    <string name="frame_text_line_spacing">줄 간격</string>
+    <string name="frame_text_bold">굵게</string>
+    <string name="frame_text_italic">기울임</string>
+    <string name="frame_audio_speed">속도</string>
+    <string name="frame_fade_in">페이드 인</string>
+    <string name="frame_fade_out">페이드 아웃</string>
+    <string name="frame_audio_range_error">오디오가 프로젝트 길이를 초과합니다.</string>
+</resources>

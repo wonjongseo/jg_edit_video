@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_audio">元の音声</string>
+    <string name="frame_edit_audio">オーディオ編集</string>
+    <string name="frame_audio_fade">フェード</string>
+    <string name="frame_audio_actions">その他</string>
+    <string name="frame_linked_audio">動画にリンクされた元の音声</string>
+    <string name="frame_detach_audio">音声を分離</string>
+    <string name="frame_text_edit">テキスト編集</string>
+    <string name="frame_text_input">テキスト入力</string>
+    <string name="frame_text_background">背景</string>
+    <string name="frame_text_spacing">間隔</string>
+    <string name="frame_text_outline">輪郭</string>
+    <string name="frame_text_shadow">影</string>
+    <string name="frame_text_box">テキストボックス</string>
+    <string name="frame_text_advanced">詳細設定</string>
+    <string name="frame_text_blur">ぼかし</string>
+    <string name="frame_text_distance">距離</string>
+    <string name="frame_text_line_spacing">行間</string>
+    <string name="frame_text_bold">太字</string>
+    <string name="frame_text_italic">斜体</string>
+    <string name="frame_audio_speed">速度</string>
+    <string name="frame_fade_in">フェードイン</string>
+    <string name="frame_fade_out">フェードアウト</string>
+    <string name="frame_audio_range_error">音声がプロジェクトの長さを超えています。</string>
+</resources>

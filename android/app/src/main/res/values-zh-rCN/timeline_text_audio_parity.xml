@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_audio">原始音频</string>
+    <string name="frame_edit_audio">编辑音频</string>
+    <string name="frame_audio_fade">淡化</string>
+    <string name="frame_audio_actions">更多</string>
+    <string name="frame_linked_audio">与视频关联的原始音频</string>
+    <string name="frame_detach_audio">分离音频</string>
+    <string name="frame_text_edit">编辑文字</string>
+    <string name="frame_text_input">输入文字</string>
+    <string name="frame_text_background">背景</string>
+    <string name="frame_text_spacing">间距</string>
+    <string name="frame_text_outline">描边</string>
+    <string name="frame_text_shadow">阴影</string>
+    <string name="frame_text_box">文本框</string>
+    <string name="frame_text_advanced">高级</string>
+    <string name="frame_text_blur">模糊</string>
+    <string name="frame_text_distance">距离</string>
+    <string name="frame_text_line_spacing">行距</string>
+    <string name="frame_text_bold">粗体</string>
+    <string name="frame_text_italic">斜体</string>
+    <string name="frame_audio_speed">速度</string>
+    <string name="frame_fade_in">淡入</string>
+    <string name="frame_fade_out">淡出</string>
+    <string name="frame_audio_range_error">音频超出项目时长。</string>
+</resources>

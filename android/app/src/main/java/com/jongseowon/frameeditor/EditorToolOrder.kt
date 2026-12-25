@@ -34,13 +34,15 @@ internal enum class AndroidToolbarTool(val titleRes: Int) {
     DUPLICATE(R.string.tool_order_duplicate), DELETE(R.string.tool_order_delete), INPUT(R.string.tool_order_input),
     STYLE(R.string.tool_order_style), COLOR(R.string.tool_order_color), FONT(R.string.tool_order_font),
     ALIGNMENT(R.string.tool_order_alignment), TIME(R.string.tool_order_time), ADJUST(R.string.tool_order_adjust),
+    TEXT_BACKGROUND(R.string.frame_text_background), TEXT_SPACING(R.string.frame_text_spacing), TEXT_OUTLINE(R.string.frame_text_outline),
+    TEXT_SHADOW(R.string.frame_text_shadow), TEXT_BOX(R.string.frame_text_box), TEXT_ADVANCED(R.string.frame_text_advanced),
     CANVAS(R.string.parity_canvas), FIT_SIZE(R.string.parity_size), TEXT(R.string.parity_ui_text), FILTER(R.string.parity_ui_filter), MOSAIC(R.string.parity_ui_mosaic), DRAWING(R.string.parity_completion_drawing), CAPTURE(R.string.parity_completion_capture), MULTICAM(R.string.advanced_multicam), FREEZE(R.string.parity_completion_freeze)
 }
 
 internal enum class AndroidToolOrderGroup(val titleRes: Int, val defaults: List<AndroidToolbarTool>) {
     GLOBAL(R.string.tool_order_group_global, listOf(AndroidToolbarTool.EDIT, AndroidToolbarTool.AUDIO, AndroidToolbarTool.TEXT, AndroidToolbarTool.STICKER, AndroidToolbarTool.PIP, AndroidToolbarTool.EFFECTS, AndroidToolbarTool.FILTER, AndroidToolbarTool.CANVAS, AndroidToolbarTool.ADD, AndroidToolbarTool.CAPTURE, AndroidToolbarTool.DRAWING, AndroidToolbarTool.SPEED, AndroidToolbarTool.MOSAIC, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART, AndroidToolbarTool.PROXY, AndroidToolbarTool.CAPTIONS, AndroidToolbarTool.TRANSLATION, AndroidToolbarTool.FIT_SIZE, AndroidToolbarTool.MULTICAM, AndroidToolbarTool.FREEZE)),
     VIDEO(R.string.tool_order_group_video, listOf(AndroidToolbarTool.SPLIT,AndroidToolbarTool.SPEED,AndroidToolbarTool.TRIM_START,AndroidToolbarTool.TRIM_END,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.PAN_ZOOM,AndroidToolbarTool.FIT_SIZE,AndroidToolbarTool.REVERSE,AndroidToolbarTool.FREEZE,AndroidToolbarTool.ANIMATION,AndroidToolbarTool.MASK,AndroidToolbarTool.MOSAIC,AndroidToolbarTool.EFFECTS,AndroidToolbarTool.FILTER,AndroidToolbarTool.TRANSITION,AndroidToolbarTool.DELETE)),
-    TEXT(R.string.tool_order_group_text, listOf(AndroidToolbarTool.INPUT, AndroidToolbarTool.STYLE, AndroidToolbarTool.COLOR, AndroidToolbarTool.FONT, AndroidToolbarTool.ALIGNMENT, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.TIME)),
+    TEXT(R.string.tool_order_group_text, listOf(AndroidToolbarTool.INPUT, AndroidToolbarTool.STYLE, AndroidToolbarTool.FONT, AndroidToolbarTool.COLOR, AndroidToolbarTool.TEXT_BACKGROUND, AndroidToolbarTool.TEXT_SPACING, AndroidToolbarTool.TEXT_OUTLINE, AndroidToolbarTool.TEXT_SHADOW, AndroidToolbarTool.TEXT_BOX, AndroidToolbarTool.TEXT_ADVANCED, AndroidToolbarTool.ANIMATION)),
     STICKER(R.string.tool_order_group_sticker, listOf(AndroidToolbarTool.ADJUST, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.TIME))
 }
 
@@ -62,7 +64,12 @@ internal data class AndroidToolOrder(private val saved: Map<String, List<String>
         const val PREFERENCE_KEY = "editor.tools.customOrder.v1"
         fun normalize(stored: List<String>, defaults: List<AndroidToolbarTool>): List<AndroidToolbarTool> {
             val byID = defaults.associateBy { it.name }
-            return (stored.mapNotNull(byID::get) + defaults).distinct()
+            val migrated = if (AndroidToolbarTool.TEXT_BOX in defaults) stored.map { id -> when(id) {
+                "ALIGNMENT" -> AndroidToolbarTool.TEXT_BOX.name
+                "KEYFRAMES", "TIME" -> AndroidToolbarTool.TEXT_ADVANCED.name
+                else -> id
+            } } else stored
+            return (migrated.mapNotNull(byID::get) + defaults).distinct()
         }
         fun decode(value: String?): AndroidToolOrder = runCatching {
             val obj = JSONObject(value.orEmpty())

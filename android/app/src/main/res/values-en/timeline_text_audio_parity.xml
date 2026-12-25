@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_audio">Original audio</string>
+    <string name="frame_edit_audio">Edit audio</string>
+    <string name="frame_audio_fade">Fade</string>
+    <string name="frame_audio_actions">More</string>
+    <string name="frame_linked_audio">Original audio linked to video</string>
+    <string name="frame_detach_audio">Detach audio</string>
+    <string name="frame_text_edit">Edit text</string>
+    <string name="frame_text_input">Text input</string>
+    <string name="frame_text_background">Background</string>
+    <string name="frame_text_spacing">Spacing</string>
+    <string name="frame_text_outline">Outline</string>
+    <string name="frame_text_shadow">Shadow</string>
+    <string name="frame_text_box">Text box</string>
+    <string name="frame_text_advanced">Advanced</string>
+    <string name="frame_text_blur">Blur</string>
+    <string name="frame_text_distance">Distance</string>
+    <string name="frame_text_line_spacing">Line spacing</string>
+    <string name="frame_text_bold">Bold</string>
+    <string name="frame_text_italic">Italic</string>
+    <string name="frame_audio_speed">Speed</string>
+    <string name="frame_fade_in">Fade in</string>
+    <string name="frame_fade_out">Fade out</string>
+    <string name="frame_audio_range_error">Audio exceeds project duration.</string>
+</resources>

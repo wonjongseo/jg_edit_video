@@ -13,6 +13,7 @@ data class EditClip(
     val isImage: Boolean = false,
     val derivedEditLabel: String? = null,
     val speedCurve: ClipSpeedCurve? = null,
+    val originalAudioDetached: Boolean = false,
 ) {
     val timeMap by lazy { ClipTimeMap(start,end,speed,speedCurve) }
     val duration: Double get() = timeMap.duration
@@ -39,6 +40,20 @@ data class TextOverlay(
     val sticker: Boolean = imageFile != null,
     val drawing: DrawingDocument? = null,
     val fitExplicitLines: Boolean = false,
+    val design: TextDesign = TextDesign(),
+)
+
+/** Optional text overrides preserve existing style presets when unset. */
+data class TextDesign(
+    val background: Long? = null,
+    val lineSpacing: Float = 0f,
+    val outlineColor: Long = 0xFF000000L,
+    val outlineWidth: Float = 0f,
+    val shadowColor: Long = 0xFF000000L,
+    val shadowRadius: Float = 0f,
+    val shadowDistance: Float = 2f,
+    val bold: Boolean? = null,
+    val italic: Boolean = false,
 )
 
 data class EditProject(

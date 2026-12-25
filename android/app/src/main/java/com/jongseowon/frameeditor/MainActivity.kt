@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.MainClipIndex
+import com.jongseowon.frameeditor.model.linkedSourceAudioSpans
 import com.jongseowon.frameeditor.model.PreviewSeekQueue
 import com.jongseowon.frameeditor.model.PreviewSeekPolicy
 import com.jongseowon.frameeditor.model.PreviewProgressWatch
@@ -166,6 +167,13 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.FormatLineSpacing
+import androidx.compose.material.icons.rounded.CropFree
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -887,6 +895,8 @@ internal fun EditorScreen(
         } ?: initialProject.clips.lastOrNull()
     }
     var selectedId by remember(initialProject.id) { mutableStateOf<String?>(null) }
+    var selectedTrackId by remember(initialProject.id) { mutableStateOf<String?>(null) }
+    var requestAudioTab by remember { mutableIntStateOf(0) }
     var requestExport by remember { mutableStateOf(false) }
     var requestAudio by remember { mutableStateOf<String?>(null) }
     var requestPip by remember { mutableStateOf<String?>(null) }
@@ -997,6 +1007,7 @@ internal fun EditorScreen(
         onProjectChange(updated)
         if (practiceProgress != null) onPracticeSave(updated)
         selectedId = updated.clips.firstOrNull { it.id == selectedId }?.id
+        selectedTrackId=selectedTrackId?.takeIf{id->updated.overlays.any{it.id==id}||updated.audio.any{it.id==id}||updated.videoLayers.any{it.id==id}||updated.clips.any{"original:"+it.id==id&&!it.originalAudioDetached}}
         if(selectedId==null && activeTool=="편집") activeTool=""
         if (oldPreview != previewModel(updated)) {
             val location = MainClipIndex(updated.clips).locate(playhead.toDouble())
@@ -1133,6 +1144,23 @@ internal fun EditorScreen(
         next?.let{commit(it)}
     }
     fun toggleWorkspaceKey() {
+        val track = selectedTrackId
+        if(track!=null) {
+            val overlay=project.overlays.firstOrNull{it.id==track}
+            val audio=project.audio.firstOrNull{it.id==track}
+            val t=playhead.toDouble()
+            if(overlay!=null && t in overlay.start..overlay.end) {
+                val next=if(overlay.keyframes.any{abs(it.time-t)<=.001})overlay.copy(keyframes=overlay.keyframes.filterNot{abs(it.time-t)<=.001})
+                    else overlay.withKey(t,overlay.poseAt(t))
+                commit(project.copy(overlays=project.overlays.map{if(it.id==overlay.id)next else it}))
+            } else if(audio!=null && t in audio.start..audio.end) {
+                val source=audio.sourceAt(t)
+                val next=if(audio.gainKeys.any{abs(it.sourceTime-source)<=.001})audio.copy(gainKeys=audio.gainKeys.filterNot{abs(it.sourceTime-source)<=.001})
+                    else audio.withGainKey(source,audio.gainEvaluator().gainAt(source))
+                commit(project.copy(audio=project.audio.map{if(it.id==audio.id)next else it}))
+            }
+            return
+        }
         val clip=selected?:return
         val local=playhead.toDouble()-(index.start(clip.id)?:return)
         if(local !in 0.0..clip.duration)return
@@ -1142,11 +1170,13 @@ internal fun EditorScreen(
             else a.withKey(time,a.poseAt(time)).copy(panZoomStart=null,panZoomEnd=null)
         commit(project.copy(clips=project.clips.map{if(it.id==clip.id)it.copy(appearance=next)else it}))
     }
-    fun clearTimelineSelection() { selectedId=null; activeTool="" }
+    fun clearTimelineSelection() { selectedId=null; selectedTrackId=null; activeTool="" }
+    fun selectTrack(id:String) { player.pause(); selectedId=null; selectedTrackId=id; activeTool="" }
+    fun openAudioDetail(id:String,tab:Int) { selectTrack(id);requestAudioTab=tab;requestAudio=id }
     fun selectTimelineClip(id: String) {
         player.pause()
         val clip = project.clips.firstOrNull { it.id == id } ?: return
-        selectedId = id
+        selectedTrackId=null; selectedId = id
         activeTool = if (clipTapOpensTools) "편집" else ""
     }
 
@@ -1198,7 +1228,7 @@ internal fun EditorScreen(
         }
     }
 
-    fun startTextMode(item: TextOverlay? = null) {
+    fun startTextMode(item: TextOverlay? = null, initialTab:String = "입력") {
         if (project.duration <= 0.0) return
         onTutorialTip(AndroidTutorialTopic.TEXT)
         pendingDictationTarget = null; dictation.cancel(); dictationError = null
@@ -1207,7 +1237,8 @@ internal fun EditorScreen(
         draftOverlay = item ?: TextOverlay(text = "", start = start, end = minOf(project.duration, start + 3.0))
         draftUndo.clear(); draftRedo.clear(); keyAdjustmentStart = null
         textDraft = draftOverlay?.text.orEmpty()
-        textTab = "입력"
+        if(item!=null) selectTrack(item.id)
+        textTab = initialTab
         animationTab = "인"
         animationPreviewSeconds = 0f
         textDialog = true
@@ -1254,6 +1285,7 @@ internal fun EditorScreen(
                 project.overlays.map { if (it.id == final.id) final else it }
             else project.overlays + final
             if (!commit(project.copy(overlays = overlays))) return
+            selectTrack(final.id)
         }
         textDialog = false
         draftOverlay = null
@@ -1262,6 +1294,63 @@ internal fun EditorScreen(
 
     BackHandler(enabled = practiceProgress != null && !textDialog && !exportSuspended) { onBack() }
     BackHandler(enabled = textDialog) { closeTextMode(false) }
+    val trackOverlay=project.overlays.firstOrNull{it.id==selectedTrackId}
+    val trackAudio=project.audio.firstOrNull{it.id==selectedTrackId}
+    val trackOriginal=project.clips.firstOrNull{"original:"+it.id==selectedTrackId&&!it.originalAudioDetached}
+    val trackPip=project.videoLayers.firstOrNull{it.id==selectedTrackId}
+    val trackKeyEnabled=when {
+        selectedTrackId==null -> null
+        trackOverlay!=null -> playhead.toDouble() in trackOverlay.start..trackOverlay.end
+        trackAudio!=null -> playhead.toDouble() in trackAudio.start..trackAudio.end
+        else -> false
+    }
+    val trackHasKey=when {
+        selectedTrackId==null -> null
+        trackOverlay!=null -> trackOverlay.keyframes.any{abs(it.time-playhead)<=.001}
+        trackAudio!=null -> trackAudio.gainKeys.any{abs(it.sourceTime-trackAudio.sourceAt(playhead.toDouble()))<=.001}
+        else -> false
+    }
+    fun openSelectedMotion() {
+        when {
+            trackOverlay!=null -> startTextMode(trackOverlay,"키프레임")
+            trackAudio!=null -> openAudioDetail(trackAudio.id,3)
+            selectedTrackId==null -> requestMotion=true
+        }
+    }
+    val selectedTrackToolbar:@Composable ()->Unit = {
+        val tools=mutableListOf<FrameTrackAction>()
+        if(trackOverlay!=null) {
+            tools.add(FrameTrackAction(R.string.frame_text_edit,Icons.Rounded.Edit){startTextMode(trackOverlay)})
+            tools.add(FrameTrackAction(R.string.frame_text_box,Icons.Rounded.CropFree){startTextMode(trackOverlay,if(trackOverlay.sticker)"입력" else "텍스트 상자")})
+            tools.add(FrameTrackAction(AndroidToolbarTool.ANIMATION.titleRes,Icons.Rounded.Animation){startTextMode(trackOverlay,"애니메이션")})
+            tools.add(FrameTrackAction(R.string.tool_order_keyframes,Icons.Rounded.Diamond){startTextMode(trackOverlay,"키프레임")})
+            tools.add(FrameTrackAction(R.string.parity_completion_split_overlay,Icons.Rounded.ContentCut,trackOverlay.splitAt(playhead.toDouble())!=null){
+                trackOverlay.splitAt(playhead.toDouble())?.let{parts->if(commit(project.copy(overlays=project.overlays.flatMap{if(it.id==trackOverlay.id)listOf(parts.first,parts.second)else listOf(it)})))selectTrack(parts.first.id)}
+            })
+            tools.add(FrameTrackAction(R.string.frame_audio_actions,Icons.Rounded.MoreHoriz){startTextMode(trackOverlay,"시간")})
+            tools.add(FrameTrackAction(R.string.android_shared_ui_039,Icons.Rounded.Delete){commit(project.copy(overlays=project.overlays.filterNot{it.id==trackOverlay.id}))})
+        } else if(trackAudio!=null || trackOriginal!=null) {
+            val id=selectedTrackId.orEmpty()
+            tools.add(FrameTrackAction(R.string.tool_order_volume,Icons.Rounded.VolumeUp){openAudioDetail(id,0)})
+            tools.add(FrameTrackAction(R.string.frame_audio_fade,Icons.Rounded.GraphicEq){openAudioDetail(id,1)})
+            if(trackAudio!=null) {
+                tools.add(FrameTrackAction(R.string.frame_audio_speed,Icons.Rounded.Speed){openAudioDetail(id,2)})
+                tools.add(FrameTrackAction(R.string.tool_order_keyframes,Icons.Rounded.Diamond){openAudioDetail(id,3)})
+                tools.add(FrameTrackAction(R.string.android_shared_ui_012,Icons.Rounded.ContentCut,trackAudio.split(playhead.toDouble())!=null){
+                    trackAudio.split(playhead.toDouble())?.let{parts->if(commit(project.copy(audio=project.audio.flatMap{if(it.id==trackAudio.id)listOf(parts.first,parts.second)else listOf(it)})))selectTrack(parts.first.id)}
+                })
+                tools.add(FrameTrackAction(R.string.android_shared_ui_011,Icons.Rounded.ContentCopy){
+                    val next=project.duplicateAudio(trackAudio.id)
+                    if(next!=project)commit(next) else onError(context.getString(R.string.frame_audio_range_error))
+                })
+                tools.add(FrameTrackAction(R.string.frame_audio_actions,Icons.Rounded.MoreHoriz){openAudioDetail(id,4)})
+                tools.add(FrameTrackAction(R.string.android_shared_ui_015,Icons.Rounded.Delete){commit(project.copy(audio=project.audio.filterNot{it.id==trackAudio.id}))})
+            } else tools.add(FrameTrackAction(R.string.frame_detach_audio,Icons.Rounded.Link){openAudioDetail(id,0)})
+        } else if(trackPip!=null) {
+            tools.add(FrameTrackAction(AndroidToolbarTool.ADJUST.titleRes,Icons.Rounded.Tune){requestPip=trackPip.id})
+        }
+        FrameTrackToolbar(tools,{clearTimelineSelection()})
+    }
     val animationPreviewDuration = draftOverlay?.let { draft ->
         val kind = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
         val length = (draft.end - draft.start).coerceAtLeast(0.0)
@@ -1352,7 +1441,7 @@ internal fun EditorScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT).forEach { entry ->
+                    val tabs = toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT).mapNotNull { entry ->
                         val (tab, icon) = when (entry) {
                             AndroidToolbarTool.ADJUST -> "입력" to Icons.Rounded.Tune
                             AndroidToolbarTool.INPUT -> "입력" to Icons.Rounded.Keyboard
@@ -1360,13 +1449,24 @@ internal fun EditorScreen(
                             AndroidToolbarTool.COLOR -> "색상" to Icons.Rounded.ColorLens
                             AndroidToolbarTool.FONT -> "글꼴" to Icons.Rounded.TextFields
                             AndroidToolbarTool.ALIGNMENT -> "정렬" to Icons.Rounded.FormatAlignCenter
+                            AndroidToolbarTool.TEXT_BACKGROUND -> "배경" to Icons.Rounded.Layers
+                            AndroidToolbarTool.TEXT_SPACING -> "간격" to Icons.Rounded.FormatLineSpacing
+                            AndroidToolbarTool.TEXT_OUTLINE -> "외곽선" to Icons.Rounded.TextFields
+                            AndroidToolbarTool.TEXT_SHADOW -> "그림자" to Icons.Rounded.Layers
+                            AndroidToolbarTool.TEXT_BOX -> "텍스트 상자" to Icons.Rounded.CropFree
+                            AndroidToolbarTool.TEXT_ADVANCED -> "고급" to Icons.Rounded.Tune
                             AndroidToolbarTool.ANIMATION -> "애니메이션" to Icons.Rounded.Animation
                             AndroidToolbarTool.KEYFRAMES -> "키프레임" to Icons.Rounded.Diamond
                             AndroidToolbarTool.TIME -> "시간" to Icons.Rounded.Schedule
-                            else -> return@forEach
+                            else -> return@mapNotNull null
                         }
-                        val active = textTab == tab
-                        Column(Modifier.clip(RoundedCornerShape(10.dp))
+                        Triple(tab,icon,if(tab=="입력" && draft.sticker)AndroidToolbarTool.ADJUST.titleRes else if(tab=="입력") {
+                            if(project.overlays.any{it.id==draft.id})R.string.frame_text_edit else R.string.frame_text_input
+                        } else entry.titleRes)
+                    }
+                    tabs.forEach { (tab, icon, title) ->
+                        val active = textTab == tab || (tab=="고급" && textTab in listOf("키프레임","시간","정렬"))
+                        Column(Modifier.width(74.dp).clip(RoundedCornerShape(10.dp))
                             .background(if (active) Accent.copy(alpha = 0.14f) else Color.Transparent)
                             .clickable {
                                 if (tab != "입력") {
@@ -1378,8 +1478,9 @@ internal fun EditorScreen(
                                 if (tab == "애니메이션") animationPreviewSeconds = 0f
                             }.semantics { this.selected = active }.padding(horizontal = 8.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(icon, null, tint = if (active) Accent else SecondaryText, modifier = Modifier.size(22.dp))
-                            Text(stringResource(if (draft.sticker && tab == "입력") AndroidToolbarTool.ADJUST.titleRes else entry.titleRes), color = if (active) Accent else SecondaryText, fontSize = 11.sp)
+                            if(tab=="키프레임") FrameKeyframeIcon(false,null,if(active)Accent else SecondaryText,Modifier.size(22.dp))
+                            else Icon(icon, null, tint = if (active) Accent else SecondaryText, modifier = Modifier.size(22.dp))
+                            Text(stringResource(title), color = if (active) Accent else SecondaryText, fontSize = 11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1488,6 +1589,71 @@ internal fun EditorScreen(
                             },
                             confirmButton = { TextButton(onClick = { showDictationLanguages = false }) { Text(stringResource(R.string.android_shared_ui_006)) } })
                     }
+                } else if (textTab in listOf("배경","간격","외곽선","그림자","텍스트 상자","고급")) {
+                    Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        val design=draft.design
+                        fun updateDesign(change:(TextDesign)->TextDesign) { updateTextDraft{it.copy(design=change(it.design))} }
+                        TextButton(onClick={
+                            when(textTab) {
+                                "배경" -> updateDesign{it.copy(background=null)}
+                                "간격" -> updateDesign{it.copy(lineSpacing=0f)}
+                                "외곽선" -> updateDesign{it.copy(outlineWidth=0f,outlineColor=0xFF000000L)}
+                                "그림자" -> updateDesign{it.copy(shadowRadius=0f,shadowDistance=2f,shadowColor=0xFF000000L)}
+                                "텍스트 상자" -> updateTextDraft{it.copy(x=.5f,y=.5f,scale=1f,alignment="center")}
+                                "고급" -> updateDesign{it.copy(bold=null,italic=false)}
+                            }
+                        }) { Text(stringResource(R.string.android_shared_ui_034)) }
+                        when(textTab) {
+                            "배경","외곽선","그림자" -> {
+                                val selectedColor=when(textTab) {
+                                    "배경" -> design.background
+                                    "외곽선" -> design.outlineColor
+                                    else -> design.shadowColor
+                                }
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                                    for(value in listOf(0x00000000L,0xA6000000L,0xFF000000L,0xFFFFFFFFL,0xFFFF334FL,0xFFFFD84DL,0xFF58A6FFL,0xFFB48BFFL)) {
+                                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color(value))
+                                            .border(if(selectedColor==value)3.dp else 1.dp,if(selectedColor==value)Accent else SecondaryText,CircleShape)
+                                            .clickable{updateDesign{d->when(textTab) {
+                                                "배경" -> d.copy(background=value)
+                                                "외곽선" -> d.copy(outlineColor=value,outlineWidth=if(d.outlineWidth==0f)2f else d.outlineWidth)
+                                                else -> d.copy(shadowColor=value,shadowRadius=if(d.shadowRadius==0f)4f else d.shadowRadius)
+                                            }}},contentAlignment=Alignment.Center) {
+                                            if(value==0L)Text("×",color=MainText)
+                                        }
+                                    }
+                                }
+                                if(textTab=="외곽선") KeyValueSlider(stringResource(R.string.frame_text_outline),design.outlineWidth,0f..8f,{v->updateDesign{it.copy(outlineWidth=v)}},{})
+                                if(textTab=="그림자") {
+                                    KeyValueSlider(stringResource(R.string.frame_text_blur),design.shadowRadius,0f..12f,{v->updateDesign{it.copy(shadowRadius=v)}},{})
+                                    KeyValueSlider(stringResource(R.string.frame_text_distance),design.shadowDistance,0f..12f,{v->updateDesign{it.copy(shadowDistance=v)}},{})
+                                }
+                            }
+                            "간격" -> KeyValueSlider(stringResource(R.string.frame_text_line_spacing),design.lineSpacing,0f..30f,{v->updateDesign{it.copy(lineSpacing=v)}},{})
+                            "텍스트 상자" -> {
+                                KeyValueSlider("X",draft.x,0f..1f,{v->updateTextDraft{it.copy(x=v)}},{})
+                                KeyValueSlider("Y",draft.y,0f..1f,{v->updateTextDraft{it.copy(y=v)}},{})
+                                KeyValueSlider(stringResource(R.string.android_shared_ui_036),draft.scale,.35f..2f,{v->updateTextDraft{it.copy(scale=v)}},{})
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    for((value,label) in listOf("left" to "←","center" to "↔","right" to "→")) {
+                                        androidx.compose.material3.FilterChip(selected=draft.alignment==value,onClick={updateTextDraft{it.copy(alignment=value)}},label={Text(label)})
+                                    }
+                                }
+                            }
+                            "고급" -> {
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.frame_text_bold),Modifier.weight(1f))
+                                    androidx.compose.material3.Switch(checked=design.bold?: (draft.style!="cinema"),onCheckedChange={v->updateDesign{it.copy(bold=v)}})
+                                }
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.frame_text_italic),Modifier.weight(1f))
+                                    androidx.compose.material3.Switch(checked=design.italic,onCheckedChange={v->updateDesign{it.copy(italic=v)}})
+                                }
+                                TextButton(onClick={textTab="키프레임"}) { FrameKeyframeIcon(false,null,Accent,Modifier.size(22.dp));Text(stringResource(R.string.tool_order_keyframes)) }
+                                TextButton(onClick={textTab="시간"}) { Text(stringResource(AndroidToolbarTool.TIME.titleRes)) }
+                            }
+                        }
+                    }
                 } else if (textTab == "키프레임") {
                     val keyTime = playhead.toDouble().coerceIn(draft.start, draft.end)
                     val pose = draft.poseAt(keyTime)
@@ -1509,7 +1675,7 @@ internal fun EditorScreen(
                                     if (existing) item.copy(keyframes = item.keyframes.filter { kotlin.math.abs(it.time - keyTime) >= 0.002 })
                                     else item.withKey(keyTime, pose)
                                 }
-                            }) { Text(if (existing) "◇ 삭제" else "◇ 추가") }
+                            }) { FrameKeyframeIcon(existing,null,Accent,Modifier.size(22.dp));Text(stringResource(if(existing)R.string.parity_key_remove else R.string.parity_key_add)) }
                         }
                         Slider(value = keyTime.toFloat(), valueRange = draft.start.toFloat()..maxOf(draft.start.toFloat() + 0.001f, draft.end.toFloat()),
                             onValueChange = { if (project.duration > 0) seekToTimeline((it / project.duration).toFloat()) })
@@ -1627,13 +1793,13 @@ internal fun EditorScreen(
             }
         }
         if (landscape) Row(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(1f).fillMaxHeight()); panel(Modifier.weight(1f).fillMaxHeight()) }
-        else Column(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(1f).fillMaxWidth()); panel(Modifier.fillMaxWidth()) }
+        else Column(Modifier.fillMaxSize().background(Background)) { preview(Modifier.weight(.45f).fillMaxWidth()); panel(Modifier.weight(.55f).fillMaxWidth()) }
     } else     if (landscape) {
         Row(Modifier.fillMaxSize().background(Background).padding(bottom = 4.dp)) {
             Column(Modifier.weight(1.15f).fillMaxHeight()) {
                 previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
                 playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
+                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 editorHeader(project, undoStack, redoStack, onBack, onPreferences, onUndo = {
@@ -1647,7 +1813,8 @@ internal fun EditorScreen(
                         if (!commit(next.applyTo(project), false)) { undoStack.removeLast(); redoStack.addLast(next) }
                     }
                 }, onExport = { requestExport = true })
-                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false})
+                AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab)
+        if(selectedTrackId!=null) selectedTrackToolbar()
                 toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
                     selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
                 }, onDuplicate = { selected?.let { clip ->
@@ -1675,7 +1842,7 @@ internal fun EditorScreen(
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
                     if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
-                }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { requestAudio = it }, onPipSelect = { requestPip = it },
+                }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -1697,8 +1864,9 @@ internal fun EditorScreen(
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(previewFraction), onOverlaySelect = { startTextMode(it) }, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         WorkspaceResizeHandle(onDelta={previewFraction=(previewFraction+it/600f).coerceIn(.22f,.72f)})
         playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={requestMotion=true},zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
-        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false})
+                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it})
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab)
+        if(selectedTrackId!=null) selectedTrackToolbar()
         toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
             selected?.let { clip -> splitClip(project, clip, playhead)?.let { updated -> commit(updated) } }
         }, onDuplicate = { selected?.let { clip ->
@@ -1726,7 +1894,7 @@ internal fun EditorScreen(
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
             if (from >= 0 && from != to) commit(project.copy(clips = project.clips.toMutableList().apply { add(to, removeAt(from)) }))
-        }, onSeek = seekToTimeline, onTextSelect = { startTextMode(it) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { requestAudio = it }, onPipSelect = { requestPip = it },
+        }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -1737,7 +1905,7 @@ internal fun EditorScreen(
 @Composable
 private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp,
                      fullWidthPx: Double, densityViewportWidthPx: Double,
-                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, onSelect: () -> Unit) {
+                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, hasOriginalAudio: Boolean = false, onSelect: () -> Unit) {
     val shape = RoundedCornerShape(7.dp)
     val density = LocalDensity.current
     val sourceDuration = if (clip.isImage) .05 else clip.end - clip.start
@@ -1763,6 +1931,14 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
                     .wrapContentWidth(Alignment.Start, unbounded = true)
                     .width(with(density) { (cell.right - cell.left).toDp() }).fillMaxHeight(),
                     clip.appearance.pose.rotation, clip.appearance.mirror, showPlaceholder = false)
+            }
+        }
+        if (hasOriginalAudio && visibleTo >= .999999) {
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)
+                .background(Color.Black.copy(alpha=.65f), RoundedCornerShape(4.dp)).padding(2.dp)) {
+                Icon(if (clip.originalAudioDetached) Icons.Rounded.LinkOff else Icons.Rounded.Link,
+                    contentDescription = null, tint = if (clip.originalAudioDetached) Color(0xFFFFA34D) else Color.White,
+                    modifier = Modifier.size(12.dp))
             }
         }
         if (visibleFrom <= 0.000001) {
@@ -2030,17 +2206,17 @@ private fun previewSurface(
 @Composable
 private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,project:EditProject,selected:EditClip?,
     onSeek:(Float)->Unit,onTogglePlayback:()->Unit,onToggleKey:()->Unit,onOpenMotion:()->Unit,zoom:Float,onZoom:(Float)->Unit,
-    laneDensity:Int,onDensity:(Int)->Unit,waveform:Boolean,onWaveform:(Boolean)->Unit) {
+    laneDensity:Int,onDensity:(Int)->Unit,waveform:Boolean,onWaveform:(Boolean)->Unit,trackKeyEnabled:Boolean?=null,trackKeyState:Boolean?=null) {
     var zoomMenu by remember{mutableStateOf(false)}
     var settingsMenu by remember{mutableStateOf(false)}
     val clipStart=selected?.let{MainClipIndex(project.clips).start(it.id)}
-    val inside=selected!=null&&clipStart!=null&&playhead.toDouble() in clipStart..(clipStart+selected.duration)
-    val hasKey=inside&&selected?.let{clip->clip.appearance.keys.any{kotlin.math.abs(it.sourceTime-clip.timeMap.sourceAt(playhead.toDouble()-(clipStart?:0.0)))<=.001}}==true
+    val inside=trackKeyEnabled ?: (selected!=null&&clipStart!=null&&playhead.toDouble() in clipStart..(clipStart+selected.duration))
+    val hasKey=trackKeyState ?: (inside&&selected?.let{clip->clip.appearance.keys.any{kotlin.math.abs(it.sourceTime-clip.timeMap.sourceAt(playhead.toDouble()-(clipStart?:0.0)))<=.001}}==true)
     BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).background(SurfaceColor)) {
         val button=minOf(44.dp,maxWidth/7)
         Row(Modifier.align(Alignment.CenterStart)) {
-            IconButton(onClick=onToggleKey,enabled=inside,modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.Diamond,stringResource(R.string.tool_order_keyframes),tint=if(hasKey)Accent else MainText,modifier=Modifier.size(18.dp))}
-            IconButton(onClick=onOpenMotion,enabled=selected!=null,modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.ShowChart,stringResource(R.string.tool_order_keyframes),modifier=Modifier.size(18.dp))}
+            IconButton(onClick=onToggleKey,enabled=inside,modifier=Modifier.size(button,44.dp)){FrameKeyframeIcon(hasKey,stringResource(R.string.tool_order_keyframes),if(hasKey)Accent else MainText,Modifier.size(22.dp))}
+            IconButton(onClick=onOpenMotion,enabled=trackKeyEnabled!=false&&(selected!=null||trackKeyEnabled==true),modifier=Modifier.size(button,44.dp)){FrameKeyframeIcon(false,stringResource(R.string.tool_order_keyframes),MainText,Modifier.size(22.dp))}
         }
         Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick={if(project.duration>0)onSeek(((playhead-1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp).testTag("frame-preview-previous")){Icon(Icons.Rounded.SkipPrevious,null,tint=SecondaryText)}
@@ -2103,10 +2279,39 @@ internal fun timelinePanel(
     onAudioMove: (AudioLayer, Double) -> Unit,
     onPipMove: (VideoLayer, Double) -> Unit,
     modifier: Modifier,
+    selectedTrackId:String?=null,
 ) {
     val duration = project.duration
     val density = LocalDensity.current
     val anchors = remember(project) { project.timelineAnchors() }
+    // Linked source audio is a projection of the video, never an additional mixer input.
+    val audioFiles = remember(project.id, project.clips.map { it.fileName to it.isImage }) {
+        project.clips.filterNot { it.isImage }.associate { it.fileName to repository.mediaFile(project, it) }
+    }
+    val audioMetadata = remember(project.id) { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(audioFiles) {
+        audioMetadata.keys.retainAll(audioFiles.keys)
+        for ((name,file) in audioFiles) {
+            ensureActive()
+            if (name !in audioMetadata) {
+                val hasAudio = withContext(Dispatchers.IO) {
+                    val extractor = android.media.MediaExtractor()
+                    try {
+                        extractor.setDataSource(file.absolutePath)
+                        (0 until extractor.trackCount).any { extractor.getTrackFormat(it)
+                            .getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                    } catch (_: Exception) { false } finally { runCatching { extractor.release() } }
+                }
+                audioMetadata[name] = hasAudio
+            }
+        }
+    }
+    val originalAudioItems = linkedSourceAudioSpans(project.clips) { audioMetadata[it.fileName] == true }.map { span ->
+        val clip = span.clip
+        TimelineLaneItem(span.id, "", span.start, span.end, emptyList(),
+            { onAudioSelect(span.id) }, {}, if(waveformVisible) audioFiles[clip.fileName] else null,
+            clip.start, clip.end, movable = false, sourceFraction = span::sourceFraction)
+    }
     val latestAnchors = rememberUpdatedState(anchors)
     val latestSnap = rememberUpdatedState(snapStrength)
     val latestZoom = rememberUpdatedState(zoom)
@@ -2128,6 +2333,7 @@ internal fun timelinePanel(
     var expandedHeader by rememberSaveable{mutableStateOf(false)}
     var headerMenu by remember{mutableStateOf(false)}
     val cursorColor=Accent
+    val selectedLaneId=selectedTrackId
     BoxWithConstraints(modifier.fillMaxWidth().background(SurfaceColor).clipToBounds()) {
         val header=if(expandedHeader&&maxWidth>=320.dp)176.dp else minOf(if(landscape)78.dp else 94.dp,(maxWidth-1.dp).coerceAtLeast(1.dp))
         val widthPx = with(density) { (maxWidth-header).coerceAtLeast(1.dp).toPx() }
@@ -2175,6 +2381,18 @@ internal fun timelinePanel(
             tap={x->begin();seek(latestView.value.timeAt(x.toDouble()))},begin=::begin,pan=::pan,zoom=::pinchBy))
         val mainCallbacks=rememberUpdatedState(TimelineGestureCallbacks(
             tap={x->hit(x)?.let{latestSelect.value(project.clips[it].id)}?:latestClear.value()},
+            tapPosition={point->
+                val i=project.clips.indexOfFirst{it.id==selectedId}
+                val marker=if(i>=0&&point.y<=with(density){26.dp.toPx()}) {
+                    val clip=project.clips[i]
+                    val base=layout.starts[i]/pps
+                    clip.appearance.keys.filter{it.sourceTime in clip.start..clip.end}.map{base+clip.timeMap.localAt(it.sourceTime)}
+                        .minByOrNull{abs(latestView.value.xAt(it)-point.x)}
+                        ?.takeIf{abs(latestView.value.xAt(it)-point.x)<=with(density){14.dp.toPx()}}
+                }else null
+                if(marker!=null&&duration>0) {latestDragBegin.value();latestOnSeek.value((marker/duration).toFloat().coerceIn(0f,1f))}
+                else hit(point.x)?.let{latestSelect.value(project.clips[it].id)}?:latestClear.value()
+            },
             begin=::begin,pan=::pan,zoom=::pinchBy,canHold={hit(it)!=null},
             holdStart={point->
                 hit(point)?.let{index->
@@ -2191,6 +2409,7 @@ internal fun timelinePanel(
                 if(!cancelled&&from!=null&&to!=null&&from!=to)latestMove.value(project.clips[from].id,to-from)
             }))
         val laneCallbacks=rememberUpdatedState(TimelineGestureCallbacks(begin=::begin,pan=::pan,zoom=::pinchBy,tap={latestClear.value()}))
+        val seekMarker:(Double)->Unit={time->if(duration>0){latestDragBegin.value();latestOnSeek.value((time/duration).toFloat().coerceIn(0f,1f))}}
         val tickColor = SecondaryText
         val overlayRows=remember(project.overlays){
             listOf(false,true).flatMap{sticker->packTimelineRows(project.overlays.filter{it.sticker==sticker}.map{TimelineInterval(it,it.start,it.end)})}
@@ -2244,7 +2463,7 @@ internal fun timelinePanel(
                                         with(density){slice.width.toFloat().toDp()},
                                         fullWidthPx=w,densityViewportWidthPx=widthPx.toDouble(),
                                         modifier=Modifier.offset{xOffset(slice.left)} ,
-                                        visibleFrom=slice.from,visibleTo=slice.to,onSelect={onSelect(clip.id)})
+                                        visibleFrom=slice.from,visibleTo=slice.to,hasOriginalAudio=audioMetadata[clip.fileName]==true,onSelect={onSelect(clip.id)})
                                 }
                             }
                             if(source!=null && source in project.clips.indices) {
@@ -2252,7 +2471,7 @@ internal fun timelinePanel(
                                 val slice=TimelineViewport.clipSlice((fingerX-grabOffset).toDouble(),layout.widths[source].toDouble(),widthPx.toDouble())
                                 if(slice!=null) ClipTile(clip,repository.mediaFile(project,clip),true,with(density){slice.width.toFloat().toDp()},
                                     fullWidthPx=layout.widths[source].toDouble(),densityViewportWidthPx=widthPx.toDouble(),
-                                    modifier=Modifier.offset{xOffset(slice.left)},visibleFrom=slice.from,visibleTo=slice.to,onSelect={})
+                                    modifier=Modifier.offset{xOffset(slice.left)},visibleFrom=slice.from,visibleTo=slice.to,hasOriginalAudio=audioMetadata[clip.fileName]==true,onSelect={})
                             }
                             // Source key times are converted through the same speed map as the clip.
                             if(source==null) Canvas(Modifier.fillMaxSize()) {
@@ -2260,32 +2479,39 @@ internal fun timelinePanel(
                                     val clip=project.clips[index]
                                     if(k.sourceTime !in clip.start..clip.end) continue
                                     val x=(view.origin+layout.starts[index]+clip.timeMap.localAt(k.sourceTime)*pps).toFloat()
-                                    if(x in 0f..size.width) drawTimelineDiamond(x,size.height-9.dp.toPx(),3.5.dp.toPx(),Color.White)
+                                    if(x in 0f..size.width) drawTimelineDiamond(x,10.dp.toPx(),if(selectedId==clip.id)5.5.dp.toPx() else 3.5.dp.toPx(),if(selectedId==clip.id && abs(playhead.toDouble()-(layout.starts[index]/pps+clip.timeMap.localAt(k.sourceTime)))<1.0/60)cursorColor else Color.White)
                                 }
                             }
                         }
                     }
+                }
+                if (originalAudioItems.isNotEmpty()) item(key="original-audio") {
+                    SharedTimelineLane(originalAudioItems.map { item -> item.copy(title=stringResource(R.string.frame_original_audio),
+                        select={ onAudioSelect(item.id) }) },
+                        stringResource(R.string.frame_original_audio), view, header, Color(0xFF52D9AD), laneCallbacks.value,
+                        if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp, Icons.Rounded.Link,
+                        selectedId=selectedLaneId,onSeekMarker=seekMarker)
                 }
                 items(overlayRows,key={"overlay:"+it.first().value.id}) { row ->
                     val sticker=row.first().value.sticker
                     val color=if(sticker)Color(0xFFFFB36B)else Color(0xFFD69CFF)
                     SharedTimelineLane(row.map{val item=it.value; TimelineLaneItem(item.id,item.text,item.start,item.end,item.keyframes.map{k->k.time},{onTextSelect(item)},{delta->onTextMove(item,delta)})},
                         if(sticker)stringResource(R.string.tool_order_sticker)else stringResource(R.string.tool_order_group_text),
-                        view,header,color,laneCallbacks.value,listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],if(sticker)Icons.Rounded.Star else Icons.Rounded.TextFields)
+                        view,header,color,laneCallbacks.value,listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],if(sticker)Icons.Rounded.Star else Icons.Rounded.TextFields,selectedId=selectedLaneId,onSeekMarker=seekMarker)
                 }
                 items(audioRows,key={"audio:"+it.first().value.id}) { row ->
                     SharedTimelineLane(row.map{val item=it.value;TimelineLaneItem(item.id,item.name,item.start,item.end,
                         item.gainKeys.filter{k->k.sourceTime in item.sourceStart..item.sourceEnd}.map{k->item.start+(k.sourceTime-item.sourceStart)/item.playbackSpeed},
                         {onAudioSelect(item.id)},{delta->onAudioMove(item,delta)},if(waveformVisible)repository.assetFile(project,item.fileName)else null,item.sourceStart,item.sourceEnd)},
                         stringResource(R.string.tool_order_audio),view,header,Color(0xFF52D9AD),laneCallbacks.value,
-                        if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp,Icons.Rounded.MusicNote)
+                        if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp,Icons.Rounded.MusicNote,selectedId=selectedLaneId,onSeekMarker=seekMarker)
                 }
                 items(pipRows,key={"pip:"+it.first().value.id}) { row ->
                     SharedTimelineLane(row.map{val item=it.value;TimelineLaneItem(item.id,item.clip.fileName,item.start,item.end,
                         item.clip.appearance.keys.filter{k->k.sourceTime in item.clip.start..item.clip.end}.map{k->item.start+item.clip.timeMap.localAt(k.sourceTime)},
                         {onPipSelect(item.id)},{delta->onPipMove(item,delta)})},
                         stringResource(R.string.tool_order_pip),view,header,Color(0xFF59A6FF),laneCallbacks.value,
-                        listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],Icons.Rounded.PictureInPictureAlt)
+                        listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],Icons.Rounded.PictureInPictureAlt,selectedId=selectedLaneId,onSeekMarker=seekMarker)
                 }
             }
         }
@@ -2297,12 +2523,35 @@ internal fun timelinePanel(
     }
 }
 
+private data class FrameTrackAction(val label:Int,val icon:androidx.compose.ui.graphics.vector.ImageVector,val enabled:Boolean=true,val action:()->Unit)
+@Composable
+private fun FrameTrackToolbar(actions:List<FrameTrackAction>,back:()->Unit) {
+    Row(Modifier.fillMaxWidth().height(62.dp).background(SurfaceColor),verticalAlignment=Alignment.CenterVertically) {
+        IconButton(onClick=back,modifier=Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,stringResource(R.string.editor_back)) }
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            actions.forEach { action ->
+                TextButton(onClick=action.action,enabled=action.enabled,modifier=Modifier.width(74.dp).height(56.dp),
+                    contentPadding=androidx.compose.foundation.layout.PaddingValues(2.dp)) {
+                    Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                        val tint=if(action.enabled)MainText else SecondaryText.copy(alpha=.5f)
+                        if(action.label==R.string.tool_order_keyframes) FrameKeyframeIcon(false,null,tint,Modifier.size(22.dp))
+                        else Icon(action.icon,null,tint=tint,modifier=Modifier.size(22.dp))
+                        Text(stringResource(action.label),fontSize=10.sp,color=tint,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun xOffset(x: Double) = IntOffset(x.roundToInt(),0)
 private fun xOffsetPoint(x: Float,y: Float) = Offset(x,y)
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTimelineDiamond(x:Float,y:Float,r:Float,color:Color) {
-    drawPath(androidx.compose.ui.graphics.Path().apply {
+    val path=androidx.compose.ui.graphics.Path().apply {
         moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()
-    },color)
+    }
+    drawPath(path,Color.Black.copy(alpha=.8f),style=androidx.compose.ui.graphics.drawscope.Stroke(width=2.dp.toPx()))
+    drawPath(path,color)
 }
 
 @Composable
@@ -2317,19 +2566,27 @@ private fun TimelineTrackLabel(icon: androidx.compose.ui.graphics.vector.ImageVe
 }
 
 private data class TimelineLaneItem(val id:String,val title:String,val start:Double,val end:Double,val keys:List<Double>,
-    val select:()->Unit,val move:(Double)->Unit,val waveFile:File?=null,val waveFrom:Double=0.0,val waveTo:Double=0.0)
+    val select:()->Unit,val move:(Double)->Unit,val waveFile:File?=null,val waveFrom:Double=0.0,val waveTo:Double=0.0,
+    val movable:Boolean=true,val sourceFraction:((Double)->Double)?=null)
 
 @Composable
 private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:TimelineViewport,
-    header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector) {
+    header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,selectedId:String?=null,onSeekMarker:(Double)->Unit={}) {
     if(items.isEmpty())return
     var held by remember {mutableStateOf<String?>(null)}
     var grab by remember{mutableFloatStateOf(0f)}
     var delta by remember{mutableStateOf(0.0)}
     val density=LocalDensity.current
+    val markerAccent=Accent
     fun hit(x:Float)=items.firstOrNull{item->val t=(x-view.origin)/view.pps;t>=item.start&&t<item.end}
     val callbacks=rememberUpdatedState(base.copy(
-        tap={x->hit(x)?.select?.invoke()?:base.tap(x)},canHold={hit(it)!=null},
+        tap={x->hit(x)?.select?.invoke()?:base.tap(x)},canHold={hit(it)?.movable==true},
+        tapPosition={point->
+            val marker=if(point.y<=with(density){26.dp.toPx()})items.firstOrNull{it.id==selectedId}?.let{item->
+                item.keys.filter{it in item.start..item.end}.minByOrNull{abs(view.xAt(it)-point.x)}?.takeIf{abs(view.xAt(it)-point.x)<=with(density){14.dp.toPx()}}
+            }else null
+            if(marker!=null)onSeekMarker(marker) else hit(point.x)?.select?.invoke()?:base.tap(point.x)
+        },
         holdStart={x->held=hit(x)?.id;grab=x;delta=0.0},
         holdMove={x->delta=(x-grab)/view.pps},
         holdEnd={cancelled->
@@ -2345,13 +2602,17 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
                 val next=(item.start+if(held==item.id)delta else 0.0).coerceIn(0.0,(view.duration-(item.end-item.start)).coerceAtLeast(0.0))
                 val slice=view.slice(next,next+item.end-item.start)?:continue
                 key(item.id){
+                    val active = held==item.id || selectedId==item.id
                     Box(Modifier.offset{xOffset(slice.left)}.width(with(density){slice.width.toFloat().toDp()})
-                        .fillMaxHeight().padding(vertical=2.dp).clip(RoundedCornerShape(5.dp)).background(color.copy(alpha=.19f))
-                        .border(if(held==item.id)2.dp else 1.dp,if(held==item.id)Accent else color.copy(alpha=.4f),RoundedCornerShape(5.dp))
-                        .semantics{onClick{item.select();true}}.testTag("timeline-layer-"+item.id),contentAlignment=Alignment.CenterStart){
+                        .fillMaxHeight().padding(vertical=2.dp).clip(RoundedCornerShape(5.dp)).background(color.copy(alpha=if(active).33f else .19f))
+                        .border(if(active)2.dp else 1.dp,if(active)Accent else color.copy(alpha=.4f),RoundedCornerShape(5.dp))
+                        .semantics{this.selected=active;onClick{item.select();true}}.testTag("timeline-layer-"+item.id),contentAlignment=Alignment.CenterStart){
                         Column(Modifier.fillMaxSize().padding(4.dp)){
-                            Text(item.title,fontSize=10.sp,color=color,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            if(item.waveFile!=null)TimelineAudioWaveform(item.waveFile,item.waveFrom,item.waveTo,slice.from,slice.to,color,Modifier.weight(1f).fillMaxWidth())
+                            if (slice.from <= .000001) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Icon(icon,null,tint=color,modifier=Modifier.size(10.dp))
+                                Text(item.title,fontSize=10.sp,fontWeight=FontWeight.SemiBold,color=color,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            }
+                            if(item.waveFile!=null)TimelineAudioWaveform(item.waveFile,item.waveFrom,item.waveTo,slice.from,slice.to,color,Modifier.weight(1f).fillMaxWidth(),item.sourceFraction)
                         }
                     }
                 }
@@ -2360,7 +2621,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
                 for(item in items)for(t in item.keys){
                     val next=(item.start+if(held==item.id)delta else 0.0).coerceIn(0.0,(view.duration-(item.end-item.start)).coerceAtLeast(0.0))
                     val x=view.xAt(t+next-item.start).toFloat()
-                    if(x in 0f..size.width)drawTimelineDiamond(x,size.height-6.dp.toPx(),3.dp.toPx(),Color.White)
+                    if(x in 0f..size.width)drawTimelineDiamond(x,10.dp.toPx(),if(selectedId==item.id)5.5.dp.toPx() else 3.5.dp.toPx(),if(selectedId==item.id && abs(view.playhead-t)<1.0/60)markerAccent else Color.White)
                 }
             }
         }
@@ -2370,7 +2631,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
 private val timelineWaveGate=Semaphore(1)
 private val timelineWaveCache=object: LruCache<String,List<com.jongseowon.frameeditor.media.AnalysisBin>>(64){}
 @Composable
-private fun TimelineAudioWaveform(file:File,from:Double,to:Double,visibleFrom:Double,visibleTo:Double,color:Color,modifier:Modifier) {
+private fun TimelineAudioWaveform(file:File,from:Double,to:Double,visibleFrom:Double,visibleTo:Double,color:Color,modifier:Modifier,sourceFraction:((Double)->Double)?=null) {
     val key=remember(file,from,to){"${file.absolutePath}|${file.length()}|${file.lastModified()}|$from|$to"}
     var bins by remember(key){mutableStateOf(timelineWaveCache.get(key)?:emptyList())}
     LaunchedEffect(key){
@@ -2386,7 +2647,8 @@ private fun TimelineAudioWaveform(file:File,from:Double,to:Double,visibleFrom:Do
         val span=(visibleTo-visibleFrom).coerceAtLeast(.000001)
         val count=(size.width/2).toInt().coerceIn(1,1024)
         for(i in 0 until count){
-            val pos=visibleFrom+span*(i+.5)/count
+            val fraction=visibleFrom+span*(i+.5)/count
+            val pos=(sourceFraction?.invoke(fraction)?:fraction).coerceIn(0.0,1.0)
             val bin=bins[(pos*bins.size).toInt().coerceIn(bins.indices)]
             val h=(bin.rms/peak*size.height*.48).toFloat().coerceAtLeast(.5f)
             val x=size.width*i/count
@@ -2452,7 +2714,7 @@ private fun toolPanel(
     }
 }
 
-private fun Double.timeLabel(): String {
+internal fun Double.timeLabel(): String {
     val totalMs = (this.coerceAtLeast(0.0) * 1000).toLong()
     val minutes = totalMs / 60_000
     val seconds = (totalMs / 1000) % 60
