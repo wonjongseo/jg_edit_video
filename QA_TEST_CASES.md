@@ -1,5 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-25 — Android 전체 편집 기능 대조 및 회귀 복구 (EDITOR-PARITY-04)
+
+- 기존 AndroidEditorPlaybackTest 종료 후 재시작, AndroidTimelineGestureTest 원본 탭/스와이프 + 활성 트림 핸들 별도 실제 제스처. EditorParityAuditTest 5개(원본 소유/정확한 재연결, 레거시 모호성, crop/opacity 보간/경계, 템플릿/기본 위치/Undo, EOS). 추가 수동 및 계측 필요: 저장/백업/Undo와 legacy JSON, 연결 볼륨 키·분리·재연결·실제 PCM 및 속도곡선, SRT 취소/범위/줄바꿈, 자간/위치/키와 실제 출력, crop/opacity preview/export 일치, 13개 템플릿 및 지원 전환, 전 화면 기기·언어·가로세로. 미구현 기능은 합격 처리 금지.
+
 ## 2026-12-25 — Android 편집기 제어 UI Apple 비교 (EDITOR-CONTROLS-03)
 
 - 프로젝트 메뉴 각 항목 및 프록시 원본 전환, 템플릿 범위 확인. 타임라인 키프레임 크기·선택·상세 편집/반 프레임 중복 방지, 확대·축소·전체 맞춤·파형/높이/그룹 표시와 믹스/출력 불변. Undo/Redo 저장 성공 스낵바 및 실패 시 이력 롤백. 10개 전역/영상 More/텍스트 메뉴/기존 사용자 도구 순서, 48dp 행/56dp 버튼/18dp 아이콘, 세로·가로·태블릿·7개 언어. 트림 양끝·가시 경계·속도/속도곡선·원본 범위·Undo·드래그 충돌. 기존 AndroidEditorPlaybackTest 종료 후 재시작. TimelineClipEditingTest 3개 추가.
