@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_reconnect_audio">Reconnect original audio</string>
+    <string name="frame_text_letter_spacing">Letter spacing</string>
+    <string name="frame_text_use_default_position">Use project default position</string>
+    <string name="frame_text_save_default_position">Save as project default position</string>
+    <string name="frame_text_apply_all_positions">Apply position to all text</string>
+    <string name="frame_template_style_hint">Applies aspect ratio, filter, transition and animation. Original media and layers are preserved.</string>
+    <string name="frame_template_intro">Add intro text</string>
+    <string name="frame_template_basic">Basic editing</string>
+    <string name="frame_template_vlog">Daily vlog</string>
+    <string name="frame_template_reels">Short-form highlights</string>
+    <string name="frame_template_travel">Travel diary</string>
+    <string name="frame_template_film">Vintage film</string>
+    <string name="frame_template_food">Food reels</string>
+    <string name="frame_template_cinema">Cinematic</string>
+    <string name="frame_template_photo">Photo diary</string>
+    <string name="frame_template_night">Night</string>
+    <string name="frame_template_beauty">Beauty</string>
+    <string name="frame_template_review">Product review</string>
+    <string name="frame_template_memory">Celebrations</string>
+    <string name="frame_template_minimal">Minimal</string>
+</resources>
