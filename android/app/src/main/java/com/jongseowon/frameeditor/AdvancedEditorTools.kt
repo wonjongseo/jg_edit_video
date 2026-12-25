@@ -1641,7 +1641,7 @@ private fun ExportSettings(project: EditProject, repository: ProjectRepository, 
                 HorizontalDivider()
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ExportCompositionReview(project, repository)
+                    ExportCompositionReview(project.copy(exportOptions=project.exportOptions.copy(colorMode="sdr")), repository)
                     ExportOptionRow("해상도 (짧은 변)", listOf("720" to "720p", "1080" to "1080p", "2160" to "4K"), options.height.toString()) {
                         options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12)
                     }
@@ -1649,8 +1649,12 @@ private fun ExportSettings(project: EditProject, repository: ProjectRepository, 
                         options = options.copy(fpsLimit = it.toInt())
                     }
                     ExportOptionRow(stringResource(R.string.parity_codec), listOf("h264" to "H.264", "hevc" to "H.265 / HEVC"), options.codec) {
-                        options = options.copy(codec = it)
+                        options = options.copy(codec = it,colorMode=if(it=="hevc")options.colorMode else "sdr")
                     }
+                    ExportOptionRow(stringResource(R.string.frame_export_color),listOf("sdr" to "SDR","hlg" to "HDR HLG","pq" to "HDR PQ"),options.colorMode){mode->
+                        options=options.copy(colorMode=mode,codec=if(mode!="sdr")"hevc" else options.codec)
+                    }
+                    if(options.colorMode!="sdr")Text(stringResource(R.string.frame_hdr_source_notice),fontSize=11.sp)
                     HorizontalDivider()
                     Text(stringResource(R.string.parity_quality), fontSize = 16.sp)
                     listOf(Triple("small", R.string.parity_small, Icons.Rounded.Compress),
