@@ -129,7 +129,8 @@ assert 'MOSAIC(R.string.parity_ui_mosaic)' in android_order
 assert 'AndroidToolbarTool.TEXT -> TextButton' in advanced and 'onText()' in advanced
 assert 'AndroidToolbarTool.FILTER -> "필터"' in advanced
 assert 'AndroidToolbarTool.MOSAIC -> "모자이크"' in advanced
-assert 'AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }' in advanced
+assert 'AndroidFilterGrid(draft.filter,source=filterSample){draft=draft.copy(filter=it,lutFile=null)}' in advanced
+assert 'FilterModeThumbnail(source,id,' in advanced
 assert 'draft = draft.copy(mosaic = it)' in advanced
 assert 'parity_completion_mosaic_full' in advanced
 assert 'advanced_tracking_notice' in advanced and 'pendingTracking' in advanced and 'advanced_approve_tracking' in advanced
