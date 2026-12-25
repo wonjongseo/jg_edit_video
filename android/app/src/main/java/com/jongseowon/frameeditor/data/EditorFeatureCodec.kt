@@ -128,8 +128,9 @@ internal object EditorFeatureCodec {
             it.optDouble("x", 0.65).toFloat(), it.optDouble("y", 0.65).toFloat(), it.optDouble("scale", 0.35).toFloat(), it.optDouble("opacity", 1.0).toFloat(),
             it.optJSONObject("layout")?.let { cell -> LayoutCell(cell.getDouble("x"), cell.getDouble("y"), cell.getDouble("width"), cell.getDouble("height"), cell.optBoolean("fill")) })
     }
-    fun export(value: ExportOptions) = JSONObject().put("height", value.height).put("fpsLimit", value.fpsLimit).put("bitrateMbps", value.bitrateMbps).put("codec", value.codec)
+    fun export(value: ExportOptions) = JSONObject().put("height", value.height).put("fpsLimit", value.fpsLimit).put("bitrateMbps", value.bitrateMbps).put("codec", value.codec).put("colorMode",value.colorMode)
     fun export(json: JSONObject) = ExportOptions(json.optInt("height", 1080), json.optInt("fpsLimit", 0), json.optInt("bitrateMbps", 12),
-        json.optString("codec", "h264").takeIf { it == "hevc" } ?: "h264")
+        json.optString("codec", "h264").takeIf { it == "hevc" } ?: "h264",
+        json.optString("colorMode","sdr").takeIf{it in listOf("sdr","hlg","pq")} ?: "sdr")
     private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 }
