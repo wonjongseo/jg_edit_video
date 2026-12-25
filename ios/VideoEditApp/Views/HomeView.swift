@@ -37,6 +37,50 @@ struct HomeEditorDestination: View {
 // 홈 목록이나 시스템 모달에 의존하지 않는 신규 생성 화면입니다.
 enum HomeCreationStep: String, Hashable { case template, source, media }
 
+// Embedded creation routes cannot rely on a navigation bar inherited from HomeView.
+// Keep the dismissal action in the actual content, including on Mac Catalyst.
+struct HomeCreationBackHeader: View {
+    let title: String
+    let onBack: () -> Void
+    var onFiles: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(AppString.cancel.localized)
+            .accessibilityIdentifier("home.creation.back")
+            Text(verbatim: title)
+                .font(.headline)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            if let onFiles {
+                Button(action: onFiles) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 19, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(AppString.chooseFromFiles.localized)
+            } else {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(AppTheme.primaryText)
+        .padding(.horizontal, 12)
+        .background(AppTheme.background)
+    }
+}
+
 private let homeCreationLog = Logger(subsystem: "com.wonjongseo.frame", category: "HomeCreation")
 
 private enum HomeCreationMedia {
@@ -731,6 +775,7 @@ struct HomeView: View {
         case .source:
             NavigationStack {
                 VStack(spacing: 12) {
+                    HomeCreationBackHeader(title: AppString.importMedia.localized, onBack: finishCreationRoute)
                     Button { showFileImporter = true } label: {
                         Label(EditorPlatformUI.isDesktop ? AppString.chooseFromFinder.localized : AppString.chooseFromFiles.localized,
                               systemImage: "folder").frame(maxWidth: .infinity, minHeight: 48)
@@ -740,13 +785,8 @@ struct HomeView: View {
                             .frame(maxWidth: .infinity, minHeight: 48)
                     }.buttonStyle(.bordered)
                     Spacer(minLength: 0)
-                }.padding(20).navigationTitle(AppString.importMedia.localized)
-                    .toolbar(.visible, for: .navigationBar)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(AppString.cancel.localized) { finishCreationRoute() }
-                        }
-                    }
+                }.padding(20)
+                    .toolbar(.hidden, for: .navigationBar)
                     .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
                         switch result {
                         case .success(let urls):
@@ -2143,6 +2183,12 @@ struct MediaSelectionView: View {
 
     private var pickerContent: some View {
         VStack(spacing: 0) {
+            if onClose != nil {
+                HomeCreationBackHeader(
+                    title: activeLayout == nil ? AppString.selectMedia.localized : AppString.videoLayout.localized,
+                    onBack: closeSelection,
+                    onFiles: !EditorPlatformUI.isDesktop && onFilesSelect != nil ? { chooseFiles() } : nil)
+            }
             Picker(AppString.mediaType.localized, selection: $filter) {
                 Text(AppString.videos.localized).tag(MediaLibraryFilter.videos)
                 Text(AppString.photos.localized).tag(MediaLibraryFilter.photos)
@@ -2158,10 +2204,12 @@ struct MediaSelectionView: View {
             pickerContent
             .navigationTitle(activeLayout == nil ? AppString.selectMedia.localized : AppString.videoLayout.localized)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(onClose == nil ? .automatic : .visible, for: .navigationBar)
+            .toolbar(onClose == nil ? .automatic : .hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { closeSelection() } }
-                if !EditorPlatformUI.isDesktop && onFilesSelect != nil {
+                if onClose == nil {
+                    ToolbarItem(placement: .cancellationAction) { Button(AppString.cancel.localized) { closeSelection() } }
+                }
+                if onClose == nil && !EditorPlatformUI.isDesktop && onFilesSelect != nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button { chooseFiles() } label: {
                             Image(systemName: "ellipsis").font(.system(size: 19, weight: .semibold))

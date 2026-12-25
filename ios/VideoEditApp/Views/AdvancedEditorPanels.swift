@@ -718,6 +718,9 @@ struct EditingTemplatesPanel: View {
         let _ = frameDisplayLocale
         NavigationStack {
             VStack(spacing: 0) {
+                if let onClose {
+                    HomeCreationBackHeader(title: FrameLocalization.text(heading), onBack: onClose)
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if mode == .editor {
@@ -777,11 +780,13 @@ struct EditingTemplatesPanel: View {
                 if mode != .manage { selectionFooter }
             }.background(AppTheme.background)
                 .navigationTitle(FrameLocalization.text(heading)).navigationBarTitleDisplayMode(.inline)
-                .toolbar(onClose == nil ? .automatic : .visible, for: .navigationBar)
+                .toolbar(onClose == nil ? .automatic : .hidden, for: .navigationBar)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        EditorHeaderActionButton(.cancel, label: AppString.closeTemplates.rawValue) {
-                            if let onClose { onClose() } else { dismiss() }
+                    if onClose == nil {
+                        ToolbarItem(placement: .cancellationAction) {
+                            EditorHeaderActionButton(.cancel, label: AppString.closeTemplates.rawValue) {
+                                dismiss()
+                            }
                         }
                     }
                     if mode == .editor || mode == .defaults {
