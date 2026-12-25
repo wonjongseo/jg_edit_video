@@ -130,7 +130,7 @@ internal object SharedStickerPack {
 }
 
 @Composable
-internal fun SharedStickerPackWorkspace(dismiss:()->Unit,choose:(StickerMotif,String)->Unit) {
+internal fun SharedStickerPackWorkspace(dismiss:()->Unit,onImport:(()->Unit)?=null,choose:(StickerMotif,String)->Unit) {
     val context=LocalContext.current
     val pack by produceState<List<StickerMotif>?>(null,context) {
         value=withContext(Dispatchers.IO){runCatching{SharedStickerPack.load(context)}.getOrDefault(emptyList())}
@@ -146,7 +146,10 @@ internal fun SharedStickerPackWorkspace(dismiss:()->Unit,choose:(StickerMotif,St
     } }
     AndroidEditorWorkspace(onDismissRequest=dismiss,title={Text(stringResource(R.string.android_shared_ui_017))},text={
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text(stringResource(R.string.parity_completion_catalog_search))})
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                OutlinedTextField(query,{query=it},modifier=Modifier.weight(1f),singleLine=true,label={Text(stringResource(R.string.parity_completion_catalog_search))})
+                if(onImport!=null)TextButton(onClick=onImport){Text(stringResource(R.string.parity_ui_import))}
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 FilterChip(category==null,{category=null},{Text(stringResource(R.string.parity_completion_catalog_all))})
                 FilterChip(category=="favorite",{category="favorite"},{Text("★")})
