@@ -71,6 +71,7 @@ internal fun AdvancedEditorTools(
     basicTool: (String) -> Unit, onImport: () -> Unit, onText: () -> Unit,
     requestedDrawing: String? = null, clearDrawingRequest: () -> Unit = {},
     contextual:Boolean=false,onBasicAction:(AndroidToolbarTool)->Unit={},requestedMotion:Boolean=false,clearMotionRequest:()->Unit={},
+    showToolbar:Boolean=true, requestedAudioTab:Int=0,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -90,6 +91,7 @@ internal fun AdvancedEditorTools(
     var reverseRetryMessage by remember { mutableStateOf<String?>(null) }
     var reverseProgress by remember { mutableFloatStateOf(0f) }
     var audioId by remember { mutableStateOf<String?>(null) }
+    var initialAudioTab by remember { mutableIntStateOf(0) }
     var videoId by remember { mutableStateOf<String?>(null) }
     var drawingId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(requestedDrawing) { if(requestedDrawing!=null){pause();drawingId=requestedDrawing;tool="그리기";clearDrawingRequest()} }
@@ -191,10 +193,10 @@ internal fun AdvancedEditorTools(
         if (it) beginRecording() else onError("마이크 권한을 허용해 주세요.")
     }
     DisposableEffect(Unit) { onDispose { recorder?.let { runCatching { it.stop() }; it.release() }; recordingFile?.delete() } }
-    LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; tool = if(requestedAudio.startsWith("original:")) "원본 오디오" else "오디오 편집"; clearAudioRequest() } }
+    LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; initialAudioTab=requestedAudioTab; tool = if(requestedAudio.startsWith("original:")) "원본 오디오" else "오디오 편집"; clearAudioRequest() } }
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
     LaunchedEffect(requestedMotion){if(requestedMotion){pause();tool="키프레임";clearMotionRequest()}}
-    Row(Modifier.fillMaxWidth().height(62.dp),verticalAlignment=Alignment.CenterVertically){
+    if(showToolbar) Row(Modifier.fillMaxWidth().height(62.dp),verticalAlignment=Alignment.CenterVertically){
         if(contextual)IconButton(onClick={basicTool("")},modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val items=if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)
@@ -239,7 +241,7 @@ internal fun AdvancedEditorTools(
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART, AndroidToolbarTool.FREEZE) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
-                        if (entry == AndroidToolbarTool.AUDIO) audioId=null
+                        if (entry == AndroidToolbarTool.AUDIO) { audioId=null; initialAudioTab=0 }
                         pendingTutorialTip = when (entry) {
                             AndroidToolbarTool.AUDIO -> AndroidTutorialTopic.AUDIO
                             AndroidToolbarTool.PIP -> AndroidTutorialTopic.LAYERS
@@ -412,7 +414,7 @@ internal fun AdvancedEditorTools(
             val editingAudio = active == "오디오 편집"
             val layer = if(editingAudio) project.audio.firstOrNull { it.id == audioId } else null
             var draft by remember(layer) { mutableStateOf(layer) }
-            var audioTab by remember(layer?.id) { mutableIntStateOf(0) }
+            var audioTab by remember(layer?.id,initialAudioTab) { mutableIntStateOf(initialAudioTab.coerceIn(0,4)) }
             AndroidEditorWorkspace(onDismissRequest = { stopRecording(false); tool = null }, title = { Text(stringResource(if(editingAudio) R.string.frame_edit_audio else R.string.android_shared_ui_026)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if(!editingAudio) {
@@ -503,7 +505,7 @@ internal fun AdvancedEditorTools(
             val clip = project.clips.firstOrNull { "original:"+it.id==audioId && !it.originalAudioDetached }
             if(clip!=null) {
                 var draft by remember(clip) { mutableStateOf(clip.appearance) }
-                var originalTab by remember(clip.id) { mutableIntStateOf(0) }
+                var originalTab by remember(clip.id,initialAudioTab) { mutableIntStateOf(initialAudioTab.coerceIn(0,1)) }
                 AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.frame_original_audio))},text={
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.frame_linked_audio),style=MaterialTheme.typography.labelMedium)
