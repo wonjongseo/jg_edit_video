@@ -382,7 +382,7 @@ internal fun AdvancedEditorTools(
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
         "프레임 혼합" -> selected?.let{clip->FrameBlendWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated)){tool=null;true}else false})}
-        "복합 클립" -> CompoundWorkspace(project,selected,{tool=null},{updated->if(commit(updated))tool=null})
+        "복합 클립" -> CompoundWorkspace(project,selected,repository,{tool=null},{updated->if(commit(updated))tool=null})
         "손떨림 보정" -> selected?.let{clip->StabilizationWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated))tool=null})}
         "크기", "회전", "위치", "배율", "자르기", "불투명도", "크로마키", "배경 제거", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
