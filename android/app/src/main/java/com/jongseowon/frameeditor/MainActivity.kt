@@ -943,7 +943,11 @@ internal fun EditorScreen(
         redoStack.clear(); redoStack.addAll(history.redo.takeLast(50))
     }
     val multiplePreviewInputs = remember(project.clips,project.videoLayers) { needsMultiplePreviewInputs(project) }
-    val player = remember(initialProject.id,multiplePreviewInputs) { createPreviewPlayer(context,multiplePreviewInputs) }
+    // CompositionPlayer is recreated for EOS replay; a stale EOS callback from the
+    // previous composition must not cancel the new playback request.
+    var playerRevision by remember(initialProject.id) { mutableIntStateOf(0) }
+    var restartAt by remember(initialProject.id) { mutableStateOf<Double?>(null) }
+    val player = remember(initialProject.id,multiplePreviewInputs,playerRevision) { createPreviewPlayer(context,multiplePreviewInputs) }
     val index = remember(project.clips) { MainClipIndex(project.clips) }
     val selected = project.clips.firstOrNull { it.id == selectedId } ?: index.locate(playhead.toDouble())?.clip
     var previewClipId by remember(initialProject.id) { mutableStateOf(restoredClip?.id) }
@@ -983,7 +987,9 @@ internal fun EditorScreen(
     fun togglePreviewPlayback() {
         if (exportSuspended || project.duration <= 0) return
         previewWatch.reset()
-        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+        if(restartAt!=null) return
+        val atEnd=PreviewSeekPolicy.shouldRestart(playhead.toDouble(),project.duration,player.playbackState==Player.STATE_ENDED)
+        if (player.playWhenReady && !atEnd) {
             player.pause()
             if (!previewSeeks.hasPending && preparedProject != null && player.playbackState==Player.STATE_READY) {
                 val time = player.currentPosition / 1000.0
@@ -992,9 +998,14 @@ internal fun EditorScreen(
             return
         }
         val target = PreviewSeekPolicy.playStart(playhead.toDouble(),0.0,project.duration)
-        // A completed CompositionPlayer can report its old end position until the seek completes.
-        if(player.playbackState==Player.STATE_ENDED || playhead.toDouble()>=project.duration-.001) {
-            player.pause(); previewSeeks.clear(); preparedProject=null
+        if(atEnd) {
+            player.pause()
+            previewSeeks.clear()
+            preparedProject=null
+            restartAt=0.0
+            playhead=0f
+            playerRevision++
+            return
         }
         playhead = target.toFloat()
         if(preparePreview(target, resume = true)) player.play()
@@ -1058,9 +1069,15 @@ internal fun EditorScreen(
     }
     LaunchedEffect(player, project.id, exportSuspended) {
         if (exportSuspended) {
+            restartAt=null
             previewSeeks.clear(); player.pause(); player.stop(); preparedProject = null
         } else {
-            preparePreview(playhead.toDouble())
+            val restart=restartAt
+            restartAt=null
+            if(restart!=null) {
+                playhead=restart.toFloat()
+                if(preparePreview(restart,resume=true))player.play()
+            } else preparePreview(playhead.toDouble())
         }
     }
     DisposableEffect(player) {
@@ -1072,7 +1089,7 @@ internal fun EditorScreen(
             }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state:Int) {
-                if(state==Player.STATE_ENDED && !previewSeeks.hasPending) {
+                if(state==Player.STATE_ENDED && restartAt==null && preparedProject!=null && !previewSeeks.hasPending) {
                     MainClipIndex(project.clips).locate(project.duration)?.let {
                         playhead=it.time.toFloat();previewClipId=it.clip.id
                     }
@@ -2372,7 +2389,7 @@ internal fun timelinePanel(
     onPipMove: (VideoLayer, Double) -> Unit,
     modifier: Modifier,
     selectedTrackId:String?=null,
-    collapsedGroups:List<String> = emptyList(),onFitZoom:(Float)->Unit={},onTrimEdge:(String,Boolean,Double)->Unit={_,_,_->},
+    collapsedGroups:List<String> = emptyList(),onFitZoom:(Float)->Unit={},onTrimEdge:((String,Boolean,Double)->Unit)?=null,
 ) {
     val duration = project.duration
     val density = LocalDensity.current
@@ -2559,7 +2576,7 @@ internal fun timelinePanel(
                                         fullWidthPx=w,densityViewportWidthPx=widthPx.toDouble(),
                                         modifier=Modifier.offset{xOffset(slice.left)} ,
                                         visibleFrom=slice.from,visibleTo=slice.to,hasOriginalAudio=audioMetadata[clip.fileName]==true,
-                                        onTrim=if(source==null) { leading,dx -> onTrimEdge(clip.id,leading,dx.toDouble()/pps) } else null,
+                                        onTrim=if(source==null && onTrimEdge!=null) { leading,dx -> onTrimEdge(clip.id,leading,dx.toDouble()/pps) } else null,
                                         onTrimBegin=onDragBegin,onSelect={onSelect(clip.id)})
                                 }
                             }
