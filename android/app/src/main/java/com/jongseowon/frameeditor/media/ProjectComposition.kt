@@ -111,6 +111,7 @@ object ProjectComposition {
             // 각 물리 트랙은 일반적으로 겹치지 않습니다. 시간 색인을 한 번 생성해
             // 긴 프로젝트에서 모든 이전 레이어를 프레임마다 순회하지 않습니다.
             val ordered = visualTracks.map { it.sortedBy { layer -> layer.start } }
+            val opacityEvaluators=visibleLayers.associate{it.clip.id to it.clip.appearance.motionEvaluator()}
             val nonOverlapping = ordered.map { track -> track.zipWithNext().all { (a,b) -> a.end <= b.start } }
             composition.setVideoCompositorSettings(object : VideoCompositorSettings {
                 override fun getOutputSize(inputSizes: List<Size>): Size = outputSize
@@ -129,7 +130,8 @@ object ProjectComposition {
                     val layer = candidate
                         ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
                     val fraction = ((t - layer.start) / (layer.end - layer.start)).toFloat().coerceIn(0f, 1f)
-                    val alpha = if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity
+                    val alpha = (if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity)*
+                        (opacityEvaluators[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))?.opacity?:layer.clip.appearance.pose.opacity)
                     val scale = if (layer.layout != null) 1f else layer.scale
                     val x = layer.layout?.x?.toFloat() ?: layer.x
                     val y = layer.layout?.y?.toFloat() ?: layer.y
@@ -209,6 +211,8 @@ object ProjectComposition {
     private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
+        val crop=a.crop.normalized()
+        if(crop!=ClipCrop())effects.add(Crop(crop.left*2-1,crop.right*2-1,1-crop.bottom*2,1-crop.top*2))
         when (a.filter) {
             "mono" -> effects.add(RgbFilter.createGrayscaleFilter())
             "negative" -> effects.add(RgbFilter.createInvertedFilter())
@@ -248,10 +252,13 @@ object ProjectComposition {
                 }
             })
         }
-        if (ClipAnimationCatalog.usesGain(a.animationIn) || ClipAnimationCatalog.usesGain(a.animationOut) || a.transition == "black") {
+        val hasOpacity=a.pose.opacity!=1f||a.keys.any{ClipMotionChannel.OPACITY in it.channels&&it.pose.opacity!=1f}
+        val opacityMotion=if(hasOpacity)a.motionEvaluator()else null
+        if (ClipAnimationCatalog.usesGain(a.animationIn) || ClipAnimationCatalog.usesGain(a.animationOut) || a.transition == "black" || (!mute&&hasOpacity)) {
             effects.add(RgbMatrix { us, _ ->
                 val t = us / 1_000_000.0
                 var gain = ClipAnimationCatalog.sample(a.animationIn,a.animationOut,a.animationLoop,a.animationSeconds,clip.duration,t.coerceIn(0.0,clip.duration)).gain
+                if(!mute&&opacityMotion!=null)gain*=opacityMotion.poseAt(clip.timeMap.sourceAt(t)).opacity.coerceIn(0f,1f)
                 if (a.transition == "black") gain *= ((clip.duration - t) / a.transitionSeconds.coerceAtLeast(.001)).toFloat().coerceIn(0f, 1f)
                 floatArrayOf(gain,0f,0f,0f, 0f,gain,0f,0f, 0f,0f,gain,0f, 0f,0f,0f,1f)
             })
