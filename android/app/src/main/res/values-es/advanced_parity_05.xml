@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">Gestionar pistas</string>
+    <string name="frame_track_locked_notice">Desbloquea la pista antes de editar.</string>
+    <string name="frame_track_rename">Renombrar</string>
+    <string name="frame_track_lock">Bloquear</string>
+    <string name="frame_track_visible">Visible</string>
+    <string name="frame_track_up">Subir</string>
+    <string name="frame_track_down">Bajar</string>
+    <string name="frame_track_move_here">Mover selección aquí</string>
+    <string name="frame_project_proxy">Proxys del proyecto</string>
+    <string name="frame_project_proxy_hint">Usa copias de baja resolución para la vista previa. La exportación usa los originales.</string>
+    <string name="frame_proxy_invalid">Error al crear o validar la duración del proxy.</string>
+    <string name="frame_proxy_all_generate">Generar y usar todos</string>
+    <string name="frame_user_template_save">Guardar estilo actual</string>
+    <string name="frame_user_template_delete">Eliminar plantilla de usuario</string>
+</resources>
