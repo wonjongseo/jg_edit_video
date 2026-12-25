@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_export_color">Format de couleur</string>
+    <string name="frame_hdr_source_notice">HDR exige des sources HLG ou PQ identiques et un appareil compatible. Les calques composés, le texte et la conversion SDR ne sont pas encore pris en charge.</string>
+    <string name="frame_multicam_live">Lire toutes les caméras</string>
+    <string name="frame_multicam_monitor_limit">Les sources à vitesse variable ne sont pas prises en charge par le moniteur en direct.</string>
+    <string name="frame_multicam_monitor_audio">Le moniteur utilise le son maître ou celui de la première caméra. La sortie suit les coupes et réglages audio.</string>
+    <string name="frame_compound_edit_members">Modifier les clips du groupe</string>
+    <string name="frame_member_trim">Rogner la plage source</string>
+    <string name="frame_export_channel">Export vidéo FRAME</string>
+    <string name="frame_export_interrupted">L’export a été interrompu. Relancez-le.</string>
+    <string name="frame_export_failed">Échec de l’export</string>
+    <string name="frame_export_pending">Un export est en cours ou une sortie reste à enregistrer.</string>
+    <string name="frame_export_background_hint">L’export continue en arrière-plan ou écran éteint. Autorisez les notifications pour voir la progression.</string>
+</resources>
