@@ -543,6 +543,7 @@ internal fun AdvancedEditorTools(
                         if(audioTab==4) {
                         Text(stringResource(R.string.frame_noise_gate_hint),fontSize=11.sp)
                         RangeControl(stringResource(R.string.frame_noise_gate),a.noiseThreshold,0f.. .15f,percent=true){draft=a.copy(noiseThreshold=it)}
+                        RangeControl(stringResource(R.string.frame_audio_pitch),a.pitchSemitones,-12f..12f){draft=a.copy(pitchSemitones=it)}
                         RangeControl("위치", a.start.toFloat(), 0f..maxOf(.001f, (project.duration - a.duration).toFloat())) { draft = a.copy(start = it.toDouble()) }
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = {
@@ -587,6 +588,7 @@ internal fun AdvancedEditorTools(
                         }
                         Text(stringResource(R.string.frame_noise_gate_hint),fontSize=11.sp)
                         RangeControl(stringResource(R.string.frame_noise_gate),draft.noiseThreshold,0f.. .15f,percent=true){draft=draft.copy(noiseThreshold=it)}
+                        RangeControl(stringResource(R.string.frame_audio_pitch),draft.pitchSemitones,-12f..12f){draft=draft.copy(pitchSemitones=it)}
                         if(originalTab==2) {
                             val start=MainClipIndex(project.clips).start(clip.id)?:0.0
                             var local by remember(clip.id){mutableFloatStateOf((playhead-start).toFloat().coerceIn(0f,clip.duration.toFloat()))}
@@ -609,7 +611,7 @@ internal fun AdvancedEditorTools(
                             val start=MainClipIndex(project.clips).start(clip.id) ?: return@TextButton
                             val detached=AudioLayer(fileName=clip.fileName,name=context.getString(R.string.frame_original_audio),sourceDuration=clip.sourceDuration,
                                 sourceStart=clip.start,sourceEnd=clip.end,start=start,speed=clip.speed,volume=draft.volume,fadeIn=draft.fadeIn,fadeOut=draft.fadeOut,
-                                gainKeys=draft.originalGainKeys,originalClipId=clip.id,noiseThreshold=draft.noiseThreshold)
+                                gainKeys=draft.originalGainKeys,originalClipId=clip.id,noiseThreshold=draft.noiseThreshold,pitchSemitones=draft.pitchSemitones)
                             if(commit(project.copy(clips=project.clips.map { if(it.id==clip.id) it.copy(originalAudioDetached=true,appearance=draft) else it },
                                 audio=project.audio+detached))) { audioId=detached.id;tool="오디오 편집" }
                         }) {Icon(Icons.Rounded.LinkOff,null);Text(stringResource(R.string.frame_detach_audio))}
