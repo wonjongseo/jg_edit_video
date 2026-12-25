@@ -189,7 +189,7 @@ object ProjectComposition {
                         override fun getSpeed(timeUs:Long)=layer.playbackSpeed.toFloat()
                         override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
                     })
-                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed)), emptyList())).build())
+                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed,noiseThreshold=layer.noiseThreshold)), emptyList())).build())
                 cursor = layer.start + length
             }
             val tail = duration - cursor
@@ -276,7 +276,7 @@ object ProjectComposition {
             if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
-            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty()))
+            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty() || a.noiseThreshold>0f))
                 listOf(if(hideOriginal)VolumeEnvelope(0f,0.0,0.0,clip.duration)else originalVolumeEnvelope(clip)) else emptyList(), effects)).build()
     }
 }
@@ -287,20 +287,23 @@ private fun originalVolumeEnvelope(clip:EditClip):VolumeEnvelope {
     val a=clip.appearance
     return VolumeEnvelope(if(clip.originalAudioDetached)0f else a.volume,a.fadeIn,a.fadeOut,clip.duration,
         if(!clip.originalAudioDetached&&a.originalGainKeys.isNotEmpty())AudioGainEvaluator(a.volume,a.originalGainKeys)else null,
-        sourceTime={t->clip.timeMap.sourceAt(t)})
+        sourceTime={t->clip.timeMap.sourceAt(t)},noiseThreshold=a.noiseThreshold)
 }
 
 @UnstableApi
 private class VolumeEnvelope(private val volume: Float, private val fadeIn: Double, private val fadeOut: Double,
                              private val duration: Double, private val gainKeys: AudioGainEvaluator? = null,
                              private val sourceStart: Double = 0.0, private val sourceSpeed:Double = 1.0,
-                             private val sourceTime:((Double)->Double)?=null) : BaseAudioProcessor() {
+                             private val sourceTime:((Double)->Double)?=null,private val noiseThreshold:Float=0f) : BaseAudioProcessor() {
     private var frames = 0L
+    private var envelope=0.0
+    private var gate=1.0
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         return inputAudioFormat
     }
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+        envelope=0.0;gate=1.0
         frames = (streamMetadata.positionOffsetUs * inputAudioFormat.sampleRate / 1_000_000).coerceAtLeast(0)
     }
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -312,7 +315,16 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
             val incoming = if (fadeIn > 0) (t / fadeIn).coerceIn(0.0, 1.0) else 1.0
             val outgoing = if (fadeOut > 0) ((duration - t) / fadeOut).coerceIn(0.0, 1.0) else 1.0
             val gain = (gainKeys?.gainAt(sourceTime?.invoke(t)?:sourceStart+t*sourceSpeed) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
-            repeat(channels) { output.putShort((inputBuffer.short * gain).roundToInt().coerceIn(-32768, 32767).toShort()) }
+            if(noiseThreshold>0f){
+                var peak=0.0;val offset=inputBuffer.position()
+                for(ch in 0 until channels)peak=maxOf(peak,kotlin.math.abs(inputBuffer.getShort(offset+ch*2).toDouble())/32768)
+                val rate=inputAudioFormat.sampleRate.coerceAtLeast(1)
+                val decay=if(peak>envelope).004 else .065
+                envelope+=(peak-envelope)*(1-kotlin.math.exp(-1.0/(rate*decay)))
+                val target=(envelope/noiseThreshold.coerceAtLeast(.0001f)).coerceIn(.08,1.0)
+                gate+=(target-gate)*(1-kotlin.math.exp(-1.0/(rate*(if(target>gate).008 else .09))))
+            }
+            repeat(channels) { output.putShort((inputBuffer.short * gain * gate).roundToInt().coerceIn(-32768, 32767).toShort()) }
             frames++
         }
         output.flip()
