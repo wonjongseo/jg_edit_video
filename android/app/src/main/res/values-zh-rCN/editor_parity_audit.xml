@@ -20,4 +20,10 @@
     <string name="frame_template_review">产品评测</string>
     <string name="frame_template_memory">庆典</string>
     <string name="frame_template_minimal">极简</string>
+    <string name="frame_video_crop">裁剪</string>
+    <string name="frame_video_opacity">不透明度</string>
+    <string name="frame_crop_left">左</string>
+    <string name="frame_crop_top">上</string>
+    <string name="frame_crop_right">右</string>
+    <string name="frame_crop_bottom">下</string>
 </resources>
