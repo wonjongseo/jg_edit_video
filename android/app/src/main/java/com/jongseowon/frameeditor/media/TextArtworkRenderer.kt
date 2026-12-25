@@ -16,6 +16,7 @@ import android.text.TextPaint
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.CanvasOverlay
 import com.jongseowon.frameeditor.model.TextOverlay
+import com.jongseowon.frameeditor.model.SubtitleLineLayout
 import com.jongseowon.frameeditor.model.TextPreviewCorner
 import com.jongseowon.frameeditor.model.animationPose
 import com.jongseowon.frameeditor.model.poseAt
@@ -43,7 +44,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
         stickers.put(name, result); return result
     }
     private data class Key(val text: String, val font: String, val style: String, val alignment: String,
-                           val color: Long, val fontSize: Float, val width: Int, val height: Int)
+                           val color: Long, val fontSize: Float, val width: Int, val height: Int, val fitExplicitLines: Boolean)
     private data class Artwork(val layout: StaticLayout, val paddingX: Float, val paddingY: Float)
     private val cache = object : LinkedHashMap<Key, Artwork>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Artwork>?) = size > 32
@@ -63,7 +64,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
     }
 
     private fun artwork(item: TextOverlay, width: Int, height: Int): Artwork {
-        val key = Key(item.text, item.font, item.style, item.alignment, item.color, item.fontSize, width, height)
+        val key = Key(item.text, item.font, item.style, item.alignment, item.color, item.fontSize, width, height, item.fitExplicitLines)
         return cache.getOrPut(key) {
             val unit = min(width, height).coerceAtLeast(1) / 360f
             val horizontal = 9f * unit
@@ -74,10 +75,23 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
                 val family = when (item.font) { "serif" -> "serif"; "mono" -> "monospace"; else -> "sans-serif" }
                 typeface = Typeface.create(family, if (item.style == "cinema") Typeface.NORMAL else Typeface.BOLD)
             }
-            val text = item.text.ifEmpty { " " }
+            val text = (if(item.fitExplicitLines) SubtitleLineLayout.lines(item.text).joinToString("\n") else item.text).ifEmpty { " " }
             val maxWidth = (width * .96f - horizontal * 2).toInt().coerceAtLeast(1)
+            if(item.fitExplicitLines) {
+                val preferred = textPaint.textSize
+                val budget = (maxWidth - 2).coerceAtLeast(1).toFloat()
+                if(Layout.getDesiredWidth(text,textPaint)>budget) {
+                    var low = min(.01f, preferred)
+                    var high = preferred
+                    repeat(18) {
+                        textPaint.textSize = (low+high)/2
+                        if(Layout.getDesiredWidth(text,textPaint)<=budget) low=textPaint.textSize else high=textPaint.textSize
+                    }
+                    textPaint.textSize = low
+                }
+            }
             val natural = ceil(Layout.getDesiredWidth(text, textPaint)).toInt().coerceAtLeast(1)
-            val textWidth = min(maxWidth, natural)
+            val textWidth = min(maxWidth, natural + if(item.fitExplicitLines) 1 else 0)
             val alignment = when (item.alignment) {
                 "left" -> Layout.Alignment.ALIGN_NORMAL
                 "right" -> Layout.Alignment.ALIGN_OPPOSITE

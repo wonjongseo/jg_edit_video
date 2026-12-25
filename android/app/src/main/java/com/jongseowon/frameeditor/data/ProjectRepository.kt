@@ -399,6 +399,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("color", item.color); put("fontSize", item.fontSize); put("start", item.start); put("end", item.end)
         put("scale", item.scale); put("sticker", item.sticker); item.imageFile?.let { put("imageFile", it) }
         item.drawing?.let { put("drawing", DrawingCodec.encode(it)) }
+        if(item.fitExplicitLines) put("fitExplicitLines", true)
         put("style", item.style); put("font", item.font); put("alignment", item.alignment)
         put("animationIn", item.animationIn); put("animationOut", item.animationOut); put("animationLoop", item.animationLoop)
         put("keyframes", JSONArray().apply { item.keyframes.forEach { key -> put(JSONObject().apply {
@@ -419,7 +420,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             item.optLong("color", 0xFFFFFFFF), item.optDouble("fontSize", 24.0).toFloat(), item.optDouble("start", 0.0),
             item.optDouble("end", 3.0), item.optString("style", "default"), item.optString("font", "system"),
             item.optString("alignment", "center"), item.optString("animationIn", "none"), item.optString("animationOut", "none"),
-            item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat(), item.optString("imageFile").takeIf { it.isNotBlank() }, item.optBoolean("sticker", item.optString("imageFile").isNotBlank() || item.has("drawing")), item.optJSONArray("drawing")?.let(DrawingCodec::decode))
+            item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat(), item.optString("imageFile").takeIf { it.isNotBlank() }, item.optBoolean("sticker", item.optString("imageFile").isNotBlank() || item.has("drawing")), item.optJSONArray("drawing")?.let(DrawingCodec::decode), item.optBoolean("fitExplicitLines", false))
     }
 
     private fun decode(json: JSONObject): EditProject {

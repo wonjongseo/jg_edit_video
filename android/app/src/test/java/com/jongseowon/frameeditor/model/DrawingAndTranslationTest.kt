@@ -35,5 +35,9 @@ class DrawingAndTranslationTest {
         assertEquals("\nfirst translated\n\nsecond translated\n",result)
         assertEquals(listOf("first","second"),calls)
         assertEquals("one translated",SubtitleLineLayout.translate("one"){"one\ntranslated"})
+        assertEquals(listOf("안녕~ ～ 〜！"),SubtitleLineLayout.lines("안녕~ ～ 〜！"))
+        assertEquals("こんにちは 〜 ！",SubtitleLineLayout.singleLine("こんにちは\u2028〜\u2029！"))
+        assertEquals(listOf("A","","B"),SubtitleLineLayout.lines("A\u0085\u000BB"))
+        assertEquals("hi~ ～ 〜！",SubtitleLineLayout.translate("안녕~"){"hi~ ～ 〜！"})
     }
 }

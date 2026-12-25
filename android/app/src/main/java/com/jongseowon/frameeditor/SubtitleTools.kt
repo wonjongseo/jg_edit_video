@@ -166,7 +166,7 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
                                     ensureActive()
                                     withTimeout(30_000) { translator.translate(line).await() }
                                 }
-                                translated.add(item.copy(id = UUID.randomUUID().toString().uppercase(), text = value,
+                                translated.add(item.copy(id = UUID.randomUUID().toString().uppercase(), text = value, fitExplicitLines = true,
                                     y = (item.y + .09f).coerceAtMost(.95f), keyframes = item.keyframes.map { it.copy(pose = it.pose.copy(y = (it.pose.y + .09f).coerceAtMost(.95f))) }))
                             }
                             result = translated; message = "번역 완료"

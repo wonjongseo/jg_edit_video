@@ -38,6 +38,7 @@ data class TextOverlay(
     val imageFile: String? = null,
     val sticker: Boolean = imageFile != null,
     val drawing: DrawingDocument? = null,
+    val fitExplicitLines: Boolean = false,
 )
 
 data class EditProject(
