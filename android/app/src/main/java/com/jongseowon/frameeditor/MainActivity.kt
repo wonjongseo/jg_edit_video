@@ -63,6 +63,9 @@ import com.jongseowon.frameeditor.media.TextArtworkRenderer
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.media3.common.VideoSize
 import kotlinx.coroutines.launch
@@ -1946,7 +1949,7 @@ internal fun EditorScreen(
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
                     if (from >= 0 && from != to) commit(project.moveMainUnit(id,to))
-                }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},onTrimPreview={id,leading,delta->previewTrim(id,leading,delta)},onManageTracks={showTrackManager=true},
+                }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},onTrimPreview={id,leading,delta->previewTrim(id,leading,delta)},onManageTracks={showTrackManager=true},onLaneDrop={id,lane,delta->commit(project.dragLaneItem(id,lane,delta))},
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -1990,7 +1993,7 @@ internal fun EditorScreen(
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
             if (from >= 0 && from != to) commit(project.moveMainUnit(id,to))
-        }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},onTrimPreview={id,leading,delta->previewTrim(id,leading,delta)},onManageTracks={showTrackManager=true},
+        }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},onTrimPreview={id,leading,delta->previewTrim(id,leading,delta)},onManageTracks={showTrackManager=true},onLaneDrop={id,lane,delta->commit(project.dragLaneItem(id,lane,delta))},
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -2456,6 +2459,7 @@ internal fun timelinePanel(
     selectedTrackId:String?=null,
     collapsedGroups:List<String> = emptyList(),onFitZoom:(Float)->Unit={},onTrimEdge:((String,Boolean,Double)->Unit)?=null,
     onTrimPreview:((String,Boolean,Double?)->Unit)?=null,onManageTracks:(()->Unit)?=null,
+    onLaneDrop:((String,String,Double)->Unit)?=null,
 ) {
     val duration = project.duration
     val density = LocalDensity.current
@@ -2590,6 +2594,8 @@ internal fun timelinePanel(
         val seekMarker:(Double)->Unit={time->if(duration>0){latestDragBegin.value();latestOnSeek.value((time/duration).toFloat().coerceIn(0f,1f))}}
         val tickColor = SecondaryText
         val editorLanes=remember(project){project.editorLanes()}
+        val laneBounds=remember(project.id){mutableStateMapOf<String,Rect>()}
+        var dropLane by remember(project.id){mutableStateOf<String?>(null)}
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(header).fillMaxHeight(),contentAlignment=Alignment.Center){
@@ -2687,7 +2693,10 @@ internal fun timelinePanel(
                     }
                     SharedTimelineLane(items,label,view,header,if(state.hidden)color.copy(alpha=.35f)else color,laneCallbacks.value,
                         if(audio&&waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],
-                        icon,selectedId=selectedLaneId,onSeekMarker=seekMarker,onManage=onManageTracks)
+                        icon,selectedId=selectedLaneId,onSeekMarker=seekMarker,onManage=onManageTracks,
+                        laneId=lane.id,dropHighlighted=dropLane==lane.id,onBounds={laneBounds[lane.id]=it},
+                        onHover={y->dropLane=editorLanes.firstOrNull{candidate->candidate.kind==lane.kind&&candidate.kind !in collapsedGroups&&project.tracks.states[candidate.id]?.locked!=true&&project.tracks.states[candidate.id]?.hidden!=true&&laneBounds[candidate.id]?.let{y>=it.top&&y<it.bottom}==true}?.id},
+                        onDrop=if(onLaneDrop==null)null else {id,shift->val target=dropLane;dropLane=null;if(target!=null)onLaneDrop(id,target,shift)},onDragClear={dropLane=null})
                 }
             }
         }
@@ -2747,9 +2756,12 @@ private data class TimelineLaneItem(val id:String,val title:String,val start:Dou
 
 @Composable
 private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:TimelineViewport,
-    header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,selectedId:String?=null,onSeekMarker:(Double)->Unit={},onManage:(()->Unit)?=null) {
+    header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,selectedId:String?=null,onSeekMarker:(Double)->Unit={},onManage:(()->Unit)?=null,
+    laneId:String?=null,dropHighlighted:Boolean=false,onBounds:(Rect)->Unit={},onHover:(Float)->Unit={},
+    onDrop:((String,Double)->Unit)?=null,onDragClear:()->Unit={}) {
     if(items.isEmpty())return
     var held by remember {mutableStateOf<String?>(null)}
+    var rootTop by remember{mutableFloatStateOf(0f)}
     var grab by remember{mutableFloatStateOf(0f)}
     var delta by remember{mutableStateOf(0.0)}
     val density=LocalDensity.current
@@ -2765,15 +2777,21 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
         },
         holdStart={x->held=hit(x)?.id;grab=x;delta=0.0},
         holdMove={x->delta=(x-grab)/view.pps},
+        holdMovePosition={point->delta=(point.x-grab)/view.pps;onHover(rootTop+point.y)},
         holdEnd={cancelled->
             val item=items.firstOrNull{it.id==held}
-            if(!cancelled&&item!=null)item.move(delta.coerceIn(-item.start,(view.duration-item.end).coerceAtLeast(-item.start)))
-            held=null;delta=0.0
+            if(!cancelled&&item!=null){
+                val shift=delta.coerceIn(-item.start,(view.duration-item.end).coerceAtLeast(-item.start))
+                if(onDrop!=null)onDrop(item.id,shift)else item.move(shift)
+            }
+            onDragClear();held=null;delta=0.0
         }))
     Row(Modifier.fillMaxWidth().height(height)) {
         TimelineTrackLabel(icon,label,header,color,onManage?:{items.firstOrNull()?.select?.invoke();Unit})
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(Elevated.copy(alpha=.45f))
-            .timelineGesture(items.map{it.id}){callbacks.value}){
+            .onGloballyPositioned{coords->val bounds=coords.boundsInRoot();rootTop=bounds.top;onBounds(bounds)}
+            .then(if(dropHighlighted)Modifier.border(2.dp,Accent)else Modifier)
+            .timelineGesture(laneId?:items.map{it.id}){callbacks.value}){
             for(item in items.sortedBy{it.id==held}){
                 val next=(item.start+if(held==item.id)delta else 0.0).coerceIn(0.0,(view.duration-(item.end-item.start)).coerceAtLeast(0.0))
                 val slice=view.slice(next,next+item.end-item.start)?:continue
