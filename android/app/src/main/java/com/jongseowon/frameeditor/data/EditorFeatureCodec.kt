@@ -22,6 +22,8 @@ internal object EditorFeatureCodec {
             .put("channelCurves",JSONObject().apply{it.channelCurves.forEach{(c,v)->put(c.name,v)}})) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
         put("fillCanvas",value.fillCanvas)
+        value.chroma?.let{put("chroma",JSONObject().put("color",it.color).put("tolerance",it.tolerance).put("softness",it.softness).put("spill",it.spill))}
+        value.stabilization?.let{st->put("stabilization",JSONObject().put("strength",st.strength).put("zoom",st.zoom).put("points",JSONArray().apply{st.points.forEach{put(JSONObject().put("time",it.sourceTime).put("x",it.x).put("y",it.y))}}))}
         if(value.crop!=ClipCrop())put("crop",JSONObject().put("left",value.crop.left).put("top",value.crop.top).put("right",value.crop.right).put("bottom",value.crop.bottom))
         put("filter", value.filter); put("brightness", value.brightness); put("contrast", value.contrast)
         put("blur", value.blur); put("mosaic", value.mosaic);
@@ -63,6 +65,11 @@ internal object EditorFeatureCodec {
             }?:emptyList(),
             animationLoop = json.optString("animationLoop","none"),
             fillCanvas = json.optBoolean("fillCanvas"),
+            chroma=json.optJSONObject("chroma")?.let{ChromaSettings(it.optLong("color",0xFF00FF00L),it.optDouble("tolerance",.28).toFloat(),it.optDouble("softness",.12).toFloat(),it.optDouble("spill",.5).toFloat()).normalized()},
+            stabilization=json.optJSONObject("stabilization")?.let{st->
+                val points=st.optJSONArray("points")?.objects()?.take(4096)?.mapNotNull{p->val t=p.optDouble("time");val x=p.optDouble("x");val y=p.optDouble("y");if(t.isFinite()&&x.isFinite()&&y.isFinite())StabilizationPoint(t,x.toFloat().coerceIn(-.25f,.25f),y.toFloat().coerceIn(-.25f,.25f))else null}?.sortedBy{it.sourceTime}?.distinctBy{it.sourceTime}.orEmpty()
+                if(points.isEmpty())null else StabilizationSettings(points,st.optDouble("strength",1.0).toFloat().coerceIn(0f,1f),st.optDouble("zoom",1.12).toFloat().coerceIn(1f,1.3f))
+            },
             crop=json.optJSONObject("crop")?.let{ClipCrop(it.optDouble("left",0.0).toFloat(),it.optDouble("top",0.0).toFloat(),it.optDouble("right",1.0).toFloat(),it.optDouble("bottom",1.0).toFloat()).normalized()}?:ClipCrop(),
             mosaicRegions = json.optJSONArray("mosaicRegions")?.objects()?.take(8)?.mapNotNull { region ->
                 val start=region.optDouble("start");val end=region.optDouble("end")
