@@ -500,6 +500,12 @@ enum SubtitleGroupPolicy {
             guard ids.contains(member.id), let source = member.subtitleTranslationSourceID, let value = values[source] else { return member }
             var copy = member
             copy.text = value; copy.subtitleLanguage = language
+            // Existing explicit user wrapping choices are retained once the translation layout has been set.
+            if copy.effectiveTextDesign.fitExplicitLines == nil {
+                var design = copy.effectiveTextDesign
+                design.wrapping = "none"; design.fitExplicitLines = true
+                copy.textDesign = design
+            }
             return copy
         }
     }

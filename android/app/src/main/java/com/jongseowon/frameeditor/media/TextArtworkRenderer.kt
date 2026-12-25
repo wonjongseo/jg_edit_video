@@ -102,6 +102,8 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
         }
     }
 
+    internal fun renderedLineCount(item:TextOverlay,width:Int,height:Int):Int = artwork(item,width,height).layout.lineCount
+
     fun draw(canvas: Canvas, width: Int, height: Int, items: List<TextOverlay>, time: Double,
              editingId: String? = null, suppressAnimation: Boolean = false, preview: Boolean = false,
              showSelection: Boolean = true, guideUnit: Float = 1f) {
