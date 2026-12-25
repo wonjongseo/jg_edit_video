@@ -159,7 +159,10 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
                             val translated = mutableListOf<TextOverlay>()
                             for ((i, item) in items.withIndex()) {
                                 ensureActive(); message = "번역 ${i+1}/${items.size}"
-                                val value = withTimeout(30_000) { translator.translate(item.text).await() }
+                                val value = com.jongseowon.frameeditor.model.SubtitleLineLayout.translate(item.text) { line ->
+                                    ensureActive()
+                                    withTimeout(30_000) { translator.translate(line).await() }
+                                }
                                 translated.add(item.copy(id = UUID.randomUUID().toString().uppercase(), text = value,
                                     y = (item.y + .09f).coerceAtMost(.95f), keyframes = item.keyframes.map { it.copy(pose = it.pose.copy(y = (it.pose.y + .09f).coerceAtMost(.95f))) }))
                             }
