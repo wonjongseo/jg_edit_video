@@ -47,7 +47,7 @@ internal object EditorFeatureCodec {
         if (json == null) return ClipAppearance()
         return ClipAppearance(pose = pose(json.optJSONObject("pose")), keys = json.optJSONArray("keys")?.objects()?.map {
             ClipMotionKey(it.getDouble("time"), pose(it.optJSONObject("pose")), it.optString("easing","linear"),
-                it.optJSONArray("channels")?.let{arr->(0 until arr.length()).mapNotNull{idx->ClipMotionChannel.entries.firstOrNull{c->c.name==arr.optString(idx)}}.toSet()}?:ClipMotionChannel.entries.toSet(),
+                it.optJSONArray("channels")?.let{arr->(0 until arr.length()).mapNotNull{idx->ClipMotionChannel.entries.firstOrNull{c->c.name==arr.optString(idx)}}.toSet()}?:ClipMotionChannel.entries.filter{c->c!=ClipMotionChannel.OPACITY||it.optJSONObject("pose")?.has("opacity")==true}.toSet(),
                 it.optJSONObject("channelCurves")?.let{obj->ClipMotionChannel.entries.mapNotNull{c->obj.optString(c.name).takeIf{v->v.isNotBlank()}?.let{v->c to v}}.toMap()}?:emptyMap()) } ?: emptyList(),
             panZoomStart = json.optDouble("panZoomStart").takeIf { it.isFinite() },
             panZoomEnd = json.optDouble("panZoomEnd").takeIf { it.isFinite() },
