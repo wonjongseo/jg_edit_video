@@ -45,6 +45,8 @@ struct TextDesign: Codable, Hashable {
     var borderOpacity: Double = 1
     var autoWidth: Bool = true
     var wrapping: String = "word" // word, character, none
+    // Opt-in for translated captions. Older and ordinary text retain their wrapping policy.
+    var fitExplicitLines: Bool? = nil
     var verticalAlignment: String = "center"
     var fontScale: Double = 1
     var weight: String = "original"

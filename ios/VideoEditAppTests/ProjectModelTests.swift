@@ -51,6 +51,9 @@ final class ProjectModelTests: XCTestCase {
     func testTranslationLineLayoutPreservesExplicitEmptyLines() {
         XCTAssertEqual(SubtitleLineLayout.lines("\n첫 줄\r\n\n둘째 줄\n"), ["", "첫 줄", "", "둘째 줄", ""])
         XCTAssertEqual(SubtitleLineLayout.singleLine("one\n\n two\r\n"), "one two")
+        XCTAssertEqual(SubtitleLineLayout.lines("안녕~ ～ 〜！"), ["안녕~ ～ 〜！"])
+        XCTAssertEqual(SubtitleLineLayout.singleLine("こんにちは\u{2028}〜\u{2029}！"), "こんにちは 〜 ！")
+        XCTAssertEqual(SubtitleLineLayout.lines("A\u{0085}\u{000B}B"), ["A", "", "B"])
     }
 
     func testWorkflowOverwriteOverlayRowPreservesBothSides() throws {

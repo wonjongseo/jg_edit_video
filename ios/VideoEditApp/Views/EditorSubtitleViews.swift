@@ -661,7 +661,13 @@ struct SubtitleTranslationView: View {
                             set: { results[item.id] = $0 }), axis: .vertical)
                             .lineLimit(1...5)
                         if replacementGroup == nil {
-                            Text(verbatim: results[item.id] ?? "")
+                            VStack(spacing: 0) {
+                                ForEach(Array(SubtitleLineLayout.lines(results[item.id] ?? "").enumerated()), id: \.offset) { _, line in
+                                    Text(verbatim: line.isEmpty ? " " : line)
+                                        .lineLimit(1).minimumScaleFactor(0.01)
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
                                 .font(.system(size: CGFloat(18 * (scaleMultiplier == 1 ? item.safeScale : min(2, max(0.35, item.safeScale * scaleMultiplier))))))
                                 .foregroundStyle(Color(uiColor: color.isEmpty ? OverlayArtwork.textForegroundColor(for: item) : (OverlayArtwork.color(hex: color) ?? .white)))
                                 .frame(maxWidth: .infinity, alignment: .center)
