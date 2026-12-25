@@ -2,7 +2,7 @@ package com.jongseowon.frameeditor.model
 
 /** Apple catalogue IDs; unsupported transition styles use a real Android dissolve.
  * Template application does not replace media, timing, audio, drawings or existing overlays. */
-internal data class FrameProjectTemplate(val id:String,val title:String,val ratio:String,val filter:String,val transition:String,val seconds:Double,val motion:String,val intro:String) {
+internal data class FrameProjectTemplate(val id:String,val title:String,val ratio:String,val filter:String,val transition:String,val seconds:Double,val motion:String,val intro:String,val savedStyle:ClipAppearance?=null) {
     fun apply(project:EditProject,addTitle:Boolean):EditProject {
         val updated=project.copy(canvasRatio=ratio,recentTemplateId=id,clips=project.clips.mapIndexed{i,c->
             val length=minOf(.75,c.duration/2).coerceAtLeast(.001)
@@ -10,7 +10,9 @@ internal data class FrameProjectTemplate(val id:String,val title:String,val rati
                 animationIn=motion,animationOut="none",animationLoop="none",animationSeconds=length,
                 transition=if(i<project.clips.lastIndex)transition else "none",
                 transitionSeconds=if(i<project.clips.lastIndex)minOf(seconds,minOf(c.duration,project.clips[i+1].duration)*.45)else .5)
-            c.copy(appearance=a)
+            val saved=savedStyle
+            c.copy(appearance=if(saved==null)a else a.copy(brightness=saved.brightness,contrast=saved.contrast,blur=saved.blur,
+                animationOut=saved.animationOut,animationLoop=saved.animationLoop,animationSeconds=minOf(saved.animationSeconds,c.duration/2).coerceAtLeast(.001)))
         })
         return if(addTitle&&intro.isNotEmpty()&&project.duration>0)updated.copy(overlays=updated.overlays+
             TextOverlay(text=intro,x=.5f,y=.22f,start=0.0,end=minOf(3.0,project.duration),style="clean",fontSize=36f))else updated
