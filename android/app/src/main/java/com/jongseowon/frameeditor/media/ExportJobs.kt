@@ -76,7 +76,7 @@ internal object ExportJobs {
         req?.output?.delete();pending?.output?.delete();pending=null
         prefs(context).edit().clear().apply();mutable.value=State.Cancelled
     }
-    fun cancel(context:Context){if(mutable.value is State.Running)context.startService(Intent(context,FrameExportService::class.java).setAction("cancel"))}
+    fun cancel(context:Context){val active=mutable.value as? State.Running?:return;context.startService(Intent(context,FrameExportService::class.java).setAction("cancel").putExtra("id",active.id))}
     fun acknowledge(context:Context,id:String?=null){
         when(val s=mutable.value){
             is State.Complete->if(s.id==id){prefs(context).edit().clear().apply();mutable.value=State.Idle}
@@ -94,7 +94,7 @@ class FrameExportService:Service(){
     private var lock:PowerManager.WakeLock?=null
     private var progress=ExportProgress()
     private var lastUpdate=0L
-    private val manager get()=getSystemService(NotificationManager::class.java)
+    private val manager get()=requireNotNull(getSystemService(NotificationManager::class.java))
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate(){
         super.onCreate()
@@ -107,13 +107,17 @@ class FrameExportService:Service(){
         if(running){
             val fraction=progress?.fraction
             builder.setProgress(100,((fraction?:0f)*100).toInt().coerceIn(0,100),fraction==null)
-            val cancel=PendingIntent.getService(this,7043,Intent(this,FrameExportService::class.java).setAction("cancel"),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val cancel=PendingIntent.getService(this,7043,Intent(this,FrameExportService::class.java).setAction("cancel").putExtra("id",request?.id),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             builder.addAction(Notification.Action.Builder(null,getString(R.string.android_shared_ui_035),cancel).build())
         }
         return builder.build()
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
-        if(intent?.action=="cancel"){cancelActive();return START_NOT_STICKY}
+        if(intent?.action=="cancel"){
+            val active=ExportJobs.state.value as? ExportJobs.State.Running
+            if(active!=null&&intent.getStringExtra("id")==active.id)cancelActive()else if(request==null)stopSelf()
+            return START_NOT_STICKY
+        }
         if(request!=null)return START_NOT_STICKY
         val req=ExportJobs.take(intent?.getStringExtra("id"))?:run{stopSelf();return START_NOT_STICKY}
         request=req
@@ -122,7 +126,7 @@ class FrameExportService:Service(){
             if(Build.VERSION.SDK_INT>=35)startForeground(NOTIFICATION,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
             else if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFICATION,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             else startForeground(NOTIFICATION,notice)
-            val power=getSystemService(PowerManager::class.java)
+            val power=requireNotNull(getSystemService(PowerManager::class.java))
             lock=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"FRAME:Export").apply{setReferenceCounted(false);acquire(6*60*60*1000L)}
             renderer=MediaRenderer(applicationContext,ProjectRepository(applicationContext))
             renderer!!.export(req.project,req.output,{p->
