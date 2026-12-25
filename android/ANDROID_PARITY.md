@@ -1,5 +1,10 @@
 # Android v1.1.40 — 동등성 작업
 
+## 2026-12-25 — Android 타임라인·텍스트·오디오 Apple 비교 (EDITOR-PARITY-02)
+
+- `EditorTimeline.swift`, `EditorText.swift`, `EditorAudio.swift`, `EditorPlaybackBar.swift`를 기준으로 Android 원본 오디오 표시 전용 행, 링크/해제 배지, 선택형 키프레임 마름모(11dp/7dp, 28×26dp 탐색 영역), 텍스트·오디오 선택별 도구, 텍스트 디자인 11탭 및 저장/출력 렌더링, 오디오 추가/편집 경로 분리, 7개 언어 신규 문구를 구현했다. iOS/iPadOS/Mac Catalyst 앱 소스는 유지한다.
+- 미완료: 원본 오디오 재연결 및 기존 분리 프로젝트 마이그레이션, Apple의 고급 텍스트/오디오 전체 옵션·레이어 조작 정책, 긴 파형 최적화, 모든 화면의 기기별 시각 및 기능 비교. 완전 동등성 판정 금지.
+
 ## 2026-12-25 — Android 타임라인 썸네일 동등성 (TIMELINE-THUMB-ANDROID)
 
 - Android 메인 영상 타임라인의 기존 가시 구간 기준 최대 8개 분할/키프레임 추출을 Apple `TimelineThumbnailGrid` 기반의 고정 시간 격자(100dp 기본, 폭/길이/파일 크기에 따라 제한) 및 실제 프레임 근접 추출로 변경. 셀 전체 폭을 보존해 viewport에서 클리핑하며 재생/스크롤 시 기존 셀의 키를 유지한다. 회전·반전 및 속도 곡선 시간 매핑, 16MiB 캐시/동시 2개 디코더, 기존 제스처·저장·출력 유지. 7dp 모서리, 기본 1dp/선택 2dp 경계, 실제 시작에서만 9sp 길이 배지. 홈 썸네일의 기존 추출 모드 유지.
