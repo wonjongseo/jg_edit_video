@@ -72,7 +72,7 @@ internal fun AdvancedEditorTools(
     requestedDrawing: String? = null, clearDrawingRequest: () -> Unit = {},
     contextual:Boolean=false,onBasicAction:(AndroidToolbarTool)->Unit={},requestedMotion:Boolean=false,clearMotionRequest:()->Unit={},
     showToolbar:Boolean=true, requestedAudioTab:Int=0,
-    requestedProxy:Boolean=false,clearProxyRequest:()->Unit={},
+    requestedProxy:Boolean=false,clearProxyRequest:()->Unit={},requestedSticker:String?=null,clearStickerRequest:()->Unit={},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -95,6 +95,14 @@ internal fun AdvancedEditorTools(
     var initialAudioTab by remember { mutableIntStateOf(0) }
     var videoId by remember { mutableStateOf<String?>(null) }
     var drawingId by remember { mutableStateOf<String?>(null) }
+    var replacementStickerId by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(requestedSticker){if(requestedSticker!=null){pause();replacementStickerId=requestedSticker;tool="스티커";clearStickerRequest()}}
+    fun replaceSticker(base:EditProject,content:TextOverlay):Boolean{
+        val id=replacementStickerId?:return false
+        val old=base.overlays.firstOrNull{it.id==id&&it.sticker&&it.drawing==null}?:return false
+        val next=old.copy(text=content.text,imageFile=content.imageFile,style=content.style)
+        return commit(base.copy(overlays=base.overlays.map{if(it.id==id)next else it})).also{if(it){replacementStickerId=null;tool=null}}
+    }
     LaunchedEffect(requestedDrawing) { if(requestedDrawing!=null){pause();drawingId=requestedDrawing;tool="그리기";clearDrawingRequest()} }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
@@ -136,8 +144,8 @@ internal fun AdvancedEditorTools(
                         }
                     }
                     check(latest.value == base) { "프로젝트가 변경되었습니다." }
-                    onSticker(TextOverlay(text = "스티커", imageFile = newFile.name, style = "clean", start = start,
-                        end = minOf(base.duration, start + 3.0)))
+                    val overlay=TextOverlay(text = "스티커", imageFile = newFile.name, style = "clean", start = start,end = minOf(base.duration, start + 3.0))
+                    if(replacementStickerId!=null){if(!replaceSticker(base,overlay))newFile.delete()}else onSticker(overlay)
                 } catch (e: Exception) { file?.delete(); onError(e.message ?: "스티커를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
             }
@@ -249,6 +257,7 @@ internal fun AdvancedEditorTools(
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART, AndroidToolbarTool.FREEZE) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
+                        if (entry == AndroidToolbarTool.STICKER) replacementStickerId=null
                         if (entry == AndroidToolbarTool.AUDIO) { audioId=null; initialAudioTab=0 }
                         pendingTutorialTip = when (entry) {
                             AndroidToolbarTool.AUDIO -> AndroidTutorialTopic.AUDIO
@@ -420,7 +429,7 @@ internal fun AdvancedEditorTools(
             }
         },confirmButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}},
             dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.editor_back))}})
-        "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
+        "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null;replacementStickerId=null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick={tool="내장 스티커"},modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.android_shared_ui_017)) }
                 Text("기기의 이미지 또는 GIF를 선택하세요.")
@@ -429,7 +438,8 @@ internal fun AdvancedEditorTools(
                     TextButton(onClick = {
                         val start = playhead.toDouble().coerceIn(0.0, (project.duration - .1).coerceAtLeast(0.0))
                         tool = null
-                        onSticker(TextOverlay(text = emoji, style = "clean", fontSize = 58f, sticker = true, start = start, end = minOf(project.duration, start+3)))
+                        val overlay=TextOverlay(text=emoji,style="clean",fontSize=58f,sticker=true,start=start,end=minOf(project.duration,start+3))
+                        if(replacementStickerId!=null)replaceSticker(project,overlay)else onSticker(overlay)
                     }) { Text(emoji) }
                 } }
             }
@@ -454,7 +464,7 @@ internal fun AdvancedEditorTools(
                             check(latest.value==base)
                             val overlay=TextOverlay(text=SharedStickerPack.label(context,motif.title),imageFile=name,style="clean",sticker=true,start=start,end=minOf(base.duration,start+3.0),
                                 animationLoop=if(style=="motion"&&motif.motion!=null) when(motif.motion) { "float","slide","swing" -> "float";"twinkle" -> "blink";else -> "pulse" } else "none")
-                            if(commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null }
+                            if(if(replacementStickerId!=null)replaceSticker(base,overlay)else commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null }
                             else onError("Sticker save failed")
                         } catch(e:CancellationException) { throw e }
                         catch(e:Exception) { onError(e.message ?: "Sticker render failed") }
