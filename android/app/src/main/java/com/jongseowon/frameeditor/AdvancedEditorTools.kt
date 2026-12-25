@@ -100,7 +100,7 @@ internal fun AdvancedEditorTools(
     var videoId by remember { mutableStateOf<String?>(null) }
     var drawingId by remember { mutableStateOf<String?>(null) }
     var replacementStickerId by remember{mutableStateOf<String?>(null)}
-    LaunchedEffect(requestedSticker){if(requestedSticker!=null){pause();replacementStickerId=requestedSticker;tool="스티커";clearStickerRequest()}}
+    LaunchedEffect(requestedSticker){if(requestedSticker!=null){pause();replacementStickerId=requestedSticker;tool="내장 스티커";clearStickerRequest()}}
     fun replaceSticker(base:EditProject,content:TextOverlay):Boolean{
         val id=replacementStickerId?:return false
         val old=base.overlays.firstOrNull{it.id==id&&it.sticker&&it.drawing==null}?:return false
@@ -123,7 +123,7 @@ internal fun AdvancedEditorTools(
                         repository.audioAsset(base, imported, start)
                     }
                     check(latest.value == base) { "프로젝트가 변경되었습니다. 다시 가져와 주세요." }
-                    if (commit(base.copy(audio = base.audio + layer))) { audioId = layer.id; tool = "오디오 편집" }
+                    if (commit(base.copy(audio = base.audio + layer))) { audioId = layer.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)} }
                     else file?.delete()
                 } catch (e: Exception) { file?.delete(); onError(e.message ?: "오디오를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
@@ -199,7 +199,7 @@ internal fun AdvancedEditorTools(
         }
         val base = latest.value
         runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
-            if (commit(base.copy(audio = base.audio + it))) { audioId = it.id; tool = "오디오 편집" } else file.delete()
+            if (commit(base.copy(audio = base.audio + it))) { audioId = it.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(it.id)} } else file.delete()
         }.onFailure { file.delete(); onError(it.message ?: "녹음을 저장하지 못했습니다.") }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -222,7 +222,7 @@ internal fun AdvancedEditorTools(
                     TextButton(modifier=highlight.width(56.dp).height(46.dp),contentPadding=PaddingValues(2.dp),enabled=selected!=null&&(entry!=AndroidToolbarTool.DELETE||project.clips.size>1),onClick={onBasicAction(entry)}){AndroidEditorToolTile(entry)}
                 AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO);pause();basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
-                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); if(practiceProgress!=null)onText() else tool="텍스트 추가" }) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); if(practiceProgress!=null)onText() else {onLayerCreation();tool="텍스트 추가"} }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
@@ -237,7 +237,7 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.KEYFRAMES -> "키프레임"
                         AndroidToolbarTool.REVERSE -> "역재생"
                         AndroidToolbarTool.AUDIO -> "오디오"
-                        AndroidToolbarTool.STICKER -> "스티커"
+                        AndroidToolbarTool.STICKER -> "내장 스티커"
                         AndroidToolbarTool.PIP -> "PIP 추가"
                         AndroidToolbarTool.SMART -> SmartMode.SECTION_TITLE
                         AndroidToolbarTool.PROXY -> "프록시"
@@ -263,7 +263,7 @@ internal fun AdvancedEditorTools(
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
                         if (entry == AndroidToolbarTool.STICKER) replacementStickerId=null
-                        if (entry == AndroidToolbarTool.AUDIO) { audioId=null; initialAudioTab=0 }
+                        if (entry == AndroidToolbarTool.AUDIO) { audioId=null; initialAudioTab=0;onLayerCreation() }
                         pendingTutorialTip = when (entry) {
                             AndroidToolbarTool.AUDIO -> AndroidTutorialTopic.AUDIO
                             AndroidToolbarTool.PIP -> AndroidTutorialTopic.LAYERS
@@ -459,7 +459,7 @@ internal fun AdvancedEditorTools(
             }
         }, confirmButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
         "내장 스티커" -> SharedStickerPackWorkspace(
-            dismiss={tool="스티커"},
+            dismiss={tool=null;replacementStickerId=null},onImport={stickerPicker.launch(arrayOf("image/png","image/jpeg","image/webp","image/gif"))},
             choose={motif,style ->
                 if(!mediaBusy) {
                     val base=latest.value;val start=latestTime.value.coerceIn(0.0,(base.duration-.1).coerceAtLeast(0.0))
@@ -478,7 +478,8 @@ internal fun AdvancedEditorTools(
                             check(latest.value==base)
                             val overlay=TextOverlay(text=SharedStickerPack.label(context,motif.title),imageFile=name,style="clean",sticker=true,start=start,end=minOf(base.duration,start+3.0),
                                 animationLoop=if(style=="motion"&&motif.motion!=null) when(motif.motion) { "float","slide","swing" -> "float";"twinkle" -> "blink";else -> "pulse" } else "none")
-                            if(if(replacementStickerId!=null)replaceSticker(base,overlay)else commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null }
+                            val replacing=replacementStickerId!=null
+                            if(if(replacing)replaceSticker(base,overlay)else commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null;if(!replacing)onLayerSelected(overlay.id) }
                             else onError("Sticker save failed")
                         } catch(e:CancellationException) { throw e }
                         catch(e:Exception) { onError(e.message ?: "Sticker render failed") }
@@ -635,13 +636,13 @@ internal fun AdvancedEditorTools(
             initialKind=if(active=="효과음 목록")"effects" else "music",initialFavorites=active=="즐겨찾기 목록",
             dismiss={tool="오디오"},onAdded={ layer ->
             if(latest.value==project) {
-                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;tool="오디오 편집"}
+                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)}}
                 else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
         "음성 생성" -> VoiceGenerationDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={layer ->
             if(latest.value==project) {
-                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;tool="오디오 편집"}
+                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)}}
                 else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
