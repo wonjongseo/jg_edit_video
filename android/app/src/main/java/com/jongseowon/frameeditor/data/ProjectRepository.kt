@@ -384,6 +384,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("speed", clip.speed); put("sourceDuration", clip.sourceDuration)
         put("appearance", EditorFeatureCodec.appearance(clip.appearance)); put("isImage", clip.isImage)
         clip.derivedEditLabel?.let { put("derivedEditLabel", it) }
+        if (clip.originalAudioDetached) put("originalAudioDetached", true)
         clip.speedCurve?.let { c -> put("speedCurve",JSONObject().put("easing",c.easing).put("points",JSONArray().apply { c.points.forEach { put(JSONObject().put("source",it.source).put("speed",it.speed)) } })) }
     }
 
@@ -392,6 +393,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         clip.optDouble("speed", 1.0), clip.getDouble("sourceDuration"), EditorFeatureCodec.appearance(clip.optJSONObject("appearance")), clip.optBoolean("isImage"),
         if (clip.has("derivedEditLabel") && !clip.isNull("derivedEditLabel")) clip.getString("derivedEditLabel") else null,
         clip.optJSONObject("speedCurve")?.let { c -> val p=c.optJSONArray("points")?:JSONArray(); ClipSpeedCurve((0 until minOf(p.length(),32)).mapNotNull { i -> p.optJSONObject(i)?.let { SpeedPoint(it.optDouble("source"),it.optDouble("speed")) } },c.optString("easing")).normalized().takeIf { it.points.size>=2 } },
+        clip.optBoolean("originalAudioDetached", false),
     )
 
     private fun encodeOverlay(item: TextOverlay) = JSONObject().apply {
@@ -400,12 +402,35 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("scale", item.scale); put("sticker", item.sticker); item.imageFile?.let { put("imageFile", it) }
         item.drawing?.let { put("drawing", DrawingCodec.encode(it)) }
         if(item.fitExplicitLines) put("fitExplicitLines", true)
+        if(item.design != TextDesign()) put("textDesign", encodeTextDesign(item.design))
         put("style", item.style); put("font", item.font); put("alignment", item.alignment)
         put("animationIn", item.animationIn); put("animationOut", item.animationOut); put("animationLoop", item.animationLoop)
         put("keyframes", JSONArray().apply { item.keyframes.forEach { key -> put(JSONObject().apply {
             put("time", key.time); put("x", key.pose.x); put("y", key.pose.y); put("scale", key.pose.scale)
             put("rotation", key.pose.rotation); put("opacity", key.pose.opacity)
         }) } })
+    }
+
+    private fun encodeTextDesign(d: TextDesign) = JSONObject().apply {
+        d.background?.let { put("background", it) }
+        put("letterSpacing", d.letterSpacing); put("lineSpacing", d.lineSpacing)
+        put("outlineColor", d.outlineColor); put("outlineWidth", d.outlineWidth)
+        put("shadowColor", d.shadowColor); put("shadowRadius", d.shadowRadius); put("shadowDistance", d.shadowDistance)
+        d.bold?.let { put("bold", it) }; put("italic", d.italic)
+    }
+    private fun decodeTextDesign(d: JSONObject?): TextDesign {
+        if (d == null) return TextDesign()
+        fun number(key: String, fallback: Double, min: Float, max: Float): Float =
+            d.optDouble(key, fallback).toFloat().takeIf { it.isFinite() }?.coerceIn(min, max) ?: fallback.toFloat()
+        return TextDesign(
+            background = if (d.has("background") && !d.isNull("background")) d.optLong("background") else null,
+            letterSpacing = number("letterSpacing", 0.0, 0f, 0.3f),
+            lineSpacing = number("lineSpacing", 0.0, 0f, 30f),
+            outlineColor = d.optLong("outlineColor", 0xFF000000L), outlineWidth = number("outlineWidth", 0.0, 0f, 8f),
+            shadowColor = d.optLong("shadowColor", 0xFF000000L), shadowRadius = number("shadowRadius", 0.0, 0f, 12f),
+            shadowDistance = number("shadowDistance", 2.0, 0f, 12f),
+            bold = if (d.has("bold") && !d.isNull("bold")) d.optBoolean("bold") else null, italic = d.optBoolean("italic"),
+        )
     }
 
     private fun decodeOverlays(array: JSONArray) = (0 until array.length()).map { index ->
@@ -420,7 +445,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             item.optLong("color", 0xFFFFFFFF), item.optDouble("fontSize", 24.0).toFloat(), item.optDouble("start", 0.0),
             item.optDouble("end", 3.0), item.optString("style", "default"), item.optString("font", "system"),
             item.optString("alignment", "center"), item.optString("animationIn", "none"), item.optString("animationOut", "none"),
-            item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat(), item.optString("imageFile").takeIf { it.isNotBlank() }, item.optBoolean("sticker", item.optString("imageFile").isNotBlank() || item.has("drawing")), item.optJSONArray("drawing")?.let(DrawingCodec::decode), item.optBoolean("fitExplicitLines", false))
+            item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat(), item.optString("imageFile").takeIf { it.isNotBlank() }, item.optBoolean("sticker", item.optString("imageFile").isNotBlank() || item.has("drawing")), item.optJSONArray("drawing")?.let(DrawingCodec::decode), item.optBoolean("fitExplicitLines", false), decodeTextDesign(item.optJSONObject("textDesign")))
     }
 
     private fun decode(json: JSONObject): EditProject {
