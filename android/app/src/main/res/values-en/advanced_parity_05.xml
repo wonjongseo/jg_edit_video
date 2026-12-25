@@ -42,4 +42,5 @@
     <string name="frame_noise_gate">Low-level noise suppression</string>
     <string name="frame_noise_gate_hint">A noise gate attenuates quiet signals. It is not AI voice isolation.</string>
     <string name="frame_sticker_replace">Replace sticker</string>
+    <string name="frame_chroma_sample">Tap the source frame to sample a color.</string>
 </resources>
