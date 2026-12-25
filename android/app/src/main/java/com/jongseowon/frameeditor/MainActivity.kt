@@ -916,6 +916,8 @@ internal fun EditorScreen(
     var activeTool by remember(initialProject.id) { mutableStateOf("") }
     var textDialog by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("") }
+    var saveTextPosition by remember{mutableStateOf(false)}
+    var applyTextPositionToAll by remember{mutableStateOf(false)}
     var draftOverlay by remember { mutableStateOf<TextOverlay?>(null) }
     var textTab by remember { mutableStateOf("입력") }
     val dictation = remember(initialProject.id) { TextDictationController(context) }
@@ -1295,7 +1297,8 @@ internal fun EditorScreen(
         pendingDictationTarget = null; dictation.cancel(); dictationError = null
         player.pause()
         val start = playhead.toDouble().coerceIn(0.0, (project.duration - 0.1).coerceAtLeast(0.0))
-        draftOverlay = item ?: TextOverlay(text = "", start = start, end = minOf(project.duration, start + 3.0))
+        draftOverlay = item ?: TextOverlay(text = "", x=project.defaultTextPosition.x,y=project.defaultTextPosition.y,start = start, end = minOf(project.duration, start + 3.0))
+        saveTextPosition=false;applyTextPositionToAll=false
         draftUndo.clear(); draftRedo.clear(); keyAdjustmentStart = null
         textDraft = draftOverlay?.text.orEmpty()
         if(item!=null) selectTrack(item.id)
@@ -1345,7 +1348,9 @@ internal fun EditorScreen(
             val overlays = if (project.overlays.any { it.id == final.id })
                 project.overlays.map { if (it.id == final.id) final else it }
             else project.overlays + final
-            if (!commit(project.copy(overlays = overlays))) return
+            val position=TextPosition(final.x,final.y)
+            val updated=if(applyTextPositionToAll&&!final.sticker)overlays.map{if(!it.sticker&&it.id!=final.id)it.withBasePosition(position.x,position.y)else it}else overlays
+            if (!commit(project.copy(overlays = updated,defaultTextPosition=if(saveTextPosition&&!final.sticker)position else project.defaultTextPosition))) return
             selectTrack(final.id)
         }
         textDialog = false
@@ -1671,10 +1676,10 @@ internal fun EditorScreen(
                         TextButton(onClick={
                             when(textTab) {
                                 "배경" -> updateDesign{it.copy(background=null)}
-                                "간격" -> updateDesign{it.copy(lineSpacing=0f)}
+                                "간격" -> updateDesign{it.copy(lineSpacing=0f,letterSpacing=0f)}
                                 "외곽선" -> updateDesign{it.copy(outlineWidth=0f,outlineColor=0xFF000000L)}
                                 "그림자" -> updateDesign{it.copy(shadowRadius=0f,shadowDistance=2f,shadowColor=0xFF000000L)}
-                                "텍스트 상자" -> updateTextDraft{it.copy(x=.5f,y=.5f,scale=1f,alignment="center")}
+                                "텍스트 상자" -> updateTextDraft{it.withBasePosition(.5f,.5f).copy(scale=1f,alignment="center")}
                                 "고급" -> updateDesign{it.copy(bold=null,italic=false)}
                             }
                         }) { Text(stringResource(R.string.android_shared_ui_034)) }
@@ -1704,10 +1709,18 @@ internal fun EditorScreen(
                                     KeyValueSlider(stringResource(R.string.frame_text_distance),design.shadowDistance,0f..12f,{v->updateDesign{it.copy(shadowDistance=v)}},{})
                                 }
                             }
-                            "간격" -> KeyValueSlider(stringResource(R.string.frame_text_line_spacing),design.lineSpacing,0f..30f,{v->updateDesign{it.copy(lineSpacing=v)}},{})
+                            "간격" -> {
+                                KeyValueSlider(stringResource(R.string.frame_text_line_spacing),design.lineSpacing,0f..30f,{v->updateDesign{it.copy(lineSpacing=v)}},{})
+                                KeyValueSlider(stringResource(R.string.frame_text_letter_spacing),design.letterSpacing,-.1f.. .5f,{v->updateDesign{it.copy(letterSpacing=v)}},{})
+                            }
                             "텍스트 상자" -> {
-                                KeyValueSlider("X",draft.x,0f..1f,{v->updateTextDraft{it.copy(x=v)}},{})
-                                KeyValueSlider("Y",draft.y,0f..1f,{v->updateTextDraft{it.copy(y=v)}},{})
+                                KeyValueSlider("X",draft.x,0f..1f,{v->updateTextDraft{it.withBasePosition(v,it.y)}},{})
+                                KeyValueSlider("Y",draft.y,0f..1f,{v->updateTextDraft{it.withBasePosition(it.x,v)}},{})
+                                if(!draft.sticker){
+                                    TextButton(onClick={updateTextDraft{it.withBasePosition(project.defaultTextPosition.x,project.defaultTextPosition.y)}}){Text(stringResource(R.string.frame_text_use_default_position))}
+                                    Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.frame_text_save_default_position),Modifier.weight(1f));androidx.compose.material3.Switch(saveTextPosition,{saveTextPosition=it})}
+                                    Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.frame_text_apply_all_positions),Modifier.weight(1f));androidx.compose.material3.Switch(applyTextPositionToAll,{applyTextPositionToAll=it})}
+                                }
                                 KeyValueSlider(stringResource(R.string.android_shared_ui_036),draft.scale,.35f..2f,{v->updateTextDraft{it.copy(scale=v)}},{})
                                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                     for((value,label) in listOf("left" to "←","center" to "↔","right" to "→")) {
