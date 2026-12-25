@@ -2299,7 +2299,7 @@ internal fun timelinePanel(
                                     val clip=project.clips[index]
                                     if(k.sourceTime !in clip.start..clip.end) continue
                                     val x=(view.origin+layout.starts[index]+clip.timeMap.localAt(k.sourceTime)*pps).toFloat()
-                                    if(x in 0f..size.width) drawTimelineDiamond(x,10.dp.toPx(),if(selectedId==clip.id)5.5.dp.toPx() else 3.5.dp.toPx(),if(selectedId==clip.id && abs(playhead.toDouble()-(layout.starts[index]/pps+clip.timeMap.localAt(k.sourceTime)))<1.0/60)Accent else Color.White)
+                                    if(x in 0f..size.width) drawTimelineDiamond(x,10.dp.toPx(),if(selectedId==clip.id)5.5.dp.toPx() else 3.5.dp.toPx(),if(selectedId==clip.id && abs(playhead.toDouble()-(layout.starts[index]/pps+clip.timeMap.localAt(k.sourceTime)))<1.0/60)cursorColor else Color.White)
                                 }
                             }
                         }
@@ -2376,6 +2376,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
     var grab by remember{mutableFloatStateOf(0f)}
     var delta by remember{mutableStateOf(0.0)}
     val density=LocalDensity.current
+    val markerAccent=Accent
     fun hit(x:Float)=items.firstOrNull{item->val t=(x-view.origin)/view.pps;t>=item.start&&t<item.end}
     val callbacks=rememberUpdatedState(base.copy(
         tap={x->hit(x)?.select?.invoke()?:base.tap(x)},canHold={hit(it)?.movable==true},
@@ -2413,7 +2414,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
                 for(item in items)for(t in item.keys){
                     val next=(item.start+if(held==item.id)delta else 0.0).coerceIn(0.0,(view.duration-(item.end-item.start)).coerceAtLeast(0.0))
                     val x=view.xAt(t+next-item.start).toFloat()
-                    if(x in 0f..size.width)drawTimelineDiamond(x,10.dp.toPx(),if(selectedId==item.id)5.5.dp.toPx() else 3.5.dp.toPx(),if(selectedId==item.id && abs(view.playhead-t)<1.0/60)Accent else Color.White)
+                    if(x in 0f..size.width)drawTimelineDiamond(x,10.dp.toPx(),if(selectedId==item.id)5.5.dp.toPx() else 3.5.dp.toPx(),if(selectedId==item.id && abs(view.playhead-t)<1.0/60)markerAccent else Color.White)
                 }
             }
         }
@@ -2506,7 +2507,7 @@ private fun toolPanel(
     }
 }
 
-private fun Double.timeLabel(): String {
+internal fun Double.timeLabel(): String {
     val totalMs = (this.coerceAtLeast(0.0) * 1000).toLong()
     val minutes = totalMs / 60_000
     val seconds = (totalMs / 1000) % 60
