@@ -75,10 +75,10 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
             job = scope.launch {
-                status = "모델 설치 중…"
-                try { withContext(Dispatchers.IO) { SubtitleEngine.installModel(context, uri) }; model = SubtitleEngine.modelDirectory(context); status = "모델 설치 완료" }
+                status = context.getString(R.string.l10n_model_installing)
+                try { withContext(Dispatchers.IO) { SubtitleEngine.installModel(context, uri) }; model = SubtitleEngine.modelDirectory(context); status = context.getString(R.string.l10n_model_installed) }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { status = e.message ?: "모델 설치 실패" }
+                catch (e: Exception) { status = e.message ?: context.getString(R.string.l10n_model_failed) }
                 finally { job = null }
             }
         }
@@ -95,7 +95,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
         else -> R.string.android_shared_ui_030
     })) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if(srtAction==null) Text("영상의 원본 음성 또는 전체 오디오 믹스를 기기 내에서 인식합니다. 최초 한 번 음성 언어에 맞는 무료 Vosk 모바일 모델 ZIP을 설치해 주세요.", fontSize = 12.sp)
+            if(srtAction==null) Text(stringResource(R.string.l10n_subtitle_hint), fontSize = 12.sp)
             if(srtAction!="export") TextButton(enabled=!busy,onClick={srtImport.launch(arrayOf("*/*"))}) { Text(stringResource(R.string.parity_srt_import)) }
             if(srtAction!="import") TextButton(enabled=!busy&&project.overlays.any { !it.sticker && it.text.isNotBlank() },onClick={srtPicker.launch("FRAME.srt")}) {
                 Text(stringResource(R.string.parity_srt_export))
@@ -104,10 +104,10 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
             if(srtAction==null) {
             TextButton(enabled = !busy, onClick = {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://alphacephei.com/vosk/models"))) }
-            }) { Text("무료 모델 목록 열기") }
-            TextButton(enabled = !busy, onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text(if (model == null) "모델 ZIP 가져오기" else "언어 모델 변경") }
-            Row { Checkbox(checked = selectedOnly, onCheckedChange = { selectedOnly = it; result = emptyList() }, enabled = !busy && selected != null); Text("선택 영상만") }
-            Row { Checkbox(checked = mix, onCheckedChange = { mix = it; result = emptyList() }, enabled = !busy); Text("전체 오디오 믹스 사용") }
+            }) { Text(stringResource(R.string.l10n_models_open)) }
+            TextButton(enabled = !busy, onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text(stringResource(if(model==null) R.string.l10n_model_import else R.string.l10n_model_change)) }
+            Row { Checkbox(checked = selectedOnly, onCheckedChange = { selectedOnly = it; result = emptyList() }, enabled = !busy && selected != null); Text(stringResource(R.string.l10n_selected_only)) }
+            Row { Checkbox(checked = mix, onCheckedChange = { mix = it; result = emptyList() }, enabled = !busy); Text(stringResource(R.string.l10n_full_mix)) }
             TextButton(enabled = !busy && model != null, onClick = {
                 val installed = model ?: return@TextButton
                 result = emptyList(); progress = 0f; status = null
@@ -124,28 +124,29 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
                                 withContext(Dispatchers.IO) { SubtitleEngine.generate(model, listOf(synthetic), repository, installed, { progress = it }, { mixed }).map { it.copy(start = it.start + rangeStart, end = it.end + rangeStart) } }
                             } finally { mixed.delete() }
                         } else withContext(Dispatchers.IO) { SubtitleEngine.generate(project, clips, repository, installed, { progress = it }) }
-                        status = if (result.isEmpty()) "인식된 음성이 없습니다." else "${result.size}개 자막 생성"
+                        status = if (result.isEmpty()) context.getString(R.string.l10n_no_speech) else context.getString(R.string.l10n_caption_count,result.size)
                     } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { status = e.message ?: "음성 인식 실패" }
+                    catch (e: Exception) { status = e.message ?: context.getString(R.string.l10n_recognition_failed) }
                     finally { job = null }
                 }
-            }) { Text("자동 자막 생성") }
+            }) { Text(stringResource(R.string.l10n_captions)) }
             }
             if (busy) LinearProgressIndicator(progress = { progress })
             status?.let { Text(it) }
             result.take(30).forEach { item ->
                 OutlinedTextField(value = item.text, onValueChange = { value -> result = result.map { if (it.id == item.id) it.copy(text = value) else it } },
-                    label = { Text("%.2f – %.2f초".format(item.start, item.end)) }, modifier = Modifier.fillMaxWidth())
+                    label = { Text(stringResource(R.string.l10n_seconds_range,item.start,item.end)) }, modifier = Modifier.fillMaxWidth())
             }
-            if (result.size > 30) Text("외 ${result.size - 30}개 · 추가 후 개별 편집 가능", fontSize = 11.sp)
+            if (result.size > 30) Text(stringResource(R.string.l10n_more_edit,result.size-30), fontSize = 11.sp)
         }
     }, confirmButton = { if(srtAction=="export") TextButton(onClick=dismiss){Text(stringResource(R.string.parity_close))} else TextButton(enabled = !busy && result.any{it.text.isNotBlank()}, onClick = {
         save(project.copy(overlays = project.overlays + result.filter { it.text.isNotBlank() }))
-    }) { Text(stringResource(R.string.parity_apply)) } }, dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text(if (busy) "중단" else "취소") } })
+    }) { Text(stringResource(R.string.parity_apply)) } }, dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text(stringResource(if(busy) R.string.l10n_interrupt else R.string.l10n_cancel)) } })
 }
 
 @Composable
 internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: (EditProject) -> Unit) {
+    val context=LocalContext.current
     val scope = rememberCoroutineScope()
     var source by remember { mutableStateOf("ko") }
     var target by remember { mutableStateOf("en") }
@@ -159,9 +160,9 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
     AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_009)) }, text = {
         Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("언어 모델의 최초 다운로드 후 번역은 기기 내에서 처리됩니다. 원문 레이어를 그대로 유지합니다.", fontSize = 12.sp)
-            LanguageMenu("원본 언어", source, languages, !busy) { source = it; result = emptyList() }
-            LanguageMenu("번역 언어", target, languages, !busy) { target = it; result = emptyList() }
+            Text(stringResource(R.string.l10n_translation_hint), fontSize = 12.sp)
+            LanguageMenu(stringResource(R.string.l10n_source_lang), source, languages, !busy) { source = it; result = emptyList() }
+            LanguageMenu(stringResource(R.string.l10n_target_lang), target, languages, !busy) { target = it; result = emptyList() }
             TextButton(enabled = !busy && source != target && project.overlays.any { !it.sticker && it.text.isNotBlank() }, onClick = {
                 val items = project.overlays.filter { !it.sticker && it.text.isNotBlank() }
                 result = emptyList()
@@ -169,11 +170,11 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
                     try {
                         val translator = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build())
                         try {
-                            message = "언어 모델 준비 중…"
+                            message = context.getString(R.string.l10n_model_preparing)
                             withTimeout(180_000) { translator.downloadModelIfNeeded().await() }
                             val translated = mutableListOf<TextOverlay>()
                             for ((i, item) in items.withIndex()) {
-                                ensureActive(); message = "번역 ${i+1}/${items.size}"
+                                ensureActive(); message = context.getString(R.string.l10n_translating,i+1,items.size)
                                 val value = com.jongseowon.frameeditor.model.SubtitleLineLayout.translate(item.text) { line ->
                                     ensureActive()
                                     withTimeout(30_000) { translator.translate(line).await() }
@@ -181,18 +182,18 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
                                 translated.add(item.copy(id = UUID.randomUUID().toString().uppercase(), text = value, fitExplicitLines = true,
                                     y = (item.y + .09f).coerceAtMost(.95f), keyframes = item.keyframes.map { it.copy(pose = it.pose.copy(y = (it.pose.y + .09f).coerceAtMost(.95f))) }))
                             }
-                            result = translated; message = "번역 완료"
+                            result = translated; message = context.getString(R.string.l10n_translation_done)
                         } finally { translator.close() }
-                    } catch (e: TimeoutCancellationException) { message = "언어 모델 또는 번역 응답 시간이 초과되었습니다." }
+                    } catch (e: TimeoutCancellationException) { message = context.getString(R.string.l10n_translation_timeout) }
                     catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { message = e.message ?: "번역 실패" }
+                    catch (e: Exception) { message = e.message ?: context.getString(R.string.l10n_translation_failed) }
                     finally { job = null }
                 }
             }) { Text(stringResource(R.string.android_shared_ui_009)) }
             if (busy) LinearProgressIndicator()
             message?.let { Text(it, fontSize = 12.sp) }
             result.take(30).forEach { item -> OutlinedTextField(item.text, { value -> result = result.map { if (it.id == item.id) it.copy(text = value) else it } }, modifier = Modifier.fillMaxWidth()) }
-            if (result.size > 30) Text("외 ${result.size-30}개")
+            if (result.size > 30) Text(stringResource(R.string.l10n_more_count,result.size-30))
         }
         TranslationApplyFooter(enabled = canApply) {
             if (canApply) save(project.copy(overlays = project.overlays + result))
