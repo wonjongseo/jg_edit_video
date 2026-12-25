@@ -926,6 +926,42 @@ internal fun EditorScreen(
     var applyTextPositionToAll by remember{mutableStateOf(false)}
     var draftOverlay by remember { mutableStateOf<TextOverlay?>(null) }
     var textTab by remember { mutableStateOf("입력") }
+    val fontScope=rememberCoroutineScope()
+    var fontBusy by remember{mutableStateOf(false)}
+    val fontPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        val target=draftOverlay?.id
+        if(uri!=null&&target!=null&&!fontBusy){
+            val base=project
+            fontBusy=true
+            fontScope.launch{
+                val output=repository.assetFile(base,"font_"+java.util.UUID.randomUUID()+".font")
+                var keep=false
+                try{
+                    withContext(Dispatchers.IO){
+                        context.contentResolver.openInputStream(uri)?.use{input->
+                            output.parentFile?.mkdirs()
+                            output.outputStream().use{out->
+                                val bytes=ByteArray(8192);var total=0
+                                while(true){
+                                    val count=input.read(bytes);if(count<0)break
+                                    total+=count;require(total<=16*1024*1024){"Font file too large"}
+                                    out.write(bytes,0,count)
+                                }
+                            }
+                        }?:error("Cannot read font")
+                        val magic=output.inputStream().use{it.readNBytes(4)}
+                        require(magic.contentEquals(byteArrayOf(0,1,0,0))||magic.contentEquals("OTTO".toByteArray())||magic.contentEquals("ttcf".toByteArray())){"Unsupported font format"}
+                        android.graphics.Typeface.createFromFile(output)
+                    }
+                    if(textDialog&&draftOverlay?.id==target&&project.id==base.id){
+                        draftOverlay=draftOverlay?.copy(font="asset:"+output.name)
+                        keep=true
+                    }
+                }catch(e:CancellationException){throw e}catch(e:Exception){onError(e.message?:context.getString(R.string.frame_font_invalid))}
+                finally{if(!keep)output.delete();fontBusy=false}
+            }
+        }
+    }
     val dictation = remember(initialProject.id) { TextDictationController(context) }
     var dictationLanguage by remember { mutableStateOf(cursorPreferences.getString("editor.dictation.language", "").orEmpty()) }
     var dictationError by remember { mutableStateOf<String?>(null) }
@@ -1897,6 +1933,13 @@ internal fun EditorScreen(
                                 }
                             }
                         }
+                    }
+                }
+                if(textTab=="글꼴"){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        TextButton(enabled=!fontBusy,onClick={fontPicker.launch(arrayOf("*/*"))}){Text(stringResource(R.string.frame_font_import))}
+                        if(fontBusy)CircularProgressIndicator(Modifier.size(18.dp))
+                        if(draft.font.startsWith("asset:"))Text(stringResource(R.string.frame_font_custom),fontSize=11.sp,color=Accent)
                     }
                 }
                 if (textTab == "글꼴") Row(verticalAlignment = Alignment.CenterVertically) {
