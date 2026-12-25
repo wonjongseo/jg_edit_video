@@ -268,6 +268,9 @@ enum SubtitleTranslationPolicy {
             guard let index = indices[item.id] else { return nil }
             var copy = item
             copy.text = text
+            var design = copy.effectiveTextDesign
+            design.wrapping = "none"; design.fitExplicitLines = true
+            copy.textDesign = design
             copy.subtitleLanguage = options.language
             if item.subtitleRole == "caption" || item.subtitleRole == "translation" {
                 copy.subtitleRole = options.keepOriginal ? "translation" : item.subtitleRole
@@ -497,6 +500,12 @@ enum SubtitleGroupPolicy {
             guard ids.contains(member.id), let source = member.subtitleTranslationSourceID, let value = values[source] else { return member }
             var copy = member
             copy.text = value; copy.subtitleLanguage = language
+            // Existing explicit user wrapping choices are retained once the translation layout has been set.
+            if copy.effectiveTextDesign.fitExplicitLines == nil {
+                var design = copy.effectiveTextDesign
+                design.wrapping = "none"; design.fitExplicitLines = true
+                copy.textDesign = design
+            }
             return copy
         }
     }
@@ -504,7 +513,7 @@ enum SubtitleGroupPolicy {
 
 enum SubtitleLineLayout {
     static func lines(_ text: String) -> [String] {
-        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+        text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
     }
     static func singleLine(_ text: String) -> String {
         lines(text).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")

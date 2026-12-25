@@ -77,6 +77,16 @@ class AndroidUiParityTest {
         compose.runOnIdle { assertEquals(1, applied) }
     }
 
+    @Test fun translatedPunctuationUsesOnlyExplicitLines() {
+        val renderer = com.jongseowon.frameeditor.media.TextArtworkRenderer()
+        val text = "こんにちは〜！~ ～".repeat(10)
+        val item = com.jongseowon.frameeditor.model.TextOverlay(text=text,fitExplicitLines=true)
+        assertEquals(1, renderer.renderedLineCount(item,360,640))
+        assertEquals(2, renderer.renderedLineCount(item.copy(text=text+"\n"+text),360,640))
+        assertEquals(3, renderer.renderedLineCount(item.copy(text=text+"\n\n"+text),360,640))
+        assertTrue(renderer.renderedLineCount(item.copy(fitExplicitLines=false),360,640)>1)
+    }
+
     @Test fun filterGridRoutesStableEngineIds() {
         val value = mutableStateOf("none")
         compose.setContent { MaterialTheme { Column { AndroidFilterGrid(value.value) { value.value = it } } } }

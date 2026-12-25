@@ -1184,7 +1184,25 @@ enum AdvancedTextArtwork {
         let fixedWidth = min(maxWidth, max(1, (item.textBoxWidth.map { bound($0, 0.15...1) * canvas.width } ?? defaultWidth) * item.safeScale))
         let minimumHeight = item.textBoxHeight.map { min(maxHeight, max(1, bound($0, 0.05...1) * canvas.height * item.safeScale)) } ?? 0
         // 지정한 글자 크기는 상자/글자 수/간격에 의해 감소하지 않습니다.
-        let size = max(0.2, edge * 0.0688 * item.safeScale * bound(d.fontScale, 0.25...3, fallback: 1))
+        let preferredSize = max(0.2, edge * 0.0688 * item.safeScale * bound(d.fontScale, 0.25...3, fallback: 1))
+        var size = preferredSize
+        // Explicit-line translations fit instead of wrapping a punctuation mark onto another line.
+        // Ordinary text and manual word/character wrapping keep their existing size policy.
+        if d.fitExplicitLines == true && d.wrapping == "none" && d.curveMode != "circle" {
+            let budget = max(1, maxWidth - 2)
+            func fits(_ candidate: CGFloat) -> Bool {
+                naturalWidth(string(item, d, candidate, fill: .white)) + metrics(item, d, candidate).horizontal <= budget
+            }
+            if !fits(preferredSize) {
+                var low: CGFloat = min(0.01, preferredSize)
+                var high = preferredSize
+                for _ in 0..<18 {
+                    let middle = (low + high) / 2
+                    if fits(middle) { low = middle } else { high = middle }
+                }
+                size = low
+            }
+        }
         let m = metrics(item, d, size)
         let text = string(item, d, size, fill: .white)
         let natural = naturalWidth(text)

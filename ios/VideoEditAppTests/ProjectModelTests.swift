@@ -51,6 +51,31 @@ final class ProjectModelTests: XCTestCase {
     func testTranslationLineLayoutPreservesExplicitEmptyLines() {
         XCTAssertEqual(SubtitleLineLayout.lines("\n첫 줄\r\n\n둘째 줄\n"), ["", "첫 줄", "", "둘째 줄", ""])
         XCTAssertEqual(SubtitleLineLayout.singleLine("one\n\n two\r\n"), "one two")
+        XCTAssertEqual(SubtitleLineLayout.lines("안녕~ ～ 〜！"), ["안녕~ ～ 〜！"])
+        XCTAssertEqual(SubtitleLineLayout.singleLine("こんにちは\u{2028}〜\u{2029}！"), "こんにちは 〜 ！")
+        XCTAssertEqual(SubtitleLineLayout.lines("A\u{0085}\u{000B}B"), ["A", "", "B"])
+    }
+
+    @MainActor
+    func testTranslatedPunctuationFitsExplicitLines() throws {
+        let source = CanvasOverlay(text: "안녕~", x: 0.5, y: 0.5, visibleFrom: 0, visibleUntil: 2)
+        let translated = String(repeating: "こんにちは〜！", count: 10)
+        let items = try XCTUnwrap(SubtitleTranslationPolicy.applying(original: [source], translated: [translated],
+            to: [source], options: SubtitleTranslationOptions(language: "ja")))
+        XCTAssertEqual(items.first, source)
+        let item = try XCTUnwrap(items.last)
+        XCTAssertEqual(item.text, translated)
+        XCTAssertEqual(item.effectiveTextDesign.wrapping, "none")
+        XCTAssertEqual(item.effectiveTextDesign.fitExplicitLines, true)
+        let canvas = CGSize(width: 360, height: 640)
+        let layout = OverlayArtwork.layout(for: item, in: canvas)
+        XCTAssertLessThanOrEqual(layout.size.width, canvas.width)
+        XCTAssertLessThan(try XCTUnwrap(layout.fontSize), 360 * 0.0688)
+        var two = item; two.text = translated + "\n" + translated
+        let twoLayout = OverlayArtwork.layout(for: two, in: canvas)
+        XCTAssertEqual(try XCTUnwrap(twoLayout.fontSize), try XCTUnwrap(layout.fontSize), accuracy: 0.05)
+        XCTAssertGreaterThan(twoLayout.size.height, layout.size.height)
+        XCTAssertNotNil(OverlayArtwork.image(for: item, size: layout.size, fontSize: layout.fontSize).cgImage)
     }
 
     func testWorkflowOverwriteOverlayRowPreservesBothSides() throws {
