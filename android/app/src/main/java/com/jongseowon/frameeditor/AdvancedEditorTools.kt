@@ -233,6 +233,8 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.CANVAS -> "비율"
                         AndroidToolbarTool.FIT_SIZE -> "크기"
                         AndroidToolbarTool.VIDEO_ROTATE -> "회전"
+                        AndroidToolbarTool.VIDEO_CROP -> "자르기"
+                        AndroidToolbarTool.VIDEO_OPACITY -> "불투명도"
                         AndroidToolbarTool.VIDEO_POSITION -> "위치"
                         AndroidToolbarTool.VIDEO_SCALE -> "배율"
                         AndroidToolbarTool.MORE -> "영상 더보기"
@@ -369,7 +371,7 @@ internal fun AdvancedEditorTools(
             },confirmButton={TextButton(onClick={if(commit(project.copy(canvasRatio=ratio)))tool=null}){Text(stringResource(R.string.parity_apply))}},
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
-        "크기", "회전", "위치", "배율", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "크기", "회전", "위치", "배율", "자르기", "불투명도", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
                 if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
@@ -735,6 +737,8 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
     AndroidToolbarTool.DELETE -> Icons.Rounded.Delete
     AndroidToolbarTool.EDIT -> Icons.Rounded.ContentCut
     AndroidToolbarTool.VIDEO_ROTATE -> Icons.Rounded.RotateRight
+    AndroidToolbarTool.VIDEO_CROP -> Icons.Rounded.Crop
+    AndroidToolbarTool.VIDEO_OPACITY -> Icons.Rounded.Opacity
     AndroidToolbarTool.VIDEO_POSITION -> Icons.Rounded.OpenWith
     AndroidToolbarTool.VIDEO_SCALE -> Icons.Rounded.ZoomOutMap
     AndroidToolbarTool.MORE -> Icons.Rounded.MoreHoriz
@@ -1086,6 +1090,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 TextButton(enabled=trackingJob==null&&pendingTracking==null,onClick = { draft = when (mode) {
                     "크기" -> draft.copy(fillCanvas=false)
                     "회전" -> draft.copy(pose=draft.pose.copy(rotation=0f),mirror=false)
+                    "자르기" -> draft.copy(crop=ClipCrop())
+                    "불투명도" -> draft.copy(pose=draft.pose.copy(opacity=1f),keys=draft.keys.map{it.copy(pose=it.pose.copy(opacity=1f))})
                     "위치" -> draft.copy(pose=draft.pose.copy(x=0f,y=0f))
                     "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
                     "필터" -> draft.copy(filter = "none")
@@ -1099,6 +1105,19 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     else -> draft
                 }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text(stringResource(R.string.android_shared_ui_034)) } }
             when (mode) {
+                "자르기" -> {
+                    val c=draft.crop.normalized()
+                    RangeControl(stringResource(R.string.frame_crop_left),c.left,0f..(c.right-.05f).coerceAtLeast(.001f),percent=true){draft=draft.copy(crop=c.copy(left=it).normalized())}
+                    RangeControl(stringResource(R.string.frame_crop_top),c.top,0f..(c.bottom-.05f).coerceAtLeast(.001f),percent=true){draft=draft.copy(crop=c.copy(top=it).normalized())}
+                    RangeControl(stringResource(R.string.frame_crop_right),c.right,(c.left+.05f).coerceAtMost(.999f)..1f,percent=true){draft=draft.copy(crop=c.copy(right=it).normalized())}
+                    RangeControl(stringResource(R.string.frame_crop_bottom),c.bottom,(c.top+.05f).coerceAtMost(.999f)..1f,percent=true){draft=draft.copy(crop=c.copy(bottom=it).normalized())}
+                }
+                "불투명도" -> {
+                    RangeControl(stringResource(R.string.frame_video_opacity),draft.poseAt(clip.timeMap.sourceAt((cursor-start).coerceIn(0.0,clip.duration))).opacity,0f..1f,percent=true){value->
+                        val time=clip.timeMap.sourceAt((cursor-start).coerceIn(0.0,clip.duration))
+                        draft=if(draft.channelKeys(ClipMotionChannel.OPACITY).isNotEmpty())draft.withChannel(time,ClipMotionChannel.OPACITY,value)else draft.copy(pose=draft.pose.copy(opacity=value))
+                    }
+                }
                 "회전" -> {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick={draft=draft.copy(pose=draft.pose.copy(rotation=(draft.pose.rotation-90f)%360f))},modifier=Modifier.weight(1f)){Icon(Icons.Rounded.RotateLeft,null)}
@@ -1310,7 +1329,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                             val factors=anchorAspects?.let{ClipPositionCoordinates.fittedFactors(it.first,it.second)}?: (1f to 1f)
                             val raw=channel.get(pose)
                             val value=when(channel){ClipMotionChannel.X->ClipPositionCoordinates.displayX(raw,factors.first);ClipMotionChannel.Y->ClipPositionCoordinates.displayY(raw,factors.second);else->raw}
-                            val range=when(channel){ClipMotionChannel.X,ClipMotionChannel.Y->-1.5f..1.5f;ClipMotionChannel.ROTATION->-360f..360f;ClipMotionChannel.ANCHOR_X,ClipMotionChannel.ANCHOR_Y->0f..1f;else->.25f..4f}
+                            val range=when(channel){ClipMotionChannel.X,ClipMotionChannel.Y->-1.5f..1.5f;ClipMotionChannel.ROTATION->-360f..360f;ClipMotionChannel.ANCHOR_X,ClipMotionChannel.ANCHOR_Y,ClipMotionChannel.OPACITY->0f..1f;else->.25f..4f}
                             val mult=if(channel==ClipMotionChannel.ROTATION)1f else 100f
                             val enabled=!playing&&(autoKey||has(channel))
                             Row(verticalAlignment=Alignment.CenterVertically){
@@ -1386,6 +1405,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     }else AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
         "크기" -> R.string.android_shared_ui_036
         "회전" -> R.string.frame_video_rotate
+        "자르기" -> R.string.frame_video_crop
+        "불투명도" -> R.string.frame_video_opacity
         "위치" -> R.string.frame_video_position
         "배율" -> R.string.frame_video_scale
         "효과" -> R.string.tool_order_effects
@@ -1808,4 +1829,5 @@ private fun motionLabel(channel:ClipMotionChannel):Int=when(channel){
     ClipMotionChannel.ANCHOR_Y->R.string.frame_motion_anchor_y
     ClipMotionChannel.SCALE_X->R.string.frame_motion_scale_x
     ClipMotionChannel.SCALE_Y->R.string.frame_motion_scale_y
+    ClipMotionChannel.OPACITY->R.string.frame_video_opacity
 }
