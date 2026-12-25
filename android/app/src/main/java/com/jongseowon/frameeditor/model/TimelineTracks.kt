@@ -16,7 +16,7 @@ internal fun EditProject.editorLanes():List<EditorLane>{
     fun place(e:LaneEntry,preferred:String?){
         val valid=preferred?.takeIf{it.startsWith(e.kind+":") && rows[it].orEmpty().none{b->overlap(e,b)}}
         val id=valid?:generateSequence(0){it+1}.map{e.kind+":"+it}.first{key->
-            tracks.states[key]?.locked!=true && rows[key].orEmpty().none{overlap(e,it)}}
+            tracks.states[key]?.locked!=true && tracks.states[key]?.hidden!=true && rows[key].orEmpty().none{overlap(e,it)}}
         rows.getOrPut(id){mutableListOf()}.add(e)
     }
     entries.filter{tracks.assignments[it.id]!=null}.sortedBy{it.start}.forEach{place(it,tracks.assignments[it.id])}
@@ -84,7 +84,7 @@ internal fun EditProject.permitsTrackEdit(next:EditProject):Boolean {
     if(overlays.filter{it.id in locked}!=next.overlays.filter{it.id in locked})return false
     if(audio.filter{it.id in locked}!=next.audio.filter{it.id in locked})return false
     if(videoLayers.filter{it.id in locked}!=next.videoLayers.filter{it.id in locked})return false
-    if(tracks.states["original"]?.locked==true&&clips.map{Triple(it.id,it.originalAudioDetached,Triple(it.appearance.volume,it.appearance.fadeIn to it.appearance.fadeOut,it.appearance.originalGainKeys))}!=
-        next.clips.map{Triple(it.id,it.originalAudioDetached,Triple(it.appearance.volume,it.appearance.fadeIn to it.appearance.fadeOut,it.appearance.originalGainKeys))})return false
+    if(tracks.states["original"]?.locked==true&&clips.map{Triple(it.id,it.originalAudioDetached,Triple(it.appearance.volume,it.appearance.fadeIn to it.appearance.fadeOut,it.appearance.originalGainKeys to it.appearance.noiseThreshold))}!=
+        next.clips.map{Triple(it.id,it.originalAudioDetached,Triple(it.appearance.volume,it.appearance.fadeIn to it.appearance.fadeOut,it.appearance.originalGainKeys to it.appearance.noiseThreshold))})return false
     return true
 }
