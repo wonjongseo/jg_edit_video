@@ -155,7 +155,7 @@ object ProjectComposition {
             if (clip.isImage) { main.addGap(clip.duration.us()); return@forEach }
             main.addItem(EditedMediaItem.Builder(media(repository.mediaFile(project, clip), clip.start, clip.end))
                 .setDurationUs(clip.sourceDuration.us()).setRemoveVideo(true)
-                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(VolumeEnvelope(clip.appearance.volume, clip.appearance.fadeIn, clip.appearance.fadeOut, clip.duration)), emptyList())).build())
+                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(VolumeEnvelope(if(clip.originalAudioDetached)0f else clip.appearance.volume, clip.appearance.fadeIn, clip.appearance.fadeOut, clip.duration)), emptyList())).build())
         }
         return Composition.Builder(listOf(main.build()) + audioTracks(project, repository)).build()
     }
@@ -261,8 +261,8 @@ object ProjectComposition {
             if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
-            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0))
-                listOf(VolumeEnvelope(a.volume, a.fadeIn, a.fadeOut, clip.duration)) else emptyList(), effects)).build()
+            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0))
+                listOf(VolumeEnvelope(if(clip.originalAudioDetached)0f else a.volume, a.fadeIn, a.fadeOut, clip.duration)) else emptyList(), effects)).build()
     }
 }
 
