@@ -34,7 +34,14 @@ for term in ("maxItems = 6", "maxUTF8Bytes = 3600", "maxGap = 2.0",
              "Self.canMark(value)", "range(of: Self.marker(index)", "result[items[index].id] = value"):
     assert term in window, term
 run = sheet.split("private func translate(_ session:", 1)[1].split("private func cancelRequest()", 1)[0]
-assert "SubtitleContextWindow.plan(batch, rows: rows" in run
+assert 'SubtitleContextWindow.plan(batch.filter { SubtitleLineLayout.lines($0.text ?? "").count == 1 }, rows: rows' in run
+assert 'let multiline = batch.filter { SubtitleLineLayout.lines($0.text ?? "").count > 1 }' in run
+assert "session.translate(line)" in run
+assert "translatedLines.append(line); continue" in run
+assert 'translatedLines.joined(separator: "\\n")' in run
+assert 'SubtitleLineLayout.singleLine(results[item.id] ?? "")' in run
+assert run.index("translatedLines.joined") < run.index("SubtitleContextWindow.plan")
+assert "testTranslationLineLayoutPreservesExplicitEmptyLines" in tests
 assert "session.translate(marked)" in run
 assert run.index("window.decode(response.targetText)") < run.index("results.merge(matched)")
 assert "translateIndividually(window.items, session: session, attempt: attempt)" in run
