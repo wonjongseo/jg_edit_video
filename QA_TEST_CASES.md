@@ -1,5 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-25 — Apple 고급 기능 Android 구현 (APPLE-PARITY-07)
+
+- AppleParity07Test: 복합 멤버 초안/Undo/잠금/원본 ID, 동기 모니터 공통 구간 및 컷과 분리, HDR HLG/PQ/Main10 메타데이터 정책, 음정 원본 소유권/잠금. 실기기: SDR 기존 출력 회귀, Android 13+ HLG/PQ 실제 인코더·색상·비트 깊이/미지원 오류; 2/3/4 카메라 재생 동기·라이브 컷·seek·EOS·저사양 decoder; 복합 구성 편집 취소/Undo/그룹 밖 데이터 보존; 내보내기 알림 허용/거부, 화면 잠금/홈/활동 재생성/취소/완료 저장/프로세스 종료 및 OS timeout; ±12반음 음정 변화 및 길이/AV sync, 원본 분리·재연결, 믹스/자막 분석. 7언어 검증. Apple 실제 기기 및 완전 동등 검증은 별도.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 - 기존 테스트 유지. AdvancedParity05Test의 direct drop/locked assignment 2건, AndroidTimelineGestureTest long-press cross-lane 1건, CubeLutTest 2건 추가. 추가 기기 검증: 잘못된/숨김/잠김 행 드롭 취소, 드래그 순서/Undo, 원본 색상 추출/회전 프레임/HEX, LUT identity 및 실제 색상 출력/크기 제한/백업, 폰트 import/복구/다국어 shaping, 텍스트·스티커·그리기·오디오 도구 routing. RELEASE_PARITY_LEDGER.md 기준 동일 fixture, phone/tablet/landscape/7언어 및 출력 대조. strict gate는 READY 아닌 행을 거부.
