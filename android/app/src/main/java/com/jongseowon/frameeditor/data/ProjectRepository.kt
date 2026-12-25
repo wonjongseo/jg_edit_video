@@ -330,6 +330,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         project.clips.forEach(::addClip);project.videoLayers.forEach{addClip(it.clip)}
         project.multicamGroups.forEach{g->g.angles.forEach{addClip(it.clip)}}
         project.audio.forEach { add(it.fileName) };project.overlays.mapNotNull { it.imageFile }.forEach { add(it) }
+        project.overlays.map{it.font}.filter{it.startsWith("asset:")}.map{it.removePrefix("asset:")}.forEach{require(it.matches(Regex("font_[A-Za-z0-9_-]+[.]font")));add(it)}
     }.also { require(it.all(::validBackupName)) }
 
     private fun validateBackupModel(project:EditProject) {
