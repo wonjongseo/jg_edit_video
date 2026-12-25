@@ -12,4 +12,5 @@
     <string name="frame_export_failed">导出失败</string>
     <string name="frame_export_pending">已有导出正在进行或尚未保存。</string>
     <string name="frame_export_background_hint">切换到后台或关闭屏幕后导出继续。允许通知即可查看进度。</string>
+    <string name="frame_audio_pitch">音高（半音）</string>
 </resources>
