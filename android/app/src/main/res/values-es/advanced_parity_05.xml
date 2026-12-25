@@ -42,4 +42,5 @@
     <string name="frame_noise_gate">Reducir ruido de bajo nivel</string>
     <string name="frame_noise_gate_hint">Una puerta de ruido atenúa señales débiles. No es aislamiento de voz por IA.</string>
     <string name="frame_sticker_replace">Cambiar pegatina</string>
+    <string name="frame_chroma_sample">Toca el fotograma original para elegir el color.</string>
 </resources>
