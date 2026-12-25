@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-25 — Apple 앱 버전 1.0.1
+
+- iOS/iPadOS/Mac Catalyst 공용 Info.plist의 CFBundleShortVersionString을 0.1.0에서 1.0.1로 변경. CFBundleVersion 1 유지. Android 버전 및 배포 설정 변경 없음. 실제 아카이브 검증은 별도.
+
 ## 2026-12-25 — 신규 프로젝트 뒤로가기 (HOME-NAV-01)
 
 - iOS/iPadOS/Mac Catalyst 신규 프로젝트 진입 화면에 상단 뒤로가기 버튼을 직접 표시하도록 변경(템플릿/가져오기 소스/미디어 선택). 기존 미디어 가져오기와 편집기 모달 유지. Android 시스템 선택기 뒤로가기/취소 경로 정적 확인, 코드 변경 없음. 실행 검증 전.
