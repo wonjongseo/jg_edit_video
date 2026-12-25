@@ -12,4 +12,5 @@
     <string name="frame_export_failed">Export failed</string>
     <string name="frame_export_pending">An export is running or an output has not been saved.</string>
     <string name="frame_export_background_hint">Export continues when the app is backgrounded or the screen is off. Allow notifications to see progress.</string>
+    <string name="frame_audio_pitch">Pitch (semitones)</string>
 </resources>
