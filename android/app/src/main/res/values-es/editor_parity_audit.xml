@@ -20,4 +20,10 @@
     <string name="frame_template_review">Reseña de producto</string>
     <string name="frame_template_memory">Celebraciones</string>
     <string name="frame_template_minimal">Minimalista</string>
+    <string name="frame_video_crop">Recortar</string>
+    <string name="frame_video_opacity">Opacidad</string>
+    <string name="frame_crop_left">Izquierda</string>
+    <string name="frame_crop_top">Arriba</string>
+    <string name="frame_crop_right">Derecha</string>
+    <string name="frame_crop_bottom">Abajo</string>
 </resources>
