@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-25 — Apple 고급 기능 Android 구현 (APPLE-PARITY-07)
+
+- Android HDR HLG/PQ 보존 모드, 동시 멀티캠 모니터/라이브 컷, 복합 내부 멤버 편집, foreground 내보내기/알림/완료 파일 복구, 오디오 음정 조절 추가. 신규 모델 테스트 4개, 7언어 13키. 최신 빌드/실기기 QA 미확정 및 고급 기능 제한.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 - Android 직접 레이어 드롭/트랙 순서 드래그, 크로마 사용자 색상/eyedropper, 외부 3D LUT, 사용자 폰트, 문맥별 도구 배열 개선. P0–P2 28항목 대조표와 CI 검사 추가. 최신 브랜치 전체 런타임 검증 미확정.
