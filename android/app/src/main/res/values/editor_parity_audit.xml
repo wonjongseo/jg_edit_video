@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_reconnect_audio">원본 오디오 재연결</string>
+    <string name="frame_text_letter_spacing">자간</string>
+    <string name="frame_text_use_default_position">프로젝트 기본 위치 사용</string>
+    <string name="frame_text_save_default_position">프로젝트 기본 위치로 저장</string>
+    <string name="frame_text_apply_all_positions">모든 텍스트에 이 위치 적용</string>
+    <string name="frame_template_style_hint">비율, 필터, 전환, 애니메이션을 적용합니다. 원본 영상과 레이어는 유지됩니다.</string>
+    <string name="frame_template_intro">인트로 텍스트 추가</string>
+    <string name="frame_template_basic">기본 편집</string>
+    <string name="frame_template_vlog">일상 브이로그</string>
+    <string name="frame_template_reels">숏폼 하이라이트</string>
+    <string name="frame_template_travel">여행 일기</string>
+    <string name="frame_template_film">빈티지 필름</string>
+    <string name="frame_template_food">음식 릴스</string>
+    <string name="frame_template_cinema">시네마틱</string>
+    <string name="frame_template_photo">사진 일기</string>
+    <string name="frame_template_night">야간</string>
+    <string name="frame_template_beauty">뷰티</string>
+    <string name="frame_template_review">제품 리뷰</string>
+    <string name="frame_template_memory">기념일</string>
+    <string name="frame_template_minimal">미니멀</string>
+</resources>
