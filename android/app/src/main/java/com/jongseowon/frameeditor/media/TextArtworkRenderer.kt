@@ -50,6 +50,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
     private val cache = object : LinkedHashMap<Key, Artwork>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Artwork>?) = size > 32
     }
+    private val customFonts=android.util.LruCache<String,Typeface>(8)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var hitRects: List<Pair<TextOverlay, RectF>> = emptyList()
     data class CornerHit(val item: TextOverlay, val corner: TextPreviewCorner, val time: Double, val halfTouchSize: Float)
@@ -76,7 +77,10 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
                 letterSpacing = item.design.letterSpacing.coerceIn(-.1f,.5f)
                 val family = when (item.font) { "serif" -> "serif"; "mono" -> "monospace"; else -> "sans-serif" }
                 val bold = item.design.bold ?: (item.style != "cinema")
-                typeface = Typeface.create(family, (if (bold) Typeface.BOLD else Typeface.NORMAL) or (if (item.design.italic) Typeface.ITALIC else Typeface.NORMAL))
+                val style=(if(bold)Typeface.BOLD else Typeface.NORMAL) or (if(item.design.italic)Typeface.ITALIC else Typeface.NORMAL)
+                val custom=item.font.removePrefix("asset:").takeIf{item.font.startsWith("asset:")&&it.matches(Regex("font_[A-Za-z0-9_-]+[.]font"))}
+                val loaded=custom?.let{name->customFonts.get(name)?:asset(name)?.takeIf{it.isFile&&it.length()<=16L*1024*1024}?.let{file->runCatching{Typeface.createFromFile(file)}.getOrNull()?.also{customFonts.put(name,it)}}}
+                typeface=if(loaded!=null)Typeface.create(loaded,style)else Typeface.create(family,style)
             }
             val text = (if(item.fitExplicitLines) SubtitleLineLayout.lines(item.text).joinToString("\n") else item.text).ifEmpty { " " }
             val maxWidth = (width * .96f - horizontal * 2).toInt().coerceAtLeast(1)
