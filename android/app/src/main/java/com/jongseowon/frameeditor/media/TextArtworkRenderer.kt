@@ -128,7 +128,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             val alpha = (pose.opacity * effect.alpha).coerceIn(0f, 1f)
             val imageUnit = if (image != null) min(width, height) * .2f / maxOf(image.width, image.height).coerceAtLeast(1) else 0f
             val halfWidth = if (image != null) image.width * imageUnit / 2 else art.layout.width / 2f + art.paddingX
-            val halfHeight = if (image != null) image.height * imageUnit / 2 else art.layout.height / 2f + art.paddingY
+            val halfHeight = if (image != null) image.height * imageUnit / 2 else art.layout.height / 2f + art.paddingY + kotlin.math.abs(item.design.curve)*min(width,height)/360f
             val bounds = if(drawing!=null)DrawingArtworkRenderer.bounds(drawing,width,height) else RectF(-halfWidth, -halfHeight, halfWidth, halfHeight)
             val saved = canvas.save()
             canvas.translate(x, y); canvas.rotate(pose.rotation); canvas.scale(scale, scale)
@@ -151,6 +151,18 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             val unit = min(width, height).coerceAtLeast(1) / 360f
             val textPaint = art.layout.paint
             val design = item.design
+            textPaint.shader=null
+            fun drawStyledText(){
+                if(kotlin.math.abs(design.curve)<.001f)art.layout.draw(canvas) else {
+                    for(line in 0 until art.layout.lineCount){
+                        val text=art.layout.text.subSequence(art.layout.getLineStart(line),art.layout.getLineEnd(line)).toString().trimEnd('\n','\r')
+                        val baseline=art.layout.getLineBaseline(line).toFloat();val left=art.layout.getLineLeft(line)
+                        val span=art.layout.getLineWidth(line).coerceAtLeast(1f)
+                        val path=android.graphics.Path().apply{moveTo(left,baseline);quadTo(left+span/2,baseline+design.curve*unit*2,left+span+unit,baseline)}
+                        canvas.drawTextOnPath(text,path,0f,0f,textPaint)
+                    }
+                }
+            }
             textPaint.clearShadowLayer()
             if (design.shadowRadius > 0f) {
                 val shadow = design.shadowColor.toInt()
@@ -163,13 +175,19 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
                 textPaint.strokeWidth = design.outlineWidth * unit
                 textPaint.color = design.outlineColor.toInt()
                 textPaint.alpha = (Color.alpha(design.outlineColor.toInt()) * alpha).toInt()
-                art.layout.draw(canvas)
+                drawStyledText()
                 textPaint.clearShadowLayer()
             }
             textPaint.style = Paint.Style.FILL
             textPaint.color = item.color.toInt()
             textPaint.alpha = (Color.alpha(item.color.toInt()) * alpha).toInt()
-            art.layout.draw(canvas)
+            design.gradientEnd?.let{end->
+                val rad=Math.toRadians(design.gradientAngle.toDouble());val dx=kotlin.math.cos(rad).toFloat();val dy=kotlin.math.sin(rad).toFloat()
+                val cx=art.layout.width/2f;val cy=art.layout.height/2f;val radius=kotlin.math.abs(dx)*cx+kotlin.math.abs(dy)*cy
+                if(radius>.001f)textPaint.shader=android.graphics.LinearGradient(cx-dx*radius,cy-dy*radius,cx+dx*radius,cy+dy*radius,item.color.toInt(),end.toInt(),android.graphics.Shader.TileMode.CLAMP)
+            }
+            drawStyledText()
+            textPaint.shader=null
             textPaint.clearShadowLayer()
             canvas.restoreToCount(textOrigin)
             } else {
