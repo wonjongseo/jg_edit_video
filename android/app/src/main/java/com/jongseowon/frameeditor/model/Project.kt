@@ -46,7 +46,6 @@ data class TextOverlay(
 /** Optional text overrides preserve existing style presets when unset. */
 data class TextDesign(
     val background: Long? = null,
-    val letterSpacing: Float = 0f,
     val lineSpacing: Float = 0f,
     val outlineColor: Long = 0xFF000000L,
     val outlineWidth: Float = 0f,
