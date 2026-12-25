@@ -52,6 +52,22 @@ assert "batch.allSatisfy" in run and "ready = true; activeAttempt = nil" in run
 assert "onApply(requested, translated, options)" in sheet
 assert "private var useContext = true" in sheet
 
+# Apply must be visible without scrolling a long result list, and invalid results cannot commit.
+translation = sheet.split("struct SubtitleTranslationView: View", 1)[1].split("private struct SubtitleTranslationTaskHost", 1)[0]
+form = translation.split("private var translationForm:", 1)[1].split("private var translationFooter:", 1)[0]
+footer = translation.split("private var translationFooter:", 1)[1].split("private var setup:", 1)[0]
+assert "applyToTimeline" not in form
+assert "Divider()\n                translationFooter" in translation
+assert "applyToTimeline" in footer and ".disabled(!canApplyTranslation)" in footer
+assert "guard canApplyTranslation else { return }" in translation
+android = ios.parent / "android/app/src/main/java/com/jongseowon/frameeditor"
+android_sheet = (android / "SubtitleTools.kt").read_text().split("internal fun TranslationDialog", 1)[1]
+assert "Modifier.weight(1f).fillMaxWidth().verticalScroll" in android_sheet
+assert "TranslationApplyFooter(enabled = canApply)" in android_sheet
+assert "confirmButton = {}" in android_sheet
+assert "result.all { it.text.isNotBlank() }" in android_sheet
+assert "if (canApply) save(project.copy(overlays = project.overlays + result))" in android_sheet
+
 # All destructive group mutations share a single undo/persistence boundary, and
 # an index failure restores both editor data and undo/redo state.
 commit = tools.split("private func commitSubtitleOverlays(", 1)[1].split("func openSubtitleGroups", 1)[0]

@@ -1,6 +1,14 @@
 package com.jongseowon.frameeditor
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
@@ -47,6 +55,26 @@ class AndroidUiParityTest {
         compose.onNodeWithText("16:9").performClick()
         compose.onNodeWithText(label(R.string.android_shared_ui_035)).performClick()
         compose.runOnIdle { assertTrue(closed); assertNull(selected) }
+    }
+
+    @Test fun translationApplyRemainsVisibleWithLongResultsAndRequiresReadyState() {
+        val ready = mutableStateOf(false)
+        var applied = 0
+        compose.setContent {
+            MaterialTheme {
+                Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        repeat(100) { Text("Caption " + it) }
+                    }
+                    TranslationApplyFooter(ready.value) { applied++ }
+                }
+            }
+        }
+        val action = compose.onNodeWithTag("subtitleTranslationApply")
+        action.assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { ready.value = true }
+        action.assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, applied) }
     }
 
     @Test fun filterGridRoutesStableEngineIds() {

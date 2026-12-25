@@ -430,14 +430,22 @@ struct SubtitleTranslationView: View {
             && languages.contains { $0.minimalIdentifier == targetLanguage }
     }
 
+    private var canApplyTranslation: Bool {
+        ready && !isTranslating && !requested.isEmpty &&
+            requested.allSatisfy { !(results[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     var body: some View {
         let _ = displayLocale
         NavigationStack {
-            ZStack {
+            VStack(spacing: 0) {
                 translationForm
                     // 폼만 교체하고 세션 및 화면 수명은 상위 컨테이너에서 유지합니다.
                     .id(formStage)
+                Divider()
+                translationFooter
             }
+            .background(AppTheme.background)
             .background {
                 if let attempt = activeAttempt,
                    let target = languages.first(where: { $0.minimalIdentifier == attempt.languages.targetLanguage }) {
@@ -489,16 +497,36 @@ struct SubtitleTranslationView: View {
             }
             if !ready { setup }
             else { resultPreview }
-            if !ready {
-                Button(AppString.translationPreview.localized) { begin() }
-                    .buttonStyle(.borderedProminent).tint(AppTheme.accent).disabled(!canStart)
-            } else {
-                Button(AppString.applyToTimeline.localized) { apply() }
-                    .buttonStyle(.borderedProminent).tint(AppTheme.accent)
-                    .disabled(requested.isEmpty || requested.contains { (results[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    // Keep the primary action outside the scrollable form, including when reviewing hundreds of captions.
+    private var translationFooter: some View {
+        VStack(spacing: 6) {
+            if ready {
                 Button(AppString.returnToTranslationSettings.localized) { cancelRequest() }
+                    .buttonStyle(.borderless)
+                Button { apply() } label: {
+                    Text(AppString.applyToTimeline.localized)
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                }
+                .buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                .disabled(!canApplyTranslation)
+                .accessibilityIdentifier("subtitleTranslationApply")
+            } else {
+                Button { begin() } label: {
+                    Text(AppString.translationPreview.localized)
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                }
+                .buttonStyle(.borderedProminent).tint(AppTheme.accent)
+                .disabled(!canStart)
+                .accessibilityIdentifier("subtitleTranslationPreview")
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(AppTheme.background)
     }
 
     private var setup: some View {
@@ -837,6 +865,7 @@ struct SubtitleTranslationView: View {
     }
 
     private func apply() {
+        guard canApplyTranslation else { return }
         let translated = requested.map { results[$0.id] ?? "" }
         if onApply(requested, translated, options) {
             EditorRecentUsage.remember(sourceLanguage, scope: .translationSource)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -142,8 +143,10 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
     var message by remember { mutableStateOf<String?>(null) }
     val busy = job != null
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
+    val canApply = !busy && result.isNotEmpty() && result.all { it.text.isNotBlank() }
     AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_009)) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("언어 모델의 최초 다운로드 후 번역은 기기 내에서 처리됩니다. 원문 레이어를 그대로 유지합니다.", fontSize = 12.sp)
             LanguageMenu("원본 언어", source, languages, !busy) { source = it; result = emptyList() }
             LanguageMenu("번역 언어", target, languages, !busy) { target = it; result = emptyList() }
@@ -179,8 +182,21 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
             result.take(30).forEach { item -> OutlinedTextField(item.text, { value -> result = result.map { if (it.id == item.id) it.copy(text = value) else it } }, modifier = Modifier.fillMaxWidth()) }
             if (result.size > 30) Text("외 ${result.size-30}개")
         }
-    }, confirmButton = { TextButton(enabled = !busy && result.isNotEmpty(), onClick = { save(project.copy(overlays = project.overlays + result.filter { it.text.isNotBlank() })) }) { Text("번역 추가") } },
-        dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text(if (busy) "중단" else "취소") } })
+        TranslationApplyFooter(enabled = canApply) {
+            if (canApply) save(project.copy(overlays = project.overlays + result))
+        }
+        }
+    }, confirmButton = {},
+        dismissButton = { TextButton(onClick = { job?.cancel(); dismiss() }) { Text(stringResource(R.string.android_shared_ui_035)) } })
+}
+
+@Composable
+internal fun TranslationApplyFooter(enabled: Boolean, apply: () -> Unit) {
+    HorizontalDivider()
+    Button(onClick = apply, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp).testTag("subtitleTranslationApply")) {
+        Text(stringResource(R.string.android_shared_ui_032))
+    }
 }
 
 @Composable
