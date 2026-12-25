@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-25 — Android 전체 편집 기능 대조 및 회귀 복구 (EDITOR-PARITY-04)
+
+- 기준 main 9def38b Android 빌드·JUnit 성공; runtime 14개 중 2개 실패(종료 후 재시작 cursor=3.0, tapSelectsWithoutSeekingAndSwipeSeeksWithoutReorder). 수정 브랜치 중간 CI(7a7ec63)는 abs/import 및 리소스 미작성 때문에 compile 실패; 이후 qualified math/7언어 리소스 추가. 34fab7a Apple 정적 회귀 성공, Android 대기. 최종 브랜치의 최신 Android 빌드·JUnit/계측, Apple 정적 회귀와 실기기 비교 결과는 미확정. 신규 모델 5개 및 실제 트림 테스트 작성; 실행 결과를 합격으로 기록하지 않음. main 병합 보류.
+
 ## 2026-12-25 — Android 편집기 제어 UI Apple 비교 (EDITOR-CONTROLS-03)
 
 - 기준 main 5b42dca Android 빌드·단위 테스트 성공, Android 런타임 실패 1건(종료 후 재생 cursor=3.0). 새 브랜치 중간 정적 회귀에서 도구 순서 및 튜토리얼 버튼 폭 관련 기대값 불일치 확인 후 실제 새 사양과 검사 갱신. 최신 Gradle/CI/실기기 회귀 결과 미확정. TimelineClipEditingTest 3개 작성(반 프레임, 트림 원본 시간, 줌 맞춤), 실행 결과 미확정. Apple 앱 코드 변경 없음, Apple 기기 검증 미실행. main 병합 보류.
