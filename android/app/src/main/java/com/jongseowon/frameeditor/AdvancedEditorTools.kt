@@ -74,6 +74,9 @@ internal fun AdvancedEditorTools(
     contextual:Boolean=false,onBasicAction:(AndroidToolbarTool)->Unit={},requestedMotion:Boolean=false,clearMotionRequest:()->Unit={},
     showToolbar:Boolean=true, requestedAudioTab:Int=0,
     requestedProxy:Boolean=false,clearProxyRequest:()->Unit={},requestedSticker:String?=null,clearStickerRequest:()->Unit={},
+    editorContent:(@Composable (@Composable ()->Unit)->Unit)?=null,
+    modePreview:(@Composable (Modifier)->Unit)?=null,
+    onLayerSelected:(String)->Unit={},onLayerCreation:()->Unit={},onManageLayers:()->Unit={},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -97,7 +100,7 @@ internal fun AdvancedEditorTools(
     var videoId by remember { mutableStateOf<String?>(null) }
     var drawingId by remember { mutableStateOf<String?>(null) }
     var replacementStickerId by remember{mutableStateOf<String?>(null)}
-    LaunchedEffect(requestedSticker){if(requestedSticker!=null){pause();replacementStickerId=requestedSticker;tool="스티커";clearStickerRequest()}}
+    LaunchedEffect(requestedSticker){if(requestedSticker!=null){pause();replacementStickerId=requestedSticker;tool="내장 스티커";clearStickerRequest()}}
     fun replaceSticker(base:EditProject,content:TextOverlay):Boolean{
         val id=replacementStickerId?:return false
         val old=base.overlays.firstOrNull{it.id==id&&it.sticker&&it.drawing==null}?:return false
@@ -120,7 +123,7 @@ internal fun AdvancedEditorTools(
                         repository.audioAsset(base, imported, start)
                     }
                     check(latest.value == base) { "프로젝트가 변경되었습니다. 다시 가져와 주세요." }
-                    if (commit(base.copy(audio = base.audio + layer))) { audioId = layer.id; tool = "오디오 편집" }
+                    if (commit(base.copy(audio = base.audio + layer))) { audioId = layer.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)} }
                     else file?.delete()
                 } catch (e: Exception) { file?.delete(); onError(e.message ?: "오디오를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
@@ -163,7 +166,7 @@ internal fun AdvancedEditorTools(
                     clip = imported
                     check(latest.value == base) { "프로젝트가 변경되었습니다." }
                     val layer = VideoLayer(clip = imported.copy(end = minOf(imported.end, start.let { base.duration - it })), start = start)
-                    if (commit(base.copy(videoLayers = base.videoLayers + layer))) { videoId = layer.id; tool = "PIP" }
+                    if (commit(base.copy(videoLayers = base.videoLayers + layer))) { videoId = layer.id; tool = null;onLayerSelected(layer.id) }
                     else repository.mediaFile(base, imported).delete()
                 } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(e.message ?: "PIP를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
@@ -196,7 +199,7 @@ internal fun AdvancedEditorTools(
         }
         val base = latest.value
         runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
-            if (commit(base.copy(audio = base.audio + it))) { audioId = it.id; tool = "오디오 편집" } else file.delete()
+            if (commit(base.copy(audio = base.audio + it))) { audioId = it.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(it.id)} } else file.delete()
         }.onFailure { file.delete(); onError(it.message ?: "녹음을 저장하지 못했습니다.") }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -207,6 +210,7 @@ internal fun AdvancedEditorTools(
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
     LaunchedEffect(requestedMotion){if(requestedMotion){pause();tool="키프레임";clearMotionRequest()}}
     LaunchedEffect(requestedProxy){if(requestedProxy){pause();tool="프로젝트 프록시";clearProxyRequest()}}
+    val toolbar:@Composable ()->Unit={
     if(showToolbar) Row(Modifier.fillMaxWidth().height(48.dp),verticalAlignment=Alignment.CenterVertically){
         if(contextual)IconButton(onClick={basicTool("")},modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -218,7 +222,7 @@ internal fun AdvancedEditorTools(
                     TextButton(modifier=highlight.width(56.dp).height(46.dp),contentPadding=PaddingValues(2.dp),enabled=selected!=null&&(entry!=AndroidToolbarTool.DELETE||project.clips.size>1),onClick={onBasicAction(entry)}){AndroidEditorToolTile(entry)}
                 AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO);pause();basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
-                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); if(practiceProgress!=null)onText() else tool="텍스트 추가" }) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); if(practiceProgress!=null)onText() else {onLayerCreation();tool="텍스트 추가"} }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
@@ -233,8 +237,8 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.KEYFRAMES -> "키프레임"
                         AndroidToolbarTool.REVERSE -> "역재생"
                         AndroidToolbarTool.AUDIO -> "오디오"
-                        AndroidToolbarTool.STICKER -> "스티커"
-                        AndroidToolbarTool.PIP -> "PIP"
+                        AndroidToolbarTool.STICKER -> "내장 스티커"
+                        AndroidToolbarTool.PIP -> "PIP 추가"
                         AndroidToolbarTool.SMART -> SmartMode.SECTION_TITLE
                         AndroidToolbarTool.PROXY -> "프록시"
                         AndroidToolbarTool.CAPTIONS -> "자동 자막"
@@ -259,7 +263,7 @@ internal fun AdvancedEditorTools(
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
                         if (entry == AndroidToolbarTool.STICKER) replacementStickerId=null
-                        if (entry == AndroidToolbarTool.AUDIO) { audioId=null; initialAudioTab=0 }
+                        if (entry == AndroidToolbarTool.AUDIO) { audioId=null; initialAudioTab=0;onLayerCreation() }
                         pendingTutorialTip = when (entry) {
                             AndroidToolbarTool.AUDIO -> AndroidTutorialTopic.AUDIO
                             AndroidToolbarTool.PIP -> AndroidTutorialTopic.LAYERS
@@ -269,7 +273,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.FILTER, AndroidToolbarTool.MOSAIC -> AndroidTutorialTopic.EFFECTS
                             else -> AndroidTutorialTopic.VIDEO
                         }
-                        pause(); if(!contextual)basicTool(""); tool = name
+                        pause(); if(!contextual)basicTool(""); if(entry==AndroidToolbarTool.PIP){videoId=null;onLayerCreation()}; tool = name
                     }) {
                         when (entry) {
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
@@ -286,6 +290,7 @@ internal fun AdvancedEditorTools(
         }
     }
     }
+    }
     if (mediaBusy) AlertDialog(onDismissRequest = {}, title = { Text("미디어 가져오는 중") }, text = { CircularProgressIndicator() }, confirmButton = {})
     if (reverseJob != null) AlertDialog(onDismissRequest = {}, title = { Text("역재생 영상 생성 중") }, text = {
         Column {
@@ -297,6 +302,7 @@ internal fun AdvancedEditorTools(
         LaunchedEffect(Unit) { pause() }
         ExportSettings(project, repository, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     }
+    val modeContent:@Composable ()->Unit={
     when (val active = tool) {
         "정지 프레임" -> selected?.let{clip->
             FreezeFrameWorkspace(project,clip,repository,playhead.toDouble(),{tool=null},onError){updated->
@@ -389,7 +395,14 @@ internal fun AdvancedEditorTools(
                 if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
         }
-        "텍스트 추가" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_ui_text))},text={
+        "텍스트 추가" -> if(editorContent!=null)Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick={tool=null},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
+            listOf(Triple(R.string.frame_text_input,Icons.Rounded.TextFields,"입력"),Triple(R.string.tool_order_captions,Icons.Rounded.Subtitles,"자동 자막"),Triple(R.string.tool_order_translation,Icons.Rounded.Translate,"번역"),Triple(R.string.parity_srt_import,Icons.Rounded.FileDownload,"SRT 가져오기"),Triple(R.string.parity_srt_export,Icons.Rounded.FileUpload,"SRT 내보내기")).forEach{(label,icon,route)->
+                TextButton(enabled=route !in listOf("번역","SRT 내보내기")||project.overlays.any{!it.sticker},onClick={if(route=="입력"){tool=null;onText()}else tool=route},modifier=Modifier.width(68.dp),contentPadding=PaddingValues(2.dp)){
+                    Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(icon,null,modifier=Modifier.size(18.dp));Text(stringResource(label),fontSize=10.sp,maxLines=2,textAlign=TextAlign.Center)}
+                }
+            }
+        }else AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_ui_text))},text={
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.frame_text_input),Icons.Rounded.TextFields,true){tool=null;onText()}
@@ -446,7 +459,7 @@ internal fun AdvancedEditorTools(
             }
         }, confirmButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_006)) } })
         "내장 스티커" -> SharedStickerPackWorkspace(
-            dismiss={tool="스티커"},
+            dismiss={tool=null;replacementStickerId=null},onImport={stickerPicker.launch(arrayOf("image/png","image/jpeg","image/webp","image/gif"))},
             choose={motif,style ->
                 if(!mediaBusy) {
                     val base=latest.value;val start=latestTime.value.coerceIn(0.0,(base.duration-.1).coerceAtLeast(0.0))
@@ -465,7 +478,8 @@ internal fun AdvancedEditorTools(
                             check(latest.value==base)
                             val overlay=TextOverlay(text=SharedStickerPack.label(context,motif.title),imageFile=name,style="clean",sticker=true,start=start,end=minOf(base.duration,start+3.0),
                                 animationLoop=if(style=="motion"&&motif.motion!=null) when(motif.motion) { "float","slide","swing" -> "float";"twinkle" -> "blink";else -> "pulse" } else "none")
-                            if(if(replacementStickerId!=null)replaceSticker(base,overlay)else commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null }
+                            val replacing=replacementStickerId!=null
+                            if(if(replacing)replaceSticker(base,overlay)else commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null;if(!replacing)onLayerSelected(overlay.id) }
                             else onError("Sticker save failed")
                         } catch(e:CancellationException) { throw e }
                         catch(e:Exception) { onError(e.message ?: "Sticker render failed") }
@@ -622,18 +636,24 @@ internal fun AdvancedEditorTools(
             initialKind=if(active=="효과음 목록")"effects" else "music",initialFavorites=active=="즐겨찾기 목록",
             dismiss={tool="오디오"},onAdded={ layer ->
             if(latest.value==project) {
-                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;tool="오디오 편집"}
+                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)}}
                 else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
         "음성 생성" -> VoiceGenerationDialog(project,repository,playhead.toDouble(),dismiss={tool="오디오"},onAdded={layer ->
             if(latest.value==project) {
-                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;tool="오디오 편집"}
+                if(commit(project.copy(audio=project.audio+layer))){audioId=layer.id;if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(layer.id)}}
                 else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
+        "PIP 추가" -> Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick={tool=null},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
+            TextButton(onClick={pipPicker.launch(arrayOf("video/*","image/*"))}){AndroidEditorToolTile(AndroidToolbarTool.ADD)}
+            TextButton(onClick={tool=null;onManageLayers()}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.Layers,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.frame_manage_tracks),fontSize=10.sp)}}
+            if(project.videoLayers.isNotEmpty())TextButton(onClick={videoId=project.videoLayers.last().id;tool="PIP"}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.GridOn,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.android_shared_ui_007),fontSize=10.sp)}}
+        }
         "PIP" -> {
-            val layer = project.videoLayers.firstOrNull { it.id == videoId } ?: project.videoLayers.lastOrNull()
+            val layer = project.videoLayers.firstOrNull { it.id == videoId }
             var draft by remember(layer) { mutableStateOf(layer) }
             AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.tool_order_pip)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -698,6 +718,16 @@ internal fun AdvancedEditorTools(
             else onError("분석 후 프로젝트가 변경되었습니다.")
         }) }
     }
+    }
+    val placement=editorModePlacement(tool)
+    if(editorContent==null){toolbar();modeContent()}
+    else if(tool!=null&&placement==EditorModePlacement.SHARED_PREVIEW){
+        CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(placement,tool.orEmpty(),modePreview)){modeContent()}
+    }else if(tool!=null&&placement==EditorModePlacement.OWN_PREVIEW){
+        CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(placement,tool.orEmpty())){modeContent()}
+    }else if(tool!=null&&placement==EditorModePlacement.TOOLBAR){
+        editorContent{CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(placement,tool.orEmpty())){modeContent()}}
+    }else{editorContent(toolbar);modeContent()}
 }
 
 @Composable
@@ -721,31 +751,40 @@ internal fun AndroidEditorWorkspace(
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)? = null,
 ) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+    val inline=LocalInlineEditorMode.current
+    val panel:@Composable (Modifier)->Unit={modifier->
+        Surface(modifier,color=MaterialTheme.colorScheme.surface){
+            Column(Modifier.fillMaxSize().imePadding()){
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val sideWidth = minOf(112.dp, maxWidth * .29f)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(sideWidth), contentAlignment = Alignment.CenterStart) {
-                            dismissButton?.invoke()
+                    val sideWidth = minOf(100.dp, maxWidth * .27f)
+                    Row(Modifier.fillMaxWidth().heightIn(min=44.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+                        Box(Modifier.width(sideWidth),contentAlignment=Alignment.CenterStart){
+                            if(dismissButton!=null)dismissButton()else IconButton(onClick=onDismissRequest,modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.Close,stringResource(R.string.android_shared_ui_035))}
                         }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            ProvideTextStyle(MaterialTheme.typography.titleSmall.copy(textAlign = TextAlign.Center)) { title() }
+                        Box(Modifier.weight(1f),contentAlignment=Alignment.Center){
+                            ProvideTextStyle(MaterialTheme.typography.titleSmall.copy(textAlign=TextAlign.Center)){title()}
                         }
-                        Box(Modifier.width(sideWidth), contentAlignment = Alignment.CenterEnd) { confirmButton() }
+                        Box(Modifier.width(sideWidth),contentAlignment=Alignment.CenterEnd){confirmButton()}
                     }
                 }
                 HorizontalDivider()
-                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    text()
-                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp)){text()}
             }
         }
+    }
+    if(inline!=null){
+        androidx.activity.compose.BackHandler(onBack=onDismissRequest)
+        val preview=inline.preview
+        when{
+            inline.placement==EditorModePlacement.SHARED_PREVIEW&&preview!=null->FrameEditorSplit(
+                modeKey=if(inline.route in listOf("오디오","내장 음원","효과음 목록","즐겨찾기 목록","음성 생성"))"audio" else if(inline.route in listOf("스티커","내장 스티커"))"sticker" else inline.route,
+                preview=preview,panel=panel)
+            inline.placement==EditorModePlacement.TOOLBAR->panel(Modifier.fillMaxWidth().height(180.dp))
+            else->panel(Modifier.fillMaxSize())
+        }
+    }else androidx.compose.ui.window.Dialog(onDismissRequest=onDismissRequest,
+        properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        panel(Modifier.fillMaxSize().safeDrawingPadding())
     }
 }
 
@@ -849,7 +888,7 @@ private fun RangeControl(label: String, value: Float, range: ClosedFloatingPoint
 }
 
 @Composable
-internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
+internal fun AndroidFilterGrid(selected: String, source:android.graphics.Bitmap?=null, choose: (String) -> Unit) {
     // The selected filter is rendered by the existing composition preview.
     val choices = listOf("none" to R.string.parity_ui_filter_none, "mono" to R.string.parity_ui_filter_mono,
         "warm" to R.string.parity_ui_filter_warm, "cool" to R.string.parity_ui_filter_cool, "negative" to R.string.parity_ui_filter_negative,
@@ -884,9 +923,12 @@ internal fun AndroidFilterGrid(selected: String, choose: (String) -> Unit) {
             row.forEach { (id, label) ->
                 OutlinedCard(onClick = { choose(id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (id == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(label), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (id == selected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Column(Modifier.fillMaxWidth().padding(5.dp)){
+                        FilterModeThumbnail(source,id,Modifier.fillMaxWidth().aspectRatio(16f/9f))
+                        Row(Modifier.fillMaxWidth().padding(4.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text(stringResource(label),Modifier.weight(1f),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            if(id==selected)Icon(Icons.Rounded.Check,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -1131,8 +1173,17 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     IconButton(enabled=!playing,onClick={val t=keyTime.toDouble();updateMotion(if(draft.keys.any{kotlin.math.abs(it.sourceTime-t)<=.001})draft.copy(keys=draft.keys.filterNot{kotlin.math.abs(it.sourceTime-t)<=.001})else draft.withKey(t,draft.poseAt(t)))}){FrameKeyframeIcon(draft.keys.any{kotlin.math.abs(it.sourceTime-keyTime)<=.001},stringResource(R.string.tool_order_keyframes),MaterialTheme.colorScheme.primary,Modifier.size(22.dp))}
                 }
             }
+            if(mode!="키프레임"){
+                EditorModeTransport(playbackClock.toFloat(),project.duration,playing,{fraction->
+                    playing=false;val target=(fraction*project.duration).coerceIn(start,start+clip.duration)
+                    player.pause();player.seekTo(PreviewSeekPolicy.framePosition(target,project.duration));playbackClock=target
+                },{toggleDetailPlayback()},enabled=!previewPreparing)
+            }
             previewError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
         }
+    }
+    val filterSample by produceState<android.graphics.Bitmap?>(null,clip.id,mode){
+        if(mode=="필터")value=withContext(Dispatchers.IO){loadModeSample(repository.mediaFile(project,clip),clip,cursor-start)}
     }
     val controlsContent: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1148,9 +1199,9 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "불투명도" -> draft.copy(pose=draft.pose.copy(opacity=1f),keys=draft.keys.map{it.copy(pose=it.pose.copy(opacity=1f))})
                     "위치" -> draft.copy(pose=draft.pose.copy(x=0f,y=0f))
                     "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
-                    "필터" -> draft.copy(filter = "none",lutFile=null,lutIntensity=1f)
+                    "필터" -> if(effectPage==1)draft.copy(brightness=0f,contrast=0f,blur=0f)else draft.copy(filter="none",lutFile=null,lutIntensity=1f)
                     "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
-                    "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mosaicRegions = emptyList(), mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
+                    "효과" -> draft.copy(videoEffects=emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
                     "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
@@ -1197,38 +1248,35 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     }
                 }
                 "효과" -> {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(R.string.tool_order_effects, R.string.parity_ui_filter, R.string.tool_order_adjust).forEachIndexed { index, label ->
-                            FilterChip(selected = effectPage == index, onClick = { effectPage = index }, label = { Text(stringResource(label)) })
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-                        Text(stringResource(R.string.parity_apply_all), Modifier.weight(1f))
+                    AndroidEffectStackEditor(clip,draft.videoEffects){draft=draft.copy(videoEffects=it)}
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text(stringResource(R.string.parity_apply_all),Modifier.weight(1f))
                         Switch(checked=allEffects,onCheckedChange={allEffects=it})
-                    }
-                    HorizontalDivider()
-                    when(effectPage) {
-                        0 -> AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
-                        1 -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it,lutFile=null) }
-                        2 -> {
-                            RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
-                            RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
-                            RangeControl("흐림", draft.blur, 0f..15f) { draft = draft.copy(blur = it) }
-                            RangeControl("모자이크", draft.mosaic, 0f..1f) { draft = draft.copy(mosaic = it) }
-                            RangeControl("회전", draft.pose.rotation, -180f..180f) { draft = draft.copy(pose = draft.pose.copy(rotation = it)) }
-                            Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.android_shared_ui_033)); Switch(checked = draft.mirror, onCheckedChange = { draft = draft.copy(mirror = it) }) }
-                        }
                     }
                 }
                 "필터" -> {
-                    TextButton(enabled=!lutBusy,onClick={lutPicker.launch(arrayOf("*/*"))}){Text(stringResource(R.string.frame_lut_import))}
-                    if(lutBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
-                    lutError?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-                    if(draft.lutFile!=null){
-                        RangeControl(stringResource(R.string.frame_lut_intensity),draft.lutIntensity,0f..1f,percent=true){draft=draft.copy(lutIntensity=it)}
-                        TextButton(onClick={draft=draft.copy(lutFile=null)}){Text(stringResource(R.string.parity_remove))}
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        listOf(R.string.parity_ui_filter,R.string.tool_order_adjust,R.string.frame_my_filters).forEachIndexed{index,label->
+                            FilterChip(selected=effectPage==index,onClick={effectPage=index},label={Text(stringResource(label),fontSize=11.sp)},modifier=Modifier.weight(1f))
+                        }
                     }
-                    AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it,lutFile=null) }
+                    when(effectPage){
+                        0 -> AndroidFilterGrid(draft.filter,source=filterSample){draft=draft.copy(filter=it,lutFile=null)}
+                        1 -> {
+                            RangeControl(stringResource(R.string.frame_brightness),draft.brightness,-1f..1f,resetValue=0f){draft=draft.copy(brightness=it)}
+                            RangeControl(stringResource(R.string.frame_contrast),draft.contrast,-1f..1f,resetValue=0f){draft=draft.copy(contrast=it)}
+                            RangeControl(stringResource(R.string.frame_blur),draft.blur,0f..15f,resetValue=0f){draft=draft.copy(blur=it)}
+                        }
+                        2 -> {
+                            TextButton(enabled=!lutBusy,onClick={lutPicker.launch(arrayOf("*/*"))}){Text(stringResource(R.string.frame_lut_import))}
+                            if(lutBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                            lutError?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                            if(draft.lutFile!=null){
+                                RangeControl(stringResource(R.string.frame_lut_intensity),draft.lutIntensity,0f..1f,percent=true){draft=draft.copy(lutIntensity=it)}
+                                TextButton(onClick={draft=draft.copy(lutFile=null)}){Text(stringResource(R.string.parity_remove))}
+                            }
+                        }
+                    }
                 }
                 "모자이크" -> {
 
@@ -1442,32 +1490,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             }
         }
     }
-    if(mode=="키프레임"){
-        androidx.compose.ui.window.Dialog(onDismissRequest=dismiss,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
-            Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-                BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()){
-                    val wide=maxWidth>maxHeight&&maxWidth>=560.dp
-                    val panel:@Composable (Modifier)->Unit={modifier->
-                        Column(modifier.background(MaterialTheme.colorScheme.surface)){
-                            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
-                                IconButton(onClick=dismiss){Icon(Icons.Rounded.Close,stringResource(R.string.android_shared_ui_035))}
-                                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
-                                    Text(stringResource(R.string.tool_order_keyframes),fontSize=15.sp)
-                                    Text(stringResource(R.string.frame_auto_key)+" "+(if(autoKey)"ON"else"OFF"),fontSize=10.sp)
-                                }
-                                IconButton(onClick={save(effective,false)},modifier=Modifier.size(44.dp)){
-                                    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Rounded.Check,stringResource(R.string.android_shared_ui_049),tint=MaterialTheme.colorScheme.onPrimary)}
-                                }
-                            }
-                            controlsContent(Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp))
-                        }
-                    }
-                    if(wide)Row(Modifier.fillMaxSize()){previewContent(Modifier.weight(.45f).fillMaxHeight());panel(Modifier.weight(.55f).fillMaxHeight())}
-                    else Column(Modifier.fillMaxSize()){previewContent(Modifier.weight(.35f).fillMaxWidth());panel(Modifier.weight(.65f).fillMaxWidth())}
-                }
-            }
-        }
-    }else AndroidEditorWorkspace(onDismissRequest = dismiss, title = { Text(stringResource(when(mode) {
+    val detailTitle=stringResource(when(mode) {
         "크기" -> R.string.android_shared_ui_036
         "회전" -> R.string.frame_video_rotate
         "자르기" -> R.string.frame_video_crop
@@ -1486,23 +1509,30 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         "Pan & Zoom" -> R.string.tool_order_pan_zoom
         "키프레임" -> R.string.tool_order_keyframes
         else -> R.string.tool_order_edit
-    })) }, text = {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val previewHeight = (maxHeight * .38f).coerceAtMost(320.dp)
-            if (maxWidth > maxHeight && maxWidth >= 560.dp) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    previewContent(Modifier.weight(1f).fillMaxHeight())
-                    controlsContent(Modifier.weight(1f).fillMaxHeight())
+    })
+    val panel:@Composable (Modifier)->Unit={modifier->
+        Column(modifier.background(MaterialTheme.colorScheme.surface)){
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick=dismiss,modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.Close,stringResource(R.string.android_shared_ui_035))}
+                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
+                    Text(detailTitle,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(mode=="키프레임")Text(stringResource(R.string.frame_auto_key)+" "+(if(autoKey)"ON"else"OFF"),fontSize=10.sp)
                 }
-            } else {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    previewContent(Modifier.fillMaxWidth().height(previewHeight))
-                    controlsContent(Modifier.weight(1f).fillMaxWidth())
+                IconButton(enabled=!lutBusy&&trackingJob==null&&pendingTracking==null&&(mode!="Pan & Zoom"||bTime>aTime),onClick={save(effective,mode=="효과"&&allEffects)},modifier=Modifier.size(44.dp)){
+                    Icon(Icons.Rounded.Check,stringResource(R.string.android_shared_ui_049),tint=MaterialTheme.colorScheme.primary)
                 }
             }
+            HorizontalDivider()
+            controlsContent(Modifier.weight(1f).fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp))
         }
-    }, confirmButton = { TextButton(enabled = !lutBusy && trackingJob==null && pendingTracking==null && (mode != "Pan & Zoom" || bTime > aTime), onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
+    }
+    val body:@Composable ()->Unit={FrameEditorSplit("visual-"+mode,previewContent,panel)}
+    if(LocalInlineEditorMode.current!=null){
+        androidx.activity.compose.BackHandler(onBack=dismiss)
+        body()
+    }else androidx.compose.ui.window.Dialog(onDismissRequest=dismiss,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.fillMaxSize().safeDrawingPadding()){body()}
+    }
 }
 
 @Composable
