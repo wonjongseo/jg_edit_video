@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
+
+- Android 직접 레이어 드롭/트랙 순서 드래그, 크로마 사용자 색상/eyedropper, 외부 3D LUT, 사용자 폰트, 문맥별 도구 배열 개선. P0–P2 28항목 대조표와 CI 검사 추가. 최신 브랜치 전체 런타임 검증 미확정.
+
 ## 2026-12-25 — Android 고급 편집 동등성 (ADVANCED-PARITY-05)
 
 기준 main 41e94ec. 이전 EDITOR-PARITY-04 Android/Apple CI 통과. 이번 브랜치 Apple 앱(iOS/iPadOS/Mac Catalyst) 소스 유지. Android 트랙 관리, 원본 트림 프레임 미리보기, 프로젝트 프록시 및 사용자 템플릿, GPU 크로마키/인물 배경 제거, 카메라 이동 보정/프레임 혼합, 그룹 및 멀티캠 마스터, 텍스트 곡선/그라데이션/스티커 변경/노이즈 게이트 추가. 고급 기능 제한 및 최신 회귀 검증 보류.
