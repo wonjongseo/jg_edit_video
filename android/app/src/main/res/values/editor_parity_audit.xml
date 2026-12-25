@@ -20,4 +20,10 @@
     <string name="frame_template_review">제품 리뷰</string>
     <string name="frame_template_memory">기념일</string>
     <string name="frame_template_minimal">미니멀</string>
+    <string name="frame_video_crop">자르기</string>
+    <string name="frame_video_opacity">불투명도</string>
+    <string name="frame_crop_left">왼쪽</string>
+    <string name="frame_crop_top">위쪽</string>
+    <string name="frame_crop_right">오른쪽</string>
+    <string name="frame_crop_bottom">아래쪽</string>
 </resources>
