@@ -43,4 +43,10 @@
     <string name="frame_noise_gate_hint">Ein Noise Gate dämpft leise Signale. Keine KI-Stimmisolierung.</string>
     <string name="frame_sticker_replace">Sticker ersetzen</string>
     <string name="frame_chroma_sample">Tippe auf das Originalbild, um eine Farbe auszuwählen.</string>
+    <string name="frame_lut_import">Externe LUT importieren</string>
+    <string name="frame_lut_intensity">LUT-Intensität</string>
+    <string name="frame_lut_invalid">LUT kann nicht gelesen werden.</string>
+    <string name="frame_font_import">Schrift importieren</string>
+    <string name="frame_font_custom">Benutzerdefinierte Schrift</string>
+    <string name="frame_font_invalid">Schrift kann nicht gelesen werden.</string>
 </resources>
