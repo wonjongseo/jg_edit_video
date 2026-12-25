@@ -1439,19 +1439,7 @@ internal fun EditorScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Elevated))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val tabs = if (!draft.sticker) listOf(
-                        Triple("입력",Icons.Rounded.Keyboard,if(project.overlays.any{it.id==draft.id})R.string.frame_text_edit else R.string.frame_text_input),
-                        Triple("스타일",Icons.Rounded.AutoAwesome,AndroidToolbarTool.STYLE.titleRes),
-                        Triple("글꼴",Icons.Rounded.TextFields,AndroidToolbarTool.FONT.titleRes),
-                        Triple("색상",Icons.Rounded.ColorLens,AndroidToolbarTool.COLOR.titleRes),
-                        Triple("배경",Icons.Rounded.Layers,R.string.frame_text_background),
-                        Triple("간격",Icons.Rounded.FormatLineSpacing,R.string.frame_text_spacing),
-                        Triple("외곽선",Icons.Rounded.TextFields,R.string.frame_text_outline),
-                        Triple("그림자",Icons.Rounded.Layers,R.string.frame_text_shadow),
-                        Triple("텍스트 상자",Icons.Rounded.CropFree,R.string.frame_text_box),
-                        Triple("고급",Icons.Rounded.Tune,R.string.frame_text_advanced),
-                        Triple("애니메이션",Icons.Rounded.Animation,AndroidToolbarTool.ANIMATION.titleRes)
-                    ) else toolOrder.items(AndroidToolOrderGroup.STICKER).mapNotNull { entry ->
+                    val tabs = toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT).mapNotNull { entry ->
                         val (tab, icon) = when (entry) {
                             AndroidToolbarTool.ADJUST -> "입력" to Icons.Rounded.Tune
                             AndroidToolbarTool.INPUT -> "입력" to Icons.Rounded.Keyboard
@@ -1459,12 +1447,20 @@ internal fun EditorScreen(
                             AndroidToolbarTool.COLOR -> "색상" to Icons.Rounded.ColorLens
                             AndroidToolbarTool.FONT -> "글꼴" to Icons.Rounded.TextFields
                             AndroidToolbarTool.ALIGNMENT -> "정렬" to Icons.Rounded.FormatAlignCenter
+                            AndroidToolbarTool.TEXT_BACKGROUND -> "배경" to Icons.Rounded.Layers
+                            AndroidToolbarTool.TEXT_SPACING -> "간격" to Icons.Rounded.FormatLineSpacing
+                            AndroidToolbarTool.TEXT_OUTLINE -> "외곽선" to Icons.Rounded.TextFields
+                            AndroidToolbarTool.TEXT_SHADOW -> "그림자" to Icons.Rounded.Layers
+                            AndroidToolbarTool.TEXT_BOX -> "텍스트 상자" to Icons.Rounded.CropFree
+                            AndroidToolbarTool.TEXT_ADVANCED -> "고급" to Icons.Rounded.Tune
                             AndroidToolbarTool.ANIMATION -> "애니메이션" to Icons.Rounded.Animation
                             AndroidToolbarTool.KEYFRAMES -> "키프레임" to Icons.Rounded.Diamond
                             AndroidToolbarTool.TIME -> "시간" to Icons.Rounded.Schedule
                             else -> return@mapNotNull null
                         }
-                        Triple(tab,icon,if(tab=="입력")AndroidToolbarTool.ADJUST.titleRes else entry.titleRes)
+                        Triple(tab,icon,if(tab=="입력" && draft.sticker)AndroidToolbarTool.ADJUST.titleRes else if(tab=="입력") {
+                            if(project.overlays.any{it.id==draft.id})R.string.frame_text_edit else R.string.frame_text_input
+                        } else entry.titleRes)
                     }
                     tabs.forEach { (tab, icon, title) ->
                         val active = textTab == tab || (tab=="고급" && textTab in listOf("키프레임","시간","정렬"))
