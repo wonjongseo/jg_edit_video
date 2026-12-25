@@ -209,7 +209,7 @@ internal fun AdvancedEditorTools(
                     TextButton(modifier=highlight.width(56.dp).height(46.dp),contentPadding=PaddingValues(2.dp),enabled=selected!=null&&(entry!=AndroidToolbarTool.DELETE||project.clips.size>1),onClick={onBasicAction(entry)}){AndroidEditorToolTile(entry)}
                 AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO);pause();basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
-                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); onText() }) { AndroidEditorToolTile(entry) }
+                AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); if(practiceProgress!=null)onText() else tool="텍스트 추가" }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
@@ -374,6 +374,19 @@ internal fun AdvancedEditorTools(
                 if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
         }
+        "텍스트 추가" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_ui_text))},text={
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.frame_text_input),Icons.Rounded.TextFields,true){tool=null;onText()}
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.tool_order_captions),Icons.Rounded.Subtitles,true){tool="자동 자막"}
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.tool_order_translation),Icons.Rounded.Translate,project.overlays.any{!it.sticker}){tool="번역"}
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        },confirmButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}},
+            dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.editor_back))}})
         "영상 더보기" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.frame_audio_actions))},text={
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 val items=listOf(
