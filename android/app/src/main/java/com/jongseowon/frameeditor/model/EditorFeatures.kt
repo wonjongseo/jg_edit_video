@@ -77,6 +77,7 @@ data class ClipAppearance(
     val chroma:ChromaSettings?=null,
     val personCutout:PersonCutout?=null,
     val noiseThreshold:Float=0f,
+    val pitchSemitones:Float=0f,
     val stabilization:StabilizationSettings?=null,
     val lutFile:String?=null,
     val lutIntensity:Float=1f,
@@ -260,6 +261,7 @@ data class AudioLayer(
     val speed: Double = 1.0,
     val originalClipId:String? = null,
     val noiseThreshold:Float=0f,
+    val pitchSemitones:Float=0f,
 ) {
     fun gainEvaluator() = AudioGainEvaluator(volume,gainKeys)
     fun withGainKey(sourceTime:Double,gain:Float):AudioLayer {
