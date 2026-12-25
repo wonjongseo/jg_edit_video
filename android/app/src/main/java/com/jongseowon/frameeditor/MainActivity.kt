@@ -1016,7 +1016,8 @@ internal fun EditorScreen(
     }
 
     fun commit(candidate: EditProject, recordUndo: Boolean = true): Boolean {
-        val updated = if(recordUndo) candidate.followDrawingFrames(project) else candidate
+        val adjusted = if(recordUndo) candidate.followDrawingFrames(project) else candidate
+        val updated=if(recordUndo&&adjusted.tracks!=TimelineTracks())adjusted.copy(tracks=adjusted.freezeTracks())else adjusted
         if (updated == project) return true
         if(recordUndo&&!project.permitsTrackEdit(updated)){onError(context.getString(R.string.frame_track_locked_notice));return false}
         previewWatch.reset()
