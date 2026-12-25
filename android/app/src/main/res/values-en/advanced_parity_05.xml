@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">Manage tracks</string>
+    <string name="frame_track_locked_notice">Unlock the track before editing.</string>
+    <string name="frame_track_rename">Rename</string>
+    <string name="frame_track_lock">Lock</string>
+    <string name="frame_track_visible">Visible</string>
+    <string name="frame_track_up">Move up</string>
+    <string name="frame_track_down">Move down</string>
+    <string name="frame_track_move_here">Move selected here</string>
+    <string name="frame_project_proxy">Project proxies</string>
+    <string name="frame_project_proxy_hint">Use low-resolution copies of all video sources for preview. Export uses originals.</string>
+    <string name="frame_proxy_invalid">Proxy creation or duration validation failed.</string>
+    <string name="frame_proxy_all_generate">Generate and use all</string>
+    <string name="frame_user_template_save">Save current style</string>
+    <string name="frame_user_template_delete">Delete user template</string>
+</resources>
