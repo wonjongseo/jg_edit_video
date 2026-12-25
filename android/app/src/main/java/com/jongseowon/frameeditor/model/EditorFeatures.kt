@@ -293,7 +293,7 @@ data class VideoLayer(
 ) { val end: Double get() = start + clip.duration }
 
 data class ExportOptions(val height: Int = 1080, val fpsLimit: Int = 0, val bitrateMbps: Int = 12,
-                         val codec: String = "h264") {
+                         val codec: String = "h264", val colorMode:String="sdr") {
     fun qualityPreset(tier: String): ExportOptions {
         val balanced = when (height) { 2160 -> 45; 720 -> 8; else -> 12 }
         val rate = when (tier) { "small" -> balanced * 0.55; "high" -> balanced * 1.6; else -> balanced.toDouble() }
