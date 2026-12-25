@@ -74,6 +74,9 @@ internal fun AdvancedEditorTools(
     contextual:Boolean=false,onBasicAction:(AndroidToolbarTool)->Unit={},requestedMotion:Boolean=false,clearMotionRequest:()->Unit={},
     showToolbar:Boolean=true, requestedAudioTab:Int=0,
     requestedProxy:Boolean=false,clearProxyRequest:()->Unit={},requestedSticker:String?=null,clearStickerRequest:()->Unit={},
+    editorContent:(@Composable (@Composable ()->Unit)->Unit)?=null,
+    modePreview:(@Composable (Modifier)->Unit)?=null,
+    onLayerSelected:(String)->Unit={},onLayerCreation:()->Unit={},onManageLayers:()->Unit={},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -163,7 +166,7 @@ internal fun AdvancedEditorTools(
                     clip = imported
                     check(latest.value == base) { "프로젝트가 변경되었습니다." }
                     val layer = VideoLayer(clip = imported.copy(end = minOf(imported.end, start.let { base.duration - it })), start = start)
-                    if (commit(base.copy(videoLayers = base.videoLayers + layer))) { videoId = layer.id; tool = "PIP" }
+                    if (commit(base.copy(videoLayers = base.videoLayers + layer))) { videoId = layer.id; tool = null;onLayerSelected(layer.id) }
                     else repository.mediaFile(base, imported).delete()
                 } catch (e: Exception) { clip?.let { repository.mediaFile(base, it).delete() }; onError(e.message ?: "PIP를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
@@ -207,6 +210,7 @@ internal fun AdvancedEditorTools(
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
     LaunchedEffect(requestedMotion){if(requestedMotion){pause();tool="키프레임";clearMotionRequest()}}
     LaunchedEffect(requestedProxy){if(requestedProxy){pause();tool="프로젝트 프록시";clearProxyRequest()}}
+    val toolbar:@Composable ()->Unit={
     if(showToolbar) Row(Modifier.fillMaxWidth().height(48.dp),verticalAlignment=Alignment.CenterVertically){
         if(contextual)IconButton(onClick={basicTool("")},modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -234,7 +238,7 @@ internal fun AdvancedEditorTools(
                         AndroidToolbarTool.REVERSE -> "역재생"
                         AndroidToolbarTool.AUDIO -> "오디오"
                         AndroidToolbarTool.STICKER -> "스티커"
-                        AndroidToolbarTool.PIP -> "PIP"
+                        AndroidToolbarTool.PIP -> "PIP 추가"
                         AndroidToolbarTool.SMART -> SmartMode.SECTION_TITLE
                         AndroidToolbarTool.PROXY -> "프록시"
                         AndroidToolbarTool.CAPTIONS -> "자동 자막"
@@ -269,7 +273,7 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.FILTER, AndroidToolbarTool.MOSAIC -> AndroidTutorialTopic.EFFECTS
                             else -> AndroidTutorialTopic.VIDEO
                         }
-                        pause(); if(!contextual)basicTool(""); tool = name
+                        pause(); if(!contextual)basicTool(""); if(entry==AndroidToolbarTool.PIP){videoId=null;onLayerCreation()}; tool = name
                     }) {
                         when (entry) {
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
@@ -286,6 +290,7 @@ internal fun AdvancedEditorTools(
         }
     }
     }
+    }
     if (mediaBusy) AlertDialog(onDismissRequest = {}, title = { Text("미디어 가져오는 중") }, text = { CircularProgressIndicator() }, confirmButton = {})
     if (reverseJob != null) AlertDialog(onDismissRequest = {}, title = { Text("역재생 영상 생성 중") }, text = {
         Column {
@@ -297,6 +302,7 @@ internal fun AdvancedEditorTools(
         LaunchedEffect(Unit) { pause() }
         ExportSettings(project, repository, closeExport) { options -> closeExport(); pause(); onExport(project.copy(exportOptions = options)) }
     }
+    val modeContent:@Composable ()->Unit={
     when (val active = tool) {
         "정지 프레임" -> selected?.let{clip->
             FreezeFrameWorkspace(project,clip,repository,playhead.toDouble(),{tool=null},onError){updated->
@@ -389,7 +395,14 @@ internal fun AdvancedEditorTools(
                 if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
         }
-        "텍스트 추가" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_ui_text))},text={
+        "텍스트 추가" -> if(editorContent!=null)Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick={tool=null},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
+            listOf(Triple(R.string.frame_text_input,Icons.Rounded.TextFields,"입력"),Triple(R.string.tool_order_captions,Icons.Rounded.Subtitles,"자동 자막"),Triple(R.string.tool_order_translation,Icons.Rounded.Translate,"번역"),Triple(R.string.parity_srt_import,Icons.Rounded.FileDownload,"SRT 가져오기"),Triple(R.string.parity_srt_export,Icons.Rounded.FileUpload,"SRT 내보내기")).forEach{(label,icon,route)->
+                TextButton(enabled=route !in listOf("번역","SRT 내보내기")||project.overlays.any{!it.sticker},onClick={if(route=="입력"){tool=null;onText()}else tool=route},modifier=Modifier.width(68.dp),contentPadding=PaddingValues(2.dp)){
+                    Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(icon,null,modifier=Modifier.size(18.dp));Text(stringResource(label),fontSize=10.sp,maxLines=2,textAlign=TextAlign.Center)}
+                }
+            }
+        }else AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_ui_text))},text={
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.frame_text_input),Icons.Rounded.TextFields,true){tool=null;onText()}
@@ -632,8 +645,14 @@ internal fun AdvancedEditorTools(
                 else repository.assetFile(project,layer.fileName).delete()
             } else { repository.assetFile(project,layer.fileName).delete();onError("프로젝트가 변경되었습니다.");tool="오디오" }
         })
+        "PIP 추가" -> Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick={tool=null},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
+            TextButton(onClick={pipPicker.launch(arrayOf("video/*","image/*"))}){AndroidEditorToolTile(AndroidToolbarTool.ADD)}
+            TextButton(onClick={tool=null;onManageLayers()}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.Layers,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.frame_manage_tracks),fontSize=10.sp)}}
+            if(project.videoLayers.isNotEmpty())TextButton(onClick={videoId=project.videoLayers.last().id;tool="PIP"}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.GridOn,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.android_shared_ui_007),fontSize=10.sp)}}
+        }
         "PIP" -> {
-            val layer = project.videoLayers.firstOrNull { it.id == videoId } ?: project.videoLayers.lastOrNull()
+            val layer = project.videoLayers.firstOrNull { it.id == videoId }
             var draft by remember(layer) { mutableStateOf(layer) }
             AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.tool_order_pip)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -698,6 +717,16 @@ internal fun AdvancedEditorTools(
             else onError("분석 후 프로젝트가 변경되었습니다.")
         }) }
     }
+    }
+    val placement=editorModePlacement(tool)
+    if(editorContent==null){toolbar();modeContent()}
+    else if(tool!=null&&placement==EditorModePlacement.SHARED_PREVIEW){
+        CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(placement,tool.orEmpty(),modePreview)){modeContent()}
+    }else if(tool!=null&&placement==EditorModePlacement.OWN_PREVIEW){
+        CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(placement,tool.orEmpty())){modeContent()}
+    }else if(tool!=null&&placement==EditorModePlacement.TOOLBAR){
+        editorContent{CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(placement,tool.orEmpty())){modeContent()}}
+    }else{editorContent(toolbar);modeContent()}
 }
 
 @Composable
