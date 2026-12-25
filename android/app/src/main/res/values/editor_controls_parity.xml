@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_history_undo">작업을 되돌렸습니다</string>
+    <string name="frame_history_redo">작업을 다시 실행했습니다</string>
+    <string name="frame_project_options">프로젝트 옵션</string>
+    <string name="frame_preview_settings">미리보기 설정</string>
+    <string name="frame_edit_settings">편집 설정</string>
+    <string name="frame_project_template">프로젝트 템플릿</string>
+    <string name="frame_preview_originals">원본으로 미리보기</string>
+    <string name="frame_preview_proxy">프록시 미리보기 준비</string>
+    <string name="frame_key_detail">상세 키프레임 편집</string>
+    <string name="frame_zoom_fit">타임라인 전체 맞춤</string>
+    <string name="frame_track_height">트랙 높이</string>
+    <string name="frame_group_display">그룹 표시</string>
+    <string name="frame_group_display_hint">접힌 그룹은 타임라인에서만 숨겨집니다. 합성과 내보내기는 그대로 유지됩니다.</string>
+    <string name="frame_video_rotate">회전</string>
+    <string name="frame_video_position">위치</string>
+    <string name="frame_video_scale">크기</string>
+    <string name="frame_speed_curve">속도 곡선</string>
+</resources>
