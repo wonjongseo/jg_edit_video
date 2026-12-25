@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">轨道管理</string>
+    <string name="frame_track_locked_notice">请先解锁轨道再编辑。</string>
+    <string name="frame_track_rename">重命名</string>
+    <string name="frame_track_lock">锁定</string>
+    <string name="frame_track_visible">显示</string>
+    <string name="frame_track_up">上移</string>
+    <string name="frame_track_down">下移</string>
+    <string name="frame_track_move_here">移动选中项</string>
+    <string name="frame_project_proxy">项目代理</string>
+    <string name="frame_project_proxy_hint">预览使用所有视频的低分辨率副本。导出使用原始素材。</string>
+    <string name="frame_proxy_invalid">代理生成或时长验证失败。</string>
+    <string name="frame_proxy_all_generate">全部生成并使用</string>
+    <string name="frame_user_template_save">保存当前样式</string>
+    <string name="frame_user_template_delete">删除用户模板</string>
+</resources>
