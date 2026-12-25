@@ -42,4 +42,5 @@
     <string name="frame_noise_gate">저음량 노이즈 억제</string>
     <string name="frame_noise_gate_hint">낮은 음량을 줄이는 노이즈 게이트입니다. AI 음성 분리와 다릅니다.</string>
     <string name="frame_sticker_replace">스티커 변경</string>
+    <string name="frame_chroma_sample">원본 화면을 탭해 제거할 색상을 선택하세요.</string>
 </resources>
