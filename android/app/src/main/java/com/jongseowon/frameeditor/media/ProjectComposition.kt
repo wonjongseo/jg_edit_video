@@ -282,6 +282,7 @@ private fun originalVolumeEnvelope(clip:EditClip):VolumeEnvelope {
         sourceTime={t->clip.timeMap.sourceAt(t)})
 }
 
+@UnstableApi
 private class VolumeEnvelope(private val volume: Float, private val fadeIn: Double, private val fadeOut: Double,
                              private val duration: Double, private val gainKeys: AudioGainEvaluator? = null,
                              private val sourceStart: Double = 0.0, private val sourceSpeed:Double = 1.0,
