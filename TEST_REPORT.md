@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-25 — Android 타임라인 썸네일 동등성 (TIMELINE-THUMB-ANDROID)
+
+- Android: 동일 Git blob의 순수 Kotlin 격자를 kotlinc/JVM 로컬 하네스로 컴파일하여 4개 시나리오(스크롤 표본 고정, 경계/클리핑, 짧고 긴 원본/비정상 입력, 확대와 dp 밀도) 통과. 저장소 JUnit 4개 작성. 전체 Gradle/Compose/Media3 빌드, JUnit runner 및 실기기 비교/프레임 디코드/성능 회귀 미실행. Apple 소스 변경 없음, Apple SDK 및 기기 회귀 미실행.
+
 ## 2026-12-25 — 신규 프로젝트 뒤로가기 (HOME-NAV-01)
 
 - Apple: HomeView의 신규 생성 직접 표시 경로 및 템플릿/미디어 화면의 상위 toolbar 숨김 구조를 정적 검토하고, 콘텐츠 내 헤더로 뒤로가기 및 기존 파일 메뉴를 연결했다. 기존 편집기 모달의 toolbar는 유지한다. 실제 버튼 노출·Escape·프로젝트 생성 회귀, Xcode 빌드/XCTest는 미실행.

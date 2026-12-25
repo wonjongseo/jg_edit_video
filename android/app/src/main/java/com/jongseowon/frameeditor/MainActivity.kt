@@ -1736,53 +1736,63 @@ internal fun EditorScreen(
 
 @Composable
 private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp,
+                     fullWidthPx: Double, densityViewportWidthPx: Double,
                      modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, onSelect: () -> Unit) {
-    val shape = RoundedCornerShape(5.dp)
-    val count = kotlin.math.ceil(width.value / 60f).toInt().coerceIn(1, 8)
+    val shape = RoundedCornerShape(7.dp)
+    val density = LocalDensity.current
+    val sourceDuration = if (clip.isImage) .05 else clip.end - clip.start
+    val spacing = if (clip.isImage) 100.0 else TimelineFilmstrip.spacing(sourceDuration, media.length())
+    val cells = remember(sourceDuration, fullWidthPx, visibleFrom, visibleTo, densityViewportWidthPx, density.density, spacing) {
+        TimelineFilmstrip.visible(sourceDuration, fullWidthPx, fullWidthPx * visibleFrom,
+            fullWidthPx * (visibleTo - visibleFrom), densityViewportWidthPx, density.density.toDouble(), spacing)
+    }
+    val stillFrame = if (clip.isImage) clipThumbnails(media, listOf(0L), true, precise = true)[0L] else null
     Box(
         modifier.width(width).fillMaxHeight().clip(shape).background(Elevated)
-            .border(if (selected) 2.dp else 0.dp, if (selected) Accent else Color.Transparent, shape)
+            .border(if (selected) 2.dp else 1.dp, if (selected) Accent else SecondaryText.copy(alpha = .36f), shape)
             .semantics { this.selected=selected; onClick { onSelect(); true } }.testTag("timeline-clip-"+clip.id),
     ) {
-        Row(Modifier.fillMaxSize()) {
-            val times = remember(clip, count, visibleFrom, visibleTo) {
-                List(count) { index ->
-                    if (clip.isImage) 0L else {
-                        val fraction = visibleFrom + (visibleTo-visibleFrom)*(index+.5)/count
-                        val source = clip.timeMap.sourceAt(clip.duration*fraction)
-                        // Stable half-second thumbnail buckets avoid a decode for every scroll pixel.
-                        ((kotlin.math.round(source*2)/2).coerceIn(clip.start,clip.end)*1_000_000).toLong()
-                    }
-                }
-            }
-            val frames = clipThumbnails(media, times, clip.isImage)
-            for (time in times) {
-                ClipThumbnail(frames[time], Modifier.weight(1f).fillMaxHeight(), clip.appearance.pose.rotation, clip.appearance.mirror)
+        for (cell in cells) {
+            // Keep each frame request alive while its fixed source cell remains visible.
+            // Android retains the speed-curve mapping rather than sampling a different scene.
+            val time = if (clip.isImage) 0L else (clip.timeMap.sourceAt(clip.duration * cell.fraction)
+                .coerceIn(clip.start, clip.end) * 1_000_000).toLong()
+            key(cell.index, time) {
+                val frame = if (clip.isImage) stillFrame else clipThumbnails(media, listOf(time), false, precise = true)[time]
+                ClipThumbnail(frame, Modifier.offset { IntOffset(cell.left, 0) }
+                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                    .width(with(density) { (cell.right - cell.left).toDp() }).fillMaxHeight(),
+                    clip.appearance.pose.rotation, clip.appearance.mirror, showPlaceholder = false)
             }
         }
-        Box(Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.65f),RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 2.dp)) {
-            Text("${clip.duration.timeLabel()} · ${String.format(Locale.US, "%.2g", clip.speed)}×${if (clip.appearance != ClipAppearance()) "  ✦" else ""}",
-                color = Color.White, fontSize = 9.sp, maxLines = 1)
+        if (visibleFrom <= 0.000001) {
+            Box(Modifier.align(Alignment.BottomStart).padding(5.dp)
+                .background(Color.Black.copy(alpha = .65f), RoundedCornerShape(4.dp)).padding(4.dp)) {
+                Text(clip.duration.timeLabel(), color = Color.White, fontSize = 9.sp,
+                    fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace, maxLines = 1)
+            }
         }
     }
 }
 
-// 보이는 LazyRow 셀만 로드하고, 프레임 디코딩 수 및 캐시 크기를 제한합니다.
+// 가시 셀만 로드하고 프레임 디코딩 수 및 캐시 크기를 제한합니다.
 private val clipFrameGate = Semaphore(2)
 private val clipFrameCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
 }
 
 @Composable
-private fun clipThumbnails(media: File, times: List<Long>, isImage: Boolean): Map<Long, Bitmap> {
-    val fileKey = "${media.absolutePath}|${media.lastModified()}|${media.length()}|$isImage"
-    val frames = remember(fileKey) { mutableStateMapOf<Long, Bitmap>() }
+private fun clipThumbnails(media: File, times: List<Long>, isImage: Boolean, precise: Boolean = false): Map<Long, Bitmap> {
+    val fileKey = "${media.absolutePath}|${media.lastModified()}|${media.length()}|$isImage|$precise"
+    val frames = remember(fileKey) { mutableStateMapOf<Long, Bitmap>().apply {
+        for (time in times) clipFrameCache.get("$fileKey|$time")?.let { put(time, it) }
+    } }
     LaunchedEffect(fileKey,times) {
         frames.keys.retainAll(times.toSet())
         for(time in times)clipFrameCache.get("$fileKey|$time")?.let{frames[time]=it}
     }
     LaunchedEffect(fileKey, times) {
-        if (Build.VERSION.SDK_INT < 27 || times.all { it in frames }) return@LaunchedEffect
+        if ((!precise && Build.VERSION.SDK_INT < 27) || times.all { it in frames }) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             clipFrameGate.withPermit {
                 var retriever: MediaMetadataRetriever? = null
@@ -1801,7 +1811,23 @@ private fun clipThumbnails(media: File, times: List<Long>, isImage: Boolean): Ma
                                 retriever = MediaMetadataRetriever()
                                 retriever.setDataSource(media.absolutePath)
                             }
-                            retriever.getScaledFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 120)
+                            val option = if (precise) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                            if (Build.VERSION.SDK_INT >= 27) {
+                                retriever.getScaledFrameAtTime(time, option, 160, if (precise) 160 else 120)
+                            } else {
+                                // API 26 has no scaled extraction. Bound the full-frame allocation first.
+                                val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toLongOrNull() ?: 0
+                                val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toLongOrNull() ?: 0
+                                if (w in 1L..8192L && h in 1L..8192L && w * h <= 8_300_000L) {
+                                    retriever.getFrameAtTime(time, option)?.let { raw ->
+                                        val scale = minOf(1f, 160f / maxOf(raw.width, raw.height))
+                                        val small = Bitmap.createScaledBitmap(raw, (raw.width * scale).roundToInt().coerceAtLeast(1),
+                                            (raw.height * scale).roundToInt().coerceAtLeast(1), true)
+                                        if (small !== raw) raw.recycle()
+                                        small
+                                    }
+                                } else null
+                            }
                         }
                         if (bitmap != null) {
                             clipFrameCache.put(key, bitmap)
@@ -1822,7 +1848,7 @@ private fun clipThumbnails(media: File, times: List<Long>, isImage: Boolean): Ma
 }
 
 @Composable
-private fun ClipThumbnail(bitmap: Bitmap?, modifier: Modifier, rotation: Float, mirrored: Boolean) {
+private fun ClipThumbnail(bitmap: Bitmap?, modifier: Modifier, rotation: Float, mirrored: Boolean, showPlaceholder: Boolean = true) {
     BoxWithConstraints(modifier.background(Elevated).clipToBounds(), contentAlignment = Alignment.Center) {
         bitmap?.let { frame ->
             val radians = Math.toRadians(rotation.toDouble())
@@ -1832,7 +1858,7 @@ private fun ClipThumbnail(bitmap: Bitmap?, modifier: Modifier, rotation: Float, 
                 modifier = Modifier.requiredSize(maxWidth*c + maxHeight*sn, maxWidth*sn + maxHeight*c)
                     .graphicsLayer { rotationZ = rotation; scaleX = if (mirrored) -1f else 1f },
                 contentScale = ContentScale.Crop)
-        } ?: Icon(Icons.Rounded.Movie, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
+        } ?: if (showPlaceholder) Icon(Icons.Rounded.Movie, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp)) else Unit
     }
 }
 
@@ -2216,6 +2242,7 @@ internal fun timelinePanel(
                                 key(clip.id) {
                                     ClipTile(clip,repository.mediaFile(project,clip),selectedId==clip.id,
                                         with(density){slice.width.toFloat().toDp()},
+                                        fullWidthPx=w,densityViewportWidthPx=widthPx.toDouble(),
                                         modifier=Modifier.offset{xOffset(slice.left)} ,
                                         visibleFrom=slice.from,visibleTo=slice.to,onSelect={onSelect(clip.id)})
                                 }
@@ -2224,6 +2251,7 @@ internal fun timelinePanel(
                                 val clip=project.clips[source]
                                 val slice=TimelineViewport.clipSlice((fingerX-grabOffset).toDouble(),layout.widths[source].toDouble(),widthPx.toDouble())
                                 if(slice!=null) ClipTile(clip,repository.mediaFile(project,clip),true,with(density){slice.width.toFloat().toDp()},
+                                    fullWidthPx=layout.widths[source].toDouble(),densityViewportWidthPx=widthPx.toDouble(),
                                     modifier=Modifier.offset{xOffset(slice.left)},visibleFrom=slice.from,visibleTo=slice.to,onSelect={})
                             }
                             // Source key times are converted through the same speed map as the clip.

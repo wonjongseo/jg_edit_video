@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-25 — Android 타임라인 썸네일 동등성 (TIMELINE-THUMB-ANDROID)
+
+- Android: 고정 시간 격자와 실제 프레임 근접 추출로 타임라인 썸네일의 스크롤 재분할 제거, iOS 기준 클립 모서리·테두리·길이 표시 반영. Apple 소스/홈 추출 모드/프로젝트 저장 및 출력 변경 없음.
+
 ## 2026-12-25 — Apple 앱 버전 1.0.1
 
 - iOS/iPadOS/Mac Catalyst 공용 Info.plist의 CFBundleShortVersionString을 0.1.0에서 1.0.1로 변경. CFBundleVersion 1 유지. Android 버전 및 배포 설정 변경 없음. 실제 아카이브 검증은 별도.
