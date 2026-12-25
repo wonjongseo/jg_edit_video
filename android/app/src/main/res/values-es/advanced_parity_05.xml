@@ -42,4 +42,11 @@
     <string name="frame_noise_gate">Reducir ruido de bajo nivel</string>
     <string name="frame_noise_gate_hint">Una puerta de ruido atenúa señales débiles. No es aislamiento de voz por IA.</string>
     <string name="frame_sticker_replace">Cambiar pegatina</string>
+    <string name="frame_chroma_sample">Toca el fotograma original para elegir el color.</string>
+    <string name="frame_lut_import">Importar LUT externo</string>
+    <string name="frame_lut_intensity">Intensidad LUT</string>
+    <string name="frame_lut_invalid">No se puede leer el LUT.</string>
+    <string name="frame_font_import">Importar fuente</string>
+    <string name="frame_font_custom">Fuente personalizada</string>
+    <string name="frame_font_invalid">No se puede leer la fuente.</string>
 </resources>

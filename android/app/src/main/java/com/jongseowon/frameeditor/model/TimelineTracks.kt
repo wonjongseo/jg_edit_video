@@ -19,7 +19,7 @@ internal fun EditProject.editorLanes():List<EditorLane>{
             tracks.states[key]?.locked!=true && tracks.states[key]?.hidden!=true && rows[key].orEmpty().none{overlap(e,it)}}
         rows.getOrPut(id){mutableListOf()}.add(e)
     }
-    entries.filter{tracks.assignments[it.id]!=null}.sortedBy{it.start}.forEach{place(it,tracks.assignments[it.id])}
+    entries.filter{tracks.assignments[it.id]!=null}.sortedWith(compareByDescending<LaneEntry>{tracks.states[tracks.assignments[it.id]]?.locked==true}.thenBy{it.start}).forEach{place(it,tracks.assignments[it.id])}
     entries.filter{tracks.assignments[it.id]==null}.sortedBy{it.start}.forEach{place(it,null)}
     val order=tracks.order.filter{it in rows}.distinct()+rows.keys.filterNot{it in tracks.order}
     return order.map{id->EditorLane(id,id.substringBefore(":"),rows.getValue(id).sortedBy{it.start})}
@@ -51,7 +51,7 @@ internal fun EditProject.reorderTrack(id:String,delta:Int):EditProject {
 internal fun EditProject.moveToLane(itemId:String,target:String):EditProject {
     val lanes=editorLanes();val source=lanes.firstOrNull{l->l.entries.any{it.id==itemId}}?:return this
     val e=source.entries.first{it.id==itemId};val dest=lanes.firstOrNull{it.id==target}
-    if(!target.startsWith(e.kind+":")||tracks.states[source.id]?.locked==true||tracks.states[target]?.locked==true)return this
+    if(!target.startsWith(e.kind+":")||tracks.states[source.id]?.locked==true||tracks.states[target]?.locked==true||tracks.states[target]?.hidden==true)return this
     val t=freezeTracks();val displaced=dest?.entries.orEmpty().filter{it.id!=itemId&&overlap(e,it)}
     val assignment=t.assignments.toMutableMap()
     assignment[itemId]=target
@@ -59,10 +59,39 @@ internal fun EditProject.moveToLane(itemId:String,target:String):EditProject {
     val occupied=laneEntries().filter{it.id!=itemId&&displaced.none{d->d.id==it.id}}.toMutableList()
     occupied.add(e)
     for(d in displaced){
-        val lane=generateSequence(0){it+1}.map{e.kind+":"+it}.first{k->k!=target&&t.states[k]?.locked!=true&&occupied.none{assignment[it.id]==k&&overlap(d,it)}}
+        val lane=generateSequence(0){it+1}.map{e.kind+":"+it}.first{k->k!=target&&t.states[k]?.locked!=true&&t.states[k]?.hidden!=true&&occupied.none{assignment[it.id]==k&&overlap(d,it)}}
         assignment[d.id]=lane;occupied.add(d)
     }
     return copy(tracks=t.copy(assignments=assignment,order=(t.order+target+assignment.values).distinct()))
+}
+/** A drag changes time and lane in one transaction. The moved item owns the collision
+ * even when its new range overlaps a previously assigned item. */
+internal fun EditProject.dragLaneItem(itemId:String,target:String,delta:Double):EditProject {
+    if(!delta.isFinite())return this
+    val lanes=editorLanes()
+    val source=lanes.firstOrNull{l->l.entries.any{it.id==itemId}}?:return this
+    val dest=lanes.firstOrNull{it.id==target}?:return this
+    if(source.kind!=dest.kind||tracks.states[source.id]?.locked==true||
+        tracks.states[target]?.locked==true||tracks.states[target]?.hidden==true)return this
+    val entry=source.entries.first{it.id==itemId}
+    val shift=delta.coerceIn(-entry.start,(duration-entry.end).coerceAtLeast(-entry.start))
+    val t=freezeTracks()
+    val next=copy(tracks=t,
+        overlays=overlays.map{if(it.id==itemId)it.moveBy(shift,duration)else it},
+        audio=audio.map{if(it.id==itemId)it.moveBy(shift,duration)else it},
+        videoLayers=videoLayers.map{if(it.id==itemId)it.copy(start=(it.start+shift).coerceAtLeast(0.0))else it})
+    val moved=next.laneEntries().firstOrNull{it.id==itemId}?:return this
+    val conflicts=next.laneEntries().filter{it.id!=itemId&&t.assignments[it.id]==target&&overlap(it,moved)}
+    val assigned=t.assignments.toMutableMap()
+    assigned[itemId]=target
+    val occupied=next.laneEntries().filter{it.id!=itemId&&conflicts.none{c->c.id==it.id}}.toMutableList()
+    occupied.add(moved)
+    for(c in conflicts){
+        val destId=generateSequence(0){it+1}.map{c.kind+":"+it}.first{k->k!=target&&
+            t.states[k]?.locked!=true&&t.states[k]?.hidden!=true&&occupied.none{assigned[it.id]==k&&overlap(it,c)}}
+        assigned[c.id]=destId;occupied.add(c)
+    }
+    return next.copy(tracks=t.copy(assignments=assigned,order=(t.order+target+assigned.values).distinct()))
 }
 internal fun EditProject.visibleOverlays():List<TextOverlay> {
     val lanes=editorLanes();val rank=lanes.mapIndexed{i,l->l.id to i}.toMap();val map=lanes.flatMap{l->l.entries.map{it.id to l.id}}.toMap()
@@ -81,6 +110,7 @@ internal fun EditProject.visibleVideoLayers():List<VideoLayer> {
 internal fun EditProject.permitsTrackEdit(next:EditProject):Boolean {
     if(tracks.states["main"]?.locked==true&&clips!=next.clips)return false
     val locked=editorLanes().filter{tracks.states[it.id]?.locked==true}.flatMap{it.entries}.map{it.id}.toSet()
+    if(locked.any{trackId(it)!=next.trackId(it)})return false
     if(overlays.filter{it.id in locked}!=next.overlays.filter{it.id in locked})return false
     if(audio.filter{it.id in locked}!=next.audio.filter{it.id in locked})return false
     if(videoLayers.filter{it.id in locked}!=next.videoLayers.filter{it.id in locked})return false

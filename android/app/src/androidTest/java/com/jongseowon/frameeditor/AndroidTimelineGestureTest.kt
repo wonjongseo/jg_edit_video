@@ -95,4 +95,43 @@ class AndroidTimelineGestureTest {
             }
         } finally {dir.deleteRecursively()}
     }
+    @Test fun longPressAndVerticalDragDropsOnCompatibleLane(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val dir=File(context.cacheDir,"lane-test-"+UUID.randomUUID()).apply{mkdirs()}
+        val repo=ProjectRepository(context,dir)
+        val clip=EditClip(fileName="main.mp4",end=8.0,sourceDuration=8.0)
+        val a=TextOverlay(id="a",text="A",start=0.0,end=4.0)
+        val b=TextOverlay(id="b",text="B",start=1.0,end=5.0)
+        val initial=EditProject(createdAt="2026-12-25",clips=listOf(clip),overlays=listOf(a,b))
+        val project=mutableStateOf(initial)
+        val drops=AtomicInteger()
+        try{
+            compose.setContent{
+                MaterialTheme{
+                    timelinePanel(project.value,repo,null,1f,2f,false,
+                        onDragBegin={},onZoom={},onSelect={},onClearSelection={},
+                        onMove={_,_->},onSeek={},onTextSelect={},onTextMove={_,_->},
+                        snapStrength=SnapStrength.OFF,laneDensity=1,waveformVisible=false,onImport={},
+                        onAudioSelect={},onPipSelect={},onAudioMove={_,_->},onPipMove={_,_->},
+                        modifier=Modifier.fillMaxSize(),onLaneDrop={id,target,delta->
+                            project.value=project.value.dragLaneItem(id,target,delta);drops.incrementAndGet()
+                        })
+                }
+            }
+            val source=compose.onNodeWithTag("timeline-layer-b")
+            val dest=compose.onNodeWithTag("timeline-layer-a")
+            val dy=dest.fetchSemanticsNode().boundsInRoot.center.y-source.fetchSemanticsNode().boundsInRoot.center.y
+            source.performTouchInput{
+                down(center)
+                advanceEventTime(700)
+                moveTo(center+Offset(0f,dy))
+                up()
+            }
+            compose.runOnIdle{
+                assertEquals(1,drops.get())
+                assertEquals(initial.trackId(a.id),project.value.trackId(b.id))
+                assertNotEquals(project.value.trackId(a.id),project.value.trackId(b.id))
+            }
+        }finally{dir.deleteRecursively()}
+    }
 }

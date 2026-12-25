@@ -90,7 +90,7 @@ object ProjectComposition {
                 val dimensions = if (cell != null) Size(((outputSize.width * cell.width / 2).toInt().coerceAtLeast(1) * 2),
                     ((outputSize.height * cell.height / 2).toInt().coerceAtLeast(1) * 2)) else outputSize
                 builder.addItem(clipItem(clip, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), true,
-                    dimensions, fill = cell?.fill == true))
+                    dimensions, fill = cell?.fill == true,lutFile=clip.appearance.lutFile?.let{repository.assetFile(project,it)}))
                 cursor = layer.end
             }
             if (duration - cursor > .000001) builder.addGap((duration - cursor).us())
@@ -106,7 +106,7 @@ object ProjectComposition {
                 animationIn = if (i > 0 && appearance.animationIn == "fade") "none" else appearance.animationIn,
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
-            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas, hideVideo=project.tracks.states["main"]?.hidden==true, hideOriginal=project.tracks.states["original"]?.hidden==true))
+            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas, hideVideo=project.tracks.states["main"]?.hidden==true, hideOriginal=project.tracks.states["original"]?.hidden==true,lutFile=adjusted.appearance.lutFile?.let{repository.assetFile(project,it)}))
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))
@@ -214,7 +214,7 @@ object ProjectComposition {
         override fun getSpeed(timeUs:Long)=map.rateAt(clip.start+timeUs/1_000_000.0).toFloat()
         override fun getNextSpeedChangeTimeUs(timeUs:Long):Long = map.nextSourceChange(clip.start+timeUs/1_000_000.0)?.let { maxOf(timeUs+1,((it-clip.start)*1_000_000).roundToLong()) }?:C.TIME_UNSET
     }
-    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false): EditedMediaItem {
+    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false,lutFile:File?=null): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
         val crop=a.crop.normalized()
@@ -230,6 +230,7 @@ object ProjectComposition {
         if (a.contrast != 0f) effects.add(Contrast(a.contrast.coerceIn(-1f, 1f)))
         if (a.blur > 0f) effects.add(GaussianBlur(a.blur.coerceIn(.1f, 15f)))
         if (a.mosaic > 0f) effects.add(MosaicEffect(a.mosaic))
+        if(lutFile!=null&&a.lutIntensity>0f)effects.add(CubeLutEffect(lutFile,a.lutIntensity))
         a.mosaicRegions.take(8).filter { it.end > clip.start && it.start < clip.end && it.strength > 0f }.forEach { effects.add(MosaicEffect(it.strength,it,clip.start,clip.speed,clip.timeMap)) }
         // The same ordered stack is used in CompositionPlayer and Transformer.
         for (entry in a.videoEffects) {

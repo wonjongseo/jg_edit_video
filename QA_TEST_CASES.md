@@ -1,5 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
+
+- 기존 테스트 유지. AdvancedParity05Test의 direct drop/locked assignment 2건, AndroidTimelineGestureTest long-press cross-lane 1건, CubeLutTest 2건 추가. 추가 기기 검증: 잘못된/숨김/잠김 행 드롭 취소, 드래그 순서/Undo, 원본 색상 추출/회전 프레임/HEX, LUT identity 및 실제 색상 출력/크기 제한/백업, 폰트 import/복구/다국어 shaping, 텍스트·스티커·그리기·오디오 도구 routing. RELEASE_PARITY_LEDGER.md 기준 동일 fixture, phone/tablet/landscape/7언어 및 출력 대조. strict gate는 READY 아닌 행을 거부.
+
 ## 2026-12-25 — Android 고급 편집 동등성 (ADVANCED-PARITY-05)
 
 - AdvancedParity05Test 5개: 트랙 충돌/잠금, 숨김/Undo, 복합 그룹 이동/조절, 멀티캠 마스터 원본 시간, 안정화 곡선. 기존 테스트 유지. 추가 실제 기기 검증: 트림 드래그 중 원본 경계·취소/Undo 1회, 트랙 잠금/숨김/순서/충돌/JSON/백업/합성; 프록시 전체 생성/취소/캐시/원본 출력·A/V, 사용자 템플릿 재시작/삭제; 크로마/인물 마스크 미리보기·PIP 알파·출력/저사양/오류, 카메라 흔들림/장면 컷, 고FPS frame blend AAC 동기·원본 복원·역재생 회귀; 그룹 동작/편집/해제·멀티캠 마스터/개별 컷 변경; 텍스트 복합 문자/곡선/그라데이션·스티커 교체/키·노이즈 게이트 실제 PCM. 신규 ML Kit AAR 및 네이티브 16KB, 7언어, 세로/가로/태블릿 비교. 미지원 Apple 기능을 통과 처리 금지.

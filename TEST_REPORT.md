@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
+
+기준 main 9770603: Android debug/JUnit, 15개 에뮬레이터 테스트, unsigned AAB/600개 공유 오디오 및 네이티브 ELF 정렬 검사 통과 (run 51793111096). Apple static 통과, SDK별 작업 일부 진행 중. 이번 새 브랜치의 28행 ledger 구조 및 7언어 49키 일치를 원격 소스 조회로 검사 통과. 신규 JUnit/계측 테스트 실행 및 Android SDK/기기 검증은 미완료. ledger PENDING 6, PARTIAL 18, OPEN 4; 완전 동등 판정 금지. Apple 앱 소스 변경 없음. 이전 main 통과 결과를 새 브랜치 검증 결과로 기록하지 않음.
+
 ## 2026-12-25 — Android 고급 편집 동등성 (ADVANCED-PARITY-05)
 
 기준 main 41e94ec. 이전 EDITOR-PARITY-04 Android/Apple CI 통과. 이번 브랜치 Apple 앱(iOS/iPadOS/Mac Catalyst) 소스 유지. 이번 브랜치 중간 빌드에서 track label fallback Unit? 타입 오류, 미작성 문자열 리소스 등 컴파일 오류 확인. Unit 명시 및 해당 리소스 추가. 최신 전체 코드의 Android CI/계측 및 Apple 정적 회귀는 대기 중이며 실제 Android SDK/물리기기 실행 불가. 신규 모델 테스트 5개 작성했으나 최종 실행 미확인. 배경 제거 SDK 통합, GPU 알파, 프레임 혼합 A/V, 장시간 성능, Apple 세부 동등성 등 실기기 결과 미확정. main 병합 보류.

@@ -1,5 +1,9 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
+
+- Android direct hold gesture는 수평 시간/수직 대상 행을 한 번의 저장/Undo로 처리하고 이동 항목에 충돌 영역 우선권 부여; 잠금/숨김 대상 거부. 트랙 관리자 순서 드래그 및 크로마 HEX/원본 색상 추출. 사용자 .cube LUT(SDR, 2–64³, RGB domain, 16MB) 및 16MB 이하 TTF/OTF/TTC 사용자 폰트는 로컬 프로젝트 자산으로 저장/백업하고 preview/export 공통 렌더에 사용. Apple 기준 문맥 도구 순서 일부 일치. P0–P2 대조표의 미검증 행을 완전 동등으로 표시하지 않음.
+
 ## 2026-12-25 — Android 고급 편집 동등성 (ADVANCED-PARITY-05)
 
 기준 main 41e94ec. 이전 EDITOR-PARITY-04 Android/Apple CI 통과. 이번 브랜치 Apple 앱(iOS/iPadOS/Mac Catalyst) 소스 유지. Android 영속 트랙 상태는 프로젝트/Undo/Redo/백업에 포함. 잠금 상태의 미디어 변경은 commit에서 차단하고 숨김은 합성에 반영. 같은 종류 트랙의 명시적 이동에서 선택 아이템 우선, 충돌 상대는 시간 불변 다른 행으로 배치. 트림 원본 프레임 preview와 최종 저장을 분리. 프록시는 전체 소스별 순차 작업 후 모두 검증 시 활성화. 사용자 템플릿은 미디어 참조 없는 로컬 스타일. 크로마/인물 분할 GPU, 평행 이동 보정과 프레임 혼합, 연속 compound group과 multicam master, 텍스트 곡선/그라데이션, 오디오 gate, 스티커 교체. 프레임 혼합은 optical flow가 아니고 gate는 AI 분리가 아니며 인물 segmentation은 물체 segmentation이 아니다. 전체 Apple 동등성 및 기기 검증 보류.
