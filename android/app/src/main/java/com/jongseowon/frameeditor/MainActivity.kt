@@ -216,6 +216,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.ui.PlayerView
 import com.jongseowon.frameeditor.data.ProjectRepository
 import com.jongseowon.frameeditor.media.MediaRenderer
+import com.jongseowon.frameeditor.media.ExportJobs
 import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
 import java.io.File
@@ -287,6 +288,32 @@ private fun FrameApp() {
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
     var exportResultSummary by remember { mutableStateOf<String?>(null) }
     var exportName by remember { mutableStateOf("FRAME.mp4") }
+    var serviceResultId by remember { mutableStateOf<String?>(null) }
+    var serviceExporting by remember { mutableStateOf(false) }
+    val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ /* Export works even when notifications are denied. */ }
+    LaunchedEffect(Unit){
+        ExportJobs.recover(context.applicationContext)
+        ExportJobs.state.collect{state->
+            when(state){
+                is ExportJobs.State.Running->{
+                    serviceExporting=true;exporting=true;exportProgress=state.progress
+                }
+                is ExportJobs.State.Complete->{
+                    serviceExporting=false;exporting=false;serviceResultId=state.id
+                    exportFile=state.file;exportName=state.name;exportProgress=state.progress
+                    exportResultSummary=state.progress.summary?:context.getString(R.string.export_complete_title)
+                }
+                is ExportJobs.State.Failed->{
+                    serviceExporting=false;exporting=false;error=state.message
+                    ExportJobs.acknowledge(context,state.id)
+                }
+                ExportJobs.State.Cancelled->{
+                    serviceExporting=false;exporting=false;ExportJobs.acknowledge(context)
+                }
+                ExportJobs.State.Idle->Unit
+            }
+        }
+    }
     val screen = LocalView.current
     DisposableEffect(exporting, screen) {
         val previous = screen.keepScreenOn
@@ -417,6 +444,7 @@ private fun FrameApp() {
                             ?: error("저장 위치를 열지 못했습니다.")
                     }
                     source.delete()
+                    serviceResultId?.let{ExportJobs.acknowledge(context,it)};serviceResultId=null
                     exportFile = null
                 } catch (failure: Exception) { error = failure.message ?: "내보낸 영상을 저장하지 못했습니다." }
                 finally { savingExport = false }
@@ -492,6 +520,18 @@ private fun FrameApp() {
                 },
                 onExport = { project ->
                     if (project.clips.isEmpty()) { error = "내보낼 영상 클립이 없습니다."; return@EditorScreen }
+                    if(exporting||savingExport||exportFile!=null){error=context.getString(R.string.frame_export_pending);return@EditorScreen}
+                    if(!isPracticeEditor){
+                        runCatching{ExportJobs.start(context,project)}.onSuccess{
+                            exporting=true;serviceExporting=true;exportResultSummary=null;exportProgress=ExportProgress()
+                            if(Build.VERSION.SDK_INT>=33&&context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED&&
+                                !preferences.getBoolean("export_notification_requested",false)){
+                                preferences.edit().putBoolean("export_notification_requested",true).apply()
+                                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }.onFailure{error=it.message?:context.getString(R.string.frame_export_failed)}
+                        return@EditorScreen
+                    }
                     exporting = true
                     exportResultSummary = null
                     exportProgress = ExportProgress()
@@ -618,9 +658,9 @@ private fun FrameApp() {
                     Text(context.getString(R.string.export_debug_only_label, peak), fontSize = 12.sp)
                 }
                 if (exportProgress.waiting) Text("새 진행 상태를 기다리고 있습니다. 긴 영상은 준비에 시간이 걸릴 수 있습니다.", fontSize = 12.sp)
-                Text(stringResource(R.string.android_shared_ui_003), fontSize = 11.sp, color = SecondaryText)
+                Text(stringResource(if(serviceExporting)R.string.frame_export_background_hint else R.string.android_shared_ui_003), fontSize = 11.sp, color = SecondaryText)
             } },
-            confirmButton = { TextButton(onClick = { activeRenderer.cancel(); exporting = false }) { Text(stringResource(R.string.android_shared_ui_035)) } },
+            confirmButton = { TextButton(onClick = { if(serviceExporting)runCatching{ExportJobs.cancel(context)}.onFailure{error=it.message} else {activeRenderer.cancel();exporting=false} }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         )
         if (!exporting && !savingExport) exportResultSummary?.let { summary ->
             val diagnostics = if (BuildConfig.DEBUG) exportProgress.diagnosticsSummary else null
@@ -647,7 +687,7 @@ private fun FrameApp() {
                 }) { Text(if(exportFile != null) "영상 저장" else "완료") } },
                 dismissButton = { Row {
                     if (exportFile != null) TextButton(onClick = {
-                        exportFile?.delete(); exportFile = null; exportResultSummary = null
+                        exportFile?.delete(); serviceResultId?.let{ExportJobs.acknowledge(context,it)};serviceResultId=null; exportFile = null; exportResultSummary = null
                     }) { Text("저장 안 함") }
                 } })
         }
