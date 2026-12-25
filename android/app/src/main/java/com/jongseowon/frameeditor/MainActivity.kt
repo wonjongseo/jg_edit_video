@@ -2889,17 +2889,26 @@ internal fun Double.timeLabel(): String {
 
 @Composable
 private fun ProjectTemplateWorkspace(project:EditProject,onClose:()->Unit,onApply:(FrameProjectTemplate,Boolean)->Unit) {
-    val catalog=FrameProjectTemplate.catalog
     val context=LocalContext.current
+    val userStore=remember{com.jongseowon.frameeditor.data.UserTemplates(context)}
+    var users by remember{mutableStateOf(userStore.list())}
+    val catalog=FrameProjectTemplate.catalog+users
+    var saveName by remember{mutableStateOf(false)}
+    var templateName by remember{mutableStateOf("")}
     var selected by remember(project.id){mutableStateOf(catalog.firstOrNull{it.id==project.recentTemplateId}?:catalog.first())}
     var addTitle by remember{mutableStateOf(false)}
     AndroidEditorWorkspace(onDismissRequest=onClose,title={Text(stringResource(R.string.frame_project_template))},text={
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(stringResource(R.string.frame_template_style_hint),fontSize=12.sp,color=SecondaryText)
+            TextButton(onClick={saveName=!saveName}){Text(stringResource(R.string.frame_user_template_save))}
+            if(saveName){
+                androidx.compose.material3.OutlinedTextField(templateName,{templateName=it.take(80)},singleLine=true,modifier=Modifier.fillMaxWidth())
+                TextButton(enabled=templateName.isNotBlank()&&project.clips.isNotEmpty(),onClick={if(userStore.capture(project,templateName)){users=userStore.list();saveName=false;templateName=""}}){Text(stringResource(R.string.parity_apply))}
+            }
             catalog.chunked(2).forEach{row->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     row.forEach{template->
-                        val label=context.resources.getIdentifier("frame_template_"+template.id,"string",context.packageName)
+                        val label=if(template.id.startsWith("user:"))0 else context.resources.getIdentifier("frame_template_"+template.id,"string",context.packageName)
                         androidx.compose.material3.OutlinedCard(onClick={selected=template},modifier=Modifier.weight(1f),
                             border=androidx.compose.foundation.BorderStroke(1.dp,if(selected==template)Accent else Elevated)){
                             Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -2916,6 +2925,7 @@ private fun ProjectTemplateWorkspace(project:EditProject,onClose:()->Unit,onAppl
                     if(row.size==1)Spacer(Modifier.weight(1f))
                 }
             }
+            if(selected.id.startsWith("user:"))TextButton(onClick={if(userStore.remove(selected.id)){users=userStore.list();selected=FrameProjectTemplate.catalog.first()}}){Text(stringResource(R.string.frame_user_template_delete))}
             if(selected.intro.isNotEmpty())Row(verticalAlignment=Alignment.CenterVertically){
                 Text(stringResource(R.string.frame_template_intro),Modifier.weight(1f))
                 androidx.compose.material3.Switch(addTitle,{addTitle=it})
