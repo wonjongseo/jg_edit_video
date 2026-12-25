@@ -1,5 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-25 — Android 고급 편집 동등성 (ADVANCED-PARITY-05)
+
+- AdvancedParity05Test 5개: 트랙 충돌/잠금, 숨김/Undo, 복합 그룹 이동/조절, 멀티캠 마스터 원본 시간, 안정화 곡선. 기존 테스트 유지. 추가 실제 기기 검증: 트림 드래그 중 원본 경계·취소/Undo 1회, 트랙 잠금/숨김/순서/충돌/JSON/백업/합성; 프록시 전체 생성/취소/캐시/원본 출력·A/V, 사용자 템플릿 재시작/삭제; 크로마/인물 마스크 미리보기·PIP 알파·출력/저사양/오류, 카메라 흔들림/장면 컷, 고FPS frame blend AAC 동기·원본 복원·역재생 회귀; 그룹 동작/편집/해제·멀티캠 마스터/개별 컷 변경; 텍스트 복합 문자/곡선/그라데이션·스티커 교체/키·노이즈 게이트 실제 PCM. 신규 ML Kit AAR 및 네이티브 16KB, 7언어, 세로/가로/태블릿 비교. 미지원 Apple 기능을 통과 처리 금지.
+
 ## 2026-12-25 — Android 전체 편집 기능 대조 및 회귀 복구 (EDITOR-PARITY-04)
 
 - 기존 AndroidEditorPlaybackTest 종료 후 재시작, AndroidTimelineGestureTest 원본 탭/스와이프 + 활성 트림 핸들 별도 실제 제스처. EditorParityAuditTest 5개(원본 소유/정확한 재연결, 레거시 모호성, crop/opacity 보간/경계, 템플릿/기본 위치/Undo, EOS). 추가 수동 및 계측 필요: 저장/백업/Undo와 legacy JSON, 연결 볼륨 키·분리·재연결·실제 PCM 및 속도곡선, SRT 취소/범위/줄바꿈, 자간/위치/키와 실제 출력, crop/opacity preview/export 일치, 13개 템플릿 및 지원 전환, 전 화면 기기·언어·가로세로. 미구현 기능은 합격 처리 금지.
