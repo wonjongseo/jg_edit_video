@@ -17,7 +17,8 @@ internal data class TimelineGestureCallbacks(
     val canHold:(Float)->Boolean = {false},
     val holdStart:(Float)->Unit = {},
     val holdMove:(Float)->Unit = {},
-    val holdEnd:(Boolean)->Unit = {}
+    val holdEnd:(Boolean)->Unit = {},
+    val tapPosition:((Offset)->Unit)? = null,
 )
 
 /** Resolve tap, pan, vertical scroll, pinch, and hold before consuming movement. */
@@ -38,7 +39,7 @@ internal fun Modifier.timelineGesture(key:Any, latest:()->TimelineGestureCallbac
                     if(active.isEmpty()){
                         if(mode==TimelineGestureIntent.PENDING && change?.isConsumed!=true &&
                             (change?.uptimeMillis ?: lastTime)-down.uptimeMillis < viewConfiguration.longPressTimeoutMillis)
-                            latest().tap(origin.x)
+                            latest().let { callbacks -> callbacks.tapPosition?.invoke(origin) ?: callbacks.tap(origin.x) }
                         completed=true
                         break
                     }
