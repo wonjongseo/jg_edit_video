@@ -1,5 +1,9 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+## 2026-12-25 — Android 고급 편집 동등성 (ADVANCED-PARITY-05)
+
+기준 main 41e94ec. 이전 EDITOR-PARITY-04 Android/Apple CI 통과. 이번 브랜치 Apple 앱(iOS/iPadOS/Mac Catalyst) 소스 유지. Android 영속 트랙 상태는 프로젝트/Undo/Redo/백업에 포함. 잠금 상태의 미디어 변경은 commit에서 차단하고 숨김은 합성에 반영. 같은 종류 트랙의 명시적 이동에서 선택 아이템 우선, 충돌 상대는 시간 불변 다른 행으로 배치. 트림 원본 프레임 preview와 최종 저장을 분리. 프록시는 전체 소스별 순차 작업 후 모두 검증 시 활성화. 사용자 템플릿은 미디어 참조 없는 로컬 스타일. 크로마/인물 분할 GPU, 평행 이동 보정과 프레임 혼합, 연속 compound group과 multicam master, 텍스트 곡선/그라데이션, 오디오 gate, 스티커 교체. 프레임 혼합은 optical flow가 아니고 gate는 AI 분리가 아니며 인물 segmentation은 물체 segmentation이 아니다. 전체 Apple 동등성 및 기기 검증 보류.
+
 ## 2026-12-25 — Android 전체 편집 기능 대조 및 회귀 복구 (EDITOR-PARITY-04)
 
 - Android: EOS 재생은 새 플레이어로 시작해 이전 종료 이벤트와 분리한다. 트림 제스처는 실제 활성 핸들에서만 처리. SRT 가져오기/내보내기는 텍스트 생성 메뉴에서 별도 진입. 원본 오디오 source-time gain key, 분리된 행의 원본 clip ID, 정확한 시간/소스/배속이 일치하는 경우 원자적 재연결. 텍스트 자간 및 프로젝트 기본 위치/전체 위치 설정은 기존 키·비텍스트 레이어 보존, 취소 시 반영 금지. Crop 정규화 좌표와 opacity 키를 preview/export 공통 경로에 저장. 기본 및 12 내장 스타일 템플릿은 실제 지원 효과를 적용하고 원본·독립 레이어 유지; 일부 Apple 전환/모션은 대체. iOS/iPadOS/Mac Catalyst 소스 변경 없음. 고급 기능과 실제 기기 결과는 미확정.

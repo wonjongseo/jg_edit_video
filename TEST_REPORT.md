@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-25 — Android 고급 편집 동등성 (ADVANCED-PARITY-05)
+
+기준 main 41e94ec. 이전 EDITOR-PARITY-04 Android/Apple CI 통과. 이번 브랜치 Apple 앱(iOS/iPadOS/Mac Catalyst) 소스 유지. 이번 브랜치 중간 빌드에서 track label fallback Unit? 타입 오류, 미작성 문자열 리소스 등 컴파일 오류 확인. Unit 명시 및 해당 리소스 추가. 최신 전체 코드의 Android CI/계측 및 Apple 정적 회귀는 대기 중이며 실제 Android SDK/물리기기 실행 불가. 신규 모델 테스트 5개 작성했으나 최종 실행 미확인. 배경 제거 SDK 통합, GPU 알파, 프레임 혼합 A/V, 장시간 성능, Apple 세부 동등성 등 실기기 결과 미확정. main 병합 보류.
+
 ## 2026-12-25 — Android 전체 편집 기능 대조 및 회귀 복구 (EDITOR-PARITY-04)
 
 - 기준 main 9def38b Android 빌드·JUnit 성공; runtime 14개 중 2개 실패(종료 후 재시작 cursor=3.0, tapSelectsWithoutSeekingAndSwipeSeeksWithoutReorder). 수정 브랜치 중간 CI(7a7ec63)는 abs/import 및 리소스 미작성 때문에 compile 실패; 이후 qualified math/7언어 리소스 추가. 34fab7a Apple 정적 회귀 성공, Android 대기. 최종 브랜치의 최신 Android 빌드·JUnit/계측, Apple 정적 회귀와 실기기 비교 결과는 미확정. 신규 모델 5개 및 실제 트림 테스트 작성; 실행 결과를 합격으로 기록하지 않음. main 병합 보류.

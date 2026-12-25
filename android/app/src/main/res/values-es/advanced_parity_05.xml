@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">Gestionar pistas</string>
+    <string name="frame_track_locked_notice">Desbloquea la pista antes de editar.</string>
+    <string name="frame_track_rename">Renombrar</string>
+    <string name="frame_track_lock">Bloquear</string>
+    <string name="frame_track_visible">Visible</string>
+    <string name="frame_track_up">Subir</string>
+    <string name="frame_track_down">Bajar</string>
+    <string name="frame_track_move_here">Mover selección aquí</string>
+    <string name="frame_project_proxy">Proxys del proyecto</string>
+    <string name="frame_project_proxy_hint">Usa copias de baja resolución para la vista previa. La exportación usa los originales.</string>
+    <string name="frame_proxy_invalid">Error al crear o validar la duración del proxy.</string>
+    <string name="frame_proxy_all_generate">Generar y usar todos</string>
+    <string name="frame_user_template_save">Guardar estilo actual</string>
+    <string name="frame_user_template_delete">Eliminar plantilla de usuario</string>
+    <string name="frame_chroma_key">Clave cromática</string>
+    <string name="frame_chroma_tolerance">Tolerancia de color</string>
+    <string name="frame_chroma_softness">Suavidad del borde</string>
+    <string name="frame_chroma_spill">Reducir contaminación de color</string>
+    <string name="frame_person_cutout">Eliminar fondo de personas</string>
+    <string name="frame_person_cutout_hint">Segmentación local de personas, no objetos arbitrarios. Puede ser lenta.</string>
+    <string name="frame_cutout_threshold">Confianza de persona</string>
+    <string name="frame_stabilization">Estabilización</string>
+    <string name="frame_stabilization_hint">Analiza el desplazamiento y corrige la vibración horizontal y vertical.</string>
+    <string name="frame_stabilization_limit">Para segmentos de hasta 120 segundos.</string>
+    <string name="frame_stabilization_analyze">Analizar movimiento</string>
+    <string name="frame_stabilization_strength">Intensidad de estabilización</string>
+    <string name="frame_frame_blend">Mezcla de fotogramas</string>
+    <string name="frame_frame_blend_hint">Mezcla fotogramas adyacentes para aumentar FPS. No usa flujo óptico.</string>
+    <string name="frame_frame_blend_limit">Fuente de hasta 30 s, FPS superior y audio AAC o sin audio.</string>
+    <string name="frame_compound">Clip compuesto</string>
+    <string name="frame_compound_hint">Agrupa clips consecutivos conservando los originales.</string>
+    <string name="frame_compound_members">Miembros</string>
+    <string name="frame_compound_need">Se requieren dos clips consecutivos.</string>
+    <string name="frame_compound_ungroup">Desagrupar</string>
+    <string name="frame_multicam_master">Audio maestro</string>
+    <string name="frame_multicam_follow">Seguir cámara activa</string>
+    <string name="frame_text_gradient">Degradado de texto</string>
+    <string name="frame_text_gradient_angle">Ángulo del degradado</string>
+    <string name="frame_text_curve">Curva de texto</string>
+    <string name="frame_noise_gate">Reducir ruido de bajo nivel</string>
+    <string name="frame_noise_gate_hint">Una puerta de ruido atenúa señales débiles. No es aislamiento de voz por IA.</string>
+    <string name="frame_sticker_replace">Cambiar pegatina</string>
+</resources>

@@ -37,7 +37,7 @@ object ProjectComposition {
         require(project.clips.isNotEmpty())
         val duration = project.duration
         val outputSize = repository.canvasSize(project, if (preview) 720 else project.exportOptions.height)
-        val visibleLayers = project.videoLayers.filter { it.start >= 0 && it.start < duration && it.clip.duration > 0 }
+        val visibleLayers = project.visibleVideoLayers().filter { it.start >= 0 && it.start < duration && it.clip.duration > 0 }
             .map { CompositedLayer(it.clip, it.start, minOf(it.end, duration), it.x, it.y, it.scale, it.opacity, layout = it.layout) }
         // 디졸브는 다음 클립의 첫 부분을 현재 클립 끝에 겹칩니다.
         // 주 시간축 경계를 유지하고 겹치지 않는 전환에 디코더를 공유합니다.
@@ -67,12 +67,15 @@ object ProjectComposition {
         }
         val visualTracks = mutableListOf<MutableList<CompositedLayer>>()
         // 최근 PIP를 위에, 전환 트랙을 아래에 배치합니다.
-        for (layer in visibleLayers.sortedByDescending { it.start }) {
-            val track = visualTracks.firstOrNull { list -> list.lastOrNull()?.start?.let { layer.end <= it } ?: true }
+        if(project.tracks.order.isNotEmpty()){
+            val ids=project.videoLayers.associate{it.clip.id to it.id}
+            visibleLayers.groupBy{project.trackId(ids[it.clip.id].orEmpty())?:it.clip.id}.values.forEach{visualTracks.add(it.toMutableList())}
+        }else for (layer in visibleLayers) {
+            val track = visualTracks.firstOrNull { list -> list.none{other->layer.start<other.end&&other.start<layer.end} }
                 ?: mutableListOf<CompositedLayer>().also { visualTracks.add(it) }
             track.add(layer)
         }
-        if (transitions.isNotEmpty()) visualTracks.add(transitions)
+        if (transitions.isNotEmpty()&&project.tracks.states["main"]?.hidden!=true) visualTracks.add(transitions)
         require(visualTracks.size <= 5) { "동시에 재생되는 영상 레이어가 너무 많습니다." }
         val sequences = mutableListOf<EditedMediaItemSequence>()
         for (track in visualTracks) {
@@ -96,13 +99,14 @@ object ProjectComposition {
         // Media3의 첫 입력은 상단이며 빈 구간은 투명하게 처리합니다.
         val main = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
         // 모든 메인 클립에 동일한 캔버스 종횡비를 사용합니다.
+        val masterCutIds=project.multicamGroups.filter{it.masterCue(project)!=null}.flatMap{it.cuts.map{c->c.id}}.toSet()
         project.clips.forEachIndexed { i, clip ->
             val appearance = clip.appearance
-            val adjusted = clip.copy(appearance = appearance.copy(
+            val adjusted = clip.copy(originalAudioDetached=clip.originalAudioDetached||clip.id in masterCutIds,appearance = appearance.copy(
                 animationIn = if (i > 0 && appearance.animationIn == "fade") "none" else appearance.animationIn,
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
-            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas))
+            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas, hideVideo=project.tracks.states["main"]?.hidden==true, hideOriginal=project.tracks.states["original"]?.hidden==true))
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))
@@ -146,18 +150,19 @@ object ProjectComposition {
         val effects = mutableListOf<Effect>()
         if (!preview) {
             if (project.exportOptions.fpsLimit > 0) effects.add(FrameDropEffect.createDefaultFrameDropEffect(project.exportOptions.fpsLimit.toFloat()))
-            if (project.overlays.isNotEmpty()) effects.add(OverlayEffect(listOf(ProjectTextOverlay(project.overlays) { repository.assetFile(project, it) })))
+            if (project.visibleOverlays().isNotEmpty()) effects.add(OverlayEffect(listOf(ProjectTextOverlay(project.visibleOverlays()) { repository.assetFile(project, it) })))
         }
         return composition.setEffects(Effects(emptyList(), effects)).build()
     }
     /** 자동 편집/자막용 실제 오디오 믹스. 원본과 추가 오디오의 출력 경로를 공유합니다. */
     fun buildAudio(project: EditProject, repository: ProjectRepository): Composition {
         val main = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+        val masterCutIds=project.multicamGroups.filter{it.masterCue(project)!=null}.flatMap{it.cuts.map{c->c.id}}.toSet()
         project.clips.forEach { clip ->
             if (clip.isImage) { main.addGap(clip.duration.us()); return@forEach }
             main.addItem(EditedMediaItem.Builder(media(repository.mediaFile(project, clip), clip.start, clip.end))
                 .setDurationUs(clip.sourceDuration.us()).setRemoveVideo(true)
-                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(originalVolumeEnvelope(clip)), emptyList())).build())
+                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(if(project.tracks.states["original"]?.hidden==true||clip.id in masterCutIds)VolumeEnvelope(0f,0.0,0.0,clip.duration) else originalVolumeEnvelope(clip)), emptyList())).build())
         }
         return Composition.Builder(listOf(main.build()) + audioTracks(project, repository)).build()
     }
@@ -165,7 +170,8 @@ object ProjectComposition {
     private fun audioTracks(project: EditProject, repository: ProjectRepository): List<EditedMediaItemSequence> {
         val duration = project.duration
         val tracks = mutableListOf<MutableList<AudioLayer>>()
-        for (layer in project.audio.sortedBy { it.start }) {
+        val masters=if(project.tracks.states["original"]?.hidden==true)emptyList()else project.multicamGroups.mapNotNull{it.masterCue(project)}
+        for (layer in (project.visibleAudio()+masters).sortedBy { it.start }) {
             if (layer.start < 0 || layer.start >= duration || layer.duration <= .001) continue
             val track = tracks.firstOrNull { it.last().end <= layer.start + .000001 }
                 ?: mutableListOf<AudioLayer>().also { tracks.add(it) }
@@ -186,7 +192,7 @@ object ProjectComposition {
                         override fun getSpeed(timeUs:Long)=layer.playbackSpeed.toFloat()
                         override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
                     })
-                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed)), emptyList())).build())
+                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed,noiseThreshold=layer.noiseThreshold)), emptyList())).build())
                 cursor = layer.start + length
             }
             val tail = duration - cursor
@@ -208,7 +214,7 @@ object ProjectComposition {
         override fun getSpeed(timeUs:Long)=map.rateAt(clip.start+timeUs/1_000_000.0).toFloat()
         override fun getNextSpeedChangeTimeUs(timeUs:Long):Long = map.nextSourceChange(clip.start+timeUs/1_000_000.0)?.let { maxOf(timeUs+1,((it-clip.start)*1_000_000).roundToLong()) }?:C.TIME_UNSET
     }
-    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false): EditedMediaItem {
+    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
         val crop=a.crop.normalized()
@@ -234,13 +240,15 @@ object ProjectComposition {
                 effects.add(OverlayEffect(listOf(CamcorderHudOverlay(entry, clip.start, clip.speed,clip.timeMap))))
             }
         }
-        if (a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none" || a.animationLoop != "none") {
+        if (a.stabilization!=null || a.mirror || a.pose != ClipPose() || a.keys.isNotEmpty() || a.animationIn != "none" || a.animationOut != "none" || a.animationLoop != "none") {
             val motion = a.motionEvaluator()
             effects.add(MatrixTransformation { us ->
                 val seconds = (us / 1_000_000.0).coerceIn(0.0, clip.duration)
                 val p = motion.poseAt(clip.timeMap.sourceAt(seconds))
                 val animation = ClipAnimationCatalog.sample(a.animationIn,a.animationOut,a.animationLoop,a.animationSeconds,clip.duration,seconds)
-                val zoom = p.scale.coerceIn(.1f,10f)
+                val stab=a.stabilization
+                val correction=stab?.offset(clip.timeMap.sourceAt(seconds))?: (0f to 0f)
+                val zoom = p.scale.coerceIn(.1f,10f)*(if(stab==null)1f else 1f+(stab.zoom-1f)*stab.strength)
                 val ax = 2*p.anchorX.coerceIn(0f,1f)-1
                 val ay = 1-2*p.anchorY.coerceIn(0f,1f)
                 Matrix().apply {
@@ -248,7 +256,7 @@ object ProjectComposition {
                     postScale(zoom * p.scaleX.coerceIn(.25f,4f) * animation.scaleX * (if (a.mirror) -1f else 1f),
                         zoom * p.scaleY.coerceIn(.25f,4f) * animation.scaleY)
                     postRotate(p.rotation + animation.rotation)
-                    postTranslate(ax + p.x + animation.x, ay + p.y + animation.y)
+                    postTranslate(ax + p.x + animation.x+correction.first, ay + p.y + animation.y+correction.second)
                 }
             })
         }
@@ -264,12 +272,15 @@ object ProjectComposition {
             })
         }
         if (a.mask != "none") effects.add(OverlayEffect(listOf(ShapeMask(a.mask))))
+        a.personCutout?.let{effects.add(PersonCutoutEffect(it))}
+        a.chroma?.let{effects.add(ChromaKeyEffect(it))}
+        if(hideVideo)effects.add(RgbMatrix{_,_->floatArrayOf(0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,1f)})
         outputSize?.let { effects.add(Presentation.createForWidthAndHeight(it.width, it.height,
             if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
-            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty()))
-                listOf(originalVolumeEnvelope(clip)) else emptyList(), effects)).build()
+            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty() || a.noiseThreshold>0f))
+                listOf(if(hideOriginal)VolumeEnvelope(0f,0.0,0.0,clip.duration)else originalVolumeEnvelope(clip)) else emptyList(), effects)).build()
     }
 }
 
@@ -279,20 +290,23 @@ private fun originalVolumeEnvelope(clip:EditClip):VolumeEnvelope {
     val a=clip.appearance
     return VolumeEnvelope(if(clip.originalAudioDetached)0f else a.volume,a.fadeIn,a.fadeOut,clip.duration,
         if(!clip.originalAudioDetached&&a.originalGainKeys.isNotEmpty())AudioGainEvaluator(a.volume,a.originalGainKeys)else null,
-        sourceTime={t->clip.timeMap.sourceAt(t)})
+        sourceTime={t->clip.timeMap.sourceAt(t)},noiseThreshold=a.noiseThreshold)
 }
 
 @UnstableApi
 private class VolumeEnvelope(private val volume: Float, private val fadeIn: Double, private val fadeOut: Double,
                              private val duration: Double, private val gainKeys: AudioGainEvaluator? = null,
                              private val sourceStart: Double = 0.0, private val sourceSpeed:Double = 1.0,
-                             private val sourceTime:((Double)->Double)?=null) : BaseAudioProcessor() {
+                             private val sourceTime:((Double)->Double)?=null,private val noiseThreshold:Float=0f) : BaseAudioProcessor() {
     private var frames = 0L
+    private var envelope=0.0
+    private var gate=1.0
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         return inputAudioFormat
     }
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+        envelope=0.0;gate=1.0
         frames = (streamMetadata.positionOffsetUs * inputAudioFormat.sampleRate / 1_000_000).coerceAtLeast(0)
     }
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -304,7 +318,16 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
             val incoming = if (fadeIn > 0) (t / fadeIn).coerceIn(0.0, 1.0) else 1.0
             val outgoing = if (fadeOut > 0) ((duration - t) / fadeOut).coerceIn(0.0, 1.0) else 1.0
             val gain = (gainKeys?.gainAt(sourceTime?.invoke(t)?:sourceStart+t*sourceSpeed) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
-            repeat(channels) { output.putShort((inputBuffer.short * gain).roundToInt().coerceIn(-32768, 32767).toShort()) }
+            if(noiseThreshold>0f){
+                var peak=0.0;val offset=inputBuffer.position()
+                for(ch in 0 until channels)peak=maxOf(peak,kotlin.math.abs(inputBuffer.getShort(offset+ch*2).toDouble())/32768)
+                val rate=inputAudioFormat.sampleRate.coerceAtLeast(1)
+                val decay=if(peak>envelope).004 else .065
+                envelope+=(peak-envelope)*(1-kotlin.math.exp(-1.0/(rate*decay)))
+                val target=(envelope/noiseThreshold.coerceAtLeast(.0001f)).coerceIn(.08,1.0)
+                gate+=(target-gate)*(1-kotlin.math.exp(-1.0/(rate*(if(target>gate).008 else .09))))
+            }
+            repeat(channels) { output.putShort((inputBuffer.short * gain * gate).roundToInt().coerceIn(-32768, 32767).toShort()) }
             frames++
         }
         output.flip()

@@ -14,6 +14,7 @@ data class EditClip(
     val derivedEditLabel: String? = null,
     val speedCurve: ClipSpeedCurve? = null,
     val originalAudioDetached: Boolean = false,
+    val interpolationOriginalFile:String?=null,
 ) {
     val timeMap by lazy { ClipTimeMap(start,end,speed,speedCurve) }
     val duration: Double get() = timeMap.duration
@@ -55,6 +56,9 @@ data class TextDesign(
     val bold: Boolean? = null,
     val italic: Boolean = false,
     val letterSpacing:Float = 0f,
+    val gradientEnd:Long?=null,
+    val gradientAngle:Float=0f,
+    val curve:Float=0f,
 )
 
 data class TextPosition(val x:Float=.5f,val y:Float=.5f)
@@ -75,6 +79,8 @@ data class EditProject(
     val multicamGroups: List<MulticamGroup> = emptyList(),
     val defaultTextPosition:TextPosition = TextPosition(),
     val recentTemplateId:String = "basic",
+    val tracks:TimelineTracks=TimelineTracks(),
+    val compoundGroups:List<CompoundGroup> = emptyList(),
 ) {
     val duration: Double get() = clips.sumOf(EditClip::duration)
 }
@@ -106,10 +112,10 @@ class MainClipIndex(val clips: List<EditClip>) {
     }
 }
 
-data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null, val canvasRatio: String? = null, val multicamGroups:List<MulticamGroup>?=null,val defaultTextPosition:TextPosition?=null,val recentTemplateId:String?=null) {
+data class ProjectSnapshot(val clips: List<EditClip>, val overlays: List<TextOverlay>?, val audio: List<AudioLayer>? = null, val videoLayers: List<VideoLayer>? = null, val exportOptions: ExportOptions? = null, val canvasRatio: String? = null, val multicamGroups:List<MulticamGroup>?=null,val defaultTextPosition:TextPosition?=null,val recentTemplateId:String?=null,val tracks:TimelineTracks?=null,val proxySources:Set<String>?=null,val compoundGroups:List<CompoundGroup>?=null) {
     // 기존 clips 배열 이력은 오늘의 텍스트를 삭제하지 않습니다.
-    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions, canvasRatio = canvasRatio ?: project.canvasRatio, multicamGroups=multicamGroups?:project.multicamGroups,defaultTextPosition=defaultTextPosition?:project.defaultTextPosition,recentTemplateId=recentTemplateId?:project.recentTemplateId)
-    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions, project.canvasRatio,project.multicamGroups,project.defaultTextPosition,project.recentTemplateId) }
+    fun applyTo(project: EditProject) = project.copy(clips = clips, overlays = overlays ?: project.overlays, audio = audio ?: project.audio, videoLayers = videoLayers ?: project.videoLayers, exportOptions = exportOptions ?: project.exportOptions, canvasRatio = canvasRatio ?: project.canvasRatio, multicamGroups=multicamGroups?:project.multicamGroups,defaultTextPosition=defaultTextPosition?:project.defaultTextPosition,recentTemplateId=recentTemplateId?:project.recentTemplateId,tracks=tracks?:project.tracks,proxySources=proxySources?:project.proxySources,compoundGroups=compoundGroups?:project.compoundGroups)
+    companion object { fun of(project: EditProject) = ProjectSnapshot(project.clips, project.overlays, project.audio, project.videoLayers, project.exportOptions, project.canvasRatio,project.multicamGroups,project.defaultTextPosition,project.recentTemplateId,project.tracks,project.proxySources,project.compoundGroups) }
 }
 
 data class TextPose(val x: Float, val y: Float, val scale: Float = 1f, val rotation: Float = 0f, val opacity: Float = 1f)

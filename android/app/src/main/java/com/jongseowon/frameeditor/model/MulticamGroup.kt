@@ -5,7 +5,7 @@ import kotlin.math.*
 
 data class MulticamAngle(val clip:EditClip,val offset:Double=0.0)
 data class MulticamCut(val id:String=UUID.randomUUID().toString().uppercase(),val time:Double,val angleId:String)
-data class MulticamGroup(val id:String=UUID.randomUUID().toString().uppercase(),val angles:List<MulticamAngle>,val cuts:List<MulticamCut>) {
+data class MulticamGroup(val id:String=UUID.randomUUID().toString().uppercase(),val angles:List<MulticamAngle>,val cuts:List<MulticamCut>,val masterAngleId:String?=null) {
     val start get()=angles.maxOfOrNull{it.offset}?:0.0
     val end get()=angles.minOfOrNull{it.offset+it.clip.duration}?:0.0
     val duration get()=(end-start).coerceAtLeast(0.0)
@@ -13,6 +13,17 @@ data class MulticamGroup(val id:String=UUID.randomUUID().toString().uppercase(),
         angles.all{it.offset.isFinite()&&!it.clip.isImage&&it.clip.duration>0} && duration>=.1 &&
         cuts.size in 1..256 && cuts.map{it.id}.distinct().size==cuts.size && cuts.all{it.id.isNotBlank()&&it.time.isFinite()&&it.time in 0.0..(duration-.05)&&angles.any{a->a.clip.id==it.angleId}} &&
         abs(cuts.first().time)<.00001 && cuts.zipWithNext().all{(a,b)->b.time-a.time>=.05}
+    fun masterCue(project:EditProject):AudioLayer? {
+        val angle=angles.firstOrNull{it.clip.id==masterAngleId}?:return null
+        val c=angle.clip
+        if(!valid||c.speedCurve!=null||c.speed !in .25..4.0||c.originalAudioDetached)return null
+        val i=project.clips.indexOfFirst{it.id==cuts.first().id}
+        if(i<0||project.clips.drop(i).take(cuts.size)!=render())return null
+        val startAt=MainClipIndex(project.clips).start(cuts.first().id)?:return null
+        return AudioLayer(id="multicam-master:"+id,fileName=c.fileName,name="Multicam master",sourceDuration=c.sourceDuration,
+            sourceStart=c.timeMap.sourceAt(start-angle.offset),sourceEnd=c.timeMap.sourceAt(end-angle.offset),start=startAt,speed=c.speed,
+            volume=c.appearance.volume,fadeIn=c.appearance.fadeIn,fadeOut=c.appearance.fadeOut,gainKeys=c.appearance.originalGainKeys,noiseThreshold=c.appearance.noiseThreshold)
+    }
     fun render():List<EditClip>{
         require(valid)
         return cuts.mapIndexed{i,cut->

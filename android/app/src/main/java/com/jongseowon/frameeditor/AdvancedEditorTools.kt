@@ -72,7 +72,7 @@ internal fun AdvancedEditorTools(
     requestedDrawing: String? = null, clearDrawingRequest: () -> Unit = {},
     contextual:Boolean=false,onBasicAction:(AndroidToolbarTool)->Unit={},requestedMotion:Boolean=false,clearMotionRequest:()->Unit={},
     showToolbar:Boolean=true, requestedAudioTab:Int=0,
-    requestedProxy:Boolean=false,clearProxyRequest:()->Unit={},
+    requestedProxy:Boolean=false,clearProxyRequest:()->Unit={},requestedSticker:String?=null,clearStickerRequest:()->Unit={},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -95,6 +95,14 @@ internal fun AdvancedEditorTools(
     var initialAudioTab by remember { mutableIntStateOf(0) }
     var videoId by remember { mutableStateOf<String?>(null) }
     var drawingId by remember { mutableStateOf<String?>(null) }
+    var replacementStickerId by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(requestedSticker){if(requestedSticker!=null){pause();replacementStickerId=requestedSticker;tool="스티커";clearStickerRequest()}}
+    fun replaceSticker(base:EditProject,content:TextOverlay):Boolean{
+        val id=replacementStickerId?:return false
+        val old=base.overlays.firstOrNull{it.id==id&&it.sticker&&it.drawing==null}?:return false
+        val next=old.copy(text=content.text,imageFile=content.imageFile,style=content.style)
+        return commit(base.copy(overlays=base.overlays.map{if(it.id==id)next else it})).also{if(it){replacementStickerId=null;tool=null}}
+    }
     LaunchedEffect(requestedDrawing) { if(requestedDrawing!=null){pause();drawingId=requestedDrawing;tool="그리기";clearDrawingRequest()} }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
@@ -136,8 +144,8 @@ internal fun AdvancedEditorTools(
                         }
                     }
                     check(latest.value == base) { "프로젝트가 변경되었습니다." }
-                    onSticker(TextOverlay(text = "스티커", imageFile = newFile.name, style = "clean", start = start,
-                        end = minOf(base.duration, start + 3.0)))
+                    val overlay=TextOverlay(text = "스티커", imageFile = newFile.name, style = "clean", start = start,end = minOf(base.duration, start + 3.0))
+                    if(replacementStickerId!=null){if(!replaceSticker(base,overlay))newFile.delete()}else onSticker(overlay)
                 } catch (e: Exception) { file?.delete(); onError(e.message ?: "스티커를 가져오지 못했습니다.") }
                 finally { mediaBusy = false }
             }
@@ -197,7 +205,7 @@ internal fun AdvancedEditorTools(
     LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; initialAudioTab=requestedAudioTab; tool = if(requestedAudio.startsWith("original:")) "원본 오디오" else "오디오 편집"; clearAudioRequest() } }
     LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
     LaunchedEffect(requestedMotion){if(requestedMotion){pause();tool="키프레임";clearMotionRequest()}}
-    LaunchedEffect(requestedProxy){if(requestedProxy){pause();tool="프록시";clearProxyRequest()}}
+    LaunchedEffect(requestedProxy){if(requestedProxy){pause();tool="프로젝트 프록시";clearProxyRequest()}}
     if(showToolbar) Row(Modifier.fillMaxWidth().height(48.dp),verticalAlignment=Alignment.CenterVertically){
         if(contextual)IconButton(onClick={basicTool("")},modifier=Modifier.size(44.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -249,6 +257,7 @@ internal fun AdvancedEditorTools(
                         (entry !in listOf(AndroidToolbarTool.PROXY, AndroidToolbarTool.REVERSE, AndroidToolbarTool.SMART, AndroidToolbarTool.FREEZE) || selected?.isImage != true), onClick = {
                         if (entry == AndroidToolbarTool.REVERSE) { reverseRetry = null; reverseRetryMessage = null }
                         if (entry == AndroidToolbarTool.DRAWING) drawingId=null
+                        if (entry == AndroidToolbarTool.STICKER) replacementStickerId=null
                         if (entry == AndroidToolbarTool.AUDIO) { audioId=null; initialAudioTab=0 }
                         pendingTutorialTip = when (entry) {
                             AndroidToolbarTool.AUDIO -> AndroidTutorialTopic.AUDIO
@@ -371,7 +380,10 @@ internal fun AdvancedEditorTools(
             },confirmButton={TextButton(onClick={if(commit(project.copy(canvasRatio=ratio)))tool=null}){Text(stringResource(R.string.parity_apply))}},
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
-        "크기", "회전", "위치", "배율", "자르기", "불투명도", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
+        "프레임 혼합" -> selected?.let{clip->FrameBlendWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated)){tool=null;true}else false})}
+        "복합 클립" -> CompoundWorkspace(project,selected,{tool=null},{updated->if(commit(updated))tool=null})
+        "손떨림 보정" -> selected?.let{clip->StabilizationWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated))tool=null})}
+        "크기", "회전", "위치", "배율", "자르기", "불투명도", "크로마키", "배경 제거", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
                 if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
             })
@@ -400,7 +412,8 @@ internal fun AdvancedEditorTools(
                     R.string.parity_size to "크기",R.string.tool_order_pan_zoom to "Pan & Zoom",R.string.frame_speed_curve to "속도 곡선",
                     R.string.tool_order_reverse to "역재생",R.string.parity_completion_freeze to "정지 프레임",
                     R.string.tool_order_keyframes to "키프레임",R.string.tool_order_smart to SmartMode.SECTION_TITLE,
-                    R.string.tool_order_transition to "화면전환",R.string.tool_order_volume to "음량",R.string.advanced_multicam to "멀티캠")
+                    R.string.tool_order_transition to "화면전환",R.string.tool_order_volume to "음량",R.string.advanced_multicam to "멀티캠",
+                    R.string.frame_chroma_key to "크로마키",R.string.frame_person_cutout to "배경 제거",R.string.frame_stabilization to "손떨림 보정",R.string.frame_frame_blend to "프레임 혼합",R.string.frame_compound to "복합 클립")
                 items.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         row.forEach { (label,route) ->
@@ -416,7 +429,7 @@ internal fun AdvancedEditorTools(
             }
         },confirmButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}},
             dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.editor_back))}})
-        "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
+        "스티커" -> AndroidEditorWorkspace(onDismissRequest = { tool = null;replacementStickerId=null }, title = { Text(stringResource(R.string.android_shared_ui_017)) }, text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick={tool="내장 스티커"},modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.android_shared_ui_017)) }
                 Text("기기의 이미지 또는 GIF를 선택하세요.")
@@ -425,7 +438,8 @@ internal fun AdvancedEditorTools(
                     TextButton(onClick = {
                         val start = playhead.toDouble().coerceIn(0.0, (project.duration - .1).coerceAtLeast(0.0))
                         tool = null
-                        onSticker(TextOverlay(text = emoji, style = "clean", fontSize = 58f, sticker = true, start = start, end = minOf(project.duration, start+3)))
+                        val overlay=TextOverlay(text=emoji,style="clean",fontSize=58f,sticker=true,start=start,end=minOf(project.duration,start+3))
+                        if(replacementStickerId!=null)replaceSticker(project,overlay)else onSticker(overlay)
                     }) { Text(emoji) }
                 } }
             }
@@ -450,7 +464,7 @@ internal fun AdvancedEditorTools(
                             check(latest.value==base)
                             val overlay=TextOverlay(text=SharedStickerPack.label(context,motif.title),imageFile=name,style="clean",sticker=true,start=start,end=minOf(base.duration,start+3.0),
                                 animationLoop=if(style=="motion"&&motif.motion!=null) when(motif.motion) { "float","slide","swing" -> "float";"twinkle" -> "blink";else -> "pulse" } else "none")
-                            if(commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null }
+                            if(if(replacementStickerId!=null)replaceSticker(base,overlay)else commit(base.copy(overlays=base.overlays+overlay))) { output=null;tool=null }
                             else onError("Sticker save failed")
                         } catch(e:CancellationException) { throw e }
                         catch(e:Exception) { onError(e.message ?: "Sticker render failed") }
@@ -526,6 +540,8 @@ internal fun AdvancedEditorTools(
                         if(atKey!=null)RangeControl(stringResource(R.string.parity_key_gain),atKey.gain,0f..2f,percent=true){draft=a.withGainKey(atKey.sourceTime,it)}
                         }
                         if(audioTab==4) {
+                        Text(stringResource(R.string.frame_noise_gate_hint),fontSize=11.sp)
+                        RangeControl(stringResource(R.string.frame_noise_gate),a.noiseThreshold,0f.. .15f,percent=true){draft=a.copy(noiseThreshold=it)}
                         RangeControl("위치", a.start.toFloat(), 0f..maxOf(.001f, (project.duration - a.duration).toFloat())) { draft = a.copy(start = it.toDouble()) }
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = {
@@ -568,6 +584,8 @@ internal fun AdvancedEditorTools(
                             RangeControl(stringResource(R.string.frame_fade_in),draft.fadeIn.toFloat(),0f..minOf(5f,clip.duration.toFloat()).coerceAtLeast(.001f)){draft=draft.copy(fadeIn=it.toDouble())}
                             RangeControl(stringResource(R.string.frame_fade_out),draft.fadeOut.toFloat(),0f..minOf(5f,clip.duration.toFloat()).coerceAtLeast(.001f)){draft=draft.copy(fadeOut=it.toDouble())}
                         }
+                        Text(stringResource(R.string.frame_noise_gate_hint),fontSize=11.sp)
+                        RangeControl(stringResource(R.string.frame_noise_gate),draft.noiseThreshold,0f.. .15f,percent=true){draft=draft.copy(noiseThreshold=it)}
                         if(originalTab==2) {
                             val start=MainClipIndex(project.clips).start(clip.id)?:0.0
                             var local by remember(clip.id){mutableFloatStateOf((playhead-start).toFloat().coerceIn(0f,clip.duration.toFloat()))}
@@ -590,7 +608,7 @@ internal fun AdvancedEditorTools(
                             val start=MainClipIndex(project.clips).start(clip.id) ?: return@TextButton
                             val detached=AudioLayer(fileName=clip.fileName,name=context.getString(R.string.frame_original_audio),sourceDuration=clip.sourceDuration,
                                 sourceStart=clip.start,sourceEnd=clip.end,start=start,speed=clip.speed,volume=draft.volume,fadeIn=draft.fadeIn,fadeOut=draft.fadeOut,
-                                gainKeys=draft.originalGainKeys,originalClipId=clip.id)
+                                gainKeys=draft.originalGainKeys,originalClipId=clip.id,noiseThreshold=draft.noiseThreshold)
                             if(commit(project.copy(clips=project.clips.map { if(it.id==clip.id) it.copy(originalAudioDetached=true,appearance=draft) else it },
                                 audio=project.audio+detached))) { audioId=detached.id;tool="오디오 편집" }
                         }) {Icon(Icons.Rounded.LinkOff,null);Text(stringResource(R.string.frame_detach_audio))}
@@ -651,6 +669,8 @@ internal fun AdvancedEditorTools(
                         }
                         AppliedToolText(stringResource(R.string.android_shared_ui_013), layer?.opacity?.let { it != 1f } == true)
                         RangeControl("불투명도", v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
+                        ChromaControls(v.clip.appearance.chroma){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(chroma=it)))}
+                        PersonCutoutControls(v.clip.appearance.personCutout){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(personCutout=it)))}
                         TextButton(onClick = { if(commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id }))) videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                     }
                 }
@@ -670,6 +690,7 @@ internal fun AdvancedEditorTools(
                 if(latest.value!=project){onError("Project changed");false}else commit(updated).also { if(it)tool=null }
             }
         }
+        "프로젝트 프록시" -> ProjectProxyWorkspace(project,repository,{tool=null},{updated->if(commit(updated))tool=null})
         "프록시" -> selected?.let { clip -> ProxyDialog(project, clip, repository, { tool = null }, { updated -> if(commit(updated))tool = null }) }
         SmartMode.SECTION_TITLE -> selected?.let { SmartEditorDialog(project, it, repository, { tool = null }, { updated ->
             if (latest.value == project) { if(commit(updated))tool = null }
@@ -1091,6 +1112,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "크기" -> draft.copy(fillCanvas=false)
                     "회전" -> draft.copy(pose=draft.pose.copy(rotation=0f),mirror=false)
                     "자르기" -> draft.copy(crop=ClipCrop())
+                    "크로마키" -> draft.copy(chroma=null)
+                    "배경 제거" -> draft.copy(personCutout=null)
                     "불투명도" -> draft.copy(pose=draft.pose.copy(opacity=1f),keys=draft.keys.map{it.copy(pose=it.pose.copy(opacity=1f))})
                     "위치" -> draft.copy(pose=draft.pose.copy(x=0f,y=0f))
                     "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
@@ -1105,6 +1128,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     else -> draft
                 }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text(stringResource(R.string.android_shared_ui_034)) } }
             when (mode) {
+                "크로마키" -> ChromaControls(draft.chroma){draft=draft.copy(chroma=it)}
+                "배경 제거" -> PersonCutoutControls(draft.personCutout){draft=draft.copy(personCutout=it)}
                 "자르기" -> {
                     val c=draft.crop.normalized()
                     RangeControl(stringResource(R.string.frame_crop_left),c.left,0f..(c.right-.05f).coerceAtLeast(.001f),percent=true){draft=draft.copy(crop=c.copy(left=it).normalized())}
@@ -1406,6 +1431,8 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         "크기" -> R.string.android_shared_ui_036
         "회전" -> R.string.frame_video_rotate
         "자르기" -> R.string.frame_video_crop
+        "크로마키" -> R.string.frame_chroma_key
+        "배경 제거" -> R.string.frame_person_cutout
         "불투명도" -> R.string.frame_video_opacity
         "위치" -> R.string.frame_video_position
         "배율" -> R.string.frame_video_scale

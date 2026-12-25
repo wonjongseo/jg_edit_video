@@ -65,12 +65,13 @@ object ReverseVideoRenderer {
     }
 
     suspend fun render(source: File, clip: EditClip, settings: ReverseVideoSettings, output: File,
-                       progress: suspend (Float) -> Unit): Double {
+                       interpolate:Boolean=false,progress: suspend (Float) -> Unit): Double {
         require(!clip.isImage && clip.duration.isFinite() && clip.duration > .04 && clip.duration <= 30.0001) {
             "역재생은 동영상 30초 이하 구간에서 지원합니다."
         }
         require(source.isFile && !output.exists() && output != source)
         val retriever = MediaMetadataRetriever()
+        var audioExtractor:MediaExtractor?=null
         var codec: MediaCodec? = null
         var surface: Surface? = null
         var drawer: EncoderSurface? = null
@@ -86,6 +87,8 @@ object ReverseVideoRenderer {
             val rotated = rotation % 180 != 0
             val (width,height) = settings.outputDimensions(if(rotated)rawH else rawW,if(rotated)rawW else rawH)
             val fps = settings.outputFPS(if(settings.frameRate == 0) frameRate(source,retriever) else 0.0)
+            val inputFps=if(interpolate)frameRate(source,retriever)else 0.0
+            if(interpolate)require(inputFps>0&&inputFps<fps&&clip.start==0.0&&clip.end==clip.sourceDuration&&clip.speed==1.0&&clip.speedCurve==null){"Interpolation requires a full source and a higher target FPS"}
             // 한 장의 끝 패딩 프레임은 컨테이너의 마지막 프레임 duration 차이를 흡수합니다.
             // 프로젝트에서는 원래 영상 구간 길이까지만 사용합니다.
             val count = ceil(clip.duration*fps).toInt().coerceAtLeast(1)+1
@@ -114,6 +117,16 @@ object ReverseVideoRenderer {
             muxer = writer
             val info = MediaCodec.BufferInfo()
             var track = -1
+            var audioTrack=-1
+            if(interpolate){
+                val ext=MediaExtractor();audioExtractor=ext;ext.setDataSource(source.absolutePath)
+                val index=(0 until ext.trackCount).firstOrNull{ext.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/")==true}
+                if(index!=null){
+                    val format=ext.getTrackFormat(index)
+                    require(format.getString(MediaFormat.KEY_MIME)=="audio/mp4a-latm"){"Frame blending currently requires AAC audio"}
+                    audioTrack=writer.addTrack(format);ext.selectTrack(index)
+                }
+            }
             var samples = 0
             suspend fun drain(eos: Boolean) {
                 var last = SystemClock.elapsedRealtime()
@@ -152,11 +165,26 @@ object ReverseVideoRenderer {
                 currentCoroutineContext().ensureActive()
                 if (i%30 == 0) require(parent.usableSpace >= reserve) { "역재생 중 저장 공간이 부족합니다." }
                 drain(false)
-                val seconds = clip.timeMap.sourceAt(clip.duration-(i+.5)/fps).coerceIn(clip.start,maxOf(clip.start,clip.end-.000001))
-                val time = (seconds*1_000_000).toLong()
-                val frame = if (Build.VERSION.SDK_INT >= 27) {
-                    retriever.getScaledFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST,width,height)
-                } else retriever.getFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST)
+                val seconds = (if(interpolate)i/fps else clip.timeMap.sourceAt(clip.duration-(i+.5)/fps)).coerceIn(clip.start,maxOf(clip.start,clip.end-.000001))
+                fun decode(t:Double):Bitmap? {
+                    val time=(t.coerceIn(clip.start,maxOf(clip.start,clip.end-.000001))*1e6).toLong()
+                    return if(Build.VERSION.SDK_INT>=27)retriever.getScaledFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST,width,height)else retriever.getFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST)
+                }
+                val frame=if(!interpolate)decode(seconds) else {
+                    val index=kotlin.math.floor(seconds*inputFps)
+                    val fraction=(seconds*inputFps-index).toFloat().coerceIn(0f,1f)
+                    val a=requireNotNull(decode(index/inputFps))
+                    if(fraction<.001f)a else {
+                        val next=decode((index+1)/inputFps)
+                        if(next==null)a else try{
+                            Bitmap.createBitmap(a.width,a.height,Bitmap.Config.ARGB_8888).also{out->
+                                val canvas=android.graphics.Canvas(out)
+                                canvas.drawBitmap(a,0f,0f,null)
+                                canvas.drawBitmap(next,null,android.graphics.Rect(0,0,a.width,a.height),android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply{alpha=(fraction*255).toInt()})
+                            }
+                        }finally{a.recycle();next.recycle()}
+                    }
+                }
                 requireNotNull(frame) { "역재생의 원본 프레임을 읽지 못했습니다." }
                 var bitmap = frame
                 try {
@@ -179,6 +207,23 @@ object ReverseVideoRenderer {
             encoder.signalEndOfInputStream()
             drain(true)
             check(muxerStarted && samples == count) { "역재생 프레임 수가 선택한 설정과 일치하지 않습니다." }
+            if(audioTrack>=0){
+                val ext=requireNotNull(audioExtractor)
+                val formatIndex=ext.sampleTrackIndex
+                if(formatIndex>=0){
+                    val maxInput=runCatching{ext.getTrackFormat(formatIndex).getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)}.getOrDefault(1024*1024).coerceIn(65536,8*1024*1024)
+                    val buffer=ByteBuffer.allocateDirect(maxInput)
+                    val audioInfo=MediaCodec.BufferInfo()
+                    var last=-1L
+                    while(ext.sampleTime>=0&&ext.sampleTime<clip.sourceDuration*1e6){
+                        currentCoroutineContext().ensureActive();buffer.clear()
+                        val size=ext.readSampleData(buffer,0);if(size<0)break
+                        val t=ext.sampleTime
+                        if(t>last){audioInfo.set(0,size,t,if(ext.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC!=0)MediaCodec.BUFFER_FLAG_KEY_FRAME else 0);writer.writeSampleData(audioTrack,buffer,audioInfo);last=t}
+                        ext.advance()
+                    }
+                }
+            }
             writer.stop(); muxerStarted = false
             val result = MediaMetadataRetriever()
             val duration = try {
@@ -201,7 +246,7 @@ object ReverseVideoRenderer {
             runCatching { codec?.release() }
             if (muxerStarted) runCatching { muxer?.stop() }
             runCatching { muxer?.release() }
-            runCatching { retriever.release() }
+            runCatching { retriever.release() };runCatching{audioExtractor?.release()}
             if (!succeeded) output.delete()
         }
     }

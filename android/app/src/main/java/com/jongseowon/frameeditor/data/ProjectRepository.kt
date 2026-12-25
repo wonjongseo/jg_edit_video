@@ -15,6 +15,9 @@ import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.TextDesign
 import com.jongseowon.frameeditor.model.TextPosition
+import com.jongseowon.frameeditor.model.TimelineTracks
+import com.jongseowon.frameeditor.model.TrackState
+import com.jongseowon.frameeditor.model.CompoundGroup
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.ProjectCanvasRatios
 import com.jongseowon.frameeditor.model.TextKeyframe
@@ -87,9 +90,10 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         val proxy = proxyFile(project, clip)
         return if (clip.fileName in project.proxySources && proxy.isFile && proxy.length() > 0) proxy else mediaFile(project, clip)
     }
-    fun cleanProxyCache(exclude: File) {
-        val files = proxyRoot.listFiles()?.filter { it.isFile && it != exclude }?.sortedBy { it.lastModified() }.orEmpty()
-        var bytes = files.sumOf { it.length() } + exclude.length()
+    fun cleanProxyCache(exclude: File)=cleanProxyCache(setOf(exclude))
+    fun cleanProxyCache(protected:Set<File>) {
+        val files = proxyRoot.listFiles()?.filter { it.isFile && it !in protected }?.sortedBy { it.lastModified() }.orEmpty()
+        var bytes = files.sumOf { it.length() } + protected.sumOf{it.length()}
         for (file in files) if (bytes > 1_073_741_824L) { val length = file.length(); if (file.delete()) bytes -= length }
     }
 
@@ -140,6 +144,9 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             snapshot.multicamGroups?.let { put("multicamGroups",encodeMulticam(it)) }
             snapshot.defaultTextPosition?.let{put("defaultTextPosition",JSONObject().put("x",it.x).put("y",it.y))}
             snapshot.recentTemplateId?.let{put("recentTemplateId",it)}
+            snapshot.tracks?.let{put("tracks",encodeTracks(it))}
+            snapshot.compoundGroups?.let{put("compoundGroups",encodeCompounds(it))}
+            snapshot.proxySources?.let{put("proxySources",JSONArray(it.toList()))}
         }) }
     }
 
@@ -155,7 +162,10 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
                 (value as? JSONObject)?.takeIf { it.has("canvasRatio") }?.optString("canvasRatio")?.let(ProjectCanvasRatios::normalized),
                 (value as? JSONObject)?.optJSONArray("multicamGroups")?.let(::decodeMulticam),
                 (value as? JSONObject)?.optJSONObject("defaultTextPosition")?.let(::decodeTextPosition),
-                (value as? JSONObject)?.takeIf{it.has("recentTemplateId")}?.optString("recentTemplateId"))
+                (value as? JSONObject)?.takeIf{it.has("recentTemplateId")}?.optString("recentTemplateId"),
+                (value as? JSONObject)?.optJSONObject("tracks")?.let(::decodeTracks),
+                (value as? JSONObject)?.optJSONArray("proxySources")?.let{a->(0 until a.length()).map{a.getString(it)}.toSet()},
+                (value as? JSONObject)?.optJSONArray("compoundGroups")?.let(::decodeCompounds))
         }
     } ?: emptyList()
 
@@ -316,8 +326,9 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         name!="." && name!=".." && name.none { it=='/' || it=='\\' || it.code<32 } && File(name).name==name
 
     private fun backupAssets(project:EditProject):Set<String> = buildSet {
-        project.clips.forEach { add(it.fileName) };project.videoLayers.forEach { add(it.clip.fileName) }
-        project.multicamGroups.forEach { group->group.angles.forEach { add(it.clip.fileName) } }
+        fun addClip(c:EditClip){add(c.fileName);c.interpolationOriginalFile?.let{add(it)}}
+        project.clips.forEach(::addClip);project.videoLayers.forEach{addClip(it.clip)}
+        project.multicamGroups.forEach{g->g.angles.forEach{addClip(it.clip)}}
         project.audio.forEach { add(it.fileName) };project.overlays.mapNotNull { it.imageFile }.forEach { add(it) }
     }.also { require(it.all(::validBackupName)) }
 
@@ -371,10 +382,12 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("multicamGroups",encodeMulticam(project.multicamGroups))
         put("defaultTextPosition",JSONObject().put("x",project.defaultTextPosition.x).put("y",project.defaultTextPosition.y))
         put("recentTemplateId",project.recentTemplateId)
+        put("tracks",encodeTracks(project.tracks))
+        put("compoundGroups",encodeCompounds(project.compoundGroups))
     }
 
     private fun encodeMulticam(groups:List<MulticamGroup>)=JSONArray().apply{groups.forEach { group ->
-        put(JSONObject().put("id",group.id).put("angles",JSONArray().apply{group.angles.forEach { angle -> put(JSONObject().put("clip",encodeClip(angle.clip)).put("offset",angle.offset)) }})
+        put(JSONObject().put("id",group.id).apply{group.masterAngleId?.let{put("masterAngleId",it)}}.put("angles",JSONArray().apply{group.angles.forEach { angle -> put(JSONObject().put("clip",encodeClip(angle.clip)).put("offset",angle.offset)) }})
             .put("cuts",JSONArray().apply{group.cuts.forEach { cut -> put(JSONObject().put("id",cut.id).put("time",cut.time).put("angleId",cut.angleId)) }}))
     }}
     private fun decodeMulticam(array:JSONArray):List<MulticamGroup> = (0 until minOf(array.length(),256)).mapNotNull{ i ->
@@ -384,7 +397,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         if(a.length() !in 2..4 || c.length() !in 1..256)return@mapNotNull null
         val angles=(0 until a.length()).map{j->val x=a.getJSONObject(j);MulticamAngle(decodeClip(x.getJSONObject("clip")),x.optDouble("offset"))}
         val cuts=(0 until c.length()).map{j->val x=c.getJSONObject(j);MulticamCut(x.optString("id"),x.optDouble("time"),x.optString("angleId"))}
-        MulticamGroup(g.optString("id"),angles,cuts).takeIf{it.valid}
+        MulticamGroup(g.optString("id"),angles,cuts,g.optString("masterAngleId").takeIf{v->v.isNotBlank()&&angles.any{it.clip.id==v}}).takeIf{it.valid}
     }
 
     private fun encodeClip(clip: EditClip) = JSONObject().apply {
@@ -393,6 +406,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         put("appearance", EditorFeatureCodec.appearance(clip.appearance)); put("isImage", clip.isImage)
         clip.derivedEditLabel?.let { put("derivedEditLabel", it) }
         if (clip.originalAudioDetached) put("originalAudioDetached", true)
+        clip.interpolationOriginalFile?.let{put("interpolationOriginalFile",it)}
         clip.speedCurve?.let { c -> put("speedCurve",JSONObject().put("easing",c.easing).put("points",JSONArray().apply { c.points.forEach { put(JSONObject().put("source",it.source).put("speed",it.speed)) } })) }
     }
 
@@ -402,6 +416,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         if (clip.has("derivedEditLabel") && !clip.isNull("derivedEditLabel")) clip.getString("derivedEditLabel") else null,
         clip.optJSONObject("speedCurve")?.let { c -> val p=c.optJSONArray("points")?:JSONArray(); ClipSpeedCurve((0 until minOf(p.length(),32)).mapNotNull { i -> p.optJSONObject(i)?.let { SpeedPoint(it.optDouble("source"),it.optDouble("speed")) } },c.optString("easing")).normalized().takeIf { it.points.size>=2 } },
         clip.optBoolean("originalAudioDetached", false),
+        clip.optString("interpolationOriginalFile").takeIf{it.isNotBlank()&&it!="null"},
     )
 
     private fun encodeOverlay(item: TextOverlay) = JSONObject().apply {
@@ -422,6 +437,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     private fun encodeTextDesign(d: TextDesign) = JSONObject().apply {
         d.background?.let { put("background", it) }
         put("lineSpacing", d.lineSpacing);put("letterSpacing",d.letterSpacing)
+        d.gradientEnd?.let{put("gradientEnd",it)};put("gradientAngle",d.gradientAngle);put("curve",d.curve)
         put("outlineColor", d.outlineColor); put("outlineWidth", d.outlineWidth)
         put("shadowColor", d.shadowColor); put("shadowRadius", d.shadowRadius); put("shadowDistance", d.shadowDistance)
         d.bold?.let { put("bold", it) }; put("italic", d.italic)
@@ -436,6 +452,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             outlineColor = d.optLong("outlineColor", 0xFF000000L), outlineWidth = number("outlineWidth", 0.0, 0f, 8f),
             shadowColor = d.optLong("shadowColor", 0xFF000000L), shadowRadius = number("shadowRadius", 0.0, 0f, 12f),
             shadowDistance = number("shadowDistance", 2.0, 0f, 12f),
+            gradientEnd=if(d.has("gradientEnd")&&!d.isNull("gradientEnd"))d.optLong("gradientEnd")else null,
+            gradientAngle=number("gradientAngle",0.0,-360f,360f),curve=number("curve",0.0,-80f,80f),
             bold = if (d.has("bold") && !d.isNull("bold")) d.optBoolean("bold") else null, italic = d.optBoolean("italic"),
         )
     }
@@ -455,6 +473,25 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             item.optString("animationLoop", "none"), keys, item.optDouble("scale", 1.0).toFloat(), item.optString("imageFile").takeIf { it.isNotBlank() }, item.optBoolean("sticker", item.optString("imageFile").isNotBlank() || item.has("drawing")), item.optJSONArray("drawing")?.let(DrawingCodec::decode), item.optBoolean("fitExplicitLines", false), decodeTextDesign(item.optJSONObject("textDesign")))
     }
 
+    private fun encodeCompounds(groups:List<CompoundGroup>)=JSONArray().apply{groups.forEach{g->put(JSONObject().put("id",g.id).put("name",g.name).put("members",JSONArray(g.members)))}}
+    private fun decodeCompounds(a:JSONArray):List<CompoundGroup> = (0 until minOf(a.length(),10000)).mapNotNull{i->
+        val j=a.optJSONObject(i)?:return@mapNotNull null;val members=j.optJSONArray("members")?:return@mapNotNull null
+        if(members.length()<2)return@mapNotNull null
+        CompoundGroup(j.optString("id"),j.optString("name").take(80),(0 until members.length()).map{members.optString(it)})
+    }
+    private fun encodeTracks(t:TimelineTracks)=JSONObject().apply{
+        put("assignments",JSONObject(t.assignments))
+        put("states",JSONObject().apply{t.states.forEach{(id,state)->put(id,JSONObject().put("name",state.name).put("locked",state.locked).put("hidden",state.hidden))}})
+        put("order",JSONArray(t.order))
+    }
+    private fun decodeTracks(j:JSONObject):TimelineTracks {
+        val a=j.optJSONObject("assignments")?:JSONObject()
+        val s=j.optJSONObject("states")?:JSONObject()
+        val o=j.optJSONArray("order")?:JSONArray()
+        return TimelineTracks(a.keys().asSequence().take(100000).associateWith{a.optString(it)},
+            s.keys().asSequence().take(10000).associateWith{key->val v=s.optJSONObject(key)?:JSONObject();TrackState(v.optString("name").take(80),v.optBoolean("locked"),v.optBoolean("hidden"))},
+            (0 until minOf(o.length(),10000)).map{o.optString(it)}.distinct())
+    }
     private fun decodeTextPosition(json:JSONObject):TextPosition {
         fun axis(key:String)=json.optDouble(key,.5).takeIf{it.isFinite()}?.toFloat()?.coerceIn(0f,1f)?:.5f
         return TextPosition(axis("x"),axis("y"))
@@ -469,6 +506,6 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             json.optJSONObject("exportOptions")?.let(EditorFeatureCodec::export) ?: com.jongseowon.frameeditor.model.ExportOptions(),
             json.optJSONArray("proxySources")?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() } ?: emptySet(),
             ProjectCanvasRatios.normalized(json.optString("canvasRatio","source")),json.optJSONArray("multicamGroups")?.let(::decodeMulticam)?:emptyList(),
-            json.optJSONObject("defaultTextPosition")?.let(::decodeTextPosition)?:TextPosition(),json.optString("recentTemplateId","basic"))
+            json.optJSONObject("defaultTextPosition")?.let(::decodeTextPosition)?:TextPosition(),json.optString("recentTemplateId","basic"),json.optJSONObject("tracks")?.let(::decodeTracks)?:TimelineTracks(),json.optJSONArray("compoundGroups")?.let(::decodeCompounds)?:emptyList())
     }
 }

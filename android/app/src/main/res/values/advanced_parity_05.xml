@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">트랙 관리</string>
+    <string name="frame_track_locked_notice">잠긴 트랙은 편집할 수 없습니다.</string>
+    <string name="frame_track_rename">이름 변경</string>
+    <string name="frame_track_lock">잠금</string>
+    <string name="frame_track_visible">표시</string>
+    <string name="frame_track_up">위로</string>
+    <string name="frame_track_down">아래로</string>
+    <string name="frame_track_move_here">선택 항목 이동</string>
+    <string name="frame_project_proxy">프로젝트 프록시</string>
+    <string name="frame_project_proxy_hint">전체 영상의 저해상도 복사본을 미리보기에 사용합니다. 내보내기는 원본을 사용합니다.</string>
+    <string name="frame_proxy_invalid">프록시 생성 또는 길이 검증 실패</string>
+    <string name="frame_proxy_all_generate">전체 생성 및 사용</string>
+    <string name="frame_user_template_save">현재 스타일 저장</string>
+    <string name="frame_user_template_delete">사용자 템플릿 삭제</string>
+    <string name="frame_chroma_key">크로마키</string>
+    <string name="frame_chroma_tolerance">색상 허용 범위</string>
+    <string name="frame_chroma_softness">경계 부드러움</string>
+    <string name="frame_chroma_spill">색 번짐 감소</string>
+    <string name="frame_person_cutout">인물 배경 제거</string>
+    <string name="frame_person_cutout_hint">기기 내 인물 분할입니다. 물체 제거와는 다르며 영상 처리 속도가 느려질 수 있습니다.</string>
+    <string name="frame_cutout_threshold">인물 판정 기준</string>
+    <string name="frame_stabilization">손떨림 보정</string>
+    <string name="frame_stabilization_hint">프레임 이동량을 분석하여 좌우·상하 흔들림을 보정합니다.</string>
+    <string name="frame_stabilization_limit">120초 이하의 영상 구간에서 사용할 수 있습니다.</string>
+    <string name="frame_stabilization_analyze">흔들림 분석</string>
+    <string name="frame_stabilization_strength">보정 강도</string>
+    <string name="frame_frame_blend">프레임 혼합 보간</string>
+    <string name="frame_frame_blend_hint">인접 프레임을 혼합해 더 높은 FPS 영상을 생성합니다. 광학 흐름 방식이 아닙니다.</string>
+    <string name="frame_frame_blend_limit">30초 이하의 원본 영상, 더 높은 FPS 및 AAC 또는 무음이 필요합니다.</string>
+    <string name="frame_compound">복합 클립</string>
+    <string name="frame_compound_hint">연속된 메인 영상 그룹입니다. 개별 영상과 원본 파일은 보존됩니다.</string>
+    <string name="frame_compound_members">구성 영상</string>
+    <string name="frame_compound_need">연속 영상 2개 이상이 필요합니다.</string>
+    <string name="frame_compound_ungroup">그룹 해제</string>
+    <string name="frame_multicam_master">마스터 오디오</string>
+    <string name="frame_multicam_follow">현재 카메라 소리</string>
+    <string name="frame_text_gradient">텍스트 그라데이션</string>
+    <string name="frame_text_gradient_angle">그라데이션 각도</string>
+    <string name="frame_text_curve">텍스트 곡선</string>
+    <string name="frame_noise_gate">저음량 노이즈 억제</string>
+    <string name="frame_noise_gate_hint">낮은 음량을 줄이는 노이즈 게이트입니다. AI 음성 분리와 다릅니다.</string>
+    <string name="frame_sticker_replace">스티커 변경</string>
+</resources>

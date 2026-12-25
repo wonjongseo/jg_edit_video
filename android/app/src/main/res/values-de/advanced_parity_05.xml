@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">Spuren verwalten</string>
+    <string name="frame_track_locked_notice">Spur vor der Bearbeitung entsperren.</string>
+    <string name="frame_track_rename">Umbenennen</string>
+    <string name="frame_track_lock">Sperren</string>
+    <string name="frame_track_visible">Sichtbar</string>
+    <string name="frame_track_up">Nach oben</string>
+    <string name="frame_track_down">Nach unten</string>
+    <string name="frame_track_move_here">Auswahl hierher verschieben</string>
+    <string name="frame_project_proxy">Projekt-Proxys</string>
+    <string name="frame_project_proxy_hint">Vorschau mit niedrig aufgelösten Kopien. Der Export nutzt Originale.</string>
+    <string name="frame_proxy_invalid">Proxy-Erstellung oder Längenprüfung fehlgeschlagen.</string>
+    <string name="frame_proxy_all_generate">Alle erstellen und verwenden</string>
+    <string name="frame_user_template_save">Aktuellen Stil speichern</string>
+    <string name="frame_user_template_delete">Benutzervorlage löschen</string>
+    <string name="frame_chroma_key">Chroma-Key</string>
+    <string name="frame_chroma_tolerance">Farbtoleranz</string>
+    <string name="frame_chroma_softness">Weiche Kanten</string>
+    <string name="frame_chroma_spill">Farbstich reduzieren</string>
+    <string name="frame_person_cutout">Personenhintergrund entfernen</string>
+    <string name="frame_person_cutout_hint">Lokale Personensegmentierung, keine beliebige Objekterkennung. Verarbeitung kann langsamer sein.</string>
+    <string name="frame_cutout_threshold">Personen-Konfidenz</string>
+    <string name="frame_stabilization">Stabilisierung</string>
+    <string name="frame_stabilization_hint">Analysiert Verschiebungen und korrigiert horizontales und vertikales Wackeln.</string>
+    <string name="frame_stabilization_limit">Für Videosegmente bis 120 Sekunden.</string>
+    <string name="frame_stabilization_analyze">Bewegung analysieren</string>
+    <string name="frame_stabilization_strength">Stabilisierungsstärke</string>
+    <string name="frame_frame_blend">Frame-Überblendung</string>
+    <string name="frame_frame_blend_hint">Mischt benachbarte Bilder für höhere FPS. Kein optischer Fluss.</string>
+    <string name="frame_frame_blend_limit">Quelle bis 30 s, höhere FPS und AAC-Audio oder kein Audio erforderlich.</string>
+    <string name="frame_compound">Verbundclip</string>
+    <string name="frame_compound_hint">Gruppiert aufeinanderfolgende Clips und erhält die Originalmedien.</string>
+    <string name="frame_compound_members">Mitglieder</string>
+    <string name="frame_compound_need">Mindestens zwei aufeinanderfolgende Clips erforderlich.</string>
+    <string name="frame_compound_ungroup">Gruppierung aufheben</string>
+    <string name="frame_multicam_master">Master-Audio</string>
+    <string name="frame_multicam_follow">Aktiver Kamera folgen</string>
+    <string name="frame_text_gradient">Textverlauf</string>
+    <string name="frame_text_gradient_angle">Verlaufswinkel</string>
+    <string name="frame_text_curve">Textkurve</string>
+    <string name="frame_noise_gate">Leise Störgeräusche dämpfen</string>
+    <string name="frame_noise_gate_hint">Ein Noise Gate dämpft leise Signale. Keine KI-Stimmisolierung.</string>
+    <string name="frame_sticker_replace">Sticker ersetzen</string>
+</resources>
