@@ -653,11 +653,11 @@ internal fun AdvancedEditorTools(
 
 @Composable
 private fun AndroidAudioSourceTile(modifier: Modifier, title: String, icon: ImageVector, enabled: Boolean, action: () -> Unit) {
-    OutlinedCard(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 80.dp),
+    OutlinedCard(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 64.dp),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current, modifier = Modifier.size(24.dp))
-            Text(title, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current, modifier = Modifier.size(22.dp))
+            Text(title, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }
