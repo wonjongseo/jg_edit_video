@@ -414,7 +414,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     private fun encodeTextDesign(d: TextDesign) = JSONObject().apply {
         d.background?.let { put("background", it) }
-        put("letterSpacing", d.letterSpacing); put("lineSpacing", d.lineSpacing)
+        put("lineSpacing", d.lineSpacing)
         put("outlineColor", d.outlineColor); put("outlineWidth", d.outlineWidth)
         put("shadowColor", d.shadowColor); put("shadowRadius", d.shadowRadius); put("shadowDistance", d.shadowDistance)
         d.bold?.let { put("bold", it) }; put("italic", d.italic)
@@ -425,7 +425,6 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             d.optDouble(key, fallback).toFloat().takeIf { it.isFinite() }?.coerceIn(min, max) ?: fallback.toFloat()
         return TextDesign(
             background = if (d.has("background") && !d.isNull("background")) d.optLong("background") else null,
-            letterSpacing = number("letterSpacing", 0.0, 0f, 0.3f),
             lineSpacing = number("lineSpacing", 0.0, 0f, 30f),
             outlineColor = d.optLong("outlineColor", 0xFF000000L), outlineWidth = number("outlineWidth", 0.0, 0f, 8f),
             shadowColor = d.optLong("shadowColor", 0xFF000000L), shadowRadius = number("shadowRadius", 0.0, 0f, 12f),
