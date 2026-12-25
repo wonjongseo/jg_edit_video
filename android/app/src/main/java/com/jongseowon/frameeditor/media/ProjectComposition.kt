@@ -214,6 +214,7 @@ object ProjectComposition {
     private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
+        a.personCutout?.let{effects.add(PersonCutoutEffect(it))}
         a.chroma?.let{effects.add(ChromaKeyEffect(it))}
         val crop=a.crop.normalized()
         if(crop!=ClipCrop())effects.add(Crop(crop.left*2-1,crop.right*2-1,1-crop.bottom*2,1-crop.top*2))
