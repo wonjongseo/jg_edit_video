@@ -12,4 +12,5 @@
     <string name="frame_export_failed">Échec de l’export</string>
     <string name="frame_export_pending">Un export est en cours ou une sortie reste à enregistrer.</string>
     <string name="frame_export_background_hint">L’export continue en arrière-plan ou écran éteint. Autorisez les notifications pour voir la progression.</string>
+    <string name="frame_audio_pitch">Hauteur (demi-tons)</string>
 </resources>
