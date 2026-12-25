@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_manage_tracks">Spuren verwalten</string>
+    <string name="frame_track_locked_notice">Spur vor der Bearbeitung entsperren.</string>
+    <string name="frame_track_rename">Umbenennen</string>
+    <string name="frame_track_lock">Sperren</string>
+    <string name="frame_track_visible">Sichtbar</string>
+    <string name="frame_track_up">Nach oben</string>
+    <string name="frame_track_down">Nach unten</string>
+    <string name="frame_track_move_here">Auswahl hierher verschieben</string>
+    <string name="frame_project_proxy">Projekt-Proxys</string>
+    <string name="frame_project_proxy_hint">Vorschau mit niedrig aufgelösten Kopien. Der Export nutzt Originale.</string>
+    <string name="frame_proxy_invalid">Proxy-Erstellung oder Längenprüfung fehlgeschlagen.</string>
+    <string name="frame_proxy_all_generate">Alle erstellen und verwenden</string>
+    <string name="frame_user_template_save">Aktuellen Stil speichern</string>
+    <string name="frame_user_template_delete">Benutzervorlage löschen</string>
+</resources>
