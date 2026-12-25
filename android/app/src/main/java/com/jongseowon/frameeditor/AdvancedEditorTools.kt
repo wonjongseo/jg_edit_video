@@ -371,6 +371,7 @@ internal fun AdvancedEditorTools(
             },confirmButton={TextButton(onClick={if(commit(project.copy(canvasRatio=ratio)))tool=null}){Text(stringResource(R.string.parity_apply))}},
                 dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         }
+        "프레임 혼합" -> selected?.let{clip->FrameBlendWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated)){tool=null;true}else false})}
         "복합 클립" -> CompoundWorkspace(project,selected,{tool=null},{updated->if(commit(updated))tool=null})
         "손떨림 보정" -> selected?.let{clip->StabilizationWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated))tool=null})}
         "크기", "회전", "위치", "배율", "자르기", "불투명도", "크로마키", "배경 제거", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
@@ -403,7 +404,7 @@ internal fun AdvancedEditorTools(
                     R.string.tool_order_reverse to "역재생",R.string.parity_completion_freeze to "정지 프레임",
                     R.string.tool_order_keyframes to "키프레임",R.string.tool_order_smart to SmartMode.SECTION_TITLE,
                     R.string.tool_order_transition to "화면전환",R.string.tool_order_volume to "음량",R.string.advanced_multicam to "멀티캠",
-                    R.string.frame_chroma_key to "크로마키",R.string.frame_person_cutout to "배경 제거",R.string.frame_stabilization to "손떨림 보정",R.string.frame_compound to "복합 클립")
+                    R.string.frame_chroma_key to "크로마키",R.string.frame_person_cutout to "배경 제거",R.string.frame_stabilization to "손떨림 보정",R.string.frame_frame_blend to "프레임 혼합",R.string.frame_compound to "복합 클립")
                 items.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         row.forEach { (label,route) ->
