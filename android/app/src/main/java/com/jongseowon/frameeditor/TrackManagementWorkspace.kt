@@ -65,7 +65,7 @@ internal fun TrackManagementWorkspace(project:EditProject,selectedItem:String?,o
                                     try{detectDragGesturesAfterLongPress(onDragStart={y=bounds[id]?.center?.y?:0f;dragTarget=id},onDragEnd={
                                         val target=dragTarget;dragTarget=null
                                         val p=latestProject.value;val order=p.editorLanes().map{it.id}
-                                        val from=order.indexOf(id);val to=order.indexOf(target)
+                                        val from=order.indexOf(id);val to=if(target==null)-1 else order.indexOf(target)
                                         if(from>=0&&to>=0&&from!=to)latestChange.value(p.reorderTrack(id,to-from))
                                     },onDragCancel={dragTarget=null}){change,amount->
                                         change.consume();y+=amount.y
