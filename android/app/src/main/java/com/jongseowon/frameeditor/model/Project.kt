@@ -56,6 +56,9 @@ data class TextDesign(
     val bold: Boolean? = null,
     val italic: Boolean = false,
     val letterSpacing:Float = 0f,
+    val gradientEnd:Long?=null,
+    val gradientAngle:Float=0f,
+    val curve:Float=0f,
 )
 
 data class TextPosition(val x:Float=.5f,val y:Float=.5f)
