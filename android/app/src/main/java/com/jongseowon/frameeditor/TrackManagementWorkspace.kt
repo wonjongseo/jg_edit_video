@@ -4,6 +4,13 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +36,10 @@ internal fun TrackManagementWorkspace(project:EditProject,selectedItem:String?,o
     val rows=listOf("main" to "main","original" to "original")+lanes.map{it.id to it.kind}
     var renameId by remember{mutableStateOf<String?>(null)}
     var name by remember{mutableStateOf("")}
+    val bounds=remember(project.id){mutableStateMapOf<String,Rect>()}
+    var dragTarget by remember{mutableStateOf<String?>(null)}
+    val latestProject=rememberUpdatedState(project)
+    val latestChange=rememberUpdatedState(onChange)
     val sourceLane=lanes.firstOrNull{l->l.entries.any{it.id==selectedItem}}
     AndroidEditorWorkspace(onDismissRequest=onClose,title={Text(stringResource(R.string.frame_manage_tracks))},text={
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -44,9 +55,25 @@ internal fun TrackManagementWorkspace(project:EditProject,selectedItem:String?,o
                     else->R.string.tool_order_group_text
                 })
                 val label=state.name.ifBlank{if(id.contains(":"))"$defaultName ${(id.substringAfter(":").toIntOrNull()?:0)+1}" else defaultName}
-                OutlinedCard(Modifier.fillMaxWidth()){
+                OutlinedCard(Modifier.fillMaxWidth().onGloballyPositioned{bounds[id]=it.boundsInRoot()},
+                    border=if(dragTarget==id)androidx.compose.foundation.BorderStroke(2.dp,MaterialTheme.colorScheme.primary)else CardDefaults.outlinedCardBorder()){
                     Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                         Row(verticalAlignment=Alignment.CenterVertically){
+                            if(id.contains(":")&&!state.locked)Icon(Icons.Rounded.DragHandle,stringResource(R.string.frame_track_controls),
+                                modifier=Modifier.size(32.dp).pointerInput(id){
+                                    var y=0f
+                                    try{detectDragGesturesAfterLongPress(onDragStart={y=bounds[id]?.center?.y?:0f;dragTarget=id},onDragEnd={
+                                        val target=dragTarget;dragTarget=null
+                                        val p=latestProject.value;val order=p.editorLanes().map{it.id}
+                                        val from=order.indexOf(id);val to=order.indexOf(target)
+                                        if(from>=0&&to>=0&&from!=to)latestChange.value(p.reorderTrack(id,to-from))
+                                    },onDragCancel={dragTarget=null}){change,amount->
+                                        change.consume();y+=amount.y
+                                        dragTarget=latestProject.value.editorLanes().firstOrNull{lane->
+                                            latestProject.value.tracks.states[lane.id]?.locked!=true&&bounds[lane.id]?.let{y in it.top..it.bottom}==true
+                                        }?.id
+                                    }}finally{dragTarget=null}
+                                })
                             Text(label,Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
                             TextButton(onClick={renameId=id;name=state.name.ifBlank{label}}){Text(stringResource(R.string.frame_track_rename))}
                         }
