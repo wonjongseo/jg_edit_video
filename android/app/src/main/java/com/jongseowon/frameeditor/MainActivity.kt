@@ -2377,6 +2377,18 @@ internal fun timelinePanel(
             tap={x->begin();seek(latestView.value.timeAt(x.toDouble()))},begin=::begin,pan=::pan,zoom=::pinchBy))
         val mainCallbacks=rememberUpdatedState(TimelineGestureCallbacks(
             tap={x->hit(x)?.let{latestSelect.value(project.clips[it].id)}?:latestClear.value()},
+            tapPosition={point->
+                val i=project.clips.indexOfFirst{it.id==selectedId}
+                val marker=if(i>=0&&point.y<=with(density){26.dp.toPx()}) {
+                    val clip=project.clips[i]
+                    val base=layout.starts[i]/pps
+                    clip.appearance.keys.filter{it.sourceTime in clip.start..clip.end}.map{base+clip.timeMap.localAt(it.sourceTime)}
+                        .minByOrNull{abs(latestView.value.xAt(it)-point.x)}
+                        ?.takeIf{abs(latestView.value.xAt(it)-point.x)<=with(density){14.dp.toPx()}}
+                }else null
+                if(marker!=null&&duration>0) {latestDragBegin.value();latestOnSeek.value((marker/duration).toFloat().coerceIn(0f,1f))}
+                else hit(point.x)?.let{latestSelect.value(project.clips[it].id)}?:latestClear.value()
+            },
             begin=::begin,pan=::pan,zoom=::pinchBy,canHold={hit(it)!=null},
             holdStart={point->
                 hit(point)?.let{index->
@@ -2393,6 +2405,7 @@ internal fun timelinePanel(
                 if(!cancelled&&from!=null&&to!=null&&from!=to)latestMove.value(project.clips[from].id,to-from)
             }))
         val laneCallbacks=rememberUpdatedState(TimelineGestureCallbacks(begin=::begin,pan=::pan,zoom=::pinchBy,tap={latestClear.value()}))
+        val seekMarker:(Double)->Unit={time->if(duration>0){latestDragBegin.value();latestOnSeek.value((time/duration).toFloat().coerceIn(0f,1f))}}
         val tickColor = SecondaryText
         val overlayRows=remember(project.overlays){
             listOf(false,true).flatMap{sticker->packTimelineRows(project.overlays.filter{it.sticker==sticker}.map{TimelineInterval(it,it.start,it.end)})}
@@ -2473,28 +2486,28 @@ internal fun timelinePanel(
                         select={ onAudioSelect(item.id) }) },
                         stringResource(R.string.frame_original_audio), view, header, Color(0xFF52D9AD), laneCallbacks.value,
                         if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp, Icons.Rounded.Link,
-                        selectedId=selectedLaneId)
+                        selectedId=selectedLaneId,onSeekMarker=seekMarker)
                 }
                 items(overlayRows,key={"overlay:"+it.first().value.id}) { row ->
                     val sticker=row.first().value.sticker
                     val color=if(sticker)Color(0xFFFFB36B)else Color(0xFFD69CFF)
                     SharedTimelineLane(row.map{val item=it.value; TimelineLaneItem(item.id,item.text,item.start,item.end,item.keyframes.map{k->k.time},{onTextSelect(item)},{delta->onTextMove(item,delta)})},
                         if(sticker)stringResource(R.string.tool_order_sticker)else stringResource(R.string.tool_order_group_text),
-                        view,header,color,laneCallbacks.value,listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],if(sticker)Icons.Rounded.Star else Icons.Rounded.TextFields,selectedId=selectedLaneId)
+                        view,header,color,laneCallbacks.value,listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],if(sticker)Icons.Rounded.Star else Icons.Rounded.TextFields,selectedId=selectedLaneId,onSeekMarker=seekMarker)
                 }
                 items(audioRows,key={"audio:"+it.first().value.id}) { row ->
                     SharedTimelineLane(row.map{val item=it.value;TimelineLaneItem(item.id,item.name,item.start,item.end,
                         item.gainKeys.filter{k->k.sourceTime in item.sourceStart..item.sourceEnd}.map{k->item.start+(k.sourceTime-item.sourceStart)/item.playbackSpeed},
                         {onAudioSelect(item.id)},{delta->onAudioMove(item,delta)},if(waveformVisible)repository.assetFile(project,item.fileName)else null,item.sourceStart,item.sourceEnd)},
                         stringResource(R.string.tool_order_audio),view,header,Color(0xFF52D9AD),laneCallbacks.value,
-                        if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp,Icons.Rounded.MusicNote,selectedId=selectedLaneId)
+                        if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp,Icons.Rounded.MusicNote,selectedId=selectedLaneId,onSeekMarker=seekMarker)
                 }
                 items(pipRows,key={"pip:"+it.first().value.id}) { row ->
                     SharedTimelineLane(row.map{val item=it.value;TimelineLaneItem(item.id,item.clip.fileName,item.start,item.end,
                         item.clip.appearance.keys.filter{k->k.sourceTime in item.clip.start..item.clip.end}.map{k->item.start+item.clip.timeMap.localAt(k.sourceTime)},
                         {onPipSelect(item.id)},{delta->onPipMove(item,delta)})},
                         stringResource(R.string.tool_order_pip),view,header,Color(0xFF59A6FF),laneCallbacks.value,
-                        listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],Icons.Rounded.PictureInPictureAlt,selectedId=selectedLaneId)
+                        listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],Icons.Rounded.PictureInPictureAlt,selectedId=selectedLaneId,onSeekMarker=seekMarker)
                 }
             }
         }
@@ -2554,7 +2567,7 @@ private data class TimelineLaneItem(val id:String,val title:String,val start:Dou
 
 @Composable
 private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:TimelineViewport,
-    header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,selectedId:String?=null) {
+    header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,selectedId:String?=null,onSeekMarker:(Double)->Unit={}) {
     if(items.isEmpty())return
     var held by remember {mutableStateOf<String?>(null)}
     var grab by remember{mutableFloatStateOf(0f)}
@@ -2564,6 +2577,12 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
     fun hit(x:Float)=items.firstOrNull{item->val t=(x-view.origin)/view.pps;t>=item.start&&t<item.end}
     val callbacks=rememberUpdatedState(base.copy(
         tap={x->hit(x)?.select?.invoke()?:base.tap(x)},canHold={hit(it)?.movable==true},
+        tapPosition={point->
+            val marker=if(point.y<=with(density){26.dp.toPx()})items.firstOrNull{it.id==selectedId}?.let{item->
+                item.keys.filter{it in item.start..item.end}.minByOrNull{abs(view.xAt(it)-point.x)}?.takeIf{abs(view.xAt(it)-point.x)<=with(density){14.dp.toPx()}}
+            }else null
+            if(marker!=null)onSeekMarker(marker) else hit(point.x)?.select?.invoke()?:base.tap(point.x)
+        },
         holdStart={x->held=hit(x)?.id;grab=x;delta=0.0},
         holdMove={x->delta=(x-grab)/view.pps},
         holdEnd={cancelled->
