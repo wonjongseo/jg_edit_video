@@ -14,6 +14,7 @@ data class EditClip(
     val derivedEditLabel: String? = null,
     val speedCurve: ClipSpeedCurve? = null,
     val originalAudioDetached: Boolean = false,
+    val interpolationOriginalFile:String?=null,
 ) {
     val timeMap by lazy { ClipTimeMap(start,end,speed,speedCurve) }
     val duration: Double get() = timeMap.duration
