@@ -166,6 +166,10 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.FormatLineSpacing
+import androidx.compose.material.icons.rounded.CropFree
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -2039,8 +2043,8 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
     BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).background(SurfaceColor)) {
         val button=minOf(44.dp,maxWidth/7)
         Row(Modifier.align(Alignment.CenterStart)) {
-            IconButton(onClick=onToggleKey,enabled=inside,modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.Diamond,stringResource(R.string.tool_order_keyframes),tint=if(hasKey)Accent else MainText,modifier=Modifier.size(18.dp))}
-            IconButton(onClick=onOpenMotion,enabled=selected!=null,modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.ShowChart,stringResource(R.string.tool_order_keyframes),modifier=Modifier.size(18.dp))}
+            IconButton(onClick=onToggleKey,enabled=inside,modifier=Modifier.size(button,44.dp)){FrameKeyframeIcon(hasKey,stringResource(R.string.tool_order_keyframes),if(hasKey)Accent else MainText,Modifier.size(22.dp))}
+            IconButton(onClick=onOpenMotion,enabled=selected!=null,modifier=Modifier.size(button,44.dp)){FrameKeyframeIcon(false,stringResource(R.string.tool_order_keyframes),MainText,Modifier.size(22.dp))}
         }
         Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick={if(project.duration>0)onSeek(((playhead-1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp).testTag("frame-preview-previous")){Icon(Icons.Rounded.SkipPrevious,null,tint=SecondaryText)}
@@ -2107,6 +2111,40 @@ internal fun timelinePanel(
     val duration = project.duration
     val density = LocalDensity.current
     val anchors = remember(project) { project.timelineAnchors() }
+    // Linked source audio is a projection of the video, never an additional mixer input.
+    val audioFiles = remember(project.id, project.clips.map { it.fileName to it.isImage }) {
+        project.clips.filterNot { it.isImage }.associate { it.fileName to repository.mediaFile(project, it) }
+    }
+    val audioMetadata = remember(project.id) { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(audioFiles) {
+        audioMetadata.keys.retainAll(audioFiles.keys)
+        for ((name,file) in audioFiles) {
+            ensureActive()
+            if (name !in audioMetadata) {
+                val hasAudio = withContext(Dispatchers.IO) {
+                    val extractor = android.media.MediaExtractor()
+                    try {
+                        extractor.setDataSource(file.absolutePath)
+                        (0 until extractor.trackCount).any { extractor.getTrackFormat(it)
+                            .getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                    } catch (_: Exception) { false } finally { runCatching { extractor.release() } }
+                }
+                audioMetadata[name] = hasAudio
+            }
+        }
+    }
+    val audioIndex = remember(project.clips) { MainClipIndex(project.clips) }
+    val originalAudioItems = project.clips.mapNotNull { clip ->
+        if (clip.isImage || clip.originalAudioDetached || audioMetadata[clip.fileName] != true) null
+        else {
+            val start = audioIndex.start(clip.id) ?: 0.0
+            TimelineLaneItem("original:"+clip.id, "", start, start+clip.duration, emptyList(),
+                { onAudioSelect("original:"+clip.id) }, {}, if(waveformVisible) audioFiles[clip.fileName] else null,
+                clip.start, clip.end, movable = false, sourceFraction = { fraction ->
+                    (clip.timeMap.sourceAt(clip.duration*fraction)-clip.start)/(clip.end-clip.start).coerceAtLeast(.000001)
+                })
+        }
+    }
     val latestAnchors = rememberUpdatedState(anchors)
     val latestSnap = rememberUpdatedState(snapStrength)
     val latestZoom = rememberUpdatedState(zoom)
@@ -2128,6 +2166,7 @@ internal fun timelinePanel(
     var expandedHeader by rememberSaveable{mutableStateOf(false)}
     var headerMenu by remember{mutableStateOf(false)}
     val cursorColor=Accent
+    var selectedLaneId by remember(project.id) { mutableStateOf<String?>(null) }
     BoxWithConstraints(modifier.fillMaxWidth().background(SurfaceColor).clipToBounds()) {
         val header=if(expandedHeader&&maxWidth>=320.dp)176.dp else minOf(if(landscape)78.dp else 94.dp,(maxWidth-1.dp).coerceAtLeast(1.dp))
         val widthPx = with(density) { (maxWidth-header).coerceAtLeast(1.dp).toPx() }
@@ -2174,7 +2213,7 @@ internal fun timelinePanel(
         val rulerCallbacks=rememberUpdatedState(TimelineGestureCallbacks(
             tap={x->begin();seek(latestView.value.timeAt(x.toDouble()))},begin=::begin,pan=::pan,zoom=::pinchBy))
         val mainCallbacks=rememberUpdatedState(TimelineGestureCallbacks(
-            tap={x->hit(x)?.let{latestSelect.value(project.clips[it].id)}?:latestClear.value()},
+            tap={x->selectedLaneId=null;hit(x)?.let{latestSelect.value(project.clips[it].id)}?:latestClear.value()},
             begin=::begin,pan=::pan,zoom=::pinchBy,canHold={hit(it)!=null},
             holdStart={point->
                 hit(point)?.let{index->
@@ -2190,7 +2229,7 @@ internal fun timelinePanel(
                 dragSource=null;dragTarget=null
                 if(!cancelled&&from!=null&&to!=null&&from!=to)latestMove.value(project.clips[from].id,to-from)
             }))
-        val laneCallbacks=rememberUpdatedState(TimelineGestureCallbacks(begin=::begin,pan=::pan,zoom=::pinchBy,tap={latestClear.value()}))
+        val laneCallbacks=rememberUpdatedState(TimelineGestureCallbacks(begin=::begin,pan=::pan,zoom=::pinchBy,tap={selectedLaneId=null;latestClear.value()}))
         val tickColor = SecondaryText
         val overlayRows=remember(project.overlays){
             listOf(false,true).flatMap{sticker->packTimelineRows(project.overlays.filter{it.sticker==sticker}.map{TimelineInterval(it,it.start,it.end)})}
@@ -2260,32 +2299,39 @@ internal fun timelinePanel(
                                     val clip=project.clips[index]
                                     if(k.sourceTime !in clip.start..clip.end) continue
                                     val x=(view.origin+layout.starts[index]+clip.timeMap.localAt(k.sourceTime)*pps).toFloat()
-                                    if(x in 0f..size.width) drawTimelineDiamond(x,size.height-9.dp.toPx(),3.5.dp.toPx(),Color.White)
+                                    if(x in 0f..size.width) drawTimelineDiamond(x,10.dp.toPx(),if(selectedId==clip.id)5.5.dp.toPx() else 3.5.dp.toPx(),if(selectedId==clip.id && abs(playhead.toDouble()-(layout.starts[index]/pps+clip.timeMap.localAt(k.sourceTime)))<1.0/60)Accent else Color.White)
                                 }
                             }
                         }
                     }
                 }
+                if (originalAudioItems.isNotEmpty()) item(key="original-audio") {
+                    SharedTimelineLane(originalAudioItems.map { item -> item.copy(title=stringResource(R.string.frame_original_audio),
+                        select={ selectedLaneId=item.id; onAudioSelect(item.id) }) },
+                        stringResource(R.string.frame_original_audio), view, header, Color(0xFF52D9AD), laneCallbacks.value,
+                        if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp, Icons.Rounded.Link,
+                        selectedId=selectedLaneId)
+                }
                 items(overlayRows,key={"overlay:"+it.first().value.id}) { row ->
                     val sticker=row.first().value.sticker
                     val color=if(sticker)Color(0xFFFFB36B)else Color(0xFFD69CFF)
-                    SharedTimelineLane(row.map{val item=it.value; TimelineLaneItem(item.id,item.text,item.start,item.end,item.keyframes.map{k->k.time},{onTextSelect(item)},{delta->onTextMove(item,delta)})},
+                    SharedTimelineLane(row.map{val item=it.value; TimelineLaneItem(item.id,item.text,item.start,item.end,item.keyframes.map{k->k.time},{selectedLaneId=item.id;onTextSelect(item)},{delta->onTextMove(item,delta)})},
                         if(sticker)stringResource(R.string.tool_order_sticker)else stringResource(R.string.tool_order_group_text),
-                        view,header,color,laneCallbacks.value,listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],if(sticker)Icons.Rounded.Star else Icons.Rounded.TextFields)
+                        view,header,color,laneCallbacks.value,listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],if(sticker)Icons.Rounded.Star else Icons.Rounded.TextFields,selectedId=selectedLaneId)
                 }
                 items(audioRows,key={"audio:"+it.first().value.id}) { row ->
                     SharedTimelineLane(row.map{val item=it.value;TimelineLaneItem(item.id,item.name,item.start,item.end,
                         item.gainKeys.filter{k->k.sourceTime in item.sourceStart..item.sourceEnd}.map{k->item.start+(k.sourceTime-item.sourceStart)/item.playbackSpeed},
-                        {onAudioSelect(item.id)},{delta->onAudioMove(item,delta)},if(waveformVisible)repository.assetFile(project,item.fileName)else null,item.sourceStart,item.sourceEnd)},
+                        {selectedLaneId=item.id;onAudioSelect(item.id)},{delta->onAudioMove(item,delta)},if(waveformVisible)repository.assetFile(project,item.fileName)else null,item.sourceStart,item.sourceEnd)},
                         stringResource(R.string.tool_order_audio),view,header,Color(0xFF52D9AD),laneCallbacks.value,
-                        if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp,Icons.Rounded.MusicNote)
+                        if(waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else 44.dp,Icons.Rounded.MusicNote,selectedId=selectedLaneId)
                 }
                 items(pipRows,key={"pip:"+it.first().value.id}) { row ->
                     SharedTimelineLane(row.map{val item=it.value;TimelineLaneItem(item.id,item.clip.fileName,item.start,item.end,
                         item.clip.appearance.keys.filter{k->k.sourceTime in item.clip.start..item.clip.end}.map{k->item.start+item.clip.timeMap.localAt(k.sourceTime)},
-                        {onPipSelect(item.id)},{delta->onPipMove(item,delta)})},
+                        {selectedLaneId=item.id;onPipSelect(item.id)},{delta->onPipMove(item,delta)})},
                         stringResource(R.string.tool_order_pip),view,header,Color(0xFF59A6FF),laneCallbacks.value,
-                        listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],Icons.Rounded.PictureInPictureAlt)
+                        listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],Icons.Rounded.PictureInPictureAlt,selectedId=selectedLaneId)
                 }
             }
         }
@@ -2300,9 +2346,11 @@ internal fun timelinePanel(
 private fun xOffset(x: Double) = IntOffset(x.roundToInt(),0)
 private fun xOffsetPoint(x: Float,y: Float) = Offset(x,y)
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTimelineDiamond(x:Float,y:Float,r:Float,color:Color) {
-    drawPath(androidx.compose.ui.graphics.Path().apply {
+    val path=androidx.compose.ui.graphics.Path().apply {
         moveTo(x,y-r);lineTo(x+r,y);lineTo(x,y+r);lineTo(x-r,y);close()
-    },color)
+    }
+    drawPath(path,Color.Black.copy(alpha=.8f),style=androidx.compose.ui.graphics.drawscope.Stroke(width=2.dp.toPx()))
+    drawPath(path,color)
 }
 
 @Composable
@@ -2317,11 +2365,12 @@ private fun TimelineTrackLabel(icon: androidx.compose.ui.graphics.vector.ImageVe
 }
 
 private data class TimelineLaneItem(val id:String,val title:String,val start:Double,val end:Double,val keys:List<Double>,
-    val select:()->Unit,val move:(Double)->Unit,val waveFile:File?=null,val waveFrom:Double=0.0,val waveTo:Double=0.0)
+    val select:()->Unit,val move:(Double)->Unit,val waveFile:File?=null,val waveFrom:Double=0.0,val waveTo:Double=0.0,
+    val movable:Boolean=true,val sourceFraction:((Double)->Double)?=null)
 
 @Composable
 private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:TimelineViewport,
-    header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector) {
+    header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,selectedId:String?=null) {
     if(items.isEmpty())return
     var held by remember {mutableStateOf<String?>(null)}
     var grab by remember{mutableFloatStateOf(0f)}
@@ -2329,7 +2378,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
     val density=LocalDensity.current
     fun hit(x:Float)=items.firstOrNull{item->val t=(x-view.origin)/view.pps;t>=item.start&&t<item.end}
     val callbacks=rememberUpdatedState(base.copy(
-        tap={x->hit(x)?.select?.invoke()?:base.tap(x)},canHold={hit(it)!=null},
+        tap={x->hit(x)?.select?.invoke()?:base.tap(x)},canHold={hit(it)?.movable==true},
         holdStart={x->held=hit(x)?.id;grab=x;delta=0.0},
         holdMove={x->delta=(x-grab)/view.pps},
         holdEnd={cancelled->
@@ -2345,13 +2394,17 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
                 val next=(item.start+if(held==item.id)delta else 0.0).coerceIn(0.0,(view.duration-(item.end-item.start)).coerceAtLeast(0.0))
                 val slice=view.slice(next,next+item.end-item.start)?:continue
                 key(item.id){
+                    val active = held==item.id || selectedId==item.id
                     Box(Modifier.offset{xOffset(slice.left)}.width(with(density){slice.width.toFloat().toDp()})
-                        .fillMaxHeight().padding(vertical=2.dp).clip(RoundedCornerShape(5.dp)).background(color.copy(alpha=.19f))
-                        .border(if(held==item.id)2.dp else 1.dp,if(held==item.id)Accent else color.copy(alpha=.4f),RoundedCornerShape(5.dp))
-                        .semantics{onClick{item.select();true}}.testTag("timeline-layer-"+item.id),contentAlignment=Alignment.CenterStart){
+                        .fillMaxHeight().padding(vertical=2.dp).clip(RoundedCornerShape(5.dp)).background(color.copy(alpha=if(active).33f else .19f))
+                        .border(if(active)2.dp else 1.dp,if(active)Accent else color.copy(alpha=.4f),RoundedCornerShape(5.dp))
+                        .semantics{this.selected=active;onClick{item.select();true}}.testTag("timeline-layer-"+item.id),contentAlignment=Alignment.CenterStart){
                         Column(Modifier.fillMaxSize().padding(4.dp)){
-                            Text(item.title,fontSize=10.sp,color=color,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            if(item.waveFile!=null)TimelineAudioWaveform(item.waveFile,item.waveFrom,item.waveTo,slice.from,slice.to,color,Modifier.weight(1f).fillMaxWidth())
+                            if (slice.from <= .000001) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Icon(icon,null,tint=color,modifier=Modifier.size(10.dp))
+                                Text(item.title,fontSize=10.sp,fontWeight=FontWeight.SemiBold,color=color,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            }
+                            if(item.waveFile!=null)TimelineAudioWaveform(item.waveFile,item.waveFrom,item.waveTo,slice.from,slice.to,color,Modifier.weight(1f).fillMaxWidth(),item.sourceFraction)
                         }
                     }
                 }
@@ -2360,7 +2413,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
                 for(item in items)for(t in item.keys){
                     val next=(item.start+if(held==item.id)delta else 0.0).coerceIn(0.0,(view.duration-(item.end-item.start)).coerceAtLeast(0.0))
                     val x=view.xAt(t+next-item.start).toFloat()
-                    if(x in 0f..size.width)drawTimelineDiamond(x,size.height-6.dp.toPx(),3.dp.toPx(),Color.White)
+                    if(x in 0f..size.width)drawTimelineDiamond(x,10.dp.toPx(),if(selectedId==item.id)5.5.dp.toPx() else 3.5.dp.toPx(),if(selectedId==item.id && abs(view.playhead-t)<1.0/60)Accent else Color.White)
                 }
             }
         }
@@ -2370,7 +2423,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
 private val timelineWaveGate=Semaphore(1)
 private val timelineWaveCache=object: LruCache<String,List<com.jongseowon.frameeditor.media.AnalysisBin>>(64){}
 @Composable
-private fun TimelineAudioWaveform(file:File,from:Double,to:Double,visibleFrom:Double,visibleTo:Double,color:Color,modifier:Modifier) {
+private fun TimelineAudioWaveform(file:File,from:Double,to:Double,visibleFrom:Double,visibleTo:Double,color:Color,modifier:Modifier,sourceFraction:((Double)->Double)?=null) {
     val key=remember(file,from,to){"${file.absolutePath}|${file.length()}|${file.lastModified()}|$from|$to"}
     var bins by remember(key){mutableStateOf(timelineWaveCache.get(key)?:emptyList())}
     LaunchedEffect(key){
@@ -2386,7 +2439,8 @@ private fun TimelineAudioWaveform(file:File,from:Double,to:Double,visibleFrom:Do
         val span=(visibleTo-visibleFrom).coerceAtLeast(.000001)
         val count=(size.width/2).toInt().coerceIn(1,1024)
         for(i in 0 until count){
-            val pos=visibleFrom+span*(i+.5)/count
+            val fraction=visibleFrom+span*(i+.5)/count
+            val pos=(sourceFraction?.invoke(fraction)?:fraction).coerceIn(0.0,1.0)
             val bin=bins[(pos*bins.size).toInt().coerceIn(bins.indices)]
             val h=(bin.rms/peak*size.height*.48).toFloat().coerceAtLeast(.5f)
             val x=size.width*i/count
