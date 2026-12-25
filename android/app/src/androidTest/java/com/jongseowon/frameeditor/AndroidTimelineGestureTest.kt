@@ -54,4 +54,45 @@ class AndroidTimelineGestureTest {
             compose.runOnIdle{assertTrue(cursor.floatValue>before);assertEquals(a.id,selected.value);assertEquals(0,moves.get())}
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun selectedTrimHandleConsumesOnlyItsOwnDrag(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val dir=File(context.cacheDir,"trim-test-"+UUID.randomUUID()).apply{mkdirs()}
+        val repo=ProjectRepository(context,dir)
+        val clip=EditClip(fileName="a.mp4",start=1.0,end=5.0,sourceDuration=6.0)
+        val project=EditProject(createdAt="2026-12-25",clips=listOf(clip))
+        val cursor=mutableFloatStateOf(1f)
+        val trims=java.util.concurrent.atomic.AtomicReference<Triple<String,Boolean,Double>?>(null)
+        val moves=AtomicInteger()
+        try {
+            compose.setContent {
+                MaterialTheme {
+                    timelinePanel(project,repo,clip.id,1f,cursor.floatValue,false,
+                        onDragBegin={},onZoom={},onSelect={},onClearSelection={},
+                        onMove={_,_->moves.incrementAndGet()},onSeek={cursor.floatValue=it*project.duration.toFloat()},
+                        onTextSelect={},onTextMove={_,_->},snapStrength=SnapStrength.OFF,laneDensity=1,waveformVisible=false,onImport={},
+                        onAudioSelect={},onPipSelect={},onAudioMove={_,_->},onPipMove={_,_->},
+                        modifier=Modifier.fillMaxSize(),onTrimEdge={id,leading,delta->trims.set(Triple(id,leading,delta))})
+                }
+            }
+            val handle=compose.onNodeWithTag("timeline-trim-"+clip.id+"-start")
+            handle.assertExists()
+            handle.performTouchInput { swipe(center,center+Offset(60f,0f),durationMillis=250) }
+            compose.runOnIdle {
+                val trim=trims.get()
+                assertNotNull("edge drag must produce a trim",trim)
+                assertEquals(clip.id,trim!!.first)
+                assertTrue(trim.second)
+                assertTrue(trim.third>0.0)
+                assertEquals(1f,cursor.floatValue,.001f)
+                assertEquals(0,moves.get())
+            }
+            val main=compose.onNodeWithTag("timeline-main")
+            main.performTouchInput { swipe(Offset(width*.5f,height*.5f),Offset(width*.25f,height*.5f),durationMillis=180) }
+            compose.runOnIdle {
+                assertTrue("a non-edge drag still scrubs",cursor.floatValue>1f)
+                assertEquals(0,moves.get())
+            }
+        } finally {dir.deleteRecursively()}
+    }
 }
