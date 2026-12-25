@@ -89,9 +89,10 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         val proxy = proxyFile(project, clip)
         return if (clip.fileName in project.proxySources && proxy.isFile && proxy.length() > 0) proxy else mediaFile(project, clip)
     }
-    fun cleanProxyCache(exclude: File) {
-        val files = proxyRoot.listFiles()?.filter { it.isFile && it != exclude }?.sortedBy { it.lastModified() }.orEmpty()
-        var bytes = files.sumOf { it.length() } + exclude.length()
+    fun cleanProxyCache(exclude: File)=cleanProxyCache(setOf(exclude))
+    fun cleanProxyCache(protected:Set<File>) {
+        val files = proxyRoot.listFiles()?.filter { it.isFile && it !in protected }?.sortedBy { it.lastModified() }.orEmpty()
+        var bytes = files.sumOf { it.length() } + protected.sumOf{it.length()}
         for (file in files) if (bytes > 1_073_741_824L) { val length = file.length(); if (file.delete()) bytes -= length }
     }
 
