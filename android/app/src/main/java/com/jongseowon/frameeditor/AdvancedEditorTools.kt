@@ -914,6 +914,36 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var pendingTracking by remember(clip.id){mutableStateOf<Pair<String,SubjectTrackResult>?>(null)}
     DisposableEffect(clip.id){onDispose{trackingJob?.cancel()}}
     var draft by remember(clip, mode) { mutableStateOf(clip.appearance) }
+    var lutError by remember{mutableStateOf<String?>(null)}
+    var lutBusy by remember{mutableStateOf(false)}
+    val lutPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null&&!lutBusy){
+            lutBusy=true;lutError=null
+            trackingScope.launch{
+                val output=repository.assetFile(project,"lut_"+UUID.randomUUID()+".cube")
+                try{
+                    withContext(Dispatchers.IO){
+                        context.contentResolver.openInputStream(uri)?.use{input->
+                            output.parentFile?.mkdirs()
+                            output.outputStream().use{out->
+                                val buffer=ByteArray(8192);var total=0L
+                                while(true){
+                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    val count=input.read(buffer);if(count<0)break
+                                    total+=count;require(total<=16L*1024*1024){"LUT file is too large"}
+                                    out.write(buffer,0,count)
+                                }
+                            }
+                        }?:error("Cannot read LUT")
+                        output.bufferedReader().useLines{CubeLut.parse(it)}
+                    }
+                    draft=draft.copy(filter="none",lutFile=output.name,lutIntensity=1f)
+                }catch(e:CancellationException){output.delete();throw e}
+                catch(e:Exception){output.delete();lutError=e.message?:context.getString(R.string.frame_lut_invalid)}
+                finally{lutBusy=false}
+            }
+        }
+    }
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
     var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
     var regionId by remember(clip.id) { mutableStateOf<String?>(null) }
@@ -1117,7 +1147,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "불투명도" -> draft.copy(pose=draft.pose.copy(opacity=1f),keys=draft.keys.map{it.copy(pose=it.pose.copy(opacity=1f))})
                     "위치" -> draft.copy(pose=draft.pose.copy(x=0f,y=0f))
                     "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
-                    "필터" -> draft.copy(filter = "none")
+                    "필터" -> draft.copy(filter = "none",lutFile=null,lutIntensity=1f)
                     "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
                     "효과" -> draft.copy(filter = "none", brightness = 0f, contrast = 0f, blur = 0f, mosaic = 0f, mosaicRegions = emptyList(), mirror = false, pose = draft.pose.copy(rotation = 0f), videoEffects = emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
@@ -1178,7 +1208,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     HorizontalDivider()
                     when(effectPage) {
                         0 -> AndroidEffectStackEditor(clip, draft.videoEffects) { draft = draft.copy(videoEffects = it) }
-                        1 -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }
+                        1 -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it,lutFile=null) }
                         2 -> {
                             RangeControl("밝기", draft.brightness, -1f..1f) { draft = draft.copy(brightness = it) }
                             RangeControl("대비", draft.contrast, -1f..1f) { draft = draft.copy(contrast = it) }
@@ -1189,7 +1219,16 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                         }
                     }
                 }
-                "필터" -> AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }
+                "필터" -> {
+                    TextButton(enabled=!lutBusy,onClick={lutPicker.launch(arrayOf("*/*"))}){Text(stringResource(R.string.frame_lut_import))}
+                    if(lutBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    lutError?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                    if(draft.lutFile!=null){
+                        RangeControl(stringResource(R.string.frame_lut_intensity),draft.lutIntensity,0f..1f,percent=true){draft=draft.copy(lutIntensity=it)}
+                        TextButton(onClick={draft=draft.copy(lutFile=null)}){Text(stringResource(R.string.parity_remove))}
+                    }
+                    AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it,lutFile=null) }
+                }
                 "모자이크" -> {
 
                     Text(stringResource(R.string.parity_completion_mosaic_full), style = MaterialTheme.typography.titleSmall)
