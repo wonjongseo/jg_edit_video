@@ -64,11 +64,11 @@ internal class PersonCutoutEffect(private val settings:PersonCutout):GlEffect {
                     val mask=try{Tasks.await(task,10,TimeUnit.SECONDS)}finally{if(task.isComplete)bitmap.recycle()else task.addOnCompleteListener{bitmap.recycle()}}
                     val mw=mask.width;val mh=mask.height
                     val floats=mask.buffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
-                    val bytes=ByteBuffer.allocateDirect(mw*mh)
-                    for(y in mh-1 downTo 0)for(x in 0 until mw)bytes.put((floats.get(y*mw+x).coerceIn(0f,1f)*255).toInt().toByte())
+                    val bytes=ByteBuffer.allocateDirect(mw*mh*4)
+                    for(y in mh-1 downTo 0)for(x in 0 until mw){val c=(floats.get(y*mw+x).coerceIn(0f,1f)*255).toInt().toByte();bytes.put(c);bytes.put(c);bytes.put(c);bytes.put(255.toByte())}
                     bytes.flip()
                     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,tex[1]);glPixelStorei(GL_UNPACK_ALIGNMENT,1)
-                    try{glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,mw,mh,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,bytes)}finally{glPixelStorei(GL_UNPACK_ALIGNMENT,4)}
+                    try{glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,mw,mh,0,GL_RGBA,GL_UNSIGNED_BYTE,bytes)}finally{glPixelStorei(GL_UNPACK_ALIGNMENT,4)}
                     composite.use();composite.setSamplerTexIdUniform("tex",inputTexId,0);composite.setSamplerTexIdUniform("matte",tex[1],1)
                     val lo=(settings.threshold-settings.feather).coerceIn(0f,.99f);val hi=(settings.threshold+settings.feather).coerceIn(lo+.001f,1f)
                     composite.setFloatsUniform("limits",floatArrayOf(lo,hi));composite.bindAttributesAndUniforms();glDrawArrays(GL_TRIANGLE_STRIP,0,4);GlUtil.checkGlError()
