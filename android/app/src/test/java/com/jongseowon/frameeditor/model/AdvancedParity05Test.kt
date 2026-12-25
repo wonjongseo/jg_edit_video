@@ -64,4 +64,26 @@ class AdvancedParity05Test {
         assertEquals(0f,s.copy(strength=0f).offset(.15).first,1e-6f)
         assertTrue(s.zoom in 1f..1.3f)
     }
+    @Test fun verticalDropMovesTimeAndLaneInOneTransaction(){
+        val a=TextOverlay(id="a1",text="A",start=1.0,end=4.0)
+        val b=TextOverlay(id="b1",text="B",start=3.0,end=6.0)
+        val p=project().copy(overlays=listOf(a,b))
+        val target=p.trackId(a.id)!!
+        val updated=p.dragLaneItem(b.id,target,-1.0)
+        assertEquals(target,updated.trackId(b.id))
+        assertNotEquals(target,updated.trackId(a.id))
+        assertEquals(2.0,updated.overlays.last().start,1e-6)
+        assertEquals(a,updated.overlays.first())
+        assertEquals(p,ProjectSnapshot.of(p).applyTo(updated))
+        val hidden=p.updateTrack(target,TrackState(hidden=true))
+        assertEquals(hidden,hidden.dragLaneItem(b.id,target,-1.0))
+        val locked=p.updateTrack(target,TrackState(locked=true))
+        assertEquals(locked,locked.dragLaneItem(b.id,target,-1.0))
+    }
+    @Test fun lockedAssignmentCannotBeChangedDirectly(){
+        val a=TextOverlay(id="a1",text="A",start=2.0,end=4.0)
+        val p=project().copy(overlays=listOf(a)).updateTrack("text:0",TrackState(locked=true))
+        val illegal=p.copy(tracks=p.tracks.copy(assignments=mapOf(a.id to "text:1")))
+        assertFalse(p.permitsTrackEdit(illegal))
+    }
 }
