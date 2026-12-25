@@ -13,6 +13,7 @@ import com.jongseowon.frameeditor.model.MulticamCut
 import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.TextOverlay
+import com.jongseowon.frameeditor.model.TextDesign
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.ProjectCanvasRatios
 import com.jongseowon.frameeditor.model.TextKeyframe
