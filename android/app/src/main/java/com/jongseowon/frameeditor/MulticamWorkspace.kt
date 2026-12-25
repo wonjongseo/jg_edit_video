@@ -95,10 +95,20 @@ internal fun MulticamWorkspace(project:EditProject,selected:EditClip?,repository
                         Text(String.format(Locale.US,"%.2f s / %.2f s",cursor,plan.duration))
                         Slider(cursor.toFloat().coerceIn(0f,(plan.duration-.05).toFloat()),{cursor=it.toDouble()},enabled=job==null,valueRange=0f..(plan.duration-.05).toFloat())
                         val cut=plan.cuts.lastOrNull{it.time<=cursor}?:plan.cuts.first()
-                        val angle=plan.angles.first{it.clip.id==cut.angleId}
-                        val viewModel=remember(angle){project.copy(clips=listOf(angle.clip),videoLayers=emptyList(),audio=emptyList(),overlays=emptyList())}
-                        // A selected angle can be reviewed at the common cursor before adding another cut.
-                        ArtworkFrame(viewModel,repository,plan.start+cursor-angle.offset,Modifier.fillMaxWidth().height(160.dp),{_,_->},onError)
+                        // All angles use the same synchronized cursor; bounded still frame decoding avoids four live decoders.
+                        plan.angles.chunked(2).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            row.forEach{angle->Column(Modifier.weight(1f)){
+                                val local=(plan.start+cursor-angle.offset).coerceIn(0.0,angle.clip.duration)
+                                TrimPreviewSurface(TrimPreviewFrame(repository.mediaFile(project,angle.clip),angle.clip.timeMap.sourceAt(local).coerceAtMost(angle.clip.end-.001),angle.clip.isImage,local),Modifier.fillMaxWidth().height(100.dp))
+                                TextButton(onClick={group=plan.switch(cursor,angle.clip.id)}){Text(stringResource(R.string.advanced_camera_number,plan.angles.indexOf(angle)+1))}
+                            }}
+                            if(row.size==1)Spacer(Modifier.weight(1f))
+                        }}
+                        Text(stringResource(R.string.frame_multicam_master))
+                        Row(Modifier.horizontalScroll(rememberScrollState())){
+                            FilterChip(plan.masterAngleId==null,{group=plan.copy(masterAngleId=null)},{Text(stringResource(R.string.frame_multicam_follow))})
+                            plan.angles.forEachIndexed{i,a->FilterChip(plan.masterAngleId==a.clip.id,{group=plan.copy(masterAngleId=a.clip.id)},label={Text(stringResource(R.string.advanced_camera_number,i+1))},enabled=a.clip.speedCurve==null&&a.clip.speed in .25..4.0&&!a.clip.originalAudioDetached)}
+                        }
                         Row(Modifier.horizontalScroll(rememberScrollState())){
                             plan.angles.forEachIndexed{i,a->FilterChip(cut.angleId==a.clip.id,{group=plan.switch(cursor,a.clip.id)},label={Text(stringResource(R.string.advanced_camera_number,i+1))},enabled=job==null)}
                         }
