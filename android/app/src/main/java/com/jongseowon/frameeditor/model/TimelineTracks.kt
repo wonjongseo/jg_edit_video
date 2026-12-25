@@ -66,7 +66,8 @@ internal fun EditProject.moveToLane(itemId:String,target:String):EditProject {
 }
 internal fun EditProject.visibleOverlays():List<TextOverlay> {
     val lanes=editorLanes();val rank=lanes.mapIndexed{i,l->l.id to i}.toMap();val map=lanes.flatMap{l->l.entries.map{it.id to l.id}}.toMap()
-    return overlays.filter{tracks.states[map[it.id]]?.hidden!=true}.sortedByDescending{rank[map[it.id]]?:Int.MAX_VALUE}
+    val visible=overlays.filter{tracks.states[map[it.id]]?.hidden!=true}
+    return if(tracks.order.isEmpty())visible else visible.sortedByDescending{rank[map[it.id]]?:Int.MAX_VALUE}
 }
 internal fun EditProject.visibleAudio():List<AudioLayer> {
     val lanes=editorLanes().flatMap{l->l.entries.map{it.id to l.id}}.toMap()
@@ -74,7 +75,8 @@ internal fun EditProject.visibleAudio():List<AudioLayer> {
 }
 internal fun EditProject.visibleVideoLayers():List<VideoLayer> {
     val lanes=editorLanes();val rank=lanes.mapIndexed{i,l->l.id to i}.toMap();val map=lanes.flatMap{l->l.entries.map{it.id to l.id}}.toMap()
-    return videoLayers.filter{tracks.states[map[it.id]]?.hidden!=true}.sortedBy{rank[map[it.id]]?:Int.MAX_VALUE}
+    val visible=videoLayers.filter{tracks.states[map[it.id]]?.hidden!=true}
+    return if(tracks.order.isEmpty())visible.sortedByDescending{it.start} else visible.sortedBy{rank[map[it.id]]?:Int.MAX_VALUE}
 }
 internal fun EditProject.permitsTrackEdit(next:EditProject):Boolean {
     if(tracks.states["main"]?.locked==true&&clips!=next.clips)return false
