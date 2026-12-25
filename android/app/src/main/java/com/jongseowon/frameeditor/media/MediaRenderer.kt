@@ -52,6 +52,7 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
         check(directory.isDirectory || directory.mkdirs()) { "내보내기 폴더를 만들지 못했습니다." }
         require(project.clips.isNotEmpty() && project.duration.isFinite() && project.duration > 0) { "No valid video clips to export." }
         require(project.exportOptions.height in 144..4320 && project.exportOptions.bitrateMbps in 1..200 && project.exportOptions.codec in listOf("h264","hevc")) { "Invalid export settings." }
+        HdrExportPolicy.validate(project,repository)
         val reserve = 128L * 1024 * 1024
         val estimatedBytes = (project.duration * (project.exportOptions.bitrateMbps * 1_000_000L + 256_000) / 8).toLong()
         check(directory.usableSpace >= reserve + estimatedBytes) { "예상 출력 파일을 저장할 공간이 부족합니다." }
@@ -94,7 +95,8 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                     val seconds = exportResult.approximateDurationMs / 1000.0
                     val measuredFPS = if(seconds > 0) exportResult.videoFrameCount / seconds else 0.0
                     val fpsLimit = project.exportOptions.fpsLimit
-                    if (output.isFile && output.length() > 0 && exportResult.videoFrameCount > 0 && exportResult.width == expectedSize.width && exportResult.height == expectedSize.height && kotlin.math.abs(exportResult.approximateDurationMs - project.duration * 1000) < maxOf(1000.0, project.duration * 5.0) && (fpsLimit <= 0 || measuredFPS <= fpsLimit+maxOf(0.5,2/seconds.coerceAtLeast(.001)))) {
+                    val colorValid=project.exportOptions.colorMode=="sdr" || runCatching{HdrExportPolicy.matchesOutput(HdrExportPolicy.readColor(output),project.exportOptions.colorMode)}.getOrDefault(false)
+                    if (colorValid && output.isFile && output.length() > 0 && exportResult.videoFrameCount > 0 && exportResult.width == expectedSize.width && exportResult.height == expectedSize.height && kotlin.math.abs(exportResult.approximateDurationMs - project.duration * 1000) < maxOf(1000.0, project.duration * 5.0) && (fpsLimit <= 0 || measuredFPS <= fpsLimit+maxOf(0.5,2/seconds.coerceAtLeast(.001)))) {
                         val bytes = android.text.format.Formatter.formatFileSize(appContext, output.length())
                         val summary = appContext.getString(R.string.export_output_summary,
                             exportResult.width, exportResult.height, measuredFPS, exportResult.videoFrameCount, seconds, bytes)
@@ -112,7 +114,7 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                         onComplete(Result.success(output))
                     } else {
                         output.delete()
-                        onComplete(Result.failure(IllegalStateException("출력 영상의 크기, 프레임 속도 또는 재생 길이가 올바르지 않습니다.")))
+                        onComplete(Result.failure(IllegalStateException("출력 영상의 크기, 색상 형식, 프레임 속도 또는 재생 길이가 올바르지 않습니다.")))
                     }
                 }
 
