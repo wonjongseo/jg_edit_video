@@ -43,4 +43,10 @@
     <string name="frame_noise_gate_hint">小さい音を抑えるノイズゲートです。AI音声分離とは異なります。</string>
     <string name="frame_sticker_replace">ステッカーを変更</string>
     <string name="frame_chroma_sample">元の映像をタップして除去する色を選択してください。</string>
+    <string name="frame_lut_import">外部LUTを読み込む</string>
+    <string name="frame_lut_intensity">LUTの強さ</string>
+    <string name="frame_lut_invalid">LUTを読み込めません。</string>
+    <string name="frame_font_import">フォントを読み込む</string>
+    <string name="frame_font_custom">カスタムフォント</string>
+    <string name="frame_font_invalid">フォントを読み込めません。</string>
 </resources>
