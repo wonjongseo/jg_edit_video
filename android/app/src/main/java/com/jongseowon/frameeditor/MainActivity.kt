@@ -949,7 +949,8 @@ internal fun EditorScreen(
                                 }
                             }
                         }?:error("Cannot read font")
-                        val magic=output.inputStream().use{it.readNBytes(4)}
+                        val magic=ByteArray(4)
+                        java.io.DataInputStream(output.inputStream()).use{it.readFully(magic)}
                         require(magic.contentEquals(byteArrayOf(0,1,0,0))||magic.contentEquals("OTTO".toByteArray())||magic.contentEquals("ttcf".toByteArray())){"Unsupported font format"}
                         android.graphics.Typeface.createFromFile(output)
                     }
