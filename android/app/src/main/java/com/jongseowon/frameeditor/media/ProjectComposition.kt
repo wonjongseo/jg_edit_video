@@ -96,9 +96,10 @@ object ProjectComposition {
         // Media3의 첫 입력은 상단이며 빈 구간은 투명하게 처리합니다.
         val main = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
         // 모든 메인 클립에 동일한 캔버스 종횡비를 사용합니다.
+        val masterCutIds=project.multicamGroups.filter{it.masterCue(project)!=null}.flatMap{it.cuts.map{c->c.id}}.toSet()
         project.clips.forEachIndexed { i, clip ->
             val appearance = clip.appearance
-            val adjusted = clip.copy(appearance = appearance.copy(
+            val adjusted = clip.copy(originalAudioDetached=clip.originalAudioDetached||clip.id in masterCutIds,appearance = appearance.copy(
                 animationIn = if (i > 0 && appearance.animationIn == "fade") "none" else appearance.animationIn,
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
@@ -153,11 +154,12 @@ object ProjectComposition {
     /** 자동 편집/자막용 실제 오디오 믹스. 원본과 추가 오디오의 출력 경로를 공유합니다. */
     fun buildAudio(project: EditProject, repository: ProjectRepository): Composition {
         val main = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+        val masterCutIds=project.multicamGroups.filter{it.masterCue(project)!=null}.flatMap{it.cuts.map{c->c.id}}.toSet()
         project.clips.forEach { clip ->
             if (clip.isImage) { main.addGap(clip.duration.us()); return@forEach }
             main.addItem(EditedMediaItem.Builder(media(repository.mediaFile(project, clip), clip.start, clip.end))
                 .setDurationUs(clip.sourceDuration.us()).setRemoveVideo(true)
-                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(if(project.tracks.states["original"]?.hidden==true)VolumeEnvelope(0f,0.0,0.0,clip.duration) else originalVolumeEnvelope(clip)), emptyList())).build())
+                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(if(project.tracks.states["original"]?.hidden==true||clip.id in masterCutIds)VolumeEnvelope(0f,0.0,0.0,clip.duration) else originalVolumeEnvelope(clip)), emptyList())).build())
         }
         return Composition.Builder(listOf(main.build()) + audioTracks(project, repository)).build()
     }
@@ -165,7 +167,8 @@ object ProjectComposition {
     private fun audioTracks(project: EditProject, repository: ProjectRepository): List<EditedMediaItemSequence> {
         val duration = project.duration
         val tracks = mutableListOf<MutableList<AudioLayer>>()
-        for (layer in project.visibleAudio().sortedBy { it.start }) {
+        val masters=if(project.tracks.states["original"]?.hidden==true)emptyList()else project.multicamGroups.mapNotNull{it.masterCue(project)}
+        for (layer in (project.visibleAudio()+masters).sortedBy { it.start }) {
             if (layer.start < 0 || layer.start >= duration || layer.duration <= .001) continue
             val track = tracks.firstOrNull { it.last().end <= layer.start + .000001 }
                 ?: mutableListOf<AudioLayer>().also { tracks.add(it) }
