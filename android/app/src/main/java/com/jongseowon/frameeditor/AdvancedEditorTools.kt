@@ -750,31 +750,40 @@ internal fun AndroidEditorWorkspace(
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)? = null,
 ) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+    val inline=LocalInlineEditorMode.current
+    val panel:@Composable (Modifier)->Unit={modifier->
+        Surface(modifier,color=MaterialTheme.colorScheme.surface){
+            Column(Modifier.fillMaxSize().imePadding()){
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val sideWidth = minOf(112.dp, maxWidth * .29f)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(sideWidth), contentAlignment = Alignment.CenterStart) {
-                            dismissButton?.invoke()
+                    val sideWidth = minOf(100.dp, maxWidth * .27f)
+                    Row(Modifier.fillMaxWidth().heightIn(min=44.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+                        Box(Modifier.width(sideWidth),contentAlignment=Alignment.CenterStart){
+                            if(dismissButton!=null)dismissButton()else IconButton(onClick=onDismissRequest,modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.Close,stringResource(R.string.android_shared_ui_035))}
                         }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            ProvideTextStyle(MaterialTheme.typography.titleSmall.copy(textAlign = TextAlign.Center)) { title() }
+                        Box(Modifier.weight(1f),contentAlignment=Alignment.Center){
+                            ProvideTextStyle(MaterialTheme.typography.titleSmall.copy(textAlign=TextAlign.Center)){title()}
                         }
-                        Box(Modifier.width(sideWidth), contentAlignment = Alignment.CenterEnd) { confirmButton() }
+                        Box(Modifier.width(sideWidth),contentAlignment=Alignment.CenterEnd){confirmButton()}
                     }
                 }
                 HorizontalDivider()
-                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    text()
-                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp)){text()}
             }
         }
+    }
+    if(inline!=null){
+        androidx.activity.compose.BackHandler(onBack=onDismissRequest)
+        val preview=inline.preview
+        when{
+            inline.placement==EditorModePlacement.SHARED_PREVIEW&&preview!=null->FrameEditorSplit(
+                modeKey=if(inline.route in listOf("오디오","내장 음원","효과음 목록","즐겨찾기 목록","음성 생성"))"audio" else if(inline.route in listOf("스티커","내장 스티커"))"sticker" else inline.route,
+                preview=preview,panel=panel)
+            inline.placement==EditorModePlacement.TOOLBAR->panel(Modifier.fillMaxWidth().height(180.dp))
+            else->panel(Modifier.fillMaxSize())
+        }
+    }else androidx.compose.ui.window.Dialog(onDismissRequest=onDismissRequest,
+        properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        panel(Modifier.fillMaxSize().safeDrawingPadding())
     }
 }
 
