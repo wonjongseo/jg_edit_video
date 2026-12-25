@@ -21,6 +21,8 @@ internal object PreviewSeekPolicy {
     }
     fun playStart(time: Double, lower: Double, upper: Double): Double =
         if (!time.isFinite() || time < lower || time >= upper - minOf(.02, (upper-lower)/2)) lower else time
+    fun shouldRestart(cursor:Double,duration:Double,ended:Boolean):Boolean =
+        ended || (duration.isFinite() && duration>0 && cursor.isFinite() && cursor>=duration-minOf(.05,duration/2))
     fun needsSeek(current: Long, target: Long) = kotlin.math.abs(current-target) > 2L
 }
 
