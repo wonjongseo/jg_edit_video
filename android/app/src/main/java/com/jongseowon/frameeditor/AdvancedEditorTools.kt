@@ -669,7 +669,7 @@ internal fun AdvancedEditorTools(
                         }
                         AppliedToolText(stringResource(R.string.android_shared_ui_013), layer?.opacity?.let { it != 1f } == true)
                         RangeControl("불투명도", v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
-                        ChromaControls(v.clip.appearance.chroma){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(chroma=it)))}
+                        ChromaControls(v.clip.appearance.chroma,repository.mediaFile(project,v.clip),v.clip.timeMap.sourceAt((playhead-v.start).coerceIn(0.0,v.clip.duration)),v.clip.isImage){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(chroma=it)))}
                         PersonCutoutControls(v.clip.appearance.personCutout){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(personCutout=it)))}
                         TextButton(onClick = { if(commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id }))) videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                     }
@@ -1128,7 +1128,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     else -> draft
                 }; aPose = ClipPose(); bPose = ClipPose(); aTime = clip.start.toFloat(); bTime = clip.end.toFloat() }) { Text(stringResource(R.string.android_shared_ui_034)) } }
             when (mode) {
-                "크로마키" -> ChromaControls(draft.chroma){draft=draft.copy(chroma=it)}
+                "크로마키" -> ChromaControls(draft.chroma,repository.mediaFile(project,clip),clip.timeMap.sourceAt((cursor-start).coerceIn(0.0,clip.duration)),clip.isImage){draft=draft.copy(chroma=it)}
                 "배경 제거" -> PersonCutoutControls(draft.personCutout){draft=draft.copy(personCutout=it)}
                 "자르기" -> {
                     val c=draft.crop.normalized()
