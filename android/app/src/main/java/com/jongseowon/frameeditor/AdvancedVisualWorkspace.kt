@@ -73,3 +73,19 @@ internal fun StabilizationWorkspace(project:EditProject,clip:EditClip,repository
     },confirmButton={TextButton(enabled=job==null,onClick={onSave(project.copy(clips=project.clips.map{if(it.id==clip.id)it.copy(appearance=it.appearance.copy(stabilization=draft))else it}))}){Text(stringResource(R.string.parity_apply))}},
     dismissButton={TextButton(onClick={job?.cancel();onClose()}){Text(stringResource(R.string.parity_close))}})
 }
+
+@Composable
+internal fun PersonCutoutControls(settings:PersonCutout?,onChange:(PersonCutout?)->Unit){
+    val value=settings?:PersonCutout()
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(stringResource(R.string.frame_person_cutout),Modifier.weight(1f))
+            Switch(settings!=null,{onChange(if(it)value else null)})
+        }
+        Text(stringResource(R.string.frame_person_cutout_hint),style=MaterialTheme.typography.bodySmall)
+        if(settings!=null){
+            Text(stringResource(R.string.frame_cutout_threshold));Slider(value.threshold,{onChange(value.copy(threshold=it))},valueRange=.05f.. .95f)
+            Text(stringResource(R.string.frame_chroma_softness));Slider(value.feather,{onChange(value.copy(feather=it))},valueRange=.001f.. .45f)
+        }
+    }
+}
