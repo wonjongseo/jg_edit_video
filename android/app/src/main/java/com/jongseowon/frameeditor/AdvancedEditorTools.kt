@@ -47,6 +47,7 @@ import com.jongseowon.frameeditor.data.ProjectRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1500,7 +1501,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 }
             }
         }
-    }, confirmButton = { TextButton(enabled = trackingJob==null && pendingTracking==null && (mode != "Pan & Zoom" || bTime > aTime), onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
+    }, confirmButton = { TextButton(enabled = !lutBusy && trackingJob==null && pendingTracking==null && (mode != "Pan & Zoom" || bTime > aTime), onClick = { save(effective,mode=="효과" && allEffects) }) { Text(stringResource(R.string.android_shared_ui_049)) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.android_shared_ui_035)) } })
 }
 
