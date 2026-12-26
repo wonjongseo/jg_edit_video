@@ -274,7 +274,7 @@ private fun FrameApp() {
     val repository = remember { ProjectRepository(context) }
     val renderer = remember { MediaRenderer(context, repository) }
     val preferences = remember { context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE) }
-    var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", true)) }
+    var clipTapOpensTools by remember { mutableStateOf(preferences.getBoolean("clipTapOpensTools", false)) }
     var showPreferences by remember { mutableStateOf(false) }
     var showToolOrder by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }

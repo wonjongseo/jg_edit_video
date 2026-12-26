@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_translation_selection">翻訳するテキストを選択</string>
+    <string name="parity15_select_all">すべて選択</string>
+    <string name="parity15_clear_selection">選択解除</string>
+</resources>

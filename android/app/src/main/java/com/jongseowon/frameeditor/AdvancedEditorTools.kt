@@ -218,6 +218,7 @@ internal fun AdvancedEditorTools(
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val items=if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)
         items.forEach { entry ->
+            if(entry==AndroidToolbarTool.PHOTO_DURATION && selected?.isImage!=true)return@forEach
             val highlight = Modifier.testTag("frame-tool-"+entry.name).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
                 AndroidToolbarTool.SPLIT,AndroidToolbarTool.TRIM_START,AndroidToolbarTool.TRIM_END,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.DELETE ->
@@ -228,6 +229,7 @@ internal fun AdvancedEditorTools(
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
+                        AndroidToolbarTool.PHOTO_DURATION -> "사진 재생 시간"
                         AndroidToolbarTool.EFFECTS -> "효과"
                         AndroidToolbarTool.FILTER -> "필터"
                         AndroidToolbarTool.MOSAIC -> "모자이크"
@@ -306,6 +308,12 @@ internal fun AdvancedEditorTools(
     }
     val modeContent:@Composable ()->Unit={
     when (val active = tool) {
+        "사진 재생 시간" -> selected?.takeIf{it.isImage}?.let{clip->
+            PhotoDurationDialog(clip.duration,3600.0,{tool=null}){seconds->
+                val updated=project.withPhotoDuration(clip.id,seconds)
+                if(updated!=null&&commit(updated)){tool=null;true}else false
+            }
+        }
         "정지 프레임" -> selected?.let{clip->
             FreezeFrameWorkspace(project,clip,repository,playhead.toDouble(),{tool=null},onError){updated->
                 if(commit(updated)){tool=null;true}else false
@@ -655,6 +663,14 @@ internal fun AdvancedEditorTools(
                         FilterChip(selected = item.id == layer?.id, onClick = { videoId = item.id }, label = { Text("PIP ${i+1}") })
                     } }
                     draft?.let { v ->
+                        if(v.clip.isImage){
+                            var photoDurationOpen by remember(v.id){mutableStateOf(false)}
+                            TextButton(enabled=!project.trackState(v.id).locked&&!project.trackState(v.id).hidden,onClick={photoDurationOpen=true}){Text(stringResource(R.string.l10n_duration)+" · "+String.format(java.util.Locale.getDefault(),"%.2f",v.clip.duration))}
+                            if(photoDurationOpen)PhotoDurationDialog(v.clip.duration,minOf(3600.0,project.duration-v.start),{photoDurationOpen=false}){seconds->
+                                val changed=v.clip.resizedPhoto(seconds)
+                                if(changed==null)false else {draft=v.copy(clip=changed);photoDurationOpen=false;true}
+                            }
+                        }
                         Text(stringResource(R.string.android_shared_ui_007))
                         ChoiceRow(listOf("free" to stringResource(R.string.l10n_free), "topLeft" to stringResource(R.string.l10n_top_left), "topRight" to stringResource(R.string.l10n_top_right),
                             "bottomLeft" to stringResource(R.string.l10n_bottom_left), "bottomRight" to stringResource(R.string.l10n_bottom_right), "sideBySide" to stringResource(R.string.l10n_side_by_side), "stacked" to stringResource(R.string.l10n_stacked), "grid" to stringResource(R.string.l10n_grid)),
@@ -790,6 +806,7 @@ internal fun AndroidEditorWorkspace(
 // The tool tile is purely presentational: the existing command, tutorial and
 // enablement routes above remain the source of truth.
 private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when (entry) {
+    AndroidToolbarTool.PHOTO_DURATION -> Icons.Rounded.Schedule
     AndroidToolbarTool.SPLIT -> Icons.Rounded.ContentCut
     AndroidToolbarTool.TRIM_START -> Icons.Rounded.FirstPage
     AndroidToolbarTool.TRIM_END -> Icons.Rounded.LastPage

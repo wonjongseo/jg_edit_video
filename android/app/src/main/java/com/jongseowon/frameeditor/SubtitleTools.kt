@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -148,9 +150,16 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
 internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: (EditProject) -> Unit) {
     val context=LocalContext.current
     val scope = rememberCoroutineScope()
-    var source by remember { mutableStateOf("ko") }
-    var target by remember { mutableStateOf("en") }
+    val preferences=remember(context){context.getSharedPreferences("editor_preferences",android.content.Context.MODE_PRIVATE)}
     val languages = remember { TranslateLanguage.getAllLanguages().sortedBy { Locale.forLanguageTag(it).displayLanguage } }
+    var source by remember { mutableStateOf(preferences.getString("translationSource","ko")?.takeIf{it in languages}?:"ko") }
+    var target by remember { mutableStateOf(preferences.getString("translationTarget","en")?.takeIf{it in languages}?:"en") }
+    val eligible=remember(project){
+        val states=project.editorLanes().flatMap{lane->lane.entries.map{it.id to (project.tracks.states[lane.id]?:TrackState())}}.toMap()
+        project.overlays.filter{!it.sticker&&it.drawing==null&&it.text.isNotBlank()&&states[it.id]?.locked!=true&&states[it.id]?.hidden!=true}
+    }
+    var selectedIds by remember(project){mutableStateOf(eligible.map{it.id}.toSet())}
+    var choosing by remember{mutableStateOf(false)}
     var job by remember { mutableStateOf<Job?>(null) }
     var result by remember { mutableStateOf<List<TextOverlay>>(emptyList()) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -159,12 +168,27 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
     val canApply = !busy && result.isNotEmpty() && result.all { it.text.isNotBlank() }
     AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_009)) }, text = {
         Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
             Text(stringResource(R.string.l10n_translation_hint), fontSize = 12.sp)
-            LanguageMenu(stringResource(R.string.l10n_source_lang), source, languages, !busy) { source = it; result = emptyList() }
-            LanguageMenu(stringResource(R.string.l10n_target_lang), target, languages, !busy) { target = it; result = emptyList() }
-            TextButton(enabled = !busy && source != target && project.overlays.any { !it.sticker && it.text.isNotBlank() }, onClick = {
-                val items = project.overlays.filter { !it.sticker && it.text.isNotBlank() }
+            LanguageMenu(stringResource(R.string.l10n_source_lang), source, languages, !busy) { source = it; result = emptyList();preferences.edit().putString("translationSource",it).apply() }
+            LanguageMenu(stringResource(R.string.l10n_target_lang), target, languages, !busy) { target = it; result = emptyList();preferences.edit().putString("translationTarget",it).apply() }
+            TextButton(enabled=!busy,onClick={choosing=!choosing}){Text(stringResource(R.string.parity15_translation_selection)+" ("+selectedIds.size+"/"+eligible.size+")")}
+            if(choosing&&!busy)Row{
+                TextButton(onClick={selectedIds=eligible.map{it.id}.toSet();result=emptyList()}){Text(stringResource(R.string.parity15_select_all))}
+                TextButton(onClick={selectedIds=emptySet();result=emptyList()}){Text(stringResource(R.string.parity15_clear_selection))}
+            }
+            }
+            if(choosing&&!busy)items(eligible,key={it.id}){item->
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                    Checkbox(item.id in selectedIds,{checked->selectedIds=if(checked)selectedIds+item.id else selectedIds-item.id;result=emptyList()})
+                    Text(item.text,Modifier.weight(1f),maxLines=3)
+                }
+            }
+            item {
+            TextButton(enabled = !busy && source != target && selectedIds.isNotEmpty(), onClick = {
+                val items = eligible.filter { it.id in selectedIds }
+                choosing=false
                 result = emptyList()
                 job = scope.launch {
                     try {
@@ -192,8 +216,8 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
             }) { Text(stringResource(R.string.android_shared_ui_009)) }
             if (busy) LinearProgressIndicator()
             message?.let { Text(it, fontSize = 12.sp) }
-            result.take(30).forEach { item -> OutlinedTextField(item.text, { value -> result = result.map { if (it.id == item.id) it.copy(text = value) else it } }, modifier = Modifier.fillMaxWidth()) }
-            if (result.size > 30) Text(stringResource(R.string.l10n_more_count,result.size-30))
+            }
+            items(result,key={it.id}) { item -> OutlinedTextField(item.text, { value -> result = result.map { if (it.id == item.id) it.copy(text = value) else it } }, modifier = Modifier.fillMaxWidth()) }
         }
         TranslationApplyFooter(enabled = canApply) {
             if (canApply) save(project.copy(overlays = project.overlays + result))

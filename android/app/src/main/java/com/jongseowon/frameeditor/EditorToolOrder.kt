@@ -24,7 +24,7 @@ import kotlin.math.abs
 
 // 기존 Android의 실제 도구 행만 등록한다. 사용자가 보던 동작과 탭 라우팅은 변경하지 않는다.
 internal enum class AndroidToolbarTool(val titleRes: Int) {
-    EDIT(R.string.tool_order_edit), SPEED(R.string.tool_order_speed), ADD(R.string.tool_order_add),
+    PHOTO_DURATION(R.string.l10n_duration), EDIT(R.string.tool_order_edit), SPEED(R.string.tool_order_speed), ADD(R.string.tool_order_add),
     EFFECTS(R.string.tool_order_effects), VOLUME(R.string.tool_order_volume), ANIMATION(R.string.tool_order_animation),
     TRANSITION(R.string.tool_order_transition), MASK(R.string.tool_order_mask), PAN_ZOOM(R.string.tool_order_pan_zoom),
     KEYFRAMES(R.string.tool_order_keyframes), REVERSE(R.string.tool_order_reverse), AUDIO(R.string.tool_order_audio),
@@ -42,7 +42,7 @@ internal enum class AndroidToolbarTool(val titleRes: Int) {
 
 internal enum class AndroidToolOrderGroup(val titleRes: Int, val defaults: List<AndroidToolbarTool>) {
     GLOBAL(R.string.tool_order_group_global, listOf(AndroidToolbarTool.EDIT,AndroidToolbarTool.AUDIO,AndroidToolbarTool.TEXT,AndroidToolbarTool.STICKER,AndroidToolbarTool.PIP,AndroidToolbarTool.FILTER,AndroidToolbarTool.EFFECTS,AndroidToolbarTool.CANVAS,AndroidToolbarTool.CAPTURE,AndroidToolbarTool.DRAWING)),
-    VIDEO(R.string.tool_order_group_video, listOf(AndroidToolbarTool.SPLIT,AndroidToolbarTool.SPEED,AndroidToolbarTool.VIDEO_ROTATE,AndroidToolbarTool.VIDEO_CROP,AndroidToolbarTool.VIDEO_SCALE,AndroidToolbarTool.VIDEO_POSITION,AndroidToolbarTool.VIDEO_OPACITY,AndroidToolbarTool.ANIMATION,AndroidToolbarTool.MASK,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.MORE,AndroidToolbarTool.DELETE)),
+    VIDEO(R.string.tool_order_group_video, listOf(AndroidToolbarTool.PHOTO_DURATION,AndroidToolbarTool.SPLIT,AndroidToolbarTool.SPEED,AndroidToolbarTool.VIDEO_ROTATE,AndroidToolbarTool.VIDEO_CROP,AndroidToolbarTool.VIDEO_SCALE,AndroidToolbarTool.VIDEO_POSITION,AndroidToolbarTool.VIDEO_OPACITY,AndroidToolbarTool.ANIMATION,AndroidToolbarTool.MASK,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.MORE,AndroidToolbarTool.DELETE)),
     TEXT(R.string.tool_order_group_text, listOf(AndroidToolbarTool.INPUT, AndroidToolbarTool.STYLE, AndroidToolbarTool.FONT, AndroidToolbarTool.COLOR, AndroidToolbarTool.TEXT_BACKGROUND, AndroidToolbarTool.TEXT_SPACING, AndroidToolbarTool.TEXT_OUTLINE, AndroidToolbarTool.TEXT_SHADOW, AndroidToolbarTool.TEXT_BOX, AndroidToolbarTool.TEXT_ADVANCED, AndroidToolbarTool.ANIMATION)),
     STICKER(R.string.tool_order_group_sticker, listOf(AndroidToolbarTool.ADJUST, AndroidToolbarTool.ANIMATION, AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.TIME))
 }
