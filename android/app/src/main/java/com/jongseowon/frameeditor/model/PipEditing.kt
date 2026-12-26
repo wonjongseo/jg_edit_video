@@ -57,3 +57,18 @@ internal fun VideoLayer.togglePlacementChannel(time:Double,channel:ClipMotionCha
 }
 internal fun VideoLayer.placementMarkerTimes():List<Double> =
     (placementKeys+clip.appearance.keys).filter{it.sourceTime in clip.start..clip.end}.map{start+clip.timeMap.localAt(it.sourceTime)}.distinct().sorted()
+
+/** 일반 배치 조절은 기존 키가 있는 채널에서 현재 위치만 수정한다. */
+internal fun VideoLayer.setPlacementValue(time:Double,channel:ClipMotionChannel,value:Float):VideoLayer{
+    if(channel !in pipPlacementChannels||!value.isFinite())return this
+    val target=if(channel==ClipMotionChannel.OPACITY)this else copy(layout=null)
+    if(target.layout==null&&target.placementKeys.any{channel in it.channels})
+        return target.editPlacementKey(time.coerceIn(target.start,target.end),channel,value,true)
+    return when(channel){
+        ClipMotionChannel.X->target.copy(x=value.coerceIn(-1f,2f))
+        ClipMotionChannel.Y->target.copy(y=value.coerceIn(-1f,2f))
+        ClipMotionChannel.SCALE->target.copy(scale=value.coerceIn(.1f,3f))
+        ClipMotionChannel.OPACITY->target.copy(opacity=value.coerceIn(0f,1f))
+        else->target
+    }
+}

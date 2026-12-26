@@ -123,7 +123,7 @@ object ProjectComposition {
             // 긴 프로젝트에서 모든 이전 레이어를 프레임마다 순회하지 않습니다.
             val ordered = visualTracks.map { it.sortedBy { layer -> layer.start } }
             val opacityEvaluators=visibleLayers.associate{it.clip.id to it.clip.appearance.motionEvaluator()}
-            val placements=visibleLayers.filter{it.layout==null&&it.placementKeys.isNotEmpty()}.associate{it.clip.id to ClipMotionEvaluator(ClipPose(x=it.x,y=it.y,scale=it.scale,opacity=it.opacity),it.placementKeys)}
+            val placements=visibleLayers.filter{it.layout==null&&it.placementKeys.isNotEmpty()}.associateWith{ClipMotionEvaluator(ClipPose(x=it.x,y=it.y,scale=it.scale,opacity=it.opacity),it.placementKeys)}
             val nonOverlapping = ordered.map { track -> track.zipWithNext().all { (a,b) -> a.end <= b.start } }
             composition.setVideoCompositorSettings(object : VideoCompositorSettings {
                 override fun getOutputSize(inputSizes: List<Size>): Size = outputSize
@@ -142,11 +142,11 @@ object ProjectComposition {
                     val layer = candidate
                         ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
                     val fraction = ((t - layer.start) / (layer.end - layer.start)).toFloat().coerceIn(0f, 1f)
-                    val placement=placements[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))
+                    val placement=placements[layer]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))
                     val alpha = if(layer.transitionWindow!=null)1f else (if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else placement?.opacity?:layer.opacity)*
                         (opacityEvaluators[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))?.opacity?:layer.clip.appearance.pose.opacity)*
                         ClipAnimationCatalog.sample(layer.clip.appearance.animationIn,layer.clip.appearance.animationOut,layer.clip.appearance.animationLoop,layer.clip.appearance.animationSeconds,layer.clip.duration,(t-layer.start).coerceIn(0.0,layer.clip.duration)).gain
-                    val scale = if (layer.layout != null) 1f else (placement?.scale?:layer.scale).coerceIn(.1f,3f)
+                    val scale = if (layer.layout != null) 1f else placement?.scale?.coerceIn(.1f,3f)?:layer.scale
                     val x = layer.layout?.x?.toFloat() ?: placement?.x ?: layer.x
                     val y = layer.layout?.y?.toFloat() ?: placement?.y ?: layer.y
                     val position = pipPlacement(x,y,scale)
