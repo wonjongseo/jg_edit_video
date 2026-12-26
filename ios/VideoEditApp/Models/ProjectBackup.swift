@@ -398,8 +398,11 @@ private enum AndroidProjectZIP {
         let media = entries.filter { $0.name != "project.json" }
         let names = Set(media.map { String($0.name.dropFirst(6)) })
         guard names == expected else { throw ProjectBackupError.missing }
-        let total = media.reduce(UInt64(0)) { $0 + $1.original }
-        guard total <= mediaCap else { throw ProjectBackupError.invalid }
+        var total: UInt64 = 0
+        for entry in media {
+            guard entry.original <= mediaCap - total else { throw ProjectBackupError.invalid }
+            total += entry.original
+        }
         try ProjectBackupIO.ensureSpace(total, at: staging.deletingLastPathComponent())
 
         let manager = FileManager.default
@@ -437,42 +440,103 @@ private enum AndroidProjectZIP {
         guard let footer = (0...(tailSize - 22)).reversed().first(where: {
             field(tail, $0, 4) == 0x06054b50 && $0 + 22 + Int(field(tail, $0 + 20, 2)) == tailSize
         }) else { throw ProjectBackupError.invalid }
-        let count = Int(field(tail, footer + 10, 2))
-        let directorySize = UInt64(field(tail, footer + 12, 4))
-        let offset = UInt64(field(tail, footer + 16, 4))
-        guard field(tail, footer + 4, 4) == 0, field(tail, footer + 8, 2) == UInt32(count),
-              (1...4097).contains(count), offset + directorySize == size - UInt64(tailSize - footer)
+        let footerOffset = size - UInt64(tailSize - footer)
+        let count32 = field(tail, footer + 10, 2)
+        let size32 = field(tail, footer + 12, 4)
+        let offset32 = field(tail, footer + 16, 4)
+        guard field(tail, footer + 4, 4) == 0, field(tail, footer + 8, 2) == count32
+        else { throw ProjectBackupError.invalid }
+
+        var count = UInt64(count32)
+        var directorySize = UInt64(size32)
+        var offset = UInt64(offset32)
+        var directoryEnd = footerOffset
+        if footerOffset >= 20 {
+            try handle.seek(toOffset: footerOffset - 20)
+            let locator = try ProjectBackupIO.readExact(handle, count: 20)
+            if field(locator, 0, 4) == 0x07064b50 {
+                let extendedOffset = field64(locator, 8)
+                guard field(locator, 4, 4) == 0, field(locator, 16, 4) == 1,
+                      extendedOffset <= footerOffset - 20, footerOffset - 20 - extendedOffset >= 56
+                else { throw ProjectBackupError.invalid }
+                try handle.seek(toOffset: extendedOffset)
+                let record = try ProjectBackupIO.readExact(handle, count: 56)
+                let recordSize = field64(record, 4)
+                guard field(record, 0, 4) == 0x06064b50, recordSize >= 44,
+                      recordSize == footerOffset - 20 - extendedOffset - 12,
+                      field(record, 16, 4) == 0, field(record, 20, 4) == 0,
+                      field64(record, 24) == field64(record, 32)
+                else { throw ProjectBackupError.invalid }
+                count = field64(record, 32)
+                directorySize = field64(record, 40)
+                offset = field64(record, 48)
+                directoryEnd = extendedOffset
+                guard count32 == UInt16.max || count == count32,
+                      size32 == UInt32.max || directorySize == size32,
+                      offset32 == UInt32.max || offset == offset32
+                else { throw ProjectBackupError.invalid }
+            }
+        }
+        guard (1...4097).contains(count), offset <= directoryEnd, directorySize == directoryEnd - offset
         else { throw ProjectBackupError.invalid }
 
         try handle.seek(toOffset: offset)
         var entries: [Entry] = []
         var names = Set<String>()
-        for _ in 0..<count {
+        for _ in 0..<Int(count) {
+            let position = try handle.offset()
+            guard position <= directoryEnd, directoryEnd - position >= 46 else { throw ProjectBackupError.invalid }
             let item = try ProjectBackupIO.readExact(handle, count: 46)
             let flags = field(item, 8, 2)
             let method = field(item, 10, 2)
             let nameLength = Int(field(item, 28, 2))
-            let extra = UInt64(field(item, 30, 2)) + UInt64(field(item, 32, 2))
-            let compressed = field(item, 20, 4)
-            let original = field(item, 24, 4)
-            let localOffset = field(item, 42, 4)
+            let extraLength = Int(field(item, 30, 2))
+            let commentLength = UInt64(field(item, 32, 2))
+            let compressed32 = field(item, 20, 4)
+            let original32 = field(item, 24, 4)
+            let localOffset32 = field(item, 42, 4)
             guard field(item, 0, 4) == 0x02014b50, field(item, 34, 2) == 0,
                   flags & ~UInt32(0x080e) == 0, [0, 8].contains(method), (1...261).contains(nameLength),
-                  compressed != UInt32.max, original != UInt32.max, localOffset != UInt32.max, original > 0
+                  UInt64(nameLength + extraLength) + commentLength <= directoryEnd - position - 46
             else { throw ProjectBackupError.invalid }
             let nameData = try ProjectBackupIO.readExact(handle, count: nameLength)
             guard let name = String(data: nameData, encoding: .utf8),
                   name == "project.json" || (name.hasPrefix("media/") && ProjectBackupIO.safeName(String(name.dropFirst(6)))),
                   names.insert(name.precomposedStringWithCanonicalMapping.lowercased()).inserted
             else { throw ProjectBackupError.invalid }
-            let next = try handle.offset() + extra
-            guard next <= offset + directorySize else { throw ProjectBackupError.invalid }
-            try handle.seek(toOffset: next)
+            let extra = try ProjectBackupIO.readExact(handle, count: extraLength)
+            let (original, compressed, localOffset) = try entrySizes(extra, original32, compressed32, localOffset32)
+            guard original > 0, original <= mediaCap, localOffset < offset else { throw ProjectBackupError.invalid }
+            try handle.seek(toOffset: try handle.offset() + commentLength)
             entries.append(Entry(name: name, method: method, flags: flags, crc: field(item, 16, 4),
-                                 compressed: UInt64(compressed), original: UInt64(original), offset: UInt64(localOffset)))
+                                 compressed: compressed, original: original, offset: localOffset))
         }
-        guard try handle.offset() == offset + directorySize else { throw ProjectBackupError.invalid }
+        guard try handle.offset() == directoryEnd else { throw ProjectBackupError.invalid }
         return (entries, offset)
+    }
+
+    private static func entrySizes(_ extra: Data, _ original: UInt32, _ compressed: UInt32,
+                                   _ offset: UInt32) throws -> (UInt64, UInt64, UInt64) {
+        let legacy = [original, compressed, offset]
+        if !legacy.contains(UInt32.max) { return (UInt64(original), UInt64(compressed), UInt64(offset)) }
+        var position = 0
+        while position + 4 <= extra.count {
+            let id = field(extra, position, 2)
+            let end = position + 4 + Int(field(extra, position + 2, 2))
+            guard end <= extra.count else { throw ProjectBackupError.invalid }
+            if id == 1 {
+                var next = position + 4
+                let values = try legacy.map { value -> UInt64 in
+                    if value != UInt32.max { return UInt64(value) }
+                    guard end - next >= 8 else { throw ProjectBackupError.invalid }
+                    defer { next += 8 }
+                    return field64(extra, next)
+                }
+                return (values[0], values[1], values[2])
+            }
+            position = end
+        }
+        throw ProjectBackupError.invalid
     }
 
     private static func extract(_ entry: Entry, from handle: FileHandle, before limit: UInt64,
@@ -542,6 +606,10 @@ private enum AndroidProjectZIP {
         (0..<count).reduce(UInt32(0)) { $0 | UInt32(data[offset + $1]) << ($1 * 8) }
     }
 
+    private static func field64(_ data: Data, _ offset: Int) -> UInt64 {
+        UInt64(field(data, offset, 4)) | UInt64(field(data, offset + 4, 4)) << 32
+    }
+
     private static func decode(_ data: Data) throws -> (EditProject, EditorHistory, Double) {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               root["format"] as? String == "frame-project-backup",
@@ -554,18 +622,16 @@ private enum AndroidProjectZIP {
             "textOverlays", "audio", "videoLayers", "exportOptions", "proxySources", "canvasRatio", "multicamGroups",
             "defaultTextPosition", "recentTemplateId", "tracks", "compoundGroups"]
         guard Set(project.keys).isSubset(of: allowed) else { throw ProjectBackupError.invalid }
-        try requireEmpty(project, ["textOverlays", "audio", "videoLayers", "multicamGroups", "compoundGroups"])
-        if let tracks = project["tracks"] as? [String: Any] {
-            guard tracks.values.allSatisfy({ ($0 as? [Any])?.isEmpty == true || ($0 as? [String: Any])?.isEmpty == true })
-            else { throw ProjectBackupError.invalid }
-        }
+        try requireEmpty(project, ["textOverlays", "videoLayers", "multicamGroups", "compoundGroups"])
+        var laneIDs: [String: UUID] = [:]
+        let (cues, trackOrder) = try audio(project, laneIDs: &laneIDs)
         let defaultExport: [String: Any] = ["height": 1080, "fpsLimit": 0, "bitrateMbps": 12, "codec": "h264", "colorMode": "sdr"]
         if let export = project["exportOptions"] as? [String: Any] {
             try requireDefaults(export, defaultExport)
         }
         let revision = UUID()
         let model = EditProject(id: id, name: name, historyRevision: revision, clips: try clips(project),
-                                canvas: project["canvasRatio"] as? String,
+                                canvas: project["canvasRatio"] as? String, cues: cues, timelineTrackOrder: trackOrder,
                                 recentTemplateID: project["recentTemplateId"] as? String,
                                 defaultTextPosition: try position(project))
         var history = EditorHistory(revision: revision)
@@ -579,13 +645,11 @@ private enum AndroidProjectZIP {
                     let supported: Set<String> = ["clips", "textOverlays", "audio", "videoLayers", "exportOptions", "canvasRatio",
                         "multicamGroups", "defaultTextPosition", "recentTemplateId", "tracks", "compoundGroups", "proxySources"]
                     guard Set(item.keys).isSubset(of: supported) else { throw ProjectBackupError.invalid }
-                    try requireEmpty(item, ["textOverlays", "audio", "videoLayers", "multicamGroups", "compoundGroups"])
+                    try requireEmpty(item, ["textOverlays", "videoLayers", "multicamGroups", "compoundGroups"])
                     if let export = item["exportOptions"] as? [String: Any] { try requireDefaults(export, defaultExport) }
-                    if let tracks = item["tracks"] as? [String: Any] {
-                        guard tracks.values.allSatisfy({ ($0 as? [Any])?.isEmpty == true || ($0 as? [String: Any])?.isEmpty == true })
-                        else { throw ProjectBackupError.invalid }
-                    }
+                    let (savedCues, savedOrder) = try audio(item, fallback: project, laneIDs: &laneIDs)
                     return EditorSnapshot(clips: try clips(item), canvas: item["canvasRatio"] as? String ?? model.canvas,
+                                          cues: savedCues, timelineTrackOrder: savedOrder,
                                           recentTemplateID: item["recentTemplateId"] as? String ?? model.recentTemplateID,
                                           defaultTextPosition: try position(item) ?? model.defaultTextPosition, name: name)
                 }
@@ -597,6 +661,102 @@ private enum AndroidProjectZIP {
             cursor = 0
         }
         return (model, history, min(cursor, model.duration))
+    }
+
+    private static func audio(_ json: [String: Any], fallback: [String: Any] = [:],
+                              laneIDs: inout [String: UUID]) throws -> ([AudioCue]?, [String]?) {
+        let rawAudio = json["audio"] ?? fallback["audio"] ?? []
+        let rawTracks = json["tracks"] ?? fallback["tracks"] ?? [:]
+        guard let items = rawAudio as? [[String: Any]], items.count <= 4096,
+              let tracks = rawTracks as? [String: Any],
+              Set(tracks.keys).isSubset(of: ["assignments", "states", "order"]),
+              let assignments = (tracks["assignments"] ?? [:]) as? [String: String],
+              let states = (tracks["states"] ?? [:]) as? [String: Any], states.isEmpty,
+              let order = (tracks["order"] ?? []) as? [String]
+        else { throw ProjectBackupError.invalid }
+
+        var ids = Set<UUID>()
+        var rawIDs: [String] = []
+        var cues = try items.map { item -> AudioCue in
+            let supported: Set<String> = ["id", "fileName", "name", "sourceDuration", "sourceStart", "sourceEnd",
+                "start", "speed", "volume", "noiseThreshold", "pitchSemitones", "fadeIn", "fadeOut",
+                "voice", "duckUnderVoice", "gainKeys"]
+            guard Set(item.keys).isSubset(of: supported),
+                  let rawID = item["id"] as? String, let id = UUID(uuidString: rawID), ids.insert(id).inserted,
+                  let file = item["fileName"] as? String, ProjectBackupIO.safeName(file),
+                  let label = item["name"] as? String, let duration = item["sourceDuration"] as? Double, duration.isFinite
+            else { throw ProjectBackupError.invalid }
+            let sourceStart = item["sourceStart"] as? Double ?? 0
+            let sourceEnd = item["sourceEnd"] as? Double ?? duration
+            let start = item["start"] as? Double ?? 0
+            let speed = item["speed"] as? Double ?? 1
+            let volume = item["volume"] as? Double ?? 1
+            let fadeIn = item["fadeIn"] as? Double ?? 0
+            let fadeOut = item["fadeOut"] as? Double ?? 0
+            let length = sourceEnd - sourceStart
+            guard sourceStart >= 0, length > 0, sourceEnd <= duration, start.isFinite, start >= 0,
+                  (0.25...4).contains(speed), (0...1).contains(volume),
+                  fadeIn >= 0, fadeOut >= 0, fadeIn + fadeOut <= length / speed,
+                  (item["noiseThreshold"] as? Double ?? 0) == 0,
+                  (item["pitchSemitones"] as? Double ?? 0) == 0, (item["duckUnderVoice"] as? Bool ?? false) == false,
+                  let keys = (item["gainKeys"] ?? []) as? [[String: Double]]
+            else { throw ProjectBackupError.invalid }
+
+            var cue = AudioCue(id: id, file: file, label: label, start: start, sourceStart: sourceStart,
+                               length: length, speed: speed, volume: Float(volume))
+            cue.fadeInDuration = fadeIn > 0 ? fadeIn : nil
+            cue.fadeOutDuration = fadeOut > 0 ? fadeOut : nil
+            cue.kind = item["voice"] as? Bool == true ? "voice" : nil
+            var keyTimes = Set<Double>()
+            cue.volumePoints = try keys.isEmpty ? nil : keys.map { key in
+                guard Set(key.keys) == ["time", "gain"], let time = key["time"], let gain = key["gain"],
+                      (sourceStart...sourceEnd).contains(time), (0...volume).contains(gain), keyTimes.insert(time).inserted
+                else { throw ProjectBackupError.invalid }
+                return AudioVolumePoint(sourceTime: time, value: volume == 0 ? 0 : gain / volume)
+            }
+            rawIDs.append(rawID)
+            return cue
+        }
+
+        guard Set(assignments.keys).isSubset(of: Set(rawIDs)), Set(order).count == order.count
+        else { throw ProjectBackupError.invalid }
+        var rows: [String: [Int]] = [:]
+        var rowOrder: [String] = []
+        let indices = cues.indices.sorted {
+            let first = assignments[rawIDs[$0]] != nil
+            let second = assignments[rawIDs[$1]] != nil
+            if first != second { return first }
+            if cues[$0].start != cues[$1].start { return cues[$0].start < cues[$1].start }
+            return $0 < $1
+        }
+        func fits(_ index: Int, _ row: String) -> Bool {
+            let cue = cues[index]
+            let end = cue.start + (cue.length ?? 0) / cue.speed
+            return rows[row, default: []].allSatisfy { existing in
+                let other = cues[existing]
+                let otherEnd = other.start + (other.length ?? 0) / other.speed
+                return end <= other.start + 0.000001 || otherEnd <= cue.start + 0.000001
+            }
+        }
+        for index in indices {
+            let row: String
+            if let assigned = assignments[rawIDs[index]] {
+                guard assigned.hasPrefix("audio:"), fits(index, assigned) else { throw ProjectBackupError.invalid }
+                row = assigned
+            } else {
+                var number = 0
+                while !fits(index, "audio:\(number)") { number += 1 }
+                row = "audio:\(number)"
+            }
+            if rows[row] == nil { rowOrder.append(row) }
+            rows[row, default: []].append(index)
+            let lane = laneIDs[row] ?? UUID()
+            laneIDs[row] = lane
+            cues[index].trackID = lane
+        }
+        guard order.allSatisfy({ rows[$0] != nil }) else { throw ProjectBackupError.invalid }
+        let orderedIDs = (order + rowOrder.filter { !order.contains($0) }).compactMap { laneIDs[$0] }
+        return (cues.isEmpty ? nil : cues, orderedIDs.isEmpty ? nil : orderedIDs.map { TrackKind.cue($0).storageID })
     }
 
     private static func requireEmpty(_ json: [String: Any], _ keys: [String]) throws {

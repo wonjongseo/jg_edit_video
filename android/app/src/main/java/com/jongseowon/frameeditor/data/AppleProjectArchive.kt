@@ -1,5 +1,10 @@
 package com.jongseowon.frameeditor.data
 
+import android.media.MediaMetadataRetriever
+import com.jongseowon.frameeditor.model.AudioGainKey
+import com.jongseowon.frameeditor.model.AudioLayer
+import com.jongseowon.frameeditor.model.TimelineTracks
+import com.jongseowon.frameeditor.model.editorLanes
 import com.jongseowon.frameeditor.model.ClipAppearance
 import com.jongseowon.frameeditor.model.EditClip
 import com.jongseowon.frameeditor.model.EditProject
@@ -40,11 +45,10 @@ internal object AppleProjectArchive {
             }
             return RandomAccessFile(spool, "r").use { archive ->
                 val (manifest, mediaEnd) = readManifest(archive)
-                val payload = decode(manifest)
                 require(mediaEnd - magic.size <= (spool.usableSpace - reserve).coerceAtLeast(0))
                 archive.seek(magic.size.toLong())
                 extract(manifest, archive, mediaEnd, staging, buffer, validName)
-                payload
+                decode(manifest, staging, validName)
             }
         } finally {
             spool.delete()
@@ -105,11 +109,73 @@ internal object AppleProjectArchive {
         require(archive.filePointer == limit)
     }
 
-    private fun decode(manifest: JSONObject): ProjectRepository.BackupPayload {
+    private fun decode(manifest: JSONObject, staging: File, validName: (String) -> Boolean): ProjectRepository.BackupPayload {
+        val audioDurations = mutableMapOf<String, Double>()
+        val lanes = linkedMapOf<UUID, String>()
+        fun EditProject.withAudio(json: JSONObject): EditProject {
+            val entries = if (json.isNull("cues")) {
+                require(json.isNull("timelineTrackOrder") || json.getJSONArray("timelineTrackOrder").length() == 0)
+                return this
+            } else json.getJSONArray("cues")
+            require(entries.length() <= 4096)
+            val assignments = linkedMapOf<String, String>()
+            val audio = List(entries.length()) { index ->
+                val cue = entries.getJSONObject(index)
+                cue.requireFields("id", "file", "label", "start", "sourceStart", "length", "speed",
+                    "volume", "fadeInDuration", "fadeOutDuration", "fadeInCurve", "fadeOutCurve",
+                    "kind", "volumePoints", "trackID", "duckUnderVoice", "muted", "locked")
+                require(cue.isNull("fadeInCurve") || cue.getString("fadeInCurve") == "linear")
+                require(cue.isNull("fadeOutCurve") || cue.getString("fadeOutCurve") == "linear")
+                require(!cue.optBoolean("duckUnderVoice") && !cue.optBoolean("muted") && !cue.optBoolean("locked"))
+                val kind = cue.optString("kind")
+                require(kind in setOf("", "music", "effect", "voice"))
+                val file = cue.getString("file")
+                require(validName(file))
+                val sourceDuration = audioDurations.getOrPut(file) { audioDuration(File(staging, file)) }
+                val sourceStart = cue.getDouble("sourceStart")
+                val sourceEnd = if (cue.isNull("length")) sourceDuration else sourceStart + cue.getDouble("length")
+                val start = cue.getDouble("start")
+                val speed = cue.getDouble("speed")
+                val volume = cue.getDouble("volume")
+                val fadeIn = cue.optDouble("fadeInDuration", 0.0)
+                val fadeOut = cue.optDouble("fadeOutDuration", 0.0)
+                require(sourceStart >= 0 && sourceEnd > sourceStart && sourceEnd <= sourceDuration + .001 &&
+                    start.isFinite() && start >= 0 && speed in .25..4.0 && volume in 0.0..1.0 &&
+                    fadeIn >= 0 && fadeOut >= 0 && fadeIn + fadeOut <= (sourceEnd - sourceStart) / speed)
+                val keys = cue.optJSONArray("volumePoints")
+                val gains = List(keys?.length() ?: 0) { keyIndex ->
+                    val key = requireNotNull(keys).getJSONObject(keyIndex)
+                    key.requireFields("sourceTime", "value")
+                    val time = key.getDouble("sourceTime")
+                    val multiplier = key.getDouble("value")
+                    require(time in sourceStart..sourceEnd && multiplier in 0.0..1.0)
+                    AudioGainKey(time, (volume * multiplier).toFloat())
+                }
+                require(gains.map { it.sourceTime }.distinct().size == gains.size)
+                val id = UUID.fromString(cue.getString("id"))
+                val lane = if (cue.isNull("trackID")) id else UUID.fromString(cue.getString("trackID"))
+                require(assignments.put(id.toString(), lanes.getOrPut(lane) { "audio:${lanes.size}" }) == null)
+                AudioLayer(id = id.toString(), fileName = file, name = cue.getString("label"),
+                    sourceDuration = sourceDuration, sourceStart = sourceStart, sourceEnd = sourceEnd,
+                    start = start, volume = volume.toFloat(), fadeIn = fadeIn, fadeOut = fadeOut,
+                    gainKeys = gains, speed = speed, voice = kind == "voice")
+            }
+            val order = json.optJSONArray("timelineTrackOrder")?.let { saved ->
+                List(saved.length()) { index ->
+                    val key = saved.getString(index)
+                    require(key.startsWith("cue:"))
+                    requireNotNull(lanes[UUID.fromString(key.removePrefix("cue:"))])
+                }.also { require(it.distinct().size == it.size && it.all(assignments.values::contains)) }
+            }.orEmpty()
+            val candidate = copy(audio = audio, tracks = TimelineTracks(assignments = assignments,
+                order = (order + assignments.values).distinct()))
+            require(candidate.editorLanes().all { row -> row.entries.all { assignments[it.id] == row.id } })
+            return candidate
+        }
         require(manifest.getInt("formatVersion") == 1)
         val metadata = manifest.getJSONObject("project")
         metadata.requireFields("id", "schemaVersion", "name", "createdAt", "modifiedAt", "historyRevision",
-            "clips", "canvas", "defaultTextPosition", "recentTemplateID")
+            "clips", "canvas", "defaultTextPosition", "recentTemplateID", "cues", "timelineTrackOrder")
         require(metadata.getInt("schemaVersion") == 1)
         val project = EditProject(
             id = UUID.fromString(metadata.getString("id")).toString(),
@@ -120,7 +186,7 @@ internal object AppleProjectArchive {
             canvasRatio = canvas(metadata),
             defaultTextPosition = position(metadata),
             recentTemplateId = metadata.optString("recentTemplateID").takeIf { !metadata.isNull("recentTemplateID") } ?: "basic"
-        )
+        ).withAudio(metadata)
         val history = manifest.getJSONObject("history")
         require(history.opt("revision") == metadata.opt("historyRevision") ||
             (history.isNull("revision") && metadata.isNull("historyRevision")))
@@ -129,16 +195,28 @@ internal object AppleProjectArchive {
             require(list.length() <= 50)
             return List(list.length()) { index ->
                 val item = list.getJSONObject(index)
-                item.requireFields("name", "clips", "canvas", "defaultTextPosition", "recentTemplateID")
+                item.requireFields("name", "clips", "canvas", "defaultTextPosition", "recentTemplateID", "cues", "timelineTrackOrder")
                 require(item.getString("name") == project.name) { "Unsupported Apple project rename history" }
                 ProjectSnapshot.of(project.copy(clips = clips(item), canvasRatio = canvas(item),
-                    defaultTextPosition = position(item),
-                    recentTemplateId = item.optString("recentTemplateID").takeIf { !item.isNull("recentTemplateID") } ?: "basic"))
+                    defaultTextPosition = position(item), audio = emptyList(), tracks = TimelineTracks(),
+                    recentTemplateId = item.optString("recentTemplateID").takeIf { !item.isNull("recentTemplateID") } ?: "basic").withAudio(item))
             }
         }
         val cursor = manifest.getDouble("cursor")
         require(cursor.isFinite() && cursor >= 0)
         return ProjectRepository.BackupPayload(project, ProjectRepository.History(snapshots("undo"), snapshots("redo")), cursor)
+    }
+
+    private fun audioDuration(file: File): Double {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes")
+            return requireNotNull(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull())
+                .div(1000).also { require(it.isFinite() && it > 0) }
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun clips(json: JSONObject): List<EditClip> {

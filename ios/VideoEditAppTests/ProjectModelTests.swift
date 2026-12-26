@@ -713,6 +713,48 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: rejected.path))
     }
 
+    func testAndroidZIP64RestoresIndependentAudio() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // 작은 파일에 ZIP64 디렉터리와 64비트 엔트리를 강제한 검증 파일입니다.
+        let data = try XCTUnwrap(Data(base64Encoded: """
+            UEsDBC0ACAAIAHkQm10AAAAA//////////8MABQAcHJvamVjdC5qc29uAQAQAAAAAAAAAAAAAAAAAAAAAACNUsFO
+            wzAM/ZUpZ1pto2XTbkhwmJAACWkH0A6hcbdAm1ROUjRN/XfiNCkT4oAPVp5jPz87ObNaY8st28xYjbyFrEP9AZXN
+            3nn16Tp2NWM9oJFa+ZSlR/HeozOTguqW0bLgCnLrBJMRj6mO0PLdxLbwMeVbEsetEqilmL1un28KSq4a2Rl/85a6
+            LKJlwRXk1gkmo8JaNvAYWY12WEHe6j70txxJ99yfQRFpQdEOQEQ1Y/6dQ25HiaUPSrNt+YH4at4YGPY+xp2Q+lLd
+            dbQsuILcOsFkv9X1WnpxXzyIS4vYUZD9peVH4EsaJF8syyl6H0aa5+tVeTlsPqZcTNnrxoVmPpckcQFbNdJF+OTs
+            hINKjyw68PDApXqAU3waKyNRGa8CKIZ92JJF/4dM+CncGHlQLSg74n/taxMXvZmzYRzJQignpFEAkoopZz9Q/CiN
+            1XgKXZwS4ZVIDEI8U1Ll0GgMYlfl8A1QSwcIHEk6WGUBAAAAAAAABQMAAAAAAABQSwMEFAAIAAgAeRCbXQAAAAAA
+            AAAAAAAAABAAAABtZWRpYS9zb3VyY2UubW92Y2RiZgEAUEsHCM37PLYGAAAABAAAAFBLAwQtAAgACAB5EJtdAAAA
+            AP//////////DwAUAG1lZGlhL3ZvaWNlLndhdgEAEAAAAAAAAAAAAAAAAAAAAAAA7cixDUAAAETRYwIbMIlQkGgV
+            1BLR6QxgGINij/d+c7l5GsenTdZ+GY7zaqokxVdXJ/f3l6myb9f2bwAAAAAAAAAAAAAAAAAAAPi9UEsHCFV4+XNL
+            AAAAAAAAAKw+AAAAAAAAUEsBAi0DLQAIAAgAeRCbXRxJOlj//////////wwAFAAAAAAAAAAAAIABAAAAAHByb2pl
+            Y3QuanNvbgEAEAAFAwAAAAAAAGUBAAAAAAAAUEsBAi0DLQAIAAgAeRCbXc37PLYGAAAABAAAABAADAAAAAAAAAAA
+            AIAB/////21lZGlhL3NvdXJjZS5tb3YBAAgAuwEAAAAAAABQSwECLQMtAAgACAB5EJtdVXj5c///////////DwAc
+            AAAAAAAAAAAAgAH/////bWVkaWEvdm9pY2Uud2F2AQAYAKw+AAAAAAAASwAAAAAAAAD/AQAAAAAAAFBLBgYsAAAA
+            AAAAAC0ALQAAAAAAAAAAAAMAAAAAAAAAAwAAAAAAAADxAAAAAAAAAKMCAAAAAAAAUEsGBwAAAACUAwAAAAAAAAEA
+            AABQSwUGAAAAAAMAAwDxAAAAowIAAAAA
+            """, options: .ignoreUnknownCharacters))
+        let archive = root.appendingPathComponent("Android.zip")
+        try data.write(to: archive)
+        let restored = try ProjectBackupIO.restoreArchive(archive, staging: root.appendingPathComponent("staging")) { _, _ in }
+        let audio = try XCTUnwrap(restored.manifest.project.cues?.first)
+        XCTAssertEqual(audio.file, "voice.wav")
+        XCTAssertEqual(audio.sourceStart, 0.125)
+        XCTAssertEqual(audio.length, 0.75)
+        XCTAssertEqual(audio.fadeInDuration, 0.1)
+        XCTAssertEqual(audio.kind, "voice")
+        XCTAssertEqual(audio.volumeMultiplier(at: 0.5), 0.5)
+        XCTAssertEqual(restored.manifest.project.timelineTrackOrder, ["cue:" + audio.laneID.uuidString])
+        XCTAssertEqual(restored.manifest.files.count, 2)
+        let changed = root.appendingPathComponent("bad.zip")
+        var invalid = data
+        invalid[invalid.count - 34] = 0xff
+        try invalid.write(to: changed)
+        XCTAssertThrowsError(try ProjectBackupIO.restoreArchive(changed, staging: root.appendingPathComponent("bad-stage")) { _, _ in })
+    }
+
     @MainActor
     func testBackupArchiveRoundTripPreservesHistoryMediaAndCollision() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
