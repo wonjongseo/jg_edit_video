@@ -155,7 +155,7 @@ class AndroidUiParityTest {
             compose.runOnIdle{assertNull(result);shown.value=true}
             compose.onNodeWithTag("canvas-ratio-1:1").performScrollTo().performClick()
             assertPreviewRatio(1f)
-            compose.onNodeWithText(label(R.string.parity_apply)).performClick()
+            compose.onNodeWithTag("canvas-draft-confirm").performClick()
             compose.runOnIdle{assertEquals("1:1",result);assertEquals("16:9",project.canvasRatio)}
         }finally{
             compose.runOnIdle{shown.value=false};compose.waitForIdle();dir.deleteRecursively()

@@ -24,7 +24,7 @@ internal fun resolvedTransitions(clips:List<EditClip>):List<AndroidTransitionTim
         val explicit=a.transition in AndroidTransitionCatalog.ids&&(a.transitionTarget==null||a.transitionTarget==right.id)
         val legacy=a.transitionTarget==null&&a.transitionBefore==null&&a.transitionAfter==null
         val fallback=safe(a.transitionSeconds,minOf(left.duration,right.duration))/2
-        val before=if(explicit)safe(a.transitionBefore?:if(legacy&&a.transition=="dissolve")a.transitionSeconds else fallback,minOf(left.duration,right.duration))
+        val before=if(explicit)safe(a.transitionBefore?:if(legacy&&a.transition=="dissolve")minOf(a.transitionSeconds,left.duration/2) else fallback,minOf(left.duration,right.duration))
             else if(a.animationOut=="fade")safe(a.animationSeconds,minOf(left.duration/2,right.duration))else 0.0
         val after=if(explicit)safe(a.transitionAfter?:if(legacy&&a.transition=="dissolve")0.0 else fallback,minOf(left.duration,right.duration))
             else if(b.animationIn=="fade")safe(b.animationSeconds,minOf(right.duration/2,left.duration))else 0.0

@@ -139,7 +139,7 @@ object ProjectComposition {
                     val layer = candidate
                         ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
                     val fraction = ((t - layer.start) / (layer.end - layer.start)).toFloat().coerceIn(0f, 1f)
-                    val alpha = (if(layer.transitionWindow!=null)1f else if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity)*
+                    val alpha = if(layer.transitionWindow!=null)1f else (if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity)*
                         (opacityEvaluators[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))?.opacity?:layer.clip.appearance.pose.opacity)
                     val scale = if (layer.layout != null) 1f else layer.scale
                     val x = layer.layout?.x?.toFloat() ?: layer.x

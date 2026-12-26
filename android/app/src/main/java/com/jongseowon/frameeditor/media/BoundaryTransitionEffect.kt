@@ -85,6 +85,7 @@ void main(){
  if(id==44){float red=source(pos-vec2(radius*.5/size.x,0.0)).r;color.r=mix(color.r,red,peak*.75);}
  color.rgb=mix(color.rgb,light*color.a,tone);
  float alpha=overlay?(incoming?m:1.0-m):1.0;
+ if(p<=0.0||p>=1.0){color=source(uv);}
  if(p<=0.0)alpha=overlay?(incoming?0.0:1.0):1.0;
  if(p>=1.0)alpha=overlay?(incoming?1.0:0.0):1.0;
  gl_FragColor=color*alpha;

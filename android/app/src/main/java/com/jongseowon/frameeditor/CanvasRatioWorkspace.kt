@@ -189,7 +189,7 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
                 }
                 CanvasBackdropControls(backdrop,importing,{chooseBackdrop(it)},{imagePicker.launch(arrayOf("image/*"))})
             }
-        },confirmButton={TextButton(enabled=!importing,onClick={
+        },confirmButton={TextButton(enabled=!importing,modifier=Modifier.testTag("canvas-draft-confirm"),onClick={
             if(onApply(draft))kept.addAll(draft.clips.mapNotNull{it.appearance.backdrop?.imageFile})
         }){Text(stringResource(R.string.parity_apply))}},
             dismissButton={TextButton(onClick=onClose){Text(stringResource(R.string.parity_close))}})
