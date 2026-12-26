@@ -24,9 +24,9 @@ internal fun resolvedTransitions(clips:List<EditClip>):List<AndroidTransitionTim
         val explicit=a.transition in AndroidTransitionCatalog.ids&&(a.transitionTarget==null||a.transitionTarget==right.id)
         val legacy=a.transitionTarget==null&&a.transitionBefore==null&&a.transitionAfter==null
         val fallback=safe(a.transitionSeconds,minOf(left.duration,right.duration))/2
-        val before=if(explicit)safe(a.transitionBefore?:if(legacy&&a.transition=="dissolve")a.transitionSeconds else fallback,left.duration)
+        val before=if(explicit)safe(a.transitionBefore?:if(legacy&&a.transition=="dissolve")a.transitionSeconds else fallback,minOf(left.duration,right.duration))
             else if(a.animationOut=="fade")safe(a.animationSeconds,minOf(left.duration/2,right.duration))else 0.0
-        val after=if(explicit)safe(a.transitionAfter?:if(legacy&&a.transition=="dissolve")0.0 else fallback,right.duration)
+        val after=if(explicit)safe(a.transitionAfter?:if(legacy&&a.transition=="dissolve")0.0 else fallback,minOf(left.duration,right.duration))
             else if(b.animationIn=="fade")safe(b.animationSeconds,minOf(right.duration/2,left.duration))else 0.0
         AndroidTransitionTiming(if(explicit)a.transition else "dissolve",before,after).takeIf{it.duration>=.001}
     }.toMutableList()
@@ -48,4 +48,22 @@ internal data class TransitionWindow(val timing:AndroidTransitionTiming,val from
     val elapsedAtFrom:Double,val incoming:Boolean,val overlay:Boolean){
     fun progress(time:Double)=((time-from+elapsedAtFrom)/timing.duration).coerceIn(0.0,1.0)
     fun active(time:Double)=time>=from-.000001&&time<until
+}
+
+/** 선택 경계만 또는 전체 경계에 전환을 확정한다. 영상/오디오 길이 및 다른 속성은 보존. */
+internal fun EditProject.applyTransition(leftId:String,edited:ClipAppearance,all:Boolean):EditProject{
+    val selected=clips.indexOfFirst{it.id==leftId}
+    if(selected<0||selected>=clips.lastIndex)return this
+    val kind=AndroidTransitionCatalog.normalized(edited.transition)
+    return copy(clips=clips.mapIndexed{i,c->
+        if(i==clips.lastIndex||!all&&i!=selected)c else {
+            val right=clips[i+1]
+            val cap=minOf(c.duration,right.duration).coerceAtLeast(0.0)
+            val before=(edited.transitionBefore?:edited.transitionSeconds/2).takeIf{it.isFinite()}?.coerceIn(0.0,cap)?:0.0
+            val after=(edited.transitionAfter?:edited.transitionSeconds/2).takeIf{it.isFinite()}?.coerceIn(0.0,cap)?:0.0
+            val a=c.appearance
+            c.copy(appearance=a.copy(transition=kind,transitionTarget=right.id,transitionBefore=if(kind=="none")null else before,
+                transitionAfter=if(kind=="none")null else after,transitionSeconds=if(kind=="none") .5 else before+after))
+        }
+    })
 }
