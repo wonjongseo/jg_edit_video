@@ -76,6 +76,59 @@ class AndroidCompletionStorageTest {
         }
     }
 
+    @Test fun restoresAppleVideoArchiveAndRejectsCorruptionOrUnsupportedEdits() {
+        val directory = File(context.cacheDir, "apple-backup-" + UUID.randomUUID()).apply { mkdirs() }
+        val preferences = context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE)
+        val media = byteArrayOf(1, 2, 3, 4)
+        lateinit var restoredId: String
+        fun digest(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        fun archive(unsupported: Boolean = false, damaged: Boolean = false): ByteArray {
+            val clip = org.json.JSONObject().put("id", UUID.randomUUID().toString()).put("fileName", "source.mov")
+                .put("start", 1.0).put("sourceStart", 1.0).put("end", 4.0)
+                .put("speed", 2.0).put("sourceDuration", 5.0)
+            val project = org.json.JSONObject().put("id", UUID.randomUUID().toString()).put("schemaVersion", 1)
+                .put("name", "Apple edit").put("createdAt", "2026-12-24T00:00:00Z")
+                .put("modifiedAt", "2026-12-24T00:00:00Z").put("clips", org.json.JSONArray().put(clip))
+            if (unsupported) project.put("overlays", org.json.JSONArray().put(org.json.JSONObject().put("text", "Keep me")))
+            val snapshot = org.json.JSONObject().put("name", "Apple edit")
+                .put("clips", org.json.JSONArray().put(org.json.JSONObject(clip.toString()).put("end", 5.0)))
+            val history = org.json.JSONObject().put("undo", org.json.JSONArray().put(snapshot)).put("redo", org.json.JSONArray())
+            val chunk = org.json.JSONObject().put("length", media.size)
+                .put("hash", digest(media).joinToString("") { "%02x".format(it.toInt() and 255) })
+            val file = org.json.JSONObject().put("name", "source.mov").put("length", media.size)
+                .put("chunks", org.json.JSONArray().put(chunk))
+            val manifest = org.json.JSONObject().put("formatVersion", 1).put("project", project)
+                .put("history", history).put("cursor", .75).put("files", org.json.JSONArray().put(file))
+                .toString().toByteArray()
+            val bytes = ByteArrayOutputStream()
+            java.io.DataOutputStream(bytes).use {
+                it.writeBytes("FRAMEPK1")
+                it.write(if (damaged) byteArrayOf(4, 3, 2, 1) else media)
+                it.write(manifest)
+                it.writeLong(manifest.size.toLong())
+                it.write(digest(manifest))
+                it.writeBytes("FRAMEPK1")
+            }
+            return bytes.toByteArray()
+        }
+        try {
+            val repository = ProjectRepository(context, directory)
+            val restored = repository.restoreBackup(ByteArrayInputStream(archive()))
+            restoredId = restored.id
+            assertEquals("Apple edit", restored.name)
+            assertEquals(1.5, restored.duration, 1e-8)
+            assertEquals(5.0, repository.history(restored.id).undo.single().clips.single().end, 1e-8)
+            assertEquals(.75f, preferences.getFloat("cursor.${restored.id}", -1f), 0f)
+            assertArrayEquals(media, repository.assetFile(restored, "source.mov").readBytes())
+            assertTrue(runCatching { repository.restoreBackup(ByteArrayInputStream(archive(damaged = true))) }.isFailure)
+            assertTrue(runCatching { repository.restoreBackup(ByteArrayInputStream(archive(unsupported = true))) }.isFailure)
+            assertEquals(listOf(restored), repository.projects())
+        } finally {
+            runCatching { preferences.edit().remove("cursor.$restoredId").apply() }
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun speedCurveAndMulticamSurviveSaveHistoryAndBackup(){
         val dir=File(context.cacheDir,"advanced-storage-"+UUID.randomUUID()).apply{mkdirs()}
         try{
