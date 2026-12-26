@@ -54,6 +54,7 @@ internal fun ChromaControls(settings:ChromaSettings?,sourceFile:File?=null,sourc
 
 @Composable
 internal fun StabilizationWorkspace(project:EditProject,clip:EditClip,repository:ProjectRepository,onClose:()->Unit,onSave:(EditProject)->Unit){
+    val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var job by remember{mutableStateOf<Job?>(null)}
     var draft by remember(clip){mutableStateOf(clip.appearance.stabilization)}
@@ -70,7 +71,7 @@ internal fun StabilizationWorkspace(project:EditProject,clip:EditClip,repository
                 error=null;progress=0f
                 job=scope.launch{
                     try{draft=withContext(Dispatchers.IO){CameraStabilizer.analyze(repository.mediaFile(project,clip),clip){p->withContext(Dispatchers.Main){progress=p}}}}
-                    catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}
+                    catch(e:CancellationException){throw e}catch(e:Exception){error=editorFailure(context,e,R.string.l10n_processing_failed)}
                     finally{job=null}
                 }
             }){Text(stringResource(R.string.frame_stabilization_analyze))}

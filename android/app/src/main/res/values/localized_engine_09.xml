@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l10n_reverse_duration">역재생은 동영상 30초 이하 구간에서 지원합니다.</string>
+    <string name="l10n_interpolation_source">프레임 혼합은 전체 원본 및 더 높은 목표 FPS가 필요합니다.</string>
+    <string name="l10n_reverse_space">역재생 파일 저장 공간이 부족합니다.</string>
+    <string name="l10n_reverse_encoder">선택한 역재생 해상도/FPS를 기기 인코더가 지원하지 않습니다.</string>
+    <string name="l10n_blend_aac">프레임 혼합은 AAC 오디오 또는 무음 영상만 지원합니다.</string>
+    <string name="l10n_encoder_timeout">역재생 인코더가 응답하지 않습니다.</string>
+    <string name="l10n_reverse_space_lost">역재생 중 저장 공간이 부족합니다.</string>
+    <string name="l10n_source_frame">역재생의 원본 프레임을 읽지 못했습니다.</string>
+    <string name="l10n_reverse_frames">역재생 프레임 수가 선택한 설정과 일치하지 않습니다.</string>
+    <string name="l10n_reverse_result">역재생 결과의 해상도 또는 재생 길이가 올바르지 않습니다.</string>
+    <string name="l10n_gpu_failed">역재생 프레임 GPU 처리 실패</string>
+    <string name="l10n_encoder_frame">역재생 인코더 프레임 전달 실패</string>
+    <string name="l10n_motion_unreliable">손떨림 보정에 필요한 움직임을 충분히 감지하지 못했습니다.</string>
+    <string name="l10n_mix_empty">오디오 믹스가 비어 있습니다.</string>
+    <string name="l10n_video_layers_limit">동시에 재생되는 영상 레이어가 너무 많습니다.</string>
+    <string name="l10n_audio_layers_limit">동시에 재생되는 오디오 레이어가 너무 많습니다.</string>
+    <string name="l10n_missing_audio">오디오 파일이 없습니다: %1$s</string>
+    <string name="l10n_missing_media">프로젝트 미디어가 없습니다: %1$s</string>
+    <string name="l10n_lut_line">잘못된 LUT 행입니다.</string>
+    <string name="l10n_lut_format">지원하지 않거나 잘못된 3D LUT입니다.</string>
+    <string name="l10n_lut_incomplete">3D LUT가 불완전합니다.</string>
+    <string name="l10n_fps_unknown">원본 FPS를 확인하지 못했습니다. 프레임 속도를 선택해 주세요.</string>
+    <string name="l10n_no_audio_track">선택한 파일에 오디오 트랙이 없습니다.</string>
+    <string name="l10n_no_video_track">선택한 파일에 영상 트랙이 없습니다.</string>
+    <string name="l10n_project_not_found">프로젝트를 찾을 수 없습니다.</string>
+    <string name="l10n_archive_entry">잘못되었거나 중복된 압축 항목입니다.</string>
+    <string name="l10n_archive_manifest">백업 매니페스트가 너무 큽니다.</string>
+    <string name="l10n_archive_size">백업 크기가 너무 크거나 저장 공간이 부족합니다.</string>
+    <string name="l10n_archive_mismatch">백업 미디어가 매니페스트와 일치하지 않습니다.</string>
+    <string name="l10n_copy_failed">프로젝트를 복제하지 못했습니다.</string>
+    <string name="l10n_backup_failed">백업 작업 실패</string>
+    <string name="l10n_processing_failed">영상 처리 실패</string>
+    <string name="l10n_freeze_failed">정지 프레임을 생성하지 못했습니다.</string>
+    <string name="l10n_capture_error">프레임 캡처에 실패했습니다.</string>
+    <string name="l10n_save_failed">저장에 실패했습니다.</string>
+    <string name="l10n_preview_error">미리보기 오류</string>
+    <string name="l10n_sticker_render">스티커 렌더링에 실패했습니다.</string>
+    <string name="l10n_pcm_format">지원하지 않는 PCM 형식입니다.</string>
+    <string name="l10n_audio_decoder">오디오 디코더가 응답하지 않습니다.</string>
+</resources>

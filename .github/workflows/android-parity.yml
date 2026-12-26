@@ -26,6 +26,8 @@ jobs:
           gradle-version: '8.11.1'
       - name: Validate P0-P2 parity ledger and localized resources
         run: python3 android/scripts/verify_release_parity.py
+      - name: Verify all Android strings and seven locales
+        run: python3 android/scripts/verify_android_localization.py
       - name: Verify editor workspace tool placement
         run: python3 android/scripts/verify_editor_tool_placement.py
       - name: Validate shared effect IDs and compile all new GLSL shaders

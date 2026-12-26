@@ -1,5 +1,7 @@
 package com.jongseowon.frameeditor.media
 
+import com.jongseowon.frameeditor.R
+
 import android.content.Context
 import android.net.Uri
 import com.jongseowon.frameeditor.model.*
@@ -24,15 +26,15 @@ object SubtitleEngine {
         val temp = File(context.filesDir, "asr-import-${UUID.randomUUID()}").apply { mkdirs() }
         try {
             var total = 0L
-            val stream = context.contentResolver.openInputStream(uri) ?: error("모델을 열 수 없습니다.")
+            val stream = context.contentResolver.openInputStream(uri) ?: error(context.getString(R.string.l10n_model_open))
             ZipInputStream(stream.buffered()).use { zip ->
                 var entries = 0
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val entry = zip.nextEntry ?: break
-                    require(++entries <= 20_000) { "모델 파일이 너무 많습니다." }
+                    require(++entries <= 20_000) { context.getString(R.string.l10n_model_files) }
                     val file = File(temp, entry.name).canonicalFile
-                    require(file.path.startsWith(temp.canonicalPath + File.separator)) { "잘못된 모델 경로입니다." }
+                    require(file.path.startsWith(temp.canonicalPath + File.separator)) { context.getString(R.string.l10n_model_path) }
                     if (entry.isDirectory) file.mkdirs()
                     else {
                         file.parentFile?.mkdirs()
@@ -43,7 +45,7 @@ object SubtitleEngine {
                                 val n = zip.read(bytes)
                                 if (n < 0) break
                                 total += n
-                                require(total <= 750L * 1024 * 1024) { "작은 모바일용 모델을 선택하세요 (압축 해제 750MB 이하)." }
+                                require(total <= 750L * 1024 * 1024) { context.getString(R.string.l10n_model_size) }
                                 out.write(bytes, 0, n)
                             }
                         }
@@ -53,13 +55,13 @@ object SubtitleEngine {
             }
             val model = temp.walkTopDown().maxDepth(3).firstOrNull {
                 it.isDirectory && File(it, "am/final.mdl").isFile && File(it, "conf/model.conf").isFile
-            } ?: error("Vosk 음성 모델을 찾지 못했습니다.")
+            } ?: error(context.getString(R.string.l10n_model_missing))
             // 기존 모델을 교체하기 전에 실제 네이티브 모델을 검사합니다.
             Model(model.absolutePath).use { }
             val root = modelRoot(context)
             val backup = File(context.filesDir, "asr-previous-${UUID.randomUUID()}")
             if (root.exists()) check(root.renameTo(backup))
-            if (!model.renameTo(root)) { backup.renameTo(root); error("모델을 저장하지 못했습니다.") }
+            if (!model.renameTo(root)) { backup.renameTo(root); error(context.getString(R.string.l10n_model_save)) }
             backup.deleteRecursively()
         } finally { temp.deleteRecursively() }
     }

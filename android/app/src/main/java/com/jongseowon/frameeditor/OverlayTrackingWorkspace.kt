@@ -54,7 +54,7 @@ internal fun OverlayTrackingWorkspace(project:EditProject,overlay:TextOverlay,re
                 val canvas=repository.canvasSize(project,720)
                 source.width.toFloat()/source.height to canvas.width.toFloat()/canvas.height
             }
-        }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}
+        }catch(e:CancellationException){throw e}catch(e:Exception){error=editorFailure(ctx,e,R.string.advanced_tracking_failed)}
     }
     LaunchedEffect(time){delay(150);previewTime=time}
     val raw=remember(clip){clip?.let{project.copy(clips=listOf(it.copy(appearance=ClipAppearance())),overlays=emptyList(),audio=emptyList(),videoLayers=emptyList(),canvasRatio="source")}}
@@ -99,7 +99,7 @@ internal fun OverlayTrackingWorkspace(project:EditProject,overlay:TextOverlay,re
                                     // Overlay positions outside a partial track would otherwise extrapolate; require full coverage.
                                     if(r.keys.size<2||!r.complete)error=ctx.getString(R.string.advanced_overlay_tracking_partial)
                                     else {result=r;time=r.keys.first().time}
-                                }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:ctx.getString(R.string.advanced_tracking_failed)}
+                                }catch(e:CancellationException){throw e}catch(e:Exception){error=editorFailure(ctx,e,R.string.advanced_tracking_failed)}
                                 finally{job=null}
                             }
                         }){Text(stringResource(R.string.advanced_track_subject))}

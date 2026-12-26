@@ -1,5 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-26 — Android localization audit (L10N-09)
+
+- AndroidLocalization09Test uses seven configuration contexts for export title, preset label, localized engine errors, fallback and formatted captions/progress. verify_android_localization.py compares locale key sets, new format tokens, l10n refs, direct label literals. On-device: switch each language and reopen home/editor/menus/text/audio/sticker/filter/effects/ratio/export/captions/settings/errors; inspect clipping, actual generated names and accessibility; confirm old project content not translated. Test unknown platform exception fallback. Do not mark all languages passed without execution.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 - 기존 테스트 유지. AdvancedParity05Test의 direct drop/locked assignment 2건, AndroidTimelineGestureTest long-press cross-lane 1건, CubeLutTest 2건 추가. 추가 기기 검증: 잘못된/숨김/잠김 행 드롭 취소, 드래그 순서/Undo, 원본 색상 추출/회전 프레임/HEX, LUT identity 및 실제 색상 출력/크기 제한/백업, 폰트 import/복구/다국어 shaping, 텍스트·스티커·그리기·오디오 도구 routing. RELEASE_PARITY_LEDGER.md 기준 동일 fixture, phone/tablet/landscape/7언어 및 출력 대조. strict gate는 READY 아닌 행을 거부.

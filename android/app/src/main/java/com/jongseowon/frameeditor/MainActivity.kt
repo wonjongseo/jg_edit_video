@@ -281,7 +281,7 @@ private fun FrameApp() {
     val initialProjects = remember(repository) { runCatching { repository.projects() } }
     val projects = remember { mutableStateListOf<EditProject>().apply { addAll(initialProjects.getOrDefault(emptyList())) } }
     var current by remember { mutableStateOf<EditProject?>(null) }
-    var error by remember { mutableStateOf<String?>(initialProjects.exceptionOrNull()?.let { "프로젝트 목록을 읽지 못했습니다. 원본 데이터는 유지됩니다. " + it.message }) }
+    var error by remember { mutableStateOf<String?>(initialProjects.exceptionOrNull()?.let { editorFailure(context,it,R.string.l10n_project_list) }) }
     var exportFile by remember { mutableStateOf<File?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
@@ -314,7 +314,7 @@ private fun FrameApp() {
                         context.contentResolver.openOutputStream(uri)?.use { repository.writeBackup(target,it) } ?: error("Cannot open destination")
                     }
                     android.widget.Toast.makeText(context,R.string.parity_completion_backup_done,android.widget.Toast.LENGTH_SHORT).show()
-                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message }
+                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=editorFailure(context,e,R.string.l10n_backup_failed) }
                 finally { backupBusy=false }
             }
         }
@@ -329,7 +329,7 @@ private fun FrameApp() {
                     }
                     projects.add(0,restored)
                     android.widget.Toast.makeText(context,R.string.parity_completion_restore_done,android.widget.Toast.LENGTH_SHORT).show()
-                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=e.message }
+                } catch(e:CancellationException) { throw e } catch(e:Exception) { error=editorFailure(context,e,R.string.l10n_backup_failed) }
                 finally { backupBusy=false }
             }
         }
@@ -401,7 +401,7 @@ private fun FrameApp() {
                     if (existing == null) projects.add(0, updated)
                     current = updated
                 } catch (failure: CancellationException) { throw failure }
-                catch (failure: Exception) { error = failure.message ?: "미디어를 가져오지 못했습니다." }
+                catch (failure: Exception) { error = editorFailure(context,failure,R.string.l10n_media_import_failed) }
                 finally { importing = false }
             }
         }
@@ -414,11 +414,11 @@ private fun FrameApp() {
                 try {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { input -> input.copyTo(output) } }
-                            ?: error("저장 위치를 열지 못했습니다.")
+                            ?: error(context.getString(R.string.l10n_destination_failed))
                     }
                     source.delete()
                     exportFile = null
-                } catch (failure: Exception) { error = failure.message ?: "내보낸 영상을 저장하지 못했습니다." }
+                } catch (failure: Exception) { error = editorFailure(context,failure,R.string.l10n_save_output_failed) }
                 finally { savingExport = false }
             }
         }
@@ -449,7 +449,7 @@ private fun FrameApp() {
                         scope.launch {
                             try { val copy = withContext(Dispatchers.IO) { repository.duplicate(project) }; projects.add(0, copy) }
                             catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { error = e.message ?: "Project copy failed" }
+                            catch (e: Exception) { error = editorFailure(context,e,R.string.l10n_copy_failed) }
                             finally { importing = false }
                         }
                     }
@@ -482,7 +482,7 @@ private fun FrameApp() {
                             current?.let(repository::save)
                             repository.projects()
                         }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); current = null }
-                            .onFailure { error = it.message ?: "프로젝트 저장 실패" }
+                            .onFailure { error = editorFailure(context,it,R.string.l10n_project_save_failed) }
                     }
                 },
                 onProjectChange = { updated ->
@@ -491,7 +491,7 @@ private fun FrameApp() {
                     } else if (current?.id == updated.id) current = updated
                 },
                 onExport = { project ->
-                    if (project.clips.isEmpty()) { error = "내보낼 영상 클립이 없습니다."; return@EditorScreen }
+                    if (project.clips.isEmpty()) { error = context.getString(R.string.l10n_empty_export); return@EditorScreen }
                     exporting = true
                     exportResultSummary = null
                     exportProgress = ExportProgress()
@@ -508,10 +508,10 @@ private fun FrameApp() {
                             exportResultSummary = exportProgress.summary
                             if (exportResultSummary == null) exporterPicker.launch(exportName)
                         }
-                            .onFailure { error = it.message ?: "MP4 내보내기에 실패했습니다." }
+                            .onFailure { error = editorFailure(context,it,R.string.l10n_export_failed) }
                     } }.onFailure {
                         exporting = false
-                        error = it.message ?: "내보내기를 시작하지 못했습니다."
+                        error = editorFailure(context,it,R.string.l10n_export_start_failed)
                     }
                 },
                 onImport = { if (practiceSandbox == null) picker.launch(arrayOf("video/*", "image/*")) },
@@ -598,26 +598,26 @@ private fun FrameApp() {
             toolOrder = order
             preferences.edit().putString(AndroidToolOrder.PREFERENCE_KEY, order.encode()).apply()
         }, onClose = { showToolOrder = false; showPreferences = true })
-        if (importing || savingExport) AlertDialog(onDismissRequest = {}, title = { Text(if (importing) "미디어 가져오기" else "영상 파일 저장") },
+        if (importing || savingExport) AlertDialog(onDismissRequest = {}, title = { Text(stringResource(if(importing) R.string.l10n_import_media else R.string.l10n_saving_video)) },
             text = { CircularProgressIndicator(color = Accent) }, confirmButton = {})
         if (exporting) AlertDialog(
             onDismissRequest = {},
-            title = { Text("MP4 내보내기") },
+            title = { Text(stringResource(R.string.l10n_export_mp4)) },
             text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val fraction = exportProgress.fraction
                 if (fraction == null) {
                     CircularProgressIndicator(color = Accent)
-                    Text("합성·인코더 준비 중…")
+                    Text(stringResource(R.string.l10n_preparing_encoder))
                 } else {
                     CircularProgressIndicator(progress = { fraction }, color = Accent)
                     Text(String.format(Locale.getDefault(), "%.1f%%", fraction * 100))
                 }
-                Text("경과 ${exportProgress.elapsedSeconds}초 · ${android.text.format.Formatter.formatFileSize(context, exportProgress.bytes)}", fontSize = 12.sp)
+                Text(stringResource(R.string.l10n_elapsed,exportProgress.elapsedSeconds.toLong(),android.text.format.Formatter.formatFileSize(context,exportProgress.bytes)), fontSize = 12.sp)
                 if (BuildConfig.DEBUG && exportProgress.peakPssBytes > 0) {
                     val peak = context.getString(R.string.export_peak_pss, android.text.format.Formatter.formatFileSize(context, exportProgress.peakPssBytes))
                     Text(context.getString(R.string.export_debug_only_label, peak), fontSize = 12.sp)
                 }
-                if (exportProgress.waiting) Text("새 진행 상태를 기다리고 있습니다. 긴 영상은 준비에 시간이 걸릴 수 있습니다.", fontSize = 12.sp)
+                if (exportProgress.waiting) Text(stringResource(R.string.l10n_export_wait), fontSize = 12.sp)
                 Text(stringResource(R.string.android_shared_ui_003), fontSize = 11.sp, color = SecondaryText)
             } },
             confirmButton = { TextButton(onClick = { activeRenderer.cancel(); exporting = false }) { Text(stringResource(R.string.android_shared_ui_035)) } },
@@ -644,11 +644,11 @@ private fun FrameApp() {
                 },
                 confirmButton = { TextButton(onClick = {
                     if (exportFile != null) exporterPicker.launch(exportName) else exportResultSummary = null
-                }) { Text(if(exportFile != null) "영상 저장" else "완료") } },
+                }) { Text(stringResource(if(exportFile!=null) R.string.l10n_save_video else R.string.l10n_done)) } },
                 dismissButton = { Row {
                     if (exportFile != null) TextButton(onClick = {
                         exportFile?.delete(); exportFile = null; exportResultSummary = null
-                    }) { Text("저장 안 함") }
+                    }) { Text(stringResource(R.string.l10n_discard)) }
                 } })
         }
         if (backupBusy) AlertDialog(onDismissRequest={},title={Text(stringResource(R.string.parity_completion_backup_busy))},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
@@ -656,13 +656,13 @@ private fun FrameApp() {
         renameProject?.let { project -> AlertDialog(
             onDismissRequest = { renameProject = null }, title = { Text(stringResource(R.string.android_shared_ui_044)) },
             text = { androidx.compose.material3.OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text(stringResource(R.string.android_shared_ui_043)) }) },
-            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = it.message ?: "프로젝트 이름 변경 실패" } }) { Text(stringResource(R.string.android_shared_ui_031)) } },
+            confirmButton = { TextButton(onClick = { runCatching { repository.rename(project, renameText); repository.projects() }.onSuccess { loaded -> projects.clear(); projects.addAll(loaded); renameProject = null }.onFailure { renameProject = null; error = editorFailure(context,it,R.string.l10n_rename_failed) } }) { Text(stringResource(R.string.android_shared_ui_031)) } },
             dismissButton = { TextButton(onClick = { renameProject = null }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         ) }
         deleteProject?.let { project -> AlertDialog(
             onDismissRequest = { deleteProject = null }, title = { Text(stringResource(R.string.android_shared_ui_042)) },
-            text = { Text("프로젝트와 앱에 복사된 미디어를 삭제합니다. 원본 파일은 유지됩니다.") },
-            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = it.message ?: "프로젝트 삭제 실패" } }) { Text(stringResource(R.string.android_shared_ui_015)) } },
+            text = { Text(stringResource(R.string.l10n_delete_project_notice)) },
+            confirmButton = { TextButton(onClick = { runCatching { repository.delete(project) }.onSuccess { preferences.edit().remove("cursor.${project.id}").apply(); projects.removeAll { it.id == project.id }; deleteProject = null }.onFailure { deleteProject = null; error = editorFailure(context,it,R.string.l10n_delete_failed) } }) { Text(stringResource(R.string.android_shared_ui_015)) } },
             dismissButton = { TextButton(onClick = { deleteProject = null }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         ) }
     }
@@ -958,7 +958,7 @@ internal fun EditorScreen(
                         draftOverlay=draftOverlay?.copy(font="asset:"+output.name)
                         keep=true
                     }
-                }catch(e:CancellationException){throw e}catch(e:Exception){onError(e.message?:context.getString(R.string.frame_font_invalid))}
+                }catch(e:CancellationException){throw e}catch(e:Exception){onError(editorFailure(context,e,R.string.frame_font_invalid))}
                 finally{if(!keep)output.delete();fontBusy=false}
             }
         }
@@ -1025,7 +1025,7 @@ internal fun EditorScreen(
         } catch (failure: Exception) {
             previewSeeks.clear(); preparedProject = null
             runCatching { player.stop() }
-            onError(failure.message ?: "미리보기를 준비하지 못했습니다.")
+            onError(editorFailure(context,failure,R.string.l10n_preview_prepare))
             return false
         }
     }
@@ -1065,7 +1065,7 @@ internal fun EditorScreen(
         previewWatch.reset()
         player.pause()
         try { repository.save(updated) }
-        catch (e: Exception) { onError(e.message ?: "프로젝트 저장 실패"); return false }
+        catch (e: Exception) { onError(editorFailure(context,e,R.string.l10n_project_save_failed)); return false }
         if (recordUndo) {
             undoStack.addLast(ProjectSnapshot.of(project))
             while (undoStack.size > 50) undoStack.removeFirst()
@@ -1074,7 +1074,7 @@ internal fun EditorScreen(
         val oldPreview = previewModel(project)
         project = updated
         runCatching { repository.saveHistory(updated.id, undoStack.toList(), redoStack.toList()) }
-            .onFailure { onError(it.message ?: "편집 이력 저장 실패") }
+            .onFailure { onError(editorFailure(context,it,R.string.l10n_history_failed)) }
         onProjectChange(updated)
         if (practiceProgress != null) onPracticeSave(updated)
         selectedId = updated.clips.firstOrNull { it.id == selectedId }?.id
@@ -1147,7 +1147,7 @@ internal fun EditorScreen(
             override fun onPlayerError(error: PlaybackException) {
                 showPause = false; isPlaying = false; previewSeeks.clear(); preparedProject = null
                 player.pause()
-                onError(error.errorCodeName + ": " + (error.message ?: "미리보기 재생에 실패했습니다."))
+                onError(error.errorCodeName + ": " + (editorFailure(context,error,R.string.l10n_preview_failed)))
             }
         }
         player.addListener(listener)
@@ -1163,7 +1163,7 @@ internal fun EditorScreen(
                         player.seekTo(pending)
                 } catch (failure: Exception) {
                     preparedProject = null; player.pause()
-                    onError(failure.message ?: "미리보기 탐색에 실패했습니다.")
+                    onError(editorFailure(context,failure,R.string.l10n_seek_failed))
                 }
             } else if (preparedProject != null && (player.isPlaying ||
                     (player.playWhenReady && player.playbackState == Player.STATE_ENDED))) {
@@ -1189,7 +1189,7 @@ internal fun EditorScreen(
                         player.pause()
                         preparedProject=null
                         player.stop()
-                        onError("미리보기 재생이 멈췄습니다. 다시 재생해 주세요. (PREVIEW_STALLED)")
+                        onError(context.getString(R.string.l10n_preview_stalled))
                     }
                 }
             } else previewWatch.reset()
@@ -1315,7 +1315,7 @@ internal fun EditorScreen(
         pendingDictationTarget = null
         if (target != null && textDialog && textTab == "입력" && draftOverlay?.id == target) {
             if (granted) beginDictation(target)
-            else dictationError = "설정에서 마이크 접근을 허용해 주세요."
+            else dictationError = context.getString(R.string.l10n_mic_settings)
         }
     }
     val lifecycle = remember(context) {
@@ -1538,7 +1538,7 @@ internal fun EditorScreen(
         val draft = draftOverlay!!
         // 빈 입력의 샘플은 미리보기에만 사용하며 프로젝트에는 저장하지 않습니다.
         val sampleActive = textTab == "애니메이션" && animationPreviewSeconds < animationPreviewDuration
-        val displayDraft = draft.copy(text = draft.text.ifEmpty { "텍스트 입력" },
+        val displayDraft = draft.copy(text = draft.text.ifEmpty { context.getString(R.string.l10n_text_input) },
             animationIn = if (sampleActive && animationTab == "인") draft.animationIn else "none",
             animationOut = if (sampleActive && animationTab == "아웃") draft.animationOut else "none",
             animationLoop = if (sampleActive && animationTab == "루프") draft.animationLoop else "none")
@@ -1654,7 +1654,7 @@ internal fun EditorScreen(
                             val updated=project.copy(overlays=project.overlays.map { if(it.id==draft.id)draft else it })
                             if(commit(updated)){closeTextMode(false);requestDrawing=draft.id}
                         }) { Text(stringResource(R.string.parity_completion_drawing)) }
-                        KeyValueSlider("크기", draft.scale, .35f..10f, { value -> updateTextDraft { it.copy(scale = value) } }, {})
+                        KeyValueSlider(stringResource(R.string.l10n_size), draft.scale, .35f..10f, { value -> updateTextDraft { it.copy(scale = value) } }, {})
                         KeyValueSlider("X", draft.x, 0f..1f, { value -> updateTextDraft { it.copy(x = value) } }, {})
                         KeyValueSlider("Y", draft.y, 0f..1f, { value -> updateTextDraft { it.copy(y = value) } }, {})
                         TextButton(onClick = { updateTextDraft { it.copy(x = .5f, y = .5f, scale = 1f) } }) { Text(stringResource(R.string.android_shared_ui_034)) }
@@ -1677,7 +1677,7 @@ internal fun EditorScreen(
                                 else {
                                     dictationError = null
                                     if (!dictation.isSupported()) {
-                                        dictationError = "Android 12 이상에서 기기 내 음성 인식 서비스가 필요합니다. 키보드를 이용해 주세요."
+                                        dictationError = context.getString(R.string.l10n_dictation_android)
                                     } else {
                                         player.pause()
                                         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -1690,7 +1690,7 @@ internal fun EditorScreen(
                                 }
                             }) {
                                 Icon(if (dictation.busy) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                                    contentDescription = if (dictation.busy) "음성 입력 중지" else "음성으로 텍스트 입력",
+                                    contentDescription = stringResource(if(dictation.busy) R.string.l10n_dictation_stop else R.string.l10n_dictation_start),
                                     tint = if (dictation.busy) Color(0xFFFF7777) else Accent)
                             }
                         }
@@ -1707,7 +1707,7 @@ internal fun EditorScreen(
                                 dictationLanguageSearch = ""
                                 showDictationLanguages = true
                             }) {
-                                Text(if (dictationLanguage.isBlank()) "시스템 언어" else
+                                Text(if(dictationLanguage.isBlank()) stringResource(R.string.l10n_system_language) else
                                     Locale.forLanguageTag(dictationLanguage).getDisplayName(Locale.getDefault()),
                                     color = Accent, maxLines = 1)
                             }
@@ -1736,7 +1736,7 @@ internal fun EditorScreen(
                             title = { Text(stringResource(R.string.android_shared_ui_029)) },
                             text = {
                                 Column {
-                                    Text("기기 내 인식 지원 및 설치된 언어 모델에 따라 달라집니다.", fontSize = 12.sp)
+                                    Text(stringResource(R.string.l10n_dictation_support), fontSize = 12.sp)
                                     androidx.compose.material3.OutlinedTextField(dictationLanguageSearch,
                                         { dictationLanguageSearch = it }, label = { Text(stringResource(R.string.android_shared_ui_022)) },
                                         modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1864,20 +1864,20 @@ internal fun EditorScreen(
                             }
                         }
                         fun resetPose() = recordKeyChange { it.withKey(keyTime, com.jongseowon.frameeditor.model.TextPose(0.5f, 0.5f)) }
-                        TextButton(onClick = { resetPose() }) { Text("값 초기화") }
+                        TextButton(onClick = { resetPose() }) { Text(stringResource(R.string.l10n_reset)) }
                         KeyValueSlider("X", pose.x, 0f..1f, { value -> adjustKey { it.copy(x = value) } }, ::finishKeyAdjustment)
                         KeyValueSlider("Y", pose.y, 0f..1f, { value -> adjustKey { it.copy(y = value) } }, ::finishKeyAdjustment)
-                        KeyValueSlider("크기", pose.scale, 0.35f..(if (draft.sticker) 10f else 2f), { value -> adjustKey { it.copy(scale = value) } }, ::finishKeyAdjustment)
-                        KeyValueSlider("회전", pose.rotation, -360f..360f, { value -> adjustKey { it.copy(rotation = value) } }, ::finishKeyAdjustment)
-                        KeyValueSlider("불투명도", pose.opacity, 0f..1f, { value -> adjustKey { it.copy(opacity = value) } }, ::finishKeyAdjustment)
+                        KeyValueSlider(stringResource(R.string.l10n_size), pose.scale, 0.35f..(if (draft.sticker) 10f else 2f), { value -> adjustKey { it.copy(scale = value) } }, ::finishKeyAdjustment)
+                        KeyValueSlider(stringResource(R.string.l10n_rotation), pose.rotation, -360f..360f, { value -> adjustKey { it.copy(rotation = value) } }, ::finishKeyAdjustment)
+                        KeyValueSlider(stringResource(R.string.l10n_opacity), pose.opacity, 0f..1f, { value -> adjustKey { it.copy(opacity = value) } }, ::finishKeyAdjustment)
                     }
                 } else if (textTab == "시간") {
                     val duration = project.duration.toFloat().coerceAtLeast(0.001f)
                     val minSpan = minOf(0.05f, duration)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                        KeyValueSlider("시작", draft.start.toFloat(), 0f..maxOf(0f, draft.end.toFloat() - minSpan),
+                        KeyValueSlider(stringResource(R.string.l10n_start), draft.start.toFloat(), 0f..maxOf(0f, draft.end.toFloat() - minSpan),
                             { value -> updateTextDraft { it.copy(start = value.toDouble().coerceIn(0.0, maxOf(0.0, it.end - minSpan)), keyframes = it.keyframes.filter { key -> key.time >= value.toDouble() }) } }, {})
-                        KeyValueSlider("종료", draft.end.toFloat(), minOf(duration, draft.start.toFloat() + minSpan)..duration,
+                        KeyValueSlider(stringResource(R.string.l10n_end), draft.end.toFloat(), minOf(duration, draft.start.toFloat() + minSpan)..duration,
                             { value -> updateTextDraft { it.copy(end = value.toDouble(), keyframes = it.keyframes.filter { key -> key.time <= value.toDouble() }) } }, {})
                         val savedLayer=project.overlays.any { it.id==draft.id }
                         if(savedLayer) TextButton(enabled=draft.splitAt(playhead.toDouble())!=null && (draft.text.isNotBlank()||draft.imageFile!=null),onClick={
@@ -1892,7 +1892,7 @@ internal fun EditorScreen(
                 } else {
                     if (textTab == "애니메이션") {
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("인" to "시작", "아웃" to "종료", "루프" to "반복").forEach { (part, label) ->
+                            listOf("인" to stringResource(R.string.l10n_start), "아웃" to stringResource(R.string.l10n_end), "루프" to stringResource(R.string.l10n_loop)).forEach { (part, label) ->
                                 val active = animationTab == part
                                 TextButton(modifier = Modifier.weight(1f).background(if (active) Accent.copy(alpha = 0.12f) else Elevated, RoundedCornerShape(8.dp)),
                                     onClick = { animationTab = part; animationPreviewSeconds = 0f; animationPreviewRevision++ }) {
@@ -1908,7 +1908,7 @@ internal fun EditorScreen(
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             when (textTab) {
-                                "스타일" -> listOf("기본" to "default", "클린" to "clean", "페이퍼" to "paper", "바이올렛" to "violet", "시네마" to "cinema").forEach { (label, value) ->
+                                "스타일" -> listOf(stringResource(R.string.l10n_default_style) to "default", stringResource(R.string.l10n_clean_style) to "clean", stringResource(R.string.l10n_paper_style) to "paper", stringResource(R.string.l10n_violet_style) to "violet", stringResource(R.string.l10n_cinema_style) to "cinema").forEach { (label, value) ->
                                     TextFormatCard(label, draft.style == value, onClick = {
                                         updateTextDraft { it.copy(style = value, color = if (value == "paper") 0xFF1F1F1FL else 0xFFFFFFFFL) }
                                     }) {
@@ -1917,18 +1917,18 @@ internal fun EditorScreen(
                                             modifier = Modifier.background(textStyleBackground(value), RoundedCornerShape(4.dp)).padding(horizontal = 7.dp))
                                     }
                                 }
-                                "색상" -> listOf("흰색" to 0xFFFFFFFFL, "검정" to 0xFF000000L, "빨강" to 0xFFFF334FL,
-                                    "주황" to 0xFFFF8C42L, "노랑" to 0xFFFFD84DL, "초록" to 0xFF73DC82L, "파랑" to 0xFF58A6FFL, "보라" to 0xFFB48BFFL).forEach { (label, value) ->
+                                "색상" -> listOf(stringResource(R.string.l10n_white) to 0xFFFFFFFFL, stringResource(R.string.l10n_black_color) to 0xFF000000L, stringResource(R.string.l10n_red) to 0xFFFF334FL,
+                                    stringResource(R.string.l10n_orange) to 0xFFFF8C42L, stringResource(R.string.l10n_yellow) to 0xFFFFD84DL, stringResource(R.string.l10n_green) to 0xFF73DC82L, stringResource(R.string.l10n_blue) to 0xFF58A6FFL, stringResource(R.string.l10n_purple) to 0xFFB48BFFL).forEach { (label, value) ->
                                     TextFormatCard(label, draft.color == value, onClick = { updateTextDraft { it.copy(color = value) } }) {
                                         Box(Modifier.size(28.dp).background(Color(value), CircleShape).border(1.dp, SecondaryText, CircleShape))
                                     }
                                 }
-                                "글꼴" -> listOf("시스템" to "system", "명조" to "serif", "고정폭" to "mono").forEach { (label, value) ->
+                                "글꼴" -> listOf(stringResource(R.string.l10n_system_font) to "system", stringResource(R.string.l10n_serif_font) to "serif", stringResource(R.string.l10n_mono_font) to "mono").forEach { (label, value) ->
                                     TextFormatCard(label, draft.font == value, onClick = { updateTextDraft { it.copy(font = value) } }) {
                                         Text("Aa", color = MainText, fontSize = 22.sp, fontFamily = textFontFamily(value))
                                     }
                                 }
-                                "정렬" -> listOf("왼쪽" to "left", "가운데" to "center", "오른쪽" to "right").forEach { (label, value) ->
+                                "정렬" -> listOf(stringResource(R.string.l10n_left) to "left", stringResource(R.string.l10n_center) to "center", stringResource(R.string.l10n_right) to "right").forEach { (label, value) ->
                                     TextFormatCard(label, draft.alignment == value, onClick = { updateTextDraft { it.copy(alignment = value) } }) {
                                         Column(Modifier.width(28.dp), horizontalAlignment = when (value) {
                                             "left" -> Alignment.Start
@@ -1940,8 +1940,8 @@ internal fun EditorScreen(
                                     }
                                 }
                                 "애니메이션" -> {
-                                    val options = if (animationTab == "루프") listOf("없음" to "none", "두근" to "pulse", "둥실" to "float", "깜빡" to "blink")
-                                    else listOf("없음" to "none", "페이드" to "fade", "확대" to "zoom", "왼쪽" to "left", "오른쪽" to "right", "위" to "up", "아래" to "down")
+                                    val options = if (animationTab == "루프") listOf(stringResource(R.string.l10n_none) to "none", stringResource(R.string.l10n_pulse) to "pulse", stringResource(R.string.l10n_float) to "float", stringResource(R.string.l10n_blink) to "blink")
+                                    else listOf(stringResource(R.string.l10n_none) to "none", stringResource(R.string.l10n_fade) to "fade", stringResource(R.string.l10n_zoom) to "zoom", stringResource(R.string.l10n_left) to "left", stringResource(R.string.l10n_right) to "right", stringResource(R.string.l10n_up) to "up", stringResource(R.string.l10n_down) to "down")
                                     options.forEach { (label, value) ->
                                         val current = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
                                         TextFormatCard(label, current == value, onClick = {
@@ -2371,7 +2371,7 @@ private fun previewSurface(
                 onRelease = { it.player = null },
                 update = { if (it.player !== player) it.player = player },
             )
-        } else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.Movie, null, tint = Color(0xFFBAA8FF), modifier = Modifier.size(34.dp)); Text("클립을 선택하세요", color = Color.LightGray) }
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.Movie, null, tint = Color(0xFFBAA8FF), modifier = Modifier.size(34.dp)); Text(stringResource(R.string.l10n_select_clip), color = Color.LightGray) }
         var videoSize by remember(player) { mutableStateOf(player.videoSize) }
         DisposableEffect(player) {
             val listener = object : Player.Listener {

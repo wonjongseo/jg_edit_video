@@ -86,7 +86,8 @@ assert '"KEYFRAMES", "TIME" -> AndroidToolbarTool.TEXT_ADVANCED.name' in android
 assert "AndroidToolOrderDialog(toolOrder" in main
 assert "AndroidToolOrder.decode(preferences.getString(" in main
 assert "putString(AndroidToolOrder.PREFERENCE_KEY, order.encode())" in main
-assert main.count("AdvancedEditorTools(project, selected, playhead, repository, toolOrder") == 2
+assert main.count("AdvancedEditorTools(project, selected, playhead, repository, toolOrder") == 1
+assert "editorContent=normalWorkspace" in main
 assert main.count("toolPanel(project, selected, activeTool, toolOrder") == 2
 assert "toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else AndroidToolOrderGroup.TEXT)" in main
 assert "if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
@@ -129,7 +130,8 @@ assert 'MOSAIC(R.string.parity_ui_mosaic)' in android_order
 assert 'AndroidToolbarTool.TEXT -> TextButton' in advanced and 'onText()' in advanced
 assert 'AndroidToolbarTool.FILTER -> "필터"' in advanced
 assert 'AndroidToolbarTool.MOSAIC -> "모자이크"' in advanced
-assert 'AndroidFilterGrid(draft.filter) { draft = draft.copy(filter = it) }' in advanced
+assert 'AndroidFilterGrid(draft.filter,source=filterSample){draft=draft.copy(filter=it,lutFile=null)}' in advanced
+assert 'FilterModeThumbnail(source,id,' in advanced
 assert 'draft = draft.copy(mosaic = it)' in advanced
 assert 'parity_completion_mosaic_full' in advanced
 assert 'advanced_tracking_notice' in advanced and 'pendingTracking' in advanced and 'advanced_approve_tracking' in advanced

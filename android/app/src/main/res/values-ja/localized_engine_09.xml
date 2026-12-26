@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l10n_reverse_duration">逆再生は30秒以下の動画区間に対応します。</string>
+    <string name="l10n_interpolation_source">フレーム混合には原本全体とより高いFPSが必要です。</string>
+    <string name="l10n_reverse_space">逆再生動画の保存容量が不足しています。</string>
+    <string name="l10n_reverse_encoder">端末のエンコーダーが選択した逆再生解像度・FPSに対応していません。</string>
+    <string name="l10n_blend_aac">フレーム混合にはAAC音声または無音動画が必要です。</string>
+    <string name="l10n_encoder_timeout">逆再生エンコーダーが応答しません。</string>
+    <string name="l10n_reverse_space_lost">逆再生処理中に容量が不足しました。</string>
+    <string name="l10n_source_frame">元のフレームを読み込めませんでした。</string>
+    <string name="l10n_reverse_frames">逆再生のフレーム数が設定と一致しません。</string>
+    <string name="l10n_reverse_result">逆再生結果の解像度または長さが正しくありません。</string>
+    <string name="l10n_gpu_failed">GPUフレーム処理に失敗</string>
+    <string name="l10n_encoder_frame">エンコーダーへのフレーム転送に失敗</string>
+    <string name="l10n_motion_unreliable">手ぶれ補正に必要な動きを十分に検出できません。</string>
+    <string name="l10n_mix_empty">音声ミックスが空です。</string>
+    <string name="l10n_video_layers_limit">同時再生する動画レイヤーが多すぎます。</string>
+    <string name="l10n_audio_layers_limit">同時再生する音声レイヤーが多すぎます。</string>
+    <string name="l10n_missing_audio">音声ファイルがありません：%1$s</string>
+    <string name="l10n_missing_media">プロジェクトの素材がありません：%1$s</string>
+    <string name="l10n_lut_line">LUTの行が無効です。</string>
+    <string name="l10n_lut_format">非対応または無効な3D LUTです。</string>
+    <string name="l10n_lut_incomplete">3D LUTが不完全です。</string>
+    <string name="l10n_fps_unknown">元のFPSを確認できません。フレームレートを選択してください。</string>
+    <string name="l10n_no_audio_track">選択したファイルに音声トラックがありません。</string>
+    <string name="l10n_no_video_track">選択したファイルに動画トラックがありません。</string>
+    <string name="l10n_project_not_found">プロジェクトが見つかりません。</string>
+    <string name="l10n_archive_entry">無効または重複したアーカイブ項目です。</string>
+    <string name="l10n_archive_manifest">バックアップの管理ファイルが大きすぎます。</string>
+    <string name="l10n_archive_size">バックアップが大きすぎるか容量が不足しています。</string>
+    <string name="l10n_archive_mismatch">バックアップ素材が管理ファイルと一致しません。</string>
+    <string name="l10n_copy_failed">プロジェクトをコピーできませんでした。</string>
+    <string name="l10n_backup_failed">プロジェクトのバックアップまたは復元に失敗しました。</string>
+    <string name="l10n_processing_failed">動画処理に失敗しました。</string>
+    <string name="l10n_freeze_failed">静止フレームの作成に失敗しました。</string>
+    <string name="l10n_capture_error">フレームのキャプチャに失敗しました。</string>
+    <string name="l10n_save_failed">保存に失敗しました。</string>
+    <string name="l10n_preview_error">プレビューエラー。</string>
+    <string name="l10n_sticker_render">ステッカーの描画に失敗しました。</string>
+    <string name="l10n_pcm_format">非対応のPCM形式です。</string>
+    <string name="l10n_audio_decoder">音声デコーダーが応答しません。</string>
+</resources>

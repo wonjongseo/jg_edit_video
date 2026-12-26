@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.jongseowon.frameeditor.data.ProjectRepository
@@ -15,6 +16,7 @@ import java.util.concurrent.Executors
 
 @Composable
 internal fun FrameBlendWorkspace(project:EditProject,clip:EditClip,repository:ProjectRepository,onClose:()->Unit,onSave:(EditProject)->Boolean){
+    val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var fps by remember{mutableIntStateOf(60)}
     var job by remember{mutableStateOf<Job?>(null)}
@@ -45,7 +47,7 @@ internal fun FrameBlendWorkspace(project:EditProject,clip:EditClip,repository:Pr
                     withContext(dispatcher){ReverseVideoRenderer.render(repository.mediaFile(project,clip),full,ReverseVideoSettings(1920,fps),output,interpolate=true){p->withContext(Dispatchers.Main){progress=p}}}
                 }
                 saved=onSave(project.copy(clips=project.clips.map{if(it.id==clip.id)it.copy(fileName=output.name,interpolationOriginalFile=clip.fileName)else it}))
-            }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}
+            }catch(e:CancellationException){throw e}catch(e:Exception){error=editorFailure(context,e,R.string.l10n_processing_failed)}
             finally{if(!saved)output.delete();job=null}
         }
     }){Text(stringResource(R.string.parity_apply))}},dismissButton={TextButton(onClick={if(job!=null)job?.cancel()else onClose()}){Text(stringResource(R.string.parity_close))}})

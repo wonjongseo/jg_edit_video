@@ -158,7 +158,8 @@ assert "left.fileName == right.fileName" in kt and "abs(left.end - right.start) 
 assert main.count("tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT") == 2
 assert "practiceProgress?.current?.highlights(entry)" in advanced
 assert "modifier=highlight.width(56.dp)" in advanced and "onBasicAction(entry)" in advanced
-assert main.count("AdvancedEditorTools(project, selected, playhead, repository, toolOrder") == 2
+assert main.count("AdvancedEditorTools(project, selected, playhead, repository, toolOrder") == 1
+assert "editorContent=normalWorkspace" in main
 assert "pendingTutorialTip" in advanced and "if (tool == null)" in advanced
 assert "tutorialTipsEnabled" in main and "seenTutorialTips" in main
 

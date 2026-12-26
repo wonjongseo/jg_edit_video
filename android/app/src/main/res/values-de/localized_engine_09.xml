@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l10n_reverse_duration">Rückwärtswiedergabe für Abschnitte bis 30 Sekunden.</string>
+    <string name="l10n_interpolation_source">Frame-Mischung benötigt die ganze Quelle und eine höhere Bildrate.</string>
+    <string name="l10n_reverse_space">Nicht genug Speicher für das Rückwärtsvideo.</string>
+    <string name="l10n_reverse_encoder">Encoder unterstützt gewählte Auflösung oder Bildrate nicht.</string>
+    <string name="l10n_blend_aac">Frame-Mischung benötigt AAC-Audio oder stummes Video.</string>
+    <string name="l10n_encoder_timeout">Rückwärtsencoder antwortet nicht.</string>
+    <string name="l10n_reverse_space_lost">Speicher während der Rückwärtsverarbeitung erschöpft.</string>
+    <string name="l10n_source_frame">Quellbild konnte nicht gelesen werden.</string>
+    <string name="l10n_reverse_frames">Bildanzahl entspricht nicht den Einstellungen.</string>
+    <string name="l10n_reverse_result">Ausgabeauflösung oder Dauer ungültig.</string>
+    <string name="l10n_gpu_failed">GPU-Bildverarbeitung fehlgeschlagen</string>
+    <string name="l10n_encoder_frame">Bild konnte nicht an Encoder übergeben werden</string>
+    <string name="l10n_motion_unreliable">Nicht genug zuverlässige Kamerabewegung zur Stabilisierung.</string>
+    <string name="l10n_mix_empty">Audiomix ist leer.</string>
+    <string name="l10n_video_layers_limit">Zu viele gleichzeitige Videoebenen.</string>
+    <string name="l10n_audio_layers_limit">Zu viele gleichzeitige Audiospuren.</string>
+    <string name="l10n_missing_audio">Audiodatei fehlt: %1$s</string>
+    <string name="l10n_missing_media">Projektmedium fehlt: %1$s</string>
+    <string name="l10n_lut_line">Ungültige LUT-Zeile.</string>
+    <string name="l10n_lut_format">Ungültige oder nicht unterstützte 3D-LUT.</string>
+    <string name="l10n_lut_incomplete">Unvollständige 3D-LUT.</string>
+    <string name="l10n_fps_unknown">Quellbildrate unbekannt. Bildrate auswählen.</string>
+    <string name="l10n_no_audio_track">Ausgewählte Datei hat keine Audiospur.</string>
+    <string name="l10n_no_video_track">Ausgewählte Datei hat keine Videospur.</string>
+    <string name="l10n_project_not_found">Projekt nicht gefunden.</string>
+    <string name="l10n_archive_entry">Ungültiger oder doppelter Archiveintrag.</string>
+    <string name="l10n_archive_manifest">Backup-Manifest zu groß.</string>
+    <string name="l10n_archive_size">Backup zu groß oder Speicherplatz fehlt.</string>
+    <string name="l10n_archive_mismatch">Backup-Medien entsprechen nicht dem Manifest.</string>
+    <string name="l10n_copy_failed">Projekt konnte nicht kopiert werden.</string>
+    <string name="l10n_backup_failed">Backup oder Wiederherstellung fehlgeschlagen.</string>
+    <string name="l10n_processing_failed">Videoverarbeitung fehlgeschlagen.</string>
+    <string name="l10n_freeze_failed">Standbild konnte nicht erstellt werden.</string>
+    <string name="l10n_capture_error">Frame-Aufnahme fehlgeschlagen.</string>
+    <string name="l10n_save_failed">Speichern fehlgeschlagen.</string>
+    <string name="l10n_preview_error">Vorschaufehler.</string>
+    <string name="l10n_sticker_render">Sticker konnte nicht gerendert werden.</string>
+    <string name="l10n_pcm_format">Nicht unterstütztes PCM-Format.</string>
+    <string name="l10n_audio_decoder">Audiodecoder antwortet nicht.</string>
+</resources>

@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-26 — Android localization audit (L10N-09)
+
+- Android: add 301 seven-language string keys and wire actual editor/preset/error paths, per-app locale declaration, localized project defaults, regression guards. Repair inherited filter thumbnail build blockers and shared editor static contracts.
+
 ## 2026-12-25 — P0–P2 release parity audit (RELEASE-PARITY-06)
 
 - Android 직접 레이어 드롭/트랙 순서 드래그, 크로마 사용자 색상/eyedropper, 외부 3D LUT, 사용자 폰트, 문맥별 도구 배열 개선. P0–P2 28항목 대조표와 CI 검사 추가. 최신 브랜치 전체 런타임 검증 미확정.

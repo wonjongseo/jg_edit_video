@@ -1,5 +1,7 @@
 package com.jongseowon.frameeditor.data
 
+import com.jongseowon.frameeditor.R
+
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -29,6 +31,7 @@ import java.time.Instant
 import java.util.UUID
 
 class ProjectRepository(context: Context, practiceDirectory: File? = null) {
+    private val appContext=context.applicationContext
     private val proxyRoot = File(practiceDirectory ?: context.cacheDir, "FRAME-Proxies").apply { mkdirs() }
     private val root = File(practiceDirectory ?: context.filesDir, "Projects").apply { mkdirs() }
     private val index = File(practiceDirectory ?: context.filesDir, "projects.json")
@@ -107,7 +110,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         val folder = File(root, project.id).apply { mkdirs() }
         val file = File(folder, "asset_${UUID.randomUUID()}.${extension(context, uri)}")
         try {
-            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use(input::copyTo) } ?: error("파일을 열 수 없습니다.")
+            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use(input::copyTo) } ?: error(context.getString(R.string.l10n_open_file))
             require(file.length() > 0)
             return file
         } catch (error: Throwable) { file.delete(); throw error }
@@ -116,7 +119,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
     fun audioAsset(project: EditProject, file: File, start: Double): AudioLayer {
         val retriever = MediaMetadataRetriever()
         val duration = try { retriever.setDataSource(file.absolutePath); require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes") { "The selected file has no audio track." }; (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0 } finally { retriever.release() }
-        require(duration > 0 && start < project.duration) { "재생 가능한 오디오가 아닙니다." }
+        require(duration > 0 && start < project.duration) { appContext.getString(R.string.l10n_audio_invalid) }
         return AudioLayer(fileName = file.name, name = file.name, sourceDuration = duration, sourceEnd = minOf(duration, project.duration - start), start = start)
     }
 
@@ -175,7 +178,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         try {
             val clips = importClips(context, id, uris)
             val now = Instant.now().toString()
-            return EditProject(id = id, createdAt = now, modifiedAt = now, clips = clips, canvasRatio = ProjectCanvasRatios.normalized(canvasRatio)).also(::save)
+            return EditProject(id = id, name=context.getString(R.string.l10n_new_project), createdAt = now, modifiedAt = now, clips = clips, canvasRatio = ProjectCanvasRatios.normalized(canvasRatio)).also(::save)
         } catch (error: Throwable) { folder.deleteRecursively(); throw error }
     }
 
@@ -188,11 +191,11 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
                 val destination = File(folder, name)
                 created.add(destination)
                 context.contentResolver.openInputStream(uri)?.use { input -> destination.outputStream().use(input::copyTo) }
-                    ?: error("선택한 파일을 열 수 없습니다.")
+                    ?: error(context.getString(R.string.l10n_open_selected))
                 if (context.contentResolver.getType(uri)?.startsWith("image/") == true) {
                     val info = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     android.graphics.BitmapFactory.decodeFile(destination.absolutePath, info)
-                    require(info.outWidth > 0 && info.outHeight > 0 && info.outMimeType != "image/gif") { "사진은 정적 이미지 파일을 선택해 주세요. GIF는 스티커에서 추가할 수 있습니다." }
+                    require(info.outWidth > 0 && info.outHeight > 0 && info.outMimeType != "image/gif") { context.getString(R.string.l10n_static_image) }
                     return@map EditClip(fileName = name, end = 3.0, sourceDuration = 3.0, isImage = true)
                 }
                 val retriever = MediaMetadataRetriever()
@@ -201,10 +204,10 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
                     require(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") { "The selected file has no video track." }
                     (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
                 } finally { retriever.release() }
-                require(duration > 0) { "재생 가능한 영상을 선택해 주세요." }
+                require(duration > 0) { context.getString(R.string.l10n_valid_video) }
                 EditClip(fileName = name, end = duration, sourceDuration = duration)
             }
-            require(clips.isNotEmpty()) { "재생 가능한 영상을 선택해 주세요." }
+            require(clips.isNotEmpty()) { context.getString(R.string.l10n_valid_video) }
             return clips
         } catch (error: Throwable) {
             created.forEach { it.delete() }
@@ -231,7 +234,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         try {
             check(source.copyRecursively(destination, overwrite = false))
             val now = Instant.now().toString()
-            return project.copy(id = newId, name = "${project.name} 복사본", createdAt = now, modifiedAt = now).also(::save)
+            return project.copy(id = newId, name = appContext.getString(R.string.l10n_copy_project,project.name), createdAt = now, modifiedAt = now).also(::save)
         } catch (e: Throwable) {
             destination.deleteRecursively()
             throw e
@@ -349,7 +352,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         require(project.videoLayers.map { it.id }.distinct().size==project.videoLayers.size)
     }
 
-    fun rename(project: EditProject, name: String) = save(project.copy(name = name.trim().ifBlank { "새 프로젝트" }))
+    fun rename(project: EditProject, name: String) = save(project.copy(name = name.trim().ifBlank { appContext.getString(R.string.l10n_new_project) }))
 
     private fun writeAtomic(destination: File, content: String) {
         val atomic = AtomicFile(destination)
