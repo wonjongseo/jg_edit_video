@@ -62,7 +62,10 @@ assert "applyToTimeline" in footer and ".disabled(!canApplyTranslation)" in foot
 assert "guard canApplyTranslation else { return }" in translation
 android = ios.parent / "android/app/src/main/java/com/jongseowon/frameeditor"
 android_sheet = (android / "SubtitleTools.kt").read_text().split("internal fun TranslationDialog", 1)[1]
-assert "Modifier.weight(1f).fillMaxWidth().verticalScroll" in android_sheet
+assert "LazyColumn(Modifier.weight(1f).fillMaxWidth()" in android_sheet
+assert "items(result,key={it.id})" in android_sheet and "result.take(30)" not in android_sheet
+assert android_sheet.index("items(result,key={it.id})") < android_sheet.index("TranslationApplyFooter(enabled = canApply)")
+assert "selectedIds" in android_sheet and "translationSource" in android_sheet and "translationTarget" in android_sheet
 assert "TranslationApplyFooter(enabled = canApply)" in android_sheet
 assert "confirmButton = {}" in android_sheet
 assert "result.all { it.text.isNotBlank() }" in android_sheet

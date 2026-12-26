@@ -100,7 +100,7 @@ assert "detectDragGestures" in android_order and "change.consume()" in android_o
 assert "draft.replacing(active, null)" in android_order
 android_defaults = {
     "GLOBAL": "EDIT AUDIO TEXT STICKER PIP FILTER EFFECTS CANVAS CAPTURE DRAWING",
-    "VIDEO": "SPLIT SPEED VIDEO_ROTATE VIDEO_CROP VIDEO_SCALE VIDEO_POSITION VIDEO_OPACITY ANIMATION MASK DUPLICATE MORE DELETE",
+    "VIDEO": "PHOTO_DURATION SPLIT SPEED VIDEO_ROTATE VIDEO_CROP VIDEO_SCALE VIDEO_POSITION VIDEO_OPACITY ANIMATION MASK DUPLICATE MORE DELETE",
     "TEXT": "INPUT STYLE FONT COLOR TEXT_BACKGROUND TEXT_SPACING TEXT_OUTLINE TEXT_SHADOW TEXT_BOX TEXT_ADVANCED ANIMATION",
     "STICKER": "ADJUST ANIMATION KEYFRAMES TIME",
 }
@@ -112,6 +112,11 @@ refs = set(re.findall(r"R.string.(tool_order_\w+)", android_order + main + advan
 for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
     keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "tool_order.xml").getroot()}
     assert refs == keys.keys() and all(keys.values()), locale
+
+# Photo duration is conditional on real photo media and reaches the saved model.
+assert "AndroidToolbarTool.PHOTO_DURATION && selected?.isImage!=true" in advanced
+assert "project.withPhotoDuration(clip.id,seconds)" in advanced
+assert "PhotoDurationDialog" in advanced
 
 # New canvas tools must be localized and routed, not merely present in the order.
 assert "CANVAS(R.string.parity_canvas)" in android_order
