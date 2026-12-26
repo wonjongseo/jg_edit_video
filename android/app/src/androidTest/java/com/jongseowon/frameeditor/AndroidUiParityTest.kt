@@ -15,6 +15,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import java.io.File
+import java.util.UUID
+import com.jongseowon.frameeditor.data.ProjectRepository
+import com.jongseowon.frameeditor.model.EditClip
+import com.jongseowon.frameeditor.model.EditProject
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -94,5 +102,63 @@ class AndroidUiParityTest {
         compose.runOnIdle { assertEquals("mono", value.value) }
         compose.onNodeWithText(label(R.string.parity_ui_filter_none)).performClick()
         compose.runOnIdle { assertEquals("none", value.value) }
+    }
+    @Test fun canvasRatioDraftPreviewAppliesOnlyOnConfirmation(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val dir=File(context.cacheDir,"canvas-mode-"+UUID.randomUUID()).apply{mkdirs()}
+        val repository=ProjectRepository(context,dir)
+        val clip=EditClip(fileName="sample_a.mp4",end=3.0,sourceDuration=3.0)
+        val project=EditProject(createdAt="2026-12-26",clips=listOf(clip),canvasRatio="16:9")
+        val file=repository.assetFile(project,clip.fileName)
+        file.parentFile?.mkdirs()
+        context.assets.open("tutorial/"+clip.fileName).use{input->file.outputStream().use{input.copyTo(it)}}
+        val shown=mutableStateOf(true)
+        var result:String?=null
+        val error=java.util.concurrent.atomic.AtomicReference<String?>(null)
+        fun assertPreviewRatio(expected:Float){
+            compose.waitUntil(30_000){error.get()!=null||compose.onAllNodesWithTag("canvas-ratio-rendered-frame").fetchSemanticsNodes().isNotEmpty()}
+            assertNull(error.get())
+            val bounds=compose.onNodeWithTag("canvas-ratio-rendered-frame").fetchSemanticsNode().boundsInRoot
+            assertEquals(expected,bounds.width/bounds.height,.06f)
+        }
+        try{
+            compose.setContent{
+                MaterialTheme{
+                    if(shown.value)CanvasRatioWorkspace(project,repository,.5,{shown.value=false},{error.set(it)}){result=it;shown.value=false}
+                }
+            }
+            assertPreviewRatio(16f/9f)
+            val play=compose.onNodeWithTag("frame-mode-play")
+            fun cursor():Double{
+                val value=play.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+                return value.substringBefore(':').toDouble()*60+value.substringAfter(':').toDouble()
+            }
+            play.performClick()
+            compose.waitUntil(30_000){error.get()!=null||cursor()>=.75}
+            assertNull(error.get())
+            play.performClick()
+            val paused=cursor()
+            Thread.sleep(300)
+            assertEquals("Canvas pause must preserve cursor",paused,cursor(),.12)
+            compose.onNodeWithTag("canvas-ratio-9:16").performScrollTo().performClick()
+            assertPreviewRatio(9f/16f)
+            assertEquals("Ratio change must preserve cursor",paused,cursor(),.12)
+            play.performClick()
+            compose.waitUntil(30_000){error.get()!=null||cursor()>=2.97}
+            assertNull(error.get())
+            play.performClick()
+            compose.waitUntil(30_000){error.get()!=null||cursor() in .10..1.5}
+            assertNull(error.get())
+            play.performClick()
+            compose.runOnIdle{assertNull(result);assertEquals("16:9",project.canvasRatio)}
+            compose.onNodeWithText(label(R.string.parity_close)).performClick()
+            compose.runOnIdle{assertNull(result);shown.value=true}
+            compose.onNodeWithTag("canvas-ratio-1:1").performScrollTo().performClick()
+            assertPreviewRatio(1f)
+            compose.onNodeWithText(label(R.string.parity_apply)).performClick()
+            compose.runOnIdle{assertEquals("1:1",result);assertEquals("16:9",project.canvasRatio)}
+        }finally{
+            compose.runOnIdle{shown.value=false};compose.waitForIdle();dir.deleteRecursively()
+        }
     }
 }

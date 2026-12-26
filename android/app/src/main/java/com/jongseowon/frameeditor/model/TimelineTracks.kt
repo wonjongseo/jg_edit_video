@@ -114,7 +114,7 @@ internal fun EditProject.permitsTrackEdit(next:EditProject):Boolean {
     if(overlays.filter{it.id in locked}!=next.overlays.filter{it.id in locked})return false
     if(audio.filter{it.id in locked}!=next.audio.filter{it.id in locked})return false
     if(videoLayers.filter{it.id in locked}!=next.videoLayers.filter{it.id in locked})return false
-    if(tracks.states["original"]?.locked==true&&clips.map{Triple(it.id,it.originalAudioDetached,Triple(it.appearance.volume,it.appearance.fadeIn to it.appearance.fadeOut,it.appearance.originalGainKeys to it.appearance.noiseThreshold))}!=
-        next.clips.map{Triple(it.id,it.originalAudioDetached,Triple(it.appearance.volume,it.appearance.fadeIn to it.appearance.fadeOut,it.appearance.originalGainKeys to it.appearance.noiseThreshold))})return false
+    if(tracks.states["original"]?.locked==true&&clips.map{Triple(it.id,it.originalAudioDetached,Triple(it.appearance.volume,it.appearance.fadeIn to it.appearance.fadeOut,it.appearance.originalGainKeys to (it.appearance.noiseThreshold to it.appearance.pitchSemitones)))}!=
+        next.clips.map{Triple(it.id,it.originalAudioDetached,Triple(it.appearance.volume,it.appearance.fadeIn to it.appearance.fadeOut,it.appearance.originalGainKeys to (it.appearance.noiseThreshold to it.appearance.pitchSemitones)))})return false
     return true
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_canvas_project_scope">Se aplica a todo el proyecto</string>
+    <string name="frame_canvas_safe_area">Zona segura</string>
+    <string name="frame_canvas_custom">Relación personalizada</string>
+    <string name="frame_canvas_custom_limit">Ancho y alto 1–1000, relación 1:4–4:1</string>
+</resources>

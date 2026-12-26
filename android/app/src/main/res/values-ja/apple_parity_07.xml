@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_export_color">カラー形式</string>
+    <string name="frame_hdr_source_notice">HDRは同じHLGまたはPQの素材と対応端末が必要です。複数レイヤー・テキスト・SDR変換は未対応です。</string>
+    <string name="frame_multicam_live">全カメラ同時再生</string>
+    <string name="frame_multicam_monitor_limit">可変速の素材は同時モニターに対応していません。</string>
+    <string name="frame_multicam_monitor_audio">モニター音声はマスター（未指定時は先頭カメラ）です。書き出しは編集済みカットと音声設定に従います。</string>
+    <string name="frame_compound_edit_members">構成クリップを編集</string>
+    <string name="frame_member_trim">素材範囲をトリミング</string>
+    <string name="frame_export_channel">FRAME 動画書き出し</string>
+    <string name="frame_export_interrupted">書き出しが中断されました。再度開始してください。</string>
+    <string name="frame_export_failed">書き出しに失敗しました</string>
+    <string name="frame_export_pending">処理中または保存前の書き出しがあります。</string>
+    <string name="frame_export_background_hint">ホーム画面に戻るか画面を消しても書き出しは続きます。通知を許可すると進行状況を確認できます。</string>
+    <string name="frame_audio_pitch">音程（半音）</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_canvas_project_scope">プロジェクト全体に適用</string>
+    <string name="frame_canvas_safe_area">セーフエリア</string>
+    <string name="frame_canvas_custom">カスタム比率</string>
+    <string name="frame_canvas_custom_limit">幅・高さ1〜1000、比率1:4〜4:1</string>
+</resources>

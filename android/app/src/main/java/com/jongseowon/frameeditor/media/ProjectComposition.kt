@@ -14,6 +14,7 @@ import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.*
@@ -110,7 +111,7 @@ object ProjectComposition {
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))
-        val composition = Composition.Builder(sequences).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+        val composition = Composition.Builder(sequences).setHdrMode(if(!preview&&project.exportOptions.colorMode!="sdr") Composition.HDR_MODE_KEEP_HDR else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
         if (visualTracks.isNotEmpty()) {
             // 각 물리 트랙은 일반적으로 겹치지 않습니다. 시간 색인을 한 번 생성해
             // 긴 프로젝트에서 모든 이전 레이어를 프레임마다 순회하지 않습니다.
@@ -162,7 +163,7 @@ object ProjectComposition {
             if (clip.isImage) { main.addGap(clip.duration.us()); return@forEach }
             main.addItem(EditedMediaItem.Builder(media(repository.mediaFile(project, clip), clip.start, clip.end))
                 .setDurationUs(clip.sourceDuration.us()).setRemoveVideo(true)
-                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(listOf(if(project.tracks.states["original"]?.hidden==true||clip.id in masterCutIds)VolumeEnvelope(0f,0.0,0.0,clip.duration) else originalVolumeEnvelope(clip)), emptyList())).build())
+                .setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if(project.tracks.states["original"]?.hidden==true||clip.id in masterCutIds)listOf(VolumeEnvelope(0f,0.0,0.0,clip.duration)) else originalAudioEffects(clip), emptyList())).build())
         }
         return Composition.Builder(listOf(main.build()) + audioTracks(project, repository)).build()
     }
@@ -192,7 +193,7 @@ object ProjectComposition {
                         override fun getSpeed(timeUs:Long)=layer.playbackSpeed.toFloat()
                         override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
                     })
-                    .setEffects(Effects(listOf(VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed,noiseThreshold=layer.noiseThreshold)), emptyList())).build())
+                    .setEffects(Effects(audioEffects(layer.pitchSemitones,VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed,noiseThreshold=layer.noiseThreshold)), emptyList())).build())
                 cursor = layer.start + length
             }
             val tail = duration - cursor
@@ -280,13 +281,20 @@ object ProjectComposition {
             if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
-            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty() || a.noiseThreshold>0f))
-                listOf(if(hideOriginal)VolumeEnvelope(0f,0.0,0.0,clip.duration)else originalVolumeEnvelope(clip)) else emptyList(), effects)).build()
+            .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty() || a.noiseThreshold>0f || a.pitchSemitones!=0f))
+                if(hideOriginal)listOf(VolumeEnvelope(0f,0.0,0.0,clip.duration))else originalAudioEffects(clip) else emptyList(), effects)).build()
     }
 }
 
 /** 원본을 변경하지 않는 PCM16 볼륨과 페이드. */
 @UnstableApi
+private fun audioEffects(semitones:Float,envelope:VolumeEnvelope):List<AudioProcessor> = buildList {
+    if(semitones.isFinite()&&semitones!=0f)add(SonicAudioProcessor().apply{setSpeed(1f);setPitch(Math.pow(2.0,semitones.coerceIn(-12f,12f)/12.0).toFloat())})
+    add(envelope)
+}
+
+private fun originalAudioEffects(clip:EditClip):List<AudioProcessor> = audioEffects(if(clip.originalAudioDetached)0f else clip.appearance.pitchSemitones,originalVolumeEnvelope(clip))
+
 private fun originalVolumeEnvelope(clip:EditClip):VolumeEnvelope {
     val a=clip.appearance
     return VolumeEnvelope(if(clip.originalAudioDetached)0f else a.volume,a.fadeIn,a.fadeOut,clip.duration,

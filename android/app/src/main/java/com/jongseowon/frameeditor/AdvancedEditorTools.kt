@@ -375,22 +375,11 @@ internal fun AdvancedEditorTools(
                 }) { Text(stringResource(R.string.android_shared_ui_049)) }
             },dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
-        "비율" -> {
-            var ratio by remember(project.id) { mutableStateOf(project.canvasRatio) }
-            AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_canvas))},text={
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    ProjectCanvasRatios.choices.keys.chunked(3).forEach { choices ->
-                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                            choices.forEach { id -> FilterChip(selected=id==ratio,onClick={ratio=id},
-                                label={Text(if(id=="source")stringResource(R.string.parity_original) else id)}) }
-                        }
-                    }
-                }
-            },confirmButton={TextButton(onClick={if(commit(project.copy(canvasRatio=ratio)))tool=null}){Text(stringResource(R.string.parity_apply))}},
-                dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
+        "비율" -> CanvasRatioWorkspace(project,repository,playhead.toDouble(),{tool=null},onError){ratio->
+            if(commit(project.copy(canvasRatio=ratio)))tool=null
         }
         "프레임 혼합" -> selected?.let{clip->FrameBlendWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated)){tool=null;true}else false})}
-        "복합 클립" -> CompoundWorkspace(project,selected,{tool=null},{updated->if(commit(updated))tool=null})
+        "복합 클립" -> CompoundWorkspace(project,selected,repository,{tool=null},{updated->if(commit(updated))tool=null})
         "손떨림 보정" -> selected?.let{clip->StabilizationWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated))tool=null})}
         "크기", "회전", "위치", "배율", "자르기", "불투명도", "크로마키", "배경 제거", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
@@ -559,6 +548,7 @@ internal fun AdvancedEditorTools(
                         if(audioTab==4) {
                         Text(stringResource(R.string.frame_noise_gate_hint),fontSize=11.sp)
                         RangeControl(stringResource(R.string.frame_noise_gate),a.noiseThreshold,0f.. .15f,percent=true){draft=a.copy(noiseThreshold=it)}
+                        RangeControl(stringResource(R.string.frame_audio_pitch),a.pitchSemitones,-12f..12f){draft=a.copy(pitchSemitones=it)}
                         RangeControl(stringResource(R.string.l10n_position), a.start.toFloat(), 0f..maxOf(.001f, (project.duration - a.duration).toFloat())) { draft = a.copy(start = it.toDouble()) }
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = {
@@ -603,6 +593,7 @@ internal fun AdvancedEditorTools(
                         }
                         Text(stringResource(R.string.frame_noise_gate_hint),fontSize=11.sp)
                         RangeControl(stringResource(R.string.frame_noise_gate),draft.noiseThreshold,0f.. .15f,percent=true){draft=draft.copy(noiseThreshold=it)}
+                        RangeControl(stringResource(R.string.frame_audio_pitch),draft.pitchSemitones,-12f..12f){draft=draft.copy(pitchSemitones=it)}
                         if(originalTab==2) {
                             val start=MainClipIndex(project.clips).start(clip.id)?:0.0
                             var local by remember(clip.id){mutableFloatStateOf((playhead-start).toFloat().coerceIn(0f,clip.duration.toFloat()))}
@@ -625,7 +616,7 @@ internal fun AdvancedEditorTools(
                             val start=MainClipIndex(project.clips).start(clip.id) ?: return@TextButton
                             val detached=AudioLayer(fileName=clip.fileName,name=context.getString(R.string.frame_original_audio),sourceDuration=clip.sourceDuration,
                                 sourceStart=clip.start,sourceEnd=clip.end,start=start,speed=clip.speed,volume=draft.volume,fadeIn=draft.fadeIn,fadeOut=draft.fadeOut,
-                                gainKeys=draft.originalGainKeys,originalClipId=clip.id,noiseThreshold=draft.noiseThreshold)
+                                gainKeys=draft.originalGainKeys,originalClipId=clip.id,noiseThreshold=draft.noiseThreshold,pitchSemitones=draft.pitchSemitones)
                             if(commit(project.copy(clips=project.clips.map { if(it.id==clip.id) it.copy(originalAudioDetached=true,appearance=draft) else it },
                                 audio=project.audio+detached))) { audioId=detached.id;tool="오디오 편집" }
                         }) {Icon(Icons.Rounded.LinkOff,null);Text(stringResource(R.string.frame_detach_audio))}
@@ -722,7 +713,7 @@ internal fun AdvancedEditorTools(
     }
     }
     val placement=editorModePlacement(tool)
-    val ownsPreview=editorContent!=null&&placement==EditorModePlacement.OWN_PREVIEW&&tool!="비율"
+    val ownsPreview=editorContent!=null&&placement==EditorModePlacement.OWN_PREVIEW
     val ownershipCallback=rememberUpdatedState(onPreviewOwnershipChanged)
     DisposableEffect(ownsPreview){
         if(ownsPreview)ownershipCallback.value(true)
@@ -1705,7 +1696,7 @@ private fun ExportSettings(project: EditProject, repository: ProjectRepository, 
                 HorizontalDivider()
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ExportCompositionReview(project, repository)
+                    ExportCompositionReview(project.copy(exportOptions=project.exportOptions.copy(colorMode="sdr")), repository)
                     ExportOptionRow(stringResource(R.string.l10n_resolution), listOf("720" to "720p", "1080" to "1080p", "2160" to "4K"), options.height.toString()) {
                         options = options.copy(height = it.toInt(), bitrateMbps = if (it == "2160") 45 else if (it == "720") 8 else 12)
                     }
@@ -1713,8 +1704,12 @@ private fun ExportSettings(project: EditProject, repository: ProjectRepository, 
                         options = options.copy(fpsLimit = it.toInt())
                     }
                     ExportOptionRow(stringResource(R.string.parity_codec), listOf("h264" to "H.264", "hevc" to "H.265 / HEVC"), options.codec) {
-                        options = options.copy(codec = it)
+                        options = options.copy(codec = it,colorMode=if(it=="hevc")options.colorMode else "sdr")
                     }
+                    ExportOptionRow(stringResource(R.string.frame_export_color),listOf("sdr" to "SDR","hlg" to "HDR HLG","pq" to "HDR PQ"),options.colorMode){mode->
+                        options=options.copy(colorMode=mode,codec=if(mode!="sdr")"hevc" else options.codec)
+                    }
+                    if(options.colorMode!="sdr")Text(stringResource(R.string.frame_hdr_source_notice),fontSize=11.sp)
                     HorizontalDivider()
                     Text(stringResource(R.string.parity_quality), fontSize = 16.sp)
                     listOf(Triple("small", R.string.parity_small, Icons.Rounded.Compress),

@@ -239,6 +239,13 @@ class AndroidParityRuntimeTest {
         }
         try{
             val original=pixels(export(base,"base.mp4"))
+            val custom=export(base.copy(canvasRatio="7:5"),"custom.mp4")
+            val customReader=MediaMetadataRetriever()
+            try{
+                customReader.setDataSource(custom.absolutePath)
+                assertEquals("448",customReader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH))
+                assertEquals("320",customReader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT))
+            }finally{customReader.release()}
             val inverted=base.copy(clips=listOf(clip.copy(appearance=ClipAppearance(videoEffects=listOf(AndroidClipEffect(kind="invert",sourceStart=0.0,sourceEnd=2.0))))))
             val changed=pixels(export(inverted,"effect.mp4"))
             val difference=original.indices.sumOf{i->abs(Color.red(original[i])-Color.red(changed[i]))+

@@ -40,3 +40,21 @@ internal fun EditProject.adjustCompound(group:CompoundGroup,speedFactor:Double?=
         speed=if(speedFactor==null)c.speed else c.speed*speedFactor,
         appearance=if(volume==null)c.appearance else c.appearance.copy(volume=volume.coerceIn(0f,2f)))})
 }
+
+/** Commit the isolated member draft as one history entry. Never replace a stale
+ * group, import foreign media, or reorder unrelated clips. */
+internal fun EditProject.replaceCompoundMembers(group:CompoundGroup,members:List<EditClip>):EditProject?{
+    if(group !in validCompounds()||members.size!=group.members.size||
+        members.map{it.id}.toSet()!=group.members.toSet()||members.map{it.id}.distinct().size!=members.size)return null
+    val original=clips.filter{it.id in group.members}.associateBy{it.id}
+    if(members.any{c->
+        val old=original[c.id]?:return null
+        c.fileName!=old.fileName||c.sourceDuration!=old.sourceDuration||c.isImage!=old.isImage||
+            !c.start.isFinite()||!c.end.isFinite()||c.start<0||c.end>c.sourceDuration+.000001||c.end-c.start<.05||
+            !c.speed.isFinite()||c.speed !in .25..10.0||!c.duration.isFinite()||c.duration<=0
+    })return null
+    val first=clips.indexOfFirst{it.id==group.members.first()}
+    val next=copy(clips=clips.take(first)+members+clips.drop(first+members.size),
+        compoundGroups=compoundGroups.map{if(it.id==group.id)it.copy(members=members.map{c->c.id})else it})
+    return next.takeIf{permitsTrackEdit(it)}
+}
