@@ -321,19 +321,40 @@ fun snapTimelineTime(raw: Double, anchors: List<Double>, secondsPerPixel: Double
     return anchors.filter { it.isFinite() }.minByOrNull { abs(it - raw) }?.takeIf { abs(it - raw) <= tolerance } ?: raw
 }
 
-/** 선택 오디오 직후 복제하고 충돌한 후속 오디오만 이동합니다. */
+/** 선택한 행에 복제하고, 같은 행에서 충돌하는 후속 클립만 이동합니다. */
 fun EditProject.duplicateAudio(id: String): EditProject {
-    val item = audio.firstOrNull { it.id == id } ?: return this
-    if (item.end + item.duration > duration + 0.001) return this
-    val duplicate = item.copy(id = UUID.randomUUID().toString().uppercase(), start = item.end, originalClipId=null)
-    var occupiedUntil = duplicate.end
-    val shifted = audio.sortedBy { it.start }.map { layer ->
-        if (layer.id != id && layer.start >= item.end - .001 && layer.start < occupiedUntil) {
-            layer.copy(start = occupiedUntil).also { occupiedUntil = it.end }
-        } else layer
+    val source = audio.firstOrNull { it.id == id } ?: return this
+    val lane = editorLanes().firstOrNull { row -> row.entries.any { it.id == id } } ?: return this
+    val state = tracks.states[lane.id]
+    if (state?.locked == true || state?.hidden == true || source.originalClipId != null) return this
+
+    val tolerance = 0.000001
+    if (!duration.isFinite() || lane.entries.any {
+            !it.start.isFinite() || !it.end.isFinite() || it.start < 0 || it.end > duration + tolerance
+        }) return this
+
+    var occupiedUntil = source.end + source.duration
+    if (occupiedUntil > duration + tolerance) return this
+    val byId = audio.associateBy { it.id }
+    val shifted = mutableMapOf<String, AudioLayer>()
+    for (entry in lane.entries.dropWhile { it.id != id }.drop(1)) {
+        if (entry.start >= occupiedUntil - tolerance) break
+        val next = byId[entry.id] ?: return this
+        if (next.originalClipId != null) return this
+        val moved = next.copy(start = occupiedUntil)
+        if (moved.end > duration + tolerance) return this
+        shifted[next.id] = moved
+        occupiedUntil = moved.end
     }
-    if (shifted.any { it.end > duration + .001 }) return this
-    return copy(audio = (shifted + duplicate).sortedBy { it.start })
+
+    val duplicate = source.copy(id = UUID.randomUUID().toString().uppercase(), start = source.end)
+    val frozenTracks = freezeTracks()
+    return copy(
+        audio = audio.flatMap { item ->
+            if (item.id == id) listOf(item, duplicate) else listOf(shifted[item.id] ?: item)
+        },
+        tracks = frozenTracks.copy(assignments = frozenTracks.assignments + (duplicate.id to lane.id))
+    )
 }
 
 fun EditProject.timelineAnchors(): List<Double> = buildList {

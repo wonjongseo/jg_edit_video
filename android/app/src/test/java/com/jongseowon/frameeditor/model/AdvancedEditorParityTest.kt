@@ -135,6 +135,26 @@ class AdvancedEditorParityTest {
         assertEquals(right.id, result.last().id)
         assertEquals(left.sourceStart, result[1].sourceStart, 1e-8)
     }
+    @Test fun audioDuplicatePreservesOtherRowsAndRejectsLinkedCollision() {
+        val source = AudioLayer(id = "voice", fileName = "voice.m4a", name = "voice", sourceDuration = 2.0)
+        val following = source.copy(id = "next", start = 3.0)
+        val music = source.copy(id = "music", start = 3.0)
+        val tracks = TimelineTracks(assignments = mapOf(
+            source.id to "audio:0", following.id to "audio:0", music.id to "audio:1"
+        ))
+        val original = project.copy(audio = listOf(source, following, music), tracks = tracks)
+        val duplicated = original.duplicateAudio(source.id)
+        assertEquals(source.copy(id = duplicated.audio[1].id, start = 2.0), duplicated.audio[1])
+        assertEquals("audio:0", duplicated.trackId(duplicated.audio[1].id))
+        assertEquals(following.copy(start = 4.0), duplicated.audio[2])
+        assertEquals(music, duplicated.audio[3])
+        assertEquals("audio:1", duplicated.trackId(music.id))
+        val linked = original.copy(audio = listOf(source, following.copy(originalClipId = "clip"), music))
+        assertEquals(linked, linked.duplicateAudio(source.id))
+        val locked = original.updateTrack("audio:0", TrackState(locked = true))
+        assertEquals(locked, locked.duplicateAudio(source.id))
+    }
+
     @Test fun allLayerHistoryAndStickerScale() {
         val item = TextOverlay(text = "sticker", imageFile = "a.png")
         assertEquals(8f, item.resizedFromCorner(8f, 1.0).poseAt(1.0).scale, 1e-8f)

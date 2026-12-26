@@ -575,10 +575,6 @@ internal fun AdvancedEditorTools(
                                 if (split == null) onError(context.getString(R.string.l10n_audio_split))
                                 else if (commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) }))) audioId = split.first.id
                             }) { Text(stringResource(R.string.android_shared_ui_012)) }
-                            TextButton(onClick = {
-                                val updated = project.copy(audio = project.audio.map { if (it.id == a.id) a else it }).duplicateAudio(a.id)
-                                if (updated.audio.size == project.audio.size) onError(context.getString(R.string.l10n_duplicate_space)) else commit(updated)
-                            }) { Text(stringResource(R.string.android_shared_ui_011)) }
                             TextButton(onClick = { if(commit(project.copy(audio = project.audio.filterNot { it.id == a.id }))) { audioId = null; tool = null } }) { Text(stringResource(R.string.android_shared_ui_015)) }
                         }
                     }

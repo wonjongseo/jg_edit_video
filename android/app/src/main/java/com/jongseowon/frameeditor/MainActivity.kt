@@ -1547,7 +1547,11 @@ internal fun EditorScreen(
             if(trackAudio!=null) {
                 tools.add(FrameTrackAction(R.string.android_shared_ui_011,Icons.Rounded.ContentCopy){
                     val next=project.duplicateAudio(trackAudio.id)
-                    if(next!=project)commit(next) else onError(context.getString(R.string.frame_audio_range_error))
+                    if (next == project) onError(context.getString(R.string.frame_audio_range_error))
+                    else if (commit(next)) {
+                        val sourceIndex = next.audio.indexOfFirst { it.id == trackAudio.id }
+                        selectTrack(next.audio[sourceIndex + 1].id)
+                    }
                 })
                 val reconnect=project.reconnectOriginalAudio(id)
                 if(reconnect!=null)tools.add(FrameTrackAction(R.string.frame_reconnect_audio,Icons.Rounded.Link){if(commit(reconnect))clearTimelineSelection()})
