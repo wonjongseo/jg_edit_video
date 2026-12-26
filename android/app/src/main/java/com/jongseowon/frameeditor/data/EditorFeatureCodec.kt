@@ -37,6 +37,7 @@ internal object EditorFeatureCodec {
         put("mirror", value.mirror); put("mask", value.mask)
         put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds); put("animationLoop", value.animationLoop)
         put("transition", value.transition); put("transitionSeconds", value.transitionSeconds)
+        value.transitionTarget?.let{put("transitionTarget",it)};value.transitionBefore?.let{put("transitionBefore",it)};value.transitionAfter?.let{put("transitionAfter",it)}
         put("volume", value.volume); put("fadeIn", value.fadeIn); put("fadeOut", value.fadeOut);put("noiseThreshold",value.noiseThreshold);put("pitchSemitones",value.pitchSemitones)
         put("originalGainKeys",JSONArray().apply{value.originalGainKeys.forEach{put(JSONObject().put("time",it.sourceTime).put("gain",it.gain))}})
         put("videoEffects", JSONArray().apply { value.videoEffects.forEach { item ->
@@ -64,6 +65,8 @@ internal object EditorFeatureCodec {
             animationIn = json.optString("animationIn", "none"), animationOut = json.optString("animationOut", "none"),
             animationSeconds = json.optDouble("animationSeconds", 0.5),
             transition = json.optString("transition", "none"), transitionSeconds = json.optDouble("transitionSeconds", 0.5),
+            transitionTarget=json.optString("transitionTarget").takeIf{it.isNotBlank()&&it!="null"},
+            transitionBefore=json.optDouble("transitionBefore").takeIf{it.isFinite()&&it>=0.0},transitionAfter=json.optDouble("transitionAfter").takeIf{it.isFinite()&&it>=0.0},
             pitchSemitones=json.optDouble("pitchSemitones",0.0).takeIf{it.isFinite()}?.toFloat()?.coerceIn(-12f,12f)?:0f,
             noiseThreshold=json.optDouble("noiseThreshold",0.0).takeIf{it.isFinite()}?.toFloat()?.coerceIn(0f,.15f)?:0f,
             volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0),

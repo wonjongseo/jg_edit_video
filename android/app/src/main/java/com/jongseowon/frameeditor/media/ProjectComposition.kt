@@ -33,37 +33,38 @@ object ProjectComposition {
     private fun Double.us() = (this * 1_000_000).roundToLong().coerceAtLeast(1)
     private data class CompositedLayer(val clip: EditClip, val start: Double, val end: Double,
                                       val x: Float, val y: Float, val scale: Float, val opacity: Float,
-                                      val dissolve: Boolean = false, val reverse: Boolean = false, val layout: LayoutCell? = null)
+                                      val dissolve: Boolean = false, val reverse: Boolean = false, val layout: LayoutCell? = null,
+                                      val transitionWindow:TransitionWindow?=null)
     fun build(project: EditProject, repository: ProjectRepository, preview: Boolean): Composition {
         require(project.clips.isNotEmpty())
         val duration = project.duration
         val outputSize = repository.canvasSize(project, if (preview) 720 else project.exportOptions.height)
         val visibleLayers = project.visibleVideoLayers().filter { it.start >= 0 && it.start < duration && it.clip.duration > 0 }
             .map { CompositedLayer(it.clip, it.start, minOf(it.end, duration), it.x, it.y, it.scale, it.opacity, layout = it.layout) }
-        // 디졸브는 다음 클립의 첫 부분을 현재 클립 끝에 겹칩니다.
-        // 주 시간축 경계를 유지하고 겹치지 않는 전환에 디코더를 공유합니다.
-        val transitions = mutableListOf<CompositedLayer>()
-        var offset = 0.0
-        for ((i, clip) in project.clips.withIndex()) {
-            val previous = project.clips.getOrNull(i - 1)
-            val next = project.clips.getOrNull(i + 1)
-            if (previous != null && clip.appearance.animationIn == "fade") {
-                val length = minOf(clip.appearance.animationSeconds, clip.duration / 2, previous.duration)
-                if (length >= .05) {
-                    val tail = previous.copy(start = previous.timeMap.sourceAt(previous.duration-length),
-                        appearance = previous.appearance.copy(animationIn = "none", animationOut = "none", transition = "none"))
-                    transitions += CompositedLayer(tail, offset, offset + length, .5f, .5f, 1f, 1f, true, true)
-                }
+        // 메인 시간축은 불변. 전환 경계 전/후의 반대편 소스만 별도 영상 트랙으로 합성.
+        val timings=resolvedTransitions(project.clips)
+        val mainWindows=mutableMapOf<String,MutableList<TransitionWindow>>()
+        val transitions=mutableListOf<CompositedLayer>()
+        var offset=0.0
+        for(i in 0 until project.clips.lastIndex){
+            val left=project.clips[i];val right=project.clips[i+1]
+            offset+=left.duration
+            val timing=timings[i]?:continue
+            val before=timing.before;val after=timing.after
+            if(before>=.001){
+                val headLength=minOf(before,right.duration)
+                // 반대편 원본이 더 짧으면 양쪽 사용 가능 구간으로 제한한다.
+                val head=right.copy(end=right.timeMap.sourceAt(headLength),appearance=right.appearance.copy(animationIn="none",animationOut="none",transition="none"))
+                val start=offset-headLength
+                val window=TransitionWindow(timing,0.0,headLength,before-headLength,true,true)
+                transitions+=CompositedLayer(head,start,offset,.5f,.5f,1f,1f,true,false,transitionWindow=window)
+                mainWindows.getOrPut(left.id){mutableListOf()}.add(TransitionWindow(timing,left.duration-headLength,left.duration,before-headLength,false,false))
             }
-            offset += clip.duration
-            if (next != null && (clip.appearance.transition == "dissolve" || clip.appearance.animationOut == "fade")) {
-                val desired = if (clip.appearance.transition == "dissolve") clip.appearance.transitionSeconds else clip.appearance.animationSeconds
-                val length = minOf(desired, clip.duration / 2, next.duration)
-                if (length >= .05) {
-                    val head = next.copy(end = next.timeMap.sourceAt(length),
-                        appearance = next.appearance.copy(animationIn = "none", animationOut = "none", transition = "none"))
-                    transitions += CompositedLayer(head, offset - length, offset, .5f, .5f, 1f, 1f, true)
-                }
+            if(after>=.001){
+                val tailLength=minOf(after,left.duration)
+                val tail=left.copy(start=left.timeMap.sourceAt(left.duration-tailLength),appearance=left.appearance.copy(animationIn="none",animationOut="none",transition="none"))
+                transitions+=CompositedLayer(tail,offset,offset+tailLength,.5f,.5f,1f,1f,true,true,transitionWindow=TransitionWindow(timing,0.0,tailLength,before,false,true))
+                mainWindows.getOrPut(right.id){mutableListOf()}.add(TransitionWindow(timing,0.0,tailLength,before,true,false))
             }
         }
         val visualTracks = mutableListOf<MutableList<CompositedLayer>>()
@@ -92,7 +93,8 @@ object ProjectComposition {
                     ((outputSize.height * cell.height / 2).toInt().coerceAtLeast(1) * 2)) else outputSize
                 builder.addItem(clipItem(clip, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), true,
                     dimensions, fill = if(layer.dissolve)clip.appearance.fillCanvas else cell?.fill == true,lutFile=clip.appearance.lutFile?.let{repository.assetFile(project,it)},
-                    backdrop=clip.appearance.backdrop.takeIf{layer.dissolve},backdropFile=clip.appearance.backdrop?.imageFile?.takeIf{layer.dissolve}?.let{repository.assetFile(project,it)}))
+                    backdrop=clip.appearance.backdrop.takeIf{layer.dissolve},backdropFile=clip.appearance.backdrop?.imageFile?.takeIf{layer.dissolve}?.let{repository.assetFile(project,it)},
+                    transitionWindows=listOfNotNull(layer.transitionWindow)))
                 cursor = layer.end
             }
             if (duration - cursor > .000001) builder.addGap((duration - cursor).us())
@@ -109,7 +111,7 @@ object ProjectComposition {
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
             main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas, hideVideo=project.tracks.states["main"]?.hidden==true, hideOriginal=project.tracks.states["original"]?.hidden==true,lutFile=adjusted.appearance.lutFile?.let{repository.assetFile(project,it)},
-                backdrop=adjusted.appearance.backdrop,backdropFile=adjusted.appearance.backdrop?.imageFile?.let{repository.assetFile(project,it)}))
+                backdrop=adjusted.appearance.backdrop,backdropFile=adjusted.appearance.backdrop?.imageFile?.let{repository.assetFile(project,it)},transitionWindows=mainWindows[clip.id].orEmpty()))
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))
@@ -137,7 +139,7 @@ object ProjectComposition {
                     val layer = candidate
                         ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
                     val fraction = ((t - layer.start) / (layer.end - layer.start)).toFloat().coerceIn(0f, 1f)
-                    val alpha = (if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity)*
+                    val alpha = (if(layer.transitionWindow!=null)1f else if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity)*
                         (opacityEvaluators[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))?.opacity?:layer.clip.appearance.pose.opacity)
                     val scale = if (layer.layout != null) 1f else layer.scale
                     val x = layer.layout?.x?.toFloat() ?: layer.x
@@ -220,7 +222,7 @@ object ProjectComposition {
         override fun getSpeed(timeUs:Long)=map.rateAt(clip.start+timeUs/1_000_000.0).toFloat()
         override fun getNextSpeedChangeTimeUs(timeUs:Long):Long = map.nextSourceChange(clip.start+timeUs/1_000_000.0)?.let { maxOf(timeUs+1,((it-clip.start)*1_000_000).roundToLong()) }?:C.TIME_UNSET
     }
-    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false,lutFile:File?=null,backdrop:CanvasBackdrop?=null,backdropFile:File?=null): EditedMediaItem {
+    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false,lutFile:File?=null,backdrop:CanvasBackdrop?=null,backdropFile:File?=null,transitionWindows:List<TransitionWindow> = emptyList()): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
         val crop=a.crop.normalized()
@@ -287,6 +289,7 @@ object ProjectComposition {
             else effects.add(Presentation.createForWidthAndHeight(it.width,it.height,
                 if(fill)Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
         }
+        if(!hideVideo&&transitionWindows.isNotEmpty())effects.add(BoundaryTransitionEffect(transitionWindows))
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
             .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty() || a.noiseThreshold>0f || a.pitchSemitones!=0f))
