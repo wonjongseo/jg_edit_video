@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity17_manage_groups">Übersetzungsgruppen verwalten</string>
+    <string name="parity17_no_groups">Keine Übersetzungsgruppen</string>
+    <string name="parity17_show_group">Ganze Gruppe anzeigen</string>
+    <string name="parity17_hide_group">Ganze Gruppe ausblenden</string>
+    <string name="parity17_lock_group">Ganze Gruppe sperren</string>
+    <string name="parity17_unlock_group">Ganze Gruppe entsperren</string>
+    <string name="parity17_retranslate_group">Gruppe erneut übersetzen</string>
+    <string name="parity17_export_group">Gruppe als SRT exportieren</string>
+    <string name="parity17_ungroup">Übersetzungen entgruppieren</string>
+    <string name="parity17_delete_group">Übersetzungsgruppe löschen</string>
+    <string name="parity17_delete_group_hint">Löscht nur die übersetzten Untertitel dieser Gruppe. Originale und andere Gruppen bleiben erhalten.</string>
+    <string name="parity17_group_changed">Die Gruppe oder das Original wurde geändert, ist gesperrt oder konnte nicht gespeichert werden. Bitte erneut prüfen.</string>
+    <string name="parity17_keep_original">Original beibehalten</string>
+</resources>

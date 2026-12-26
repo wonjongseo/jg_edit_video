@@ -178,6 +178,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.FormatLineSpacing
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -940,6 +941,7 @@ internal fun EditorScreen(
     var requestPipTool by remember { mutableStateOf(AndroidToolbarTool.ADJUST) }
     var requestDrawing by remember { mutableStateOf<String?>(null) }
     var requestSticker by remember{mutableStateOf<String?>(null)}
+    var requestSubtitleAction by remember{mutableStateOf<Pair<String,String>?>(null)}
     var requestMotion by remember { mutableStateOf(false) }
     var requestTransition by remember { mutableStateOf<String?>(null) }
     var requestProxy by remember { mutableStateOf(false) }
@@ -1072,7 +1074,7 @@ internal fun EditorScreen(
         previewWatch.reset()
         if(restartAt!=null) { restartAt=null;showPause=false;player.pause();return }
         val atEnd=PreviewSeekPolicy.shouldRestart(playhead.toDouble(),project.duration,player.playbackState==Player.STATE_ENDED)
-        if (player.playWhenReady && player.playbackState!=Player.STATE_ENDED) {
+        if (!atEnd && player.playWhenReady && player.playbackState!=Player.STATE_ENDED) {
             player.pause()
             if (!previewSeeks.hasPending && preparedProject != null && player.playbackState==Player.STATE_READY) {
                 val time = player.currentPosition / 1000.0
@@ -1082,10 +1084,11 @@ internal fun EditorScreen(
         }
         val target = PreviewSeekPolicy.playStart(playhead.toDouble(),0.0,project.duration)
         if(atEnd) {
-            player.pause()
-            previewSeeks.clear()
-            preparedProject=null
+            // Invalidate the old prepared graph before pause can deliver an EOS callback.
             restartAt=0.0
+            preparedProject=null
+            previewSeeks.clear()
+            player.pause()
             showPause=true
             playhead=0f
             playerRevision++
@@ -1168,14 +1171,16 @@ internal fun EditorScreen(
         }
     }
     DisposableEffect(player) {
-        showPause = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        val epoch=playerRevision
+        showPause = restartAt!=null || player.playWhenReady && player.playbackState != Player.STATE_ENDED
         isPlaying = player.isPlaying
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                showPause = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+                if(epoch==playerRevision)showPause = restartAt!=null || player.playWhenReady && player.playbackState != Player.STATE_ENDED
             }
-            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onIsPlayingChanged(playing: Boolean) { if(epoch==playerRevision)isPlaying = playing }
             override fun onPlaybackStateChanged(state:Int) {
+                if(epoch!=playerRevision)return
                 if(state==Player.STATE_ENDED && restartAt==null && preparedProject!=null && !previewSeeks.hasPending && playhead>=project.duration-.25) {
                     MainClipIndex(project.clips).locate(project.duration)?.let {
                         playhead=it.time.toFloat();previewClipId=it.clip.id
@@ -1184,6 +1189,7 @@ internal fun EditorScreen(
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                if(epoch!=playerRevision)return
                 showPause = false; isPlaying = false; previewSeeks.clear(); preparedProject = null
                 player.pause()
                 onError(error.errorCodeName + ": " + (editorFailure(context,error,R.string.l10n_preview_failed)))
@@ -1524,6 +1530,8 @@ internal fun EditorScreen(
                     tools.add(action(AndroidToolbarTool.TEXT_BACKGROUND.titleRes,Icons.Rounded.Layers,"배경"))
                     tools.add(action(AndroidToolbarTool.ANIMATION.titleRes,Icons.Rounded.Animation,"애니메이션"))
                     tools.add(duplicate);tools.add(delete);tools.add(more)
+                    tools.add(FrameTrackAction(R.string.tool_order_translation,Icons.Rounded.Translate,project.translationEligible(item)){requestSubtitleAction="translate" to item.id})
+                    if(project.subtitleGroups().any{g->g.members.any{it.id==item.id||it.subtitleSourceId==item.id}})tools.add(FrameTrackAction(R.string.parity17_manage_groups,Icons.Rounded.Layers){requestSubtitleAction="group" to item.id})
                 }
             }
         } else if(trackAudio!=null || trackOriginal!=null) {
@@ -1570,7 +1578,7 @@ internal fun EditorScreen(
             tools.add(FrameTrackAction(AndroidToolbarTool.DELETE.titleRes,Icons.Rounded.Delete){if(commit(project.copy(videoLayers=project.videoLayers.filterNot{it.id==v.id})))clearTimelineSelection()})
             tools.add(detail(AndroidToolbarTool.MORE,Icons.Rounded.MoreHoriz))
         }
-        FrameTrackToolbar(if(selectedTrackId?.let{project.trackState(it).locked}==true)emptyList() else tools,{clearTimelineSelection()})
+        FrameTrackToolbar(if(selectedTrackId?.let{project.trackState(it).locked}==true)tools.filter{it.label==R.string.parity17_manage_groups} else tools,{clearTimelineSelection()})
     }
     val animationPreviewDuration = draftOverlay?.let { draft ->
         val kind = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
@@ -2071,7 +2079,7 @@ internal fun EditorScreen(
         if (landscape) {
         Row(Modifier.fillMaxSize().background(Background).padding(bottom = 4.dp)) {
             Column(Modifier.weight(1.15f).fillMaxHeight()) {
-                previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { startTextMode(it) }, trimPreview=trimPreview, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
+                previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { if(practiceProgress!=null)startTextMode(it)else selectTrack(it.id) }, trimPreview=trimPreview, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
                 playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
                     onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,canOpenTrackKey=trackOverlay!=null||trackAudio!=null||trackOriginal!=null,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
             }
@@ -2119,7 +2127,7 @@ internal fun EditorScreen(
         editorHeader(project, undoStack, redoStack, onBack, { player.pause(); onPreferences() }, onUndo = ::undoEditor, onRedo = ::redoEditor, onExport = { requestExport = true },
                     onPreviewSettings={ player.pause();requestProxy=true }, onPreviewOriginals={commit(project.copy(proxySources=emptySet()))},
                     onTemplate={player.pause();showProjectTemplate=true}, canPreview=(project.clips+project.videoLayers.map{it.clip}).any{!it.isImage}, canSettings=practiceProgress==null)
-        previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(previewFraction), onOverlaySelect = { startTextMode(it) }, trimPreview=trimPreview, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
+        previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(previewFraction), onOverlaySelect = { if(practiceProgress!=null)startTextMode(it)else selectTrack(it.id) }, trimPreview=trimPreview, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         WorkspaceResizeHandle(onDelta={previewFraction=(previewFraction+it/600f).coerceIn(.22f,.72f)})
         playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
                     onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,canOpenTrackKey=trackOverlay!=null||trackAudio!=null||trackOriginal!=null,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
@@ -2159,7 +2167,7 @@ internal fun EditorScreen(
             modifier = Modifier.fillMaxWidth().weight(1f-previewFraction).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
     }
         }
-        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},requestedTransition=requestTransition,clearTransitionRequest={requestTransition=null},requestedPipTool=requestPipTool,showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab,requestedProxy=requestProxy,clearProxyRequest={requestProxy=false},requestedSticker=requestSticker,clearStickerRequest={requestSticker=null},editorContent=normalWorkspace,modePreview={modifier->
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},requestedTransition=requestTransition,clearTransitionRequest={requestTransition=null},requestedPipTool=requestPipTool,requestedSubtitleAction=requestSubtitleAction,clearSubtitleAction={requestSubtitleAction=null},showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab,requestedProxy=requestProxy,clearProxyRequest={requestProxy=false},requestedSticker=requestSticker,clearStickerRequest={requestSticker=null},editorContent=normalWorkspace,modePreview={modifier->
             Column(modifier){
                 previewSurface(player,previewClip,project,repository,playhead,{},Modifier.weight(1f).fillMaxWidth(),showAdd=false,showSelection=false)
                 EditorModeTransport(playhead,project.duration,showPause,seekToTimeline,{togglePreviewPlayback()})
@@ -2449,12 +2457,12 @@ private fun previewSurface(
 ) {
     BoxWithConstraints(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         if (selected != null && repository.mediaFile(project, selected).exists()) {
-            androidx.compose.ui.viewinterop.AndroidView(
+            key(player){androidx.compose.ui.viewinterop.AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext -> PlayerView(viewContext).apply { this.player = player; useController = false; resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT } },
                 onRelease = { it.player = null },
                 update = { if (it.player !== player) it.player = player },
-            )
+            )}
         } else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.Movie, null, tint = Color(0xFFBAA8FF), modifier = Modifier.size(34.dp)); Text(stringResource(R.string.l10n_select_clip), color = Color.LightGray) }
         var videoSize by remember(player) { mutableStateOf(player.videoSize) }
         DisposableEffect(player) {
@@ -2900,7 +2908,7 @@ internal fun timelinePanel(
                     val items=lane.entries.mapNotNull{e->
                         val o=project.overlays.firstOrNull{it.id==e.id};val a=project.audio.firstOrNull{it.id==e.id};val v=project.videoLayers.firstOrNull{it.id==e.id}
                         when{
-                            o!=null->TimelineLaneItem(o.id,o.text,o.start,o.end,o.keyframes.map{it.time},{onTextSelect(o)},{delta->onTextMove(o,delta)},movable=!state.locked)
+                            o!=null->TimelineLaneItem(o.id,o.text,o.start,o.end,o.keyframes.map{it.time},{onTextSelect(o)},{delta->onTextMove(o,delta)},movable=!state.locked&&!o.subtitleLocked)
                             a!=null->TimelineLaneItem(a.id,a.name,a.start,a.end,a.gainKeys.filter{k->k.sourceTime in a.sourceStart..a.sourceEnd}.map{k->a.start+(k.sourceTime-a.sourceStart)/a.playbackSpeed},{onAudioSelect(a.id)},{delta->onAudioMove(a,delta)},if(waveformVisible)repository.assetFile(project,a.fileName)else null,a.sourceStart,a.sourceEnd,movable=!state.locked)
                             v!=null->TimelineLaneItem(v.id,v.clip.fileName,v.start,v.end,v.clip.appearance.keys.filter{k->k.sourceTime in v.clip.start..v.clip.end}.map{k->v.start+v.clip.timeMap.localAt(k.sourceTime)},{onPipSelect(v.id)},{delta->onPipMove(v,delta)},movable=!state.locked)
                             else->null

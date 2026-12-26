@@ -69,7 +69,13 @@ assert "selectedIds" in android_sheet and "translationSource" in android_sheet a
 assert "TranslationApplyFooter(enabled = canApply)" in android_sheet
 assert "confirmButton = {}" in android_sheet
 assert "result.all { it.text.isNotBlank() }" in android_sheet
-assert "if (canApply) save(project.copy(overlays = project.overlays + result))" in android_sheet
+assert "project.applyTranslation(originals,result.map{it.text},target,keepOriginal,group)" in android_sheet
+assert "if(updated==null||!save(updated))" in android_sheet
+android_groups = (android / "model/SubtitleGroups.kt").read_text()
+assert "retranslationSources(group)" in android_groups
+assert "subtitleSourceId=item.id" in android_groups
+assert "permitsTrackEdit(it)" in android_groups
+assert "SubtitleTranslationEngine.translate" in android_sheet
 
 # All destructive group mutations share a single undo/persistence boundary, and
 # an index failure restores both editor data and undo/redo state.

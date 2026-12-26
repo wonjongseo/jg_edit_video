@@ -42,6 +42,11 @@ data class TextOverlay(
     val drawing: DrawingDocument? = null,
     val fitExplicitLines: Boolean = false,
     val design: TextDesign = TextDesign(),
+    val subtitleGroup:String?=null,
+    val subtitleSourceId:String?=null,
+    val subtitleLanguage:String?=null,
+    val subtitleHidden:Boolean=false,
+    val subtitleLocked:Boolean=false,
 ) {
     // Snapshot lists are immutable by contract. Sort only once per overlay revision.
     internal val orderedPoseKeys by lazy(LazyThreadSafetyMode.PUBLICATION) { keyframes.sortedBy { it.time } }

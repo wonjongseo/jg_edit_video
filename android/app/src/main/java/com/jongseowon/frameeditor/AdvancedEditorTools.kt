@@ -80,12 +80,16 @@ internal fun AdvancedEditorTools(
     onLayerSelected:(String)->Unit={},onLayerCreation:()->Unit={},onManageLayers:()->Unit={},
     onPreviewOwnershipChanged:(Boolean)->Unit={},
     requestedTransition:String?=null,clearTransitionRequest:()->Unit={},requestedPipTool:AndroidToolbarTool=AndroidToolbarTool.ADJUST,
+    requestedSubtitleAction:Pair<String,String>?=null,clearSubtitleAction:()->Unit={},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latest = rememberUpdatedState(project)
     val latestTime = rememberUpdatedState(playhead.toDouble())
     var tool by remember { mutableStateOf<String?>(null) }
+    var subtitleSource by remember{mutableStateOf<String?>(null)}
+    var subtitleGroupId by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(requestedSubtitleAction){requestedSubtitleAction?.let{(action,id)->pause();subtitleSource=id;subtitleGroupId=project.subtitleGroups().firstOrNull{g->g.members.any{it.id==id||it.subtitleSourceId==id}}?.id;tool=if(action=="group")"번역 그룹"else "번역";clearSubtitleAction()}}
     var pendingTutorialTip by remember { mutableStateOf<AndroidTutorialTopic?>(null) }
     LaunchedEffect(tool, pendingTutorialTip) {
         if (tool == null) pendingTutorialTip?.let { tip ->
@@ -400,8 +404,8 @@ internal fun AdvancedEditorTools(
         }
         "텍스트 추가" -> if(editorContent!=null)Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick={tool=null},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
-            listOf(Triple(R.string.frame_text_input,Icons.Rounded.TextFields,"입력"),Triple(R.string.tool_order_captions,Icons.Rounded.Subtitles,"자동 자막"),Triple(R.string.tool_order_translation,Icons.Rounded.Translate,"번역"),Triple(R.string.parity_srt_import,Icons.Rounded.FileDownload,"SRT 가져오기"),Triple(R.string.parity_srt_export,Icons.Rounded.FileUpload,"SRT 내보내기")).forEach{(label,icon,route)->
-                TextButton(enabled=route !in listOf("번역","SRT 내보내기")||project.overlays.any{!it.sticker},onClick={if(route=="입력"){tool=null;onText()}else tool=route},modifier=Modifier.width(68.dp),contentPadding=PaddingValues(2.dp)){
+            listOf(Triple(R.string.frame_text_input,Icons.Rounded.TextFields,"입력"),Triple(R.string.tool_order_captions,Icons.Rounded.Subtitles,"자동 자막"),Triple(R.string.tool_order_translation,Icons.Rounded.Translate,"번역"),Triple(R.string.parity_srt_import,Icons.Rounded.FileDownload,"SRT 가져오기"),Triple(R.string.parity_srt_export,Icons.Rounded.FileUpload,"SRT 내보내기"),Triple(R.string.parity17_manage_groups,Icons.Rounded.Translate,"번역 그룹")).forEach{(label,icon,route)->
+                TextButton(enabled=route !in listOf("번역","SRT 내보내기")||project.overlays.any{!it.sticker},onClick={if(route=="입력"){tool=null;onText()}else {subtitleSource=null;subtitleGroupId=null;tool=route}},modifier=Modifier.width(68.dp),contentPadding=PaddingValues(2.dp)){
                     Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(icon,null,modifier=Modifier.size(18.dp));Text(stringResource(label),fontSize=10.sp,maxLines=2,textAlign=TextAlign.Center)}
                 }
             }
@@ -417,7 +421,7 @@ internal fun AdvancedEditorTools(
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.parity_srt_export),Icons.Rounded.FileUpload,project.overlays.any{!it.sticker&&it.text.isNotBlank()}){tool="SRT 내보내기"}
-                    Spacer(Modifier.weight(1f))
+                    AndroidAudioSourceTile(Modifier.weight(1f),stringResource(R.string.parity17_manage_groups),Icons.Rounded.Translate,true){subtitleSource=null;subtitleGroupId=null;tool="번역 그룹"}
                 }
             }
         },confirmButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}},
@@ -670,7 +674,9 @@ internal fun AdvancedEditorTools(
         }
         "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = "텍스트 추가" }, { updated -> if(commit(updated))tool = null })
         "SRT 가져오기","SRT 내보내기" -> SubtitleDialog(project,selected,repository,{tool="텍스트 추가"},{updated->if(commit(updated))tool=null},srtAction=if(active=="SRT 가져오기")"import" else "export")
-        "번역" -> TranslationDialog(project, { tool = "텍스트 추가" }, { updated -> if(commit(updated))tool = null })
+        "번역" -> TranslationDialog(project,{tool="텍스트 추가"},{updated->if(commit(updated)){tool=null;true}else false},initialId=subtitleSource)
+        "번역 그룹" -> SubtitleGroupWorkspace(project,subtitleGroupId,{tool="텍스트 추가"},onError,{updated->commit(updated)},{id->subtitleGroupId=id;tool="그룹 재번역"})
+        "그룹 재번역" -> project.subtitleGroups().firstOrNull{it.id==subtitleGroupId}?.let{group->TranslationDialog(project,{tool="번역 그룹"},{updated->if(commit(updated)){tool="번역 그룹";true}else false},group=group)}
         "프레임 캡처" -> FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError)
         "그리기" -> {
             val existing=project.overlays.firstOrNull { it.id==drawingId && it.drawing!=null }

@@ -29,7 +29,11 @@ internal fun EditProject.trackId(itemId:String):String? = when {
     itemId.startsWith("original:")->"original"
     else->editorLanes().firstOrNull{lane->lane.entries.any{it.id==itemId}}?.id
 }
-internal fun EditProject.trackState(itemId:String)=tracks.states[trackId(itemId)]?:TrackState()
+internal fun EditProject.trackState(itemId:String):TrackState {
+    val row=tracks.states[trackId(itemId)]?:TrackState()
+    val item=overlays.firstOrNull{it.id==itemId}?:return row
+    return row.copy(locked=row.locked||item.subtitleLocked,hidden=row.hidden||item.subtitleHidden)
+}
 internal fun EditProject.freezeTracks():TimelineTracks {
     val lanes=editorLanes()
     return tracks.copy(assignments=lanes.flatMap{l->l.entries.map{it.id to l.id}}.toMap(),order=lanes.map{it.id})
@@ -51,8 +55,9 @@ internal fun EditProject.reorderTrack(id:String,delta:Int):EditProject {
 internal fun EditProject.moveToLane(itemId:String,target:String):EditProject {
     val lanes=editorLanes();val source=lanes.firstOrNull{l->l.entries.any{it.id==itemId}}?:return this
     val e=source.entries.first{it.id==itemId};val dest=lanes.firstOrNull{it.id==target}
-    if(!target.startsWith(e.kind+":")||tracks.states[source.id]?.locked==true||tracks.states[target]?.locked==true||tracks.states[target]?.hidden==true)return this
+    if(!target.startsWith(e.kind+":")||trackState(itemId).locked||tracks.states[source.id]?.locked==true||tracks.states[target]?.locked==true||tracks.states[target]?.hidden==true)return this
     val t=freezeTracks();val displaced=dest?.entries.orEmpty().filter{it.id!=itemId&&overlap(e,it)}
+    if(displaced.any{trackState(it.id).locked})return this
     val assignment=t.assignments.toMutableMap()
     assignment[itemId]=target
     // Allocate collisions outside the destination and honor existing locked lanes.
@@ -71,7 +76,7 @@ internal fun EditProject.dragLaneItem(itemId:String,target:String,delta:Double):
     val lanes=editorLanes()
     val source=lanes.firstOrNull{l->l.entries.any{it.id==itemId}}?:return this
     val dest=lanes.firstOrNull{it.id==target}?:return this
-    if(source.kind!=dest.kind||tracks.states[source.id]?.locked==true||
+    if(source.kind!=dest.kind||trackState(itemId).locked||tracks.states[source.id]?.locked==true||
         tracks.states[target]?.locked==true||tracks.states[target]?.hidden==true)return this
     val entry=source.entries.first{it.id==itemId}
     val shift=delta.coerceIn(-entry.start,(duration-entry.end).coerceAtLeast(-entry.start))
@@ -82,6 +87,7 @@ internal fun EditProject.dragLaneItem(itemId:String,target:String,delta:Double):
         videoLayers=videoLayers.map{if(it.id==itemId)it.copy(start=(it.start+shift).coerceAtLeast(0.0))else it})
     val moved=next.laneEntries().firstOrNull{it.id==itemId}?:return this
     val conflicts=next.laneEntries().filter{it.id!=itemId&&t.assignments[it.id]==target&&overlap(it,moved)}
+    if(conflicts.any{trackState(it.id).locked})return this
     val assigned=t.assignments.toMutableMap()
     assigned[itemId]=target
     val occupied=next.laneEntries().filter{it.id!=itemId&&conflicts.none{c->c.id==it.id}}.toMutableList()
@@ -95,7 +101,7 @@ internal fun EditProject.dragLaneItem(itemId:String,target:String,delta:Double):
 }
 internal fun EditProject.visibleOverlays():List<TextOverlay> {
     val lanes=editorLanes();val rank=lanes.mapIndexed{i,l->l.id to i}.toMap();val map=lanes.flatMap{l->l.entries.map{it.id to l.id}}.toMap()
-    val visible=overlays.filter{tracks.states[map[it.id]]?.hidden!=true}
+    val visible=overlays.filter{!it.subtitleHidden&&tracks.states[map[it.id]]?.hidden!=true}
     return if(tracks.order.isEmpty())visible else visible.sortedByDescending{rank[map[it.id]]?:Int.MAX_VALUE}
 }
 internal fun EditProject.visibleAudio():List<AudioLayer> {
@@ -109,6 +115,11 @@ internal fun EditProject.visibleVideoLayers():List<VideoLayer> {
 }
 internal fun EditProject.permitsTrackEdit(next:EditProject):Boolean {
     if(tracks.states["main"]?.locked==true&&clips!=next.clips)return false
+    val nextOverlays=next.overlays.associateBy{it.id}
+    for(item in overlays.filter{it.subtitleLocked}){
+        val changed=nextOverlays[item.id]?:return false
+        if(changed.copy(subtitleLocked=true)!=item||trackId(item.id)!=next.trackId(item.id))return false
+    }
     val locked=editorLanes().filter{tracks.states[it.id]?.locked==true}.flatMap{it.entries}.map{it.id}.toSet()
     if(locked.any{trackId(it)!=next.trackId(it)})return false
     if(overlays.filter{it.id in locked}!=next.overlays.filter{it.id in locked})return false

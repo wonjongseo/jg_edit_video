@@ -94,7 +94,7 @@ object ProjectComposition {
                 builder.addItem(clipItem(clip, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), true,
                     dimensions, fill = if(layer.dissolve)clip.appearance.fillCanvas else cell?.fill == true,lutFile=clip.appearance.lutFile?.let{repository.assetFile(project,it)},
                     backdrop=clip.appearance.backdrop.takeIf{layer.dissolve},backdropFile=clip.appearance.backdrop?.imageFile?.takeIf{layer.dissolve}?.let{repository.assetFile(project,it)},
-                    transitionWindows=listOfNotNull(layer.transitionWindow)))
+                    transitionWindows=listOfNotNull(layer.transitionWindow?.shifted(layer.start))))
                 cursor = layer.end
             }
             if (duration - cursor > .000001) builder.addGap((duration - cursor).us())
@@ -104,6 +104,7 @@ object ProjectComposition {
         val main = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
         // 모든 메인 클립에 동일한 캔버스 종횡비를 사용합니다.
         val masterCutIds=project.multicamGroups.filter{it.masterCue(project)!=null}.flatMap{it.cuts.map{c->c.id}}.toSet()
+        var mainOffset=0.0
         project.clips.forEachIndexed { i, clip ->
             val appearance = clip.appearance
             val adjusted = clip.copy(originalAudioDetached=clip.originalAudioDetached||clip.id in masterCutIds,appearance = appearance.copy(
@@ -111,7 +112,8 @@ object ProjectComposition {
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
             main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas, hideVideo=project.tracks.states["main"]?.hidden==true, hideOriginal=project.tracks.states["original"]?.hidden==true,lutFile=adjusted.appearance.lutFile?.let{repository.assetFile(project,it)},
-                backdrop=adjusted.appearance.backdrop,backdropFile=adjusted.appearance.backdrop?.imageFile?.let{repository.assetFile(project,it)},transitionWindows=mainWindows[clip.id].orEmpty()))
+                backdrop=adjusted.appearance.backdrop,backdropFile=adjusted.appearance.backdrop?.imageFile?.let{repository.assetFile(project,it)},transitionWindows=mainWindows[clip.id].orEmpty().map{it.shifted(mainOffset)}))
+            mainOffset+=clip.duration
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))

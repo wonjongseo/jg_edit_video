@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity17_auto_language">Detección automática</string>
+    <string name="parity17_context_translation">Traducción contextual</string>
+    <string name="parity17_unknown_language">No se pudo identificar el idioma original. Selecciónalo manualmente.</string>
+</resources>

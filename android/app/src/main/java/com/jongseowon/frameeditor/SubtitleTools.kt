@@ -45,7 +45,7 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
         if(uri!=null)scope.launch {
             srtStatus=try{
                 withContext(Dispatchers.IO){
-                    val body=SubtitleSrt.encode(project.overlays,project.duration)
+                    val body=SubtitleSrt.encode(project.visibleOverlays(),project.duration)
                     require(body.isNotBlank())
                     context.contentResolver.openOutputStream(uri,"wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(body) }
                         ?: error("Cannot open SRT destination")
@@ -147,33 +147,36 @@ internal fun SubtitleDialog(project: EditProject, selected: EditClip?, repositor
 }
 
 @Composable
-internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: (EditProject) -> Unit) {
+internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: (EditProject) -> Boolean, initialId:String?=null, group:SubtitleGroup?=null) {
     val context=LocalContext.current
     val scope = rememberCoroutineScope()
     val preferences=remember(context){context.getSharedPreferences("editor_preferences",android.content.Context.MODE_PRIVATE)}
     val languages = remember { TranslateLanguage.getAllLanguages().sortedBy { Locale.forLanguageTag(it).displayLanguage } }
-    var source by remember { mutableStateOf(preferences.getString("translationSource","ko")?.takeIf{it in languages}?:"ko") }
-    var target by remember { mutableStateOf(preferences.getString("translationTarget","en")?.takeIf{it in languages}?:"en") }
-    val eligible=remember(project){
-        val states=project.editorLanes().flatMap{lane->lane.entries.map{it.id to (project.tracks.states[lane.id]?:TrackState())}}.toMap()
-        project.overlays.filter{!it.sticker&&it.drawing==null&&it.text.isNotBlank()&&states[it.id]?.locked!=true&&states[it.id]?.hidden!=true}
-    }
-    var selectedIds by remember(project){mutableStateOf(eligible.map{it.id}.toSet())}
+    val sourceLanguages=remember(languages){listOf("auto")+languages}
+    var contextTranslation by remember(project.id){mutableStateOf(preferences.getBoolean("translationContext."+project.id,true))}
+    var source by remember(project.id) { mutableStateOf(preferences.getString("translationSource."+project.id,preferences.getString("translationSource","auto"))?.takeIf{it in sourceLanguages}?:"auto") }
+    var target by remember(project.id,group?.id) { mutableStateOf(group?.members?.mapNotNull{it.subtitleLanguage}?.distinct()?.singleOrNull()?.takeIf{it in languages}?:preferences.getString("translationTarget."+project.id,preferences.getString("translationTarget","en"))?.takeIf{it in languages}?:"en") }
+    val eligible=remember(project,group){if(group==null)project.translationCandidates()else project.retranslationSources(group).orEmpty()}
+    var selectedIds by remember(project,group,initialId){mutableStateOf(if(initialId!=null&&group==null)eligible.filter{it.id==initialId}.map{it.id}.toSet()else eligible.map{it.id}.toSet())}
+    var keepOriginal by remember{mutableStateOf(true)}
+    var originals by remember{mutableStateOf<List<TextOverlay>>(emptyList())}
     var choosing by remember{mutableStateOf(false)}
     var job by remember { mutableStateOf<Job?>(null) }
     var result by remember { mutableStateOf<List<TextOverlay>>(emptyList()) }
     var message by remember { mutableStateOf<String?>(null) }
     val busy = job != null
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
-    val canApply = !busy && result.isNotEmpty() && result.all { it.text.isNotBlank() }
-    AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(R.string.android_shared_ui_009)) }, text = {
+    val canApply = !busy && result.isNotEmpty() && result.all { it.text.isNotBlank() } && result.map{it.id}==originals.map{it.id}
+    AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(if(group==null)R.string.android_shared_ui_009 else R.string.parity17_retranslate_group)) }, text = {
         Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
             Text(stringResource(R.string.l10n_translation_hint), fontSize = 12.sp)
-            LanguageMenu(stringResource(R.string.l10n_source_lang), source, languages, !busy) { source = it; result = emptyList();preferences.edit().putString("translationSource",it).apply() }
-            LanguageMenu(stringResource(R.string.l10n_target_lang), target, languages, !busy) { target = it; result = emptyList();preferences.edit().putString("translationTarget",it).apply() }
-            TextButton(enabled=!busy,onClick={choosing=!choosing}){Text(stringResource(R.string.parity15_translation_selection)+" ("+selectedIds.size+"/"+eligible.size+")")}
+            LanguageMenu(stringResource(R.string.l10n_source_lang), source, sourceLanguages, !busy) { source = it; result = emptyList();preferences.edit().putString("translationSource."+project.id,it).apply() }
+            LanguageMenu(stringResource(R.string.l10n_target_lang), target, languages, !busy) { target = it; result = emptyList();preferences.edit().putString("translationTarget."+project.id,it).apply() }
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text(stringResource(R.string.parity17_context_translation),Modifier.weight(1f));Switch(contextTranslation,{contextTranslation=it;result=emptyList();preferences.edit().putBoolean("translationContext."+project.id,it).apply()},enabled=!busy)}
+            if(group==null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text(stringResource(R.string.parity17_keep_original),Modifier.weight(1f));Switch(keepOriginal,{keepOriginal=it},enabled=!busy)}
+            if(group==null)TextButton(enabled=!busy,onClick={choosing=!choosing}){Text(stringResource(R.string.parity15_translation_selection)+" ("+selectedIds.size+"/"+eligible.size+")")}
             if(choosing&&!busy)Row{
                 TextButton(onClick={selectedIds=eligible.map{it.id}.toSet();result=emptyList()}){Text(stringResource(R.string.parity15_select_all))}
                 TextButton(onClick={selectedIds=emptySet();result=emptyList()}){Text(stringResource(R.string.parity15_clear_selection))}
@@ -188,28 +191,19 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
             item {
             TextButton(enabled = !busy && source != target && selectedIds.isNotEmpty(), onClick = {
                 val items = eligible.filter { it.id in selectedIds }
+                originals=items
                 choosing=false
                 result = emptyList()
                 job = scope.launch {
                     try {
-                        val translator = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build())
-                        try {
-                            message = context.getString(R.string.l10n_model_preparing)
-                            withTimeout(180_000) { translator.downloadModelIfNeeded().await() }
-                            val translated = mutableListOf<TextOverlay>()
-                            for ((i, item) in items.withIndex()) {
-                                ensureActive(); message = context.getString(R.string.l10n_translating,i+1,items.size)
-                                val value = com.jongseowon.frameeditor.model.SubtitleLineLayout.translate(item.text) { line ->
-                                    ensureActive()
-                                    withTimeout(30_000) { translator.translate(line).await() }
-                                }
-                                translated.add(item.copy(id = UUID.randomUUID().toString().uppercase(), text = value, fitExplicitLines = true,
-                                    y = (item.y + .09f).coerceAtMost(.95f), keyframes = item.keyframes.map { it.copy(pose = it.pose.copy(y = (it.pose.y + .09f).coerceAtMost(.95f))) }))
-                            }
-                            result = translated; message = context.getString(R.string.l10n_translation_done)
-                        } finally { translator.close() }
+                        val values=com.jongseowon.frameeditor.media.SubtitleTranslationEngine.translate(project,items,source,target,contextTranslation,
+                            onPreparing={message=context.getString(R.string.l10n_model_preparing)},
+                            onProgress={done->message=context.getString(R.string.l10n_translating,done,items.size)})
+                        result=items.map{it.copy(text=values.getValue(it.id))}
+                        message=context.getString(R.string.l10n_translation_done)
                     } catch (e: TimeoutCancellationException) { message = context.getString(R.string.l10n_translation_timeout) }
                     catch (e: CancellationException) { throw e }
+                    catch (e: com.jongseowon.frameeditor.media.UnknownSubtitleLanguage) { message = context.getString(R.string.parity17_unknown_language) }
                     catch (e: Exception) { message = editorFailure(context,e,R.string.l10n_translation_failed) }
                     finally { job = null }
                 }
@@ -217,10 +211,12 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
             if (busy) LinearProgressIndicator()
             message?.let { Text(it, fontSize = 12.sp) }
             }
-            items(result,key={it.id}) { item -> OutlinedTextField(item.text, { value -> result = result.map { if (it.id == item.id) it.copy(text = value) else it } }, modifier = Modifier.fillMaxWidth()) }
+            items(result,key={it.id}) { item -> Column { Text(originals.firstOrNull{it.id==item.id}?.text.orEmpty(),fontSize=12.sp);OutlinedTextField(item.text, { value -> result = result.map { if (it.id == item.id) it.copy(text = value) else it } }, modifier = Modifier.fillMaxWidth()) } }
         }
         TranslationApplyFooter(enabled = canApply) {
-            if (canApply) save(project.copy(overlays = project.overlays + result))
+            if(canApply){val updated=project.applyTranslation(originals,result.map{it.text},target,keepOriginal,group)
+                if(updated==null||!save(updated))message=context.getString(R.string.parity17_group_changed)
+            }
         }
         }
     }, confirmButton = {},
@@ -239,10 +235,12 @@ internal fun TranslationApplyFooter(enabled: Boolean, apply: () -> Unit) {
 @Composable
 private fun LanguageMenu(label: String, value: String, languages: List<String>, enabled: Boolean, select: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val autoLabel=stringResource(R.string.parity17_auto_language)
+    fun name(code:String)=if(code=="auto")autoLabel else Locale.forLanguageTag(code).displayLanguage
     Box {
-        TextButton(enabled = enabled, onClick = { expanded = true }) { Text("$label: ${Locale.forLanguageTag(value).displayLanguage}") }
+        TextButton(enabled = enabled, onClick = { expanded = true }) { Text("$label: "+name(value)) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            languages.forEach { language -> DropdownMenuItem(text = { Text(Locale.forLanguageTag(language).displayLanguage) },
+            languages.forEach { language -> DropdownMenuItem(text = { Text(name(language)) },
                 onClick = { select(language); expanded = false }) }
         }
     }

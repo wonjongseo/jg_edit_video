@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity17_auto_language">自動検出</string>
+    <string name="parity17_context_translation">文脈翻訳</string>
+    <string name="parity17_unknown_language">原文の言語を特定できません。言語を手動で選択してください。</string>
+</resources>

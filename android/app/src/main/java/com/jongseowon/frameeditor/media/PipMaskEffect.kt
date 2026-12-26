@@ -24,7 +24,7 @@ internal class PipMaskEffect(private val shape:String):GlEffect{
                 float edge=1.0;
                 float d=params.x>.5?length(pos)-min(size.x,size.y)*.45:max(abs(pos.x)-size.x*.42,abs(pos.y)-size.y*.30);
                 float mask=1.0-smoothstep(-edge,edge,d);
-                gl_FragColor=src*mask;
+                gl_FragColor=mask<=0.0?vec4(0.0):vec4(src.rgb,src.a*mask);
             }
             """.trimIndent()).apply{
                 setBufferAttribute("aPosition",GlUtil.getNormalizedCoordinateBounds(),GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)

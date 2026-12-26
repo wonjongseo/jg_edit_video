@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity17_auto_language">自动检测</string>
+    <string name="parity17_context_translation">上下文翻译</string>
+    <string name="parity17_unknown_language">无法识别原文语言。请手动选择语言。</string>
+</resources>
