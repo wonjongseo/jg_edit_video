@@ -200,7 +200,7 @@ internal fun AdvancedEditorTools(
             file.delete(); if (save) onError(context.getString(R.string.l10n_record_short)); return
         }
         val base = latest.value
-        runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
+        runCatching { repository.audioAsset(base, file, recordingStart).copy(voice=true) }.onSuccess {
             if (commit(base.copy(audio = base.audio + it))) { audioId = it.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(it.id)} } else file.delete()
         }.onFailure { file.delete(); onError(editorFailure(context,it,R.string.l10n_record_save_failed)) }
     }
@@ -534,6 +534,9 @@ internal fun AdvancedEditorTools(
                         AudioWaveform(repository.assetFile(project,a.fileName),a.sourceStart,a.sourceEnd)
                         if(audioTab==0) {
                         RangeControl(stringResource(R.string.tool_order_volume), a.volume, 0f..2f,percent=true) { draft = a.copy(volume = it) }
+                        Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.parity15_voice_track),Modifier.weight(1f));Switch(a.voice,{draft=a.copy(voice=it,duckUnderVoice=if(it)false else a.duckUnderVoice)})}
+                        Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.parity15_duck_voice),Modifier.weight(1f));Switch(a.duckUnderVoice,{draft=a.copy(duckUnderVoice=it)},enabled=!a.voice)}
+                        Text(stringResource(R.string.parity15_duck_hint),fontSize=11.sp)
                         }
                         if(audioTab==1) {
                         RangeControl(stringResource(R.string.frame_fade_in), a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }

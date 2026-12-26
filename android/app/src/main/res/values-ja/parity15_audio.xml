@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_voice_track">音声トラックに指定</string>
+    <string name="parity15_duck_voice">音声中の音量を自動で下げる</string>
+    <string name="parity15_duck_hint">音声区間は音量25%で再生し、前後を滑らかに切り替えます。</string>
+</resources>

@@ -172,7 +172,9 @@ object ProjectComposition {
         val duration = project.duration
         val tracks = mutableListOf<MutableList<AudioLayer>>()
         val masters=if(project.tracks.states["original"]?.hidden==true)emptyList()else project.multicamGroups.mapNotNull{it.masterCue(project)}
-        for (layer in (project.visibleAudio()+masters).sortedBy { it.start }) {
+        val visible=project.visibleAudio()
+        val voiceDuck=VoiceDucking(visible.filter{it.voice&&it.volume>0f}.map{it.start to minOf(it.end,duration)})
+        for (layer in (visible+masters).sortedBy { it.start }) {
             if (layer.start < 0 || layer.start >= duration || layer.duration <= .001) continue
             val track = tracks.firstOrNull { it.last().end <= layer.start + .000001 }
                 ?: mutableListOf<AudioLayer>().also { tracks.add(it) }
@@ -193,7 +195,8 @@ object ProjectComposition {
                         override fun getSpeed(timeUs:Long)=layer.playbackSpeed.toFloat()
                         override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
                     })
-                    .setEffects(Effects(audioEffects(layer.pitchSemitones,VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed,noiseThreshold=layer.noiseThreshold)), emptyList())).build())
+                    .setEffects(Effects(audioEffects(layer.pitchSemitones,VolumeEnvelope(layer.volume, layer.fadeIn, layer.fadeOut, length, layer.gainEvaluator(), layer.sourceStart,layer.playbackSpeed,noiseThreshold=layer.noiseThreshold,
+                        duck=if(layer.duckUnderVoice&&!layer.voice&&!voiceDuck.isEmpty)voiceDuck else null,duckStart=layer.start)), emptyList())).build())
                 cursor = layer.start + length
             }
             val tail = duration - cursor
@@ -306,7 +309,8 @@ private fun originalVolumeEnvelope(clip:EditClip):VolumeEnvelope {
 private class VolumeEnvelope(private val volume: Float, private val fadeIn: Double, private val fadeOut: Double,
                              private val duration: Double, private val gainKeys: AudioGainEvaluator? = null,
                              private val sourceStart: Double = 0.0, private val sourceSpeed:Double = 1.0,
-                             private val sourceTime:((Double)->Double)?=null,private val noiseThreshold:Float=0f) : BaseAudioProcessor() {
+                             private val sourceTime:((Double)->Double)?=null,private val noiseThreshold:Float=0f,
+                             private val duck:VoiceDucking?=null,private val duckStart:Double=0.0) : BaseAudioProcessor() {
     private var frames = 0L
     private var envelope=0.0
     private var gate=1.0
@@ -325,7 +329,7 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
         val sampleRate = inputAudioFormat.sampleRate
         val fixedGain = volume.coerceIn(0f, 2f).toDouble()
         // The common fixed-volume path needs neither time mapping nor exponentials.
-        if (fadeIn <= 0 && fadeOut <= 0 && gainKeys == null && noiseThreshold <= 0f) {
+        if (fadeIn <= 0 && fadeOut <= 0 && gainKeys == null && noiseThreshold <= 0f && duck==null) {
             val frameCount = inputBuffer.remaining() / (channels * 2)
             val samples = frameCount * channels
             repeat(samples) {
@@ -348,7 +352,7 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
             val t = frames.toDouble() / sampleRate
             val incoming = if (fadeIn > 0) (t / fadeIn).coerceIn(0.0, 1.0) else 1.0
             val outgoing = if (fadeOut > 0) ((duration - t) / fadeOut).coerceIn(0.0, 1.0) else 1.0
-            val gain = (gainKeys?.gainAt(sourceTime?.invoke(t)?:sourceStart+t*sourceSpeed)?.toDouble() ?: fixedGain) * minOf(incoming, outgoing)
+            val gain = (gainKeys?.gainAt(sourceTime?.invoke(t)?:sourceStart+t*sourceSpeed)?.toDouble() ?: fixedGain) * minOf(incoming, outgoing) * (duck?.gainAt(duckStart+t)?:1.0)
             if(noiseThreshold>0f){
                 var peak=0.0;val offset=inputBuffer.position()
                 for(ch in 0 until channels)peak=maxOf(peak,kotlin.math.abs(inputBuffer.getShort(offset+ch*2).toDouble())/32768)

@@ -262,6 +262,8 @@ data class AudioLayer(
     val originalClipId:String? = null,
     val noiseThreshold:Float=0f,
     val pitchSemitones:Float=0f,
+    val voice:Boolean=false,
+    val duckUnderVoice:Boolean=false,
 ) {
     fun gainEvaluator() = AudioGainEvaluator(volume,gainKeys)
     fun withGainKey(sourceTime:Double,gain:Float):AudioLayer {

@@ -106,6 +106,7 @@ internal object EditorFeatureCodec {
         put(JSONObject().put("id", item.id).put("fileName", item.fileName).put("name", item.name)
             .put("sourceDuration", item.sourceDuration).put("sourceStart", item.sourceStart).put("sourceEnd", item.sourceEnd)
             .put("start", item.start).put("speed", item.playbackSpeed).put("volume", item.volume).put("noiseThreshold",item.noiseThreshold).put("pitchSemitones",item.pitchSemitones).put("fadeIn", item.fadeIn).put("fadeOut", item.fadeOut)
+            .put("voice",item.voice).put("duckUnderVoice",item.duckUnderVoice)
             .put("gainKeys",JSONArray().apply { item.gainKeys.forEach { key -> put(JSONObject().put("time",key.sourceTime).put("gain",key.gain)) } }).apply{item.originalClipId?.let{put("originalClipId",it)}})
     } }
     fun audio(json: JSONArray) = json.objects().map {
@@ -117,7 +118,8 @@ internal object EditorFeatureCodec {
                 if(time.isFinite()&&gain.isFinite())AudioGainKey(time,gain.coerceIn(0.0,2.0).toFloat()) else null
             } ?: emptyList(), speed=it.optDouble("speed",1.0).takeIf { value -> value.isFinite() }?.coerceIn(.25,4.0) ?: 1.0,
             originalClipId=it.optString("originalClipId").takeIf{v->v.isNotBlank()&&v!="null"},noiseThreshold=it.optDouble("noiseThreshold",0.0).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(0f,.15f)?:0f,
-            pitchSemitones=it.optDouble("pitchSemitones",0.0).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(-12f,12f)?:0f)
+            pitchSemitones=it.optDouble("pitchSemitones",0.0).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(-12f,12f)?:0f,
+            voice=it.optBoolean("voice"),duckUnderVoice=it.optBoolean("duckUnderVoice"))
     }
     fun videos(items: List<VideoLayer>, encodeClip: (EditClip) -> JSONObject) = JSONArray().apply {
         items.forEach { item -> put(JSONObject().put("id", item.id).put("clip", encodeClip(item.clip)).put("start", item.start)

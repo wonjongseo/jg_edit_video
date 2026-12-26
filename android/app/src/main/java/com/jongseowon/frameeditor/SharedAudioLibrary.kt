@@ -241,7 +241,7 @@ internal fun VoiceGenerationDialog(project:EditProject,repository:ProjectReposit
                 var committed=false
                 try{
                     generateVoice(context,text,language,file)
-                    val layer=withContext(Dispatchers.IO){repository.audioAsset(project,file,cursor.coerceIn(0.0,(project.duration-.01).coerceAtLeast(0.0))).copy(name=text.take(50))}
+                    val layer=withContext(Dispatchers.IO){repository.audioAsset(project,file,cursor.coerceIn(0.0,(project.duration-.01).coerceAtLeast(0.0))).copy(name=text.take(50),voice=true)}
                     onAdded(layer);committed=true
                 }catch(e:TimeoutCancellationException){failure=true}catch(e:CancellationException){throw e}catch(_:Exception){failure=true}
                 finally{if(!committed)file.delete();busy=false;job=null}
