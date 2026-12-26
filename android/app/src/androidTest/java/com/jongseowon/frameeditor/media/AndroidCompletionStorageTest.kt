@@ -120,9 +120,11 @@ class AndroidCompletionStorageTest {
             assertEquals(5.0, repository.history(restored.id).undo.single().clips.single().end, 1e-8)
             assertEquals(.75f, preferences.getFloat("cursor.${restored.id}", -1f), 0f)
             assertArrayEquals(media, repository.assetFile(restored, "source.mov").readBytes())
+            val savedProjects = repository.projects()
+            assertEquals(listOf(restored.id), savedProjects.map { it.id })
             assertTrue(runCatching { repository.restoreBackup(ByteArrayInputStream(archive(damaged = true))) }.isFailure)
             assertTrue(runCatching { repository.restoreBackup(ByteArrayInputStream(archive(unsupported = true))) }.isFailure)
-            assertEquals(listOf(restored), repository.projects())
+            assertEquals(savedProjects, repository.projects())
         } finally {
             runCatching { preferences.edit().remove("cursor.$restoredId").apply() }
             directory.deleteRecursively()
