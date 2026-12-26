@@ -54,7 +54,7 @@ internal fun PipLayoutWorkspace(project:EditProject,initialId:String?,repository
         AndroidEditorWorkspace(onDismissRequest=onClose,title={Text(stringResource(R.string.android_shared_ui_007))},text={
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    layers.forEachIndexed{i,l->FilterChip(l.id==selected,{selected=l.id},{Text("PIP "+(i+1))})}
+                    layers.forEachIndexed{i,l->FilterChip(l.id==selected,{selected=l.id},{Text(stringResource(R.string.tool_order_pip)+" "+(i+1))})}
                 }
                 val labels=mapOf("free" to R.string.l10n_free,"topLeft" to R.string.l10n_top_left,"topRight" to R.string.l10n_top_right,"bottomLeft" to R.string.l10n_bottom_left,"bottomRight" to R.string.l10n_bottom_right,"sideBySide" to R.string.l10n_side_by_side,"stacked" to R.string.l10n_stacked,"grid" to R.string.l10n_grid)
                 VideoLayoutPreset.entries.chunked(2).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
