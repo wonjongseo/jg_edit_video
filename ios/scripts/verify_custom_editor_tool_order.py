@@ -123,7 +123,8 @@ assert "CANVAS(R.string.parity_canvas)" in android_order
 assert "FIT_SIZE(R.string.parity_size)" in android_order
 assert 'AndroidToolbarTool.CANVAS -> "비율"' in advanced
 assert 'AndroidToolbarTool.FIT_SIZE -> "크기"' in advanced
-assert 'commit(project.copy(canvasRatio=ratio))' in advanced
+assert 'CanvasRatioWorkspace(project,repository,playhead.toDouble()' in advanced
+assert 'if(commit(draft)){tool=null;true}else false' in advanced
 assert 'draft=draft.copy(fillCanvas=it=="fill")' in advanced
 for locale in ("values", "values-en", "values-ja", "values-zh-rCN", "values-fr", "values-de", "values-es"):
     keys = {node.attrib["name"]: node.text for node in ET.parse(android / "res" / locale / "parity_canvas.xml").getroot()}

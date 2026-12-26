@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_canvas_background">キャンバスの背景</string>
+    <string name="parity15_canvas_solid">単色</string>
+    <string name="parity15_canvas_pattern">パターン</string>
+    <string name="parity15_canvas_image">背景画像</string>
+    <string name="parity15_canvas_all">すべてのクリップに適用</string>
+    <string name="parity15_pattern_grid">グリッド</string>
+    <string name="parity15_pattern_stripes">斜線</string>
+    <string name="parity15_pattern_checker">チェック</string>
+    <string name="parity15_pattern_dots">ドット</string>
+    <string name="parity15_pattern_paper">紙</string>
+    <string name="parity15_pattern_darkgrid">ダークグリッド</string>
+</resources>

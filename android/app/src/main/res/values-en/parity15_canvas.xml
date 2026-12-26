@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_canvas_background">Canvas background</string>
+    <string name="parity15_canvas_solid">Solid color</string>
+    <string name="parity15_canvas_pattern">Pattern</string>
+    <string name="parity15_canvas_image">Background image</string>
+    <string name="parity15_canvas_all">Apply to all clips</string>
+    <string name="parity15_pattern_grid">Grid</string>
+    <string name="parity15_pattern_stripes">Diagonal</string>
+    <string name="parity15_pattern_checker">Checker</string>
+    <string name="parity15_pattern_dots">Dots</string>
+    <string name="parity15_pattern_paper">Paper</string>
+    <string name="parity15_pattern_darkgrid">Dark grid</string>
+</resources>

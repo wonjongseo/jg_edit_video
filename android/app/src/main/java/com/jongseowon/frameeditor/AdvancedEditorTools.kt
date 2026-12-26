@@ -383,8 +383,8 @@ internal fun AdvancedEditorTools(
                 }) { Text(stringResource(R.string.android_shared_ui_049)) }
             },dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
-        "비율" -> CanvasRatioWorkspace(project,repository,playhead.toDouble(),{tool=null},onError){ratio->
-            if(commit(project.copy(canvasRatio=ratio)))tool=null
+        "비율" -> CanvasRatioWorkspace(project,repository,playhead.toDouble(),{tool=null},onError){draft->
+            if(commit(draft)){tool=null;true}else false
         }
         "프레임 혼합" -> selected?.let{clip->FrameBlendWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated)){tool=null;true}else false})}
         "복합 클립" -> CompoundWorkspace(project,selected,repository,{tool=null},{updated->if(commit(updated))tool=null})

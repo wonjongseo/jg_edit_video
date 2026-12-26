@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_canvas_background">Fondo del lienzo</string>
+    <string name="parity15_canvas_solid">Color sólido</string>
+    <string name="parity15_canvas_pattern">Patrón</string>
+    <string name="parity15_canvas_image">Imagen de fondo</string>
+    <string name="parity15_canvas_all">Aplicar a todos los clips</string>
+    <string name="parity15_pattern_grid">Cuadrícula</string>
+    <string name="parity15_pattern_stripes">Diagonal</string>
+    <string name="parity15_pattern_checker">Cuadros</string>
+    <string name="parity15_pattern_dots">Puntos</string>
+    <string name="parity15_pattern_paper">Papel</string>
+    <string name="parity15_pattern_darkgrid">Cuadrícula oscura</string>
+</resources>
