@@ -937,6 +937,7 @@ internal fun EditorScreen(
     var requestExport by remember { mutableStateOf(false) }
     var requestAudio by remember { mutableStateOf<String?>(null) }
     var requestPip by remember { mutableStateOf<String?>(null) }
+    var requestPipTool by remember { mutableStateOf(AndroidToolbarTool.ADJUST) }
     var requestDrawing by remember { mutableStateOf<String?>(null) }
     var requestSticker by remember{mutableStateOf<String?>(null)}
     var requestMotion by remember { mutableStateOf(false) }
@@ -1549,9 +1550,25 @@ internal fun EditorScreen(
                 tools.add(FrameTrackAction(R.string.frame_noise_gate,Icons.Rounded.Mic){openAudioDetail(id,0)})
             }
         } else if(trackPip!=null) {
-            tools.add(FrameTrackAction(AndroidToolbarTool.ADJUST.titleRes,Icons.Rounded.Tune){requestPip=trackPip.id})
-            tools.add(FrameTrackAction(R.string.frame_manage_tracks,Icons.Rounded.Layers){showTrackManager=true})
-            tools.add(FrameTrackAction(R.string.android_shared_ui_039,Icons.Rounded.Delete){if(commit(project.copy(videoLayers=project.videoLayers.filterNot{it.id==trackPip.id})))clearTimelineSelection()})
+            val v=trackPip
+            fun detail(entry:AndroidToolbarTool,icon:androidx.compose.ui.graphics.vector.ImageVector,enabled:Boolean=true)=
+                FrameTrackAction(entry.titleRes,icon,enabled){requestPipTool=entry;requestPip=v.id}
+            if(v.clip.isImage)tools.add(detail(AndroidToolbarTool.PHOTO_DURATION,Icons.Rounded.Schedule))
+            tools.add(FrameTrackAction(AndroidToolbarTool.SPLIT.titleRes,Icons.Rounded.ContentCut,playhead.toDouble()>v.start+.05&&playhead.toDouble()<v.end-.05){
+                project.splitPip(v.id,playhead.toDouble())?.let{(next,id)->if(commit(next))selectTrack(id)}
+            })
+            if(!v.clip.isImage)tools.add(detail(AndroidToolbarTool.SPEED,Icons.Rounded.Speed))
+            tools.add(detail(AndroidToolbarTool.VIDEO_ROTATE,Icons.Rounded.Replay))
+            tools.add(detail(AndroidToolbarTool.VIDEO_CROP,Icons.Rounded.CropFree))
+            tools.add(detail(AndroidToolbarTool.VIDEO_SCALE,Icons.Rounded.Tune))
+            tools.add(detail(AndroidToolbarTool.VIDEO_POSITION,Icons.Rounded.CenterFocusStrong))
+            if(!v.clip.isImage)tools.add(detail(AndroidToolbarTool.VOLUME,Icons.Rounded.VolumeUp))
+            tools.add(detail(AndroidToolbarTool.VIDEO_OPACITY,Icons.Rounded.ColorLens))
+            tools.add(detail(AndroidToolbarTool.ANIMATION,Icons.Rounded.Animation))
+            tools.add(detail(AndroidToolbarTool.MASK,Icons.Rounded.PictureInPictureAlt))
+            tools.add(FrameTrackAction(AndroidToolbarTool.DUPLICATE.titleRes,Icons.Rounded.ContentCopy){project.duplicatePip(v.id)?.let{(next,id)->if(commit(next))selectTrack(id)}})
+            tools.add(FrameTrackAction(AndroidToolbarTool.DELETE.titleRes,Icons.Rounded.Delete){if(commit(project.copy(videoLayers=project.videoLayers.filterNot{it.id==v.id})))clearTimelineSelection()})
+            tools.add(detail(AndroidToolbarTool.MORE,Icons.Rounded.MoreHoriz))
         }
         FrameTrackToolbar(if(selectedTrackId?.let{project.trackState(it).locked}==true)emptyList() else tools,{clearTimelineSelection()})
     }
@@ -2142,7 +2159,7 @@ internal fun EditorScreen(
             modifier = Modifier.fillMaxWidth().weight(1f-previewFraction).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
     }
         }
-        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},requestedTransition=requestTransition,clearTransitionRequest={requestTransition=null},showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab,requestedProxy=requestProxy,clearProxyRequest={requestProxy=false},requestedSticker=requestSticker,clearStickerRequest={requestSticker=null},editorContent=normalWorkspace,modePreview={modifier->
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},requestedTransition=requestTransition,clearTransitionRequest={requestTransition=null},requestedPipTool=requestPipTool,showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab,requestedProxy=requestProxy,clearProxyRequest={requestProxy=false},requestedSticker=requestSticker,clearStickerRequest={requestSticker=null},editorContent=normalWorkspace,modePreview={modifier->
             Column(modifier){
                 previewSurface(player,previewClip,project,repository,playhead,{},Modifier.weight(1f).fillMaxWidth(),showAdd=false,showSelection=false)
                 EditorModeTransport(playhead,project.duration,showPause,seekToTimeline,{togglePreviewPlayback()})

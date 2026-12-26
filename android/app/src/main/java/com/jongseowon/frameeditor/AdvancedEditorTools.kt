@@ -79,7 +79,7 @@ internal fun AdvancedEditorTools(
     modePreview:(@Composable (Modifier)->Unit)?=null,
     onLayerSelected:(String)->Unit={},onLayerCreation:()->Unit={},onManageLayers:()->Unit={},
     onPreviewOwnershipChanged:(Boolean)->Unit={},
-    requestedTransition:String?=null,clearTransitionRequest:()->Unit={},
+    requestedTransition:String?=null,clearTransitionRequest:()->Unit={},requestedPipTool:AndroidToolbarTool=AndroidToolbarTool.ADJUST,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -101,6 +101,7 @@ internal fun AdvancedEditorTools(
     var audioId by remember { mutableStateOf<String?>(null) }
     var initialAudioTab by remember { mutableIntStateOf(0) }
     var videoId by remember { mutableStateOf<String?>(null) }
+    var pipDetailTool by remember{mutableStateOf(AndroidToolbarTool.ADJUST)}
     var drawingId by remember { mutableStateOf<String?>(null) }
     var replacementStickerId by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(requestedSticker){if(requestedSticker!=null){pause();replacementStickerId=requestedSticker;tool="내장 스티커";clearStickerRequest()}}
@@ -210,7 +211,7 @@ internal fun AdvancedEditorTools(
     }
     DisposableEffect(Unit) { onDispose { recorder?.let { runCatching { it.stop() }; it.release() }; recordingFile?.delete() } }
     LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; initialAudioTab=requestedAudioTab; tool = if(requestedAudio.startsWith("original:")) "원본 오디오" else "오디오 편집"; clearAudioRequest() } }
-    LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
+    LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip;pipDetailTool=requestedPipTool; tool = "PIP"; clearPipRequest() } }
     LaunchedEffect(requestedTransition){if(requestedTransition!=null){pause();tool="화면전환";clearTransitionRequest()}}
     LaunchedEffect(requestedMotion){if(requestedMotion){pause();tool="키프레임";clearMotionRequest()}}
     LaunchedEffect(requestedProxy){if(requestedProxy){pause();tool="프로젝트 프록시";clearProxyRequest()}}
@@ -657,14 +658,19 @@ internal fun AdvancedEditorTools(
             IconButton(onClick={tool=null},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
             TextButton(onClick={pipPicker.launch(arrayOf("video/*","image/*"))}){AndroidEditorToolTile(AndroidToolbarTool.ADD)}
             TextButton(onClick={tool=null;onManageLayers()}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.Layers,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.frame_manage_tracks),fontSize=10.sp)}}
-            if(project.videoLayers.isNotEmpty())TextButton(onClick={videoId=project.videoLayers.last().id;tool="PIP"}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.GridOn,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.android_shared_ui_007),fontSize=10.sp)}}
+            if(project.videoLayers.isNotEmpty())TextButton(onClick={videoId=project.videoLayers.last().id;tool="PIP 레이아웃"}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.GridOn,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.android_shared_ui_007),fontSize=10.sp)}}
         }
-        "PIP" -> {
+        "PIP" -> project.videoLayers.firstOrNull{it.id==videoId}?.let{layer->
+            PipDetailWorkspace(project,layer,pipDetailTool,repository,playhead.toDouble(),{tool=null},onError){updated->
+                if(commit(updated)){tool=null;true}else false
+            }
+        }
+        "PIP 레이아웃" -> {
             val layer = project.videoLayers.firstOrNull { it.id == videoId }
             var draft by remember(layer) { mutableStateOf(layer) }
-            AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.tool_order_pip)) }, text = {
+            var layoutDrafts by remember(project.id){mutableStateOf<Map<String,LayoutCell?>>(emptyMap())}
+            AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_007)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TextButton(onClick = { pipPicker.launch(arrayOf("video/*","image/*")) }) { Text(stringResource(R.string.l10n_add_video)) }
                     Row(Modifier.horizontalScroll(rememberScrollState())) { project.videoLayers.forEachIndexed { i, item ->
                         FilterChip(selected = item.id == layer?.id, onClick = { videoId = item.id }, label = { Text("PIP ${i+1}") })
                     } }
@@ -689,7 +695,8 @@ internal fun AdvancedEditorTools(
                                 if (group.size != preset.cells.size) onError(context.getString(R.string.l10n_pip_count,preset.cells.size))
                                 else {
                                     val cells = group.zip(preset.cells).associate { (layer, cell) -> layer.id to cell }
-                                    commit(project.copy(videoLayers = project.videoLayers.map { layer -> cells[layer.id]?.let { layer.copy(layout = it) } ?: layer }))
+                                    if(group.any{project.trackState(it.id).locked||project.trackState(it.id).hidden})onError(context.getString(R.string.l10n_project_changed))
+                                    else {layoutDrafts=layoutDrafts+cells;draft=v.copy(layout=cells[v.id]?:v.layout)}
                                 }
                             }
                         }
@@ -710,7 +717,7 @@ internal fun AdvancedEditorTools(
                         TextButton(onClick = { if(commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id }))) videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
                     }
                 }
-            }, confirmButton = { TextButton(onClick = { if(draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) } != false) tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
+            }, confirmButton = { TextButton(onClick = { if(draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { item->if(item.id==v.id)v else if(item.id in layoutDrafts)item.copy(layout=layoutDrafts[item.id])else item })) } != false) tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
                 dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
         "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = "텍스트 추가" }, { updated -> if(commit(updated))tool = null })
@@ -883,7 +890,7 @@ private fun AppliedToolText(name: String, applied: Boolean) {
 }
 
 @Composable
-private fun RangeControl(label: String, value: Float, range: ClosedFloatingPointRange<Float>, percent: Boolean = false, resetValue: Float? = null, change: (Float) -> Unit) {
+internal fun RangeControl(label: String, value: Float, range: ClosedFloatingPointRange<Float>, percent: Boolean = false, resetValue: Float? = null, change: (Float) -> Unit) {
     val multiplier = if (percent) 100f else 1f
     var numeric by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
@@ -961,7 +968,7 @@ internal fun AndroidFilterGrid(selected: String, source:android.graphics.Bitmap?
 }
 
 @Composable
-private fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change: (String) -> Unit) {
+internal fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEach { (id, label) -> FilterChip(selected = id == selected, onClick = { change(id) }, label = { Text(editorPresetLabel(label)) }) }
     }
