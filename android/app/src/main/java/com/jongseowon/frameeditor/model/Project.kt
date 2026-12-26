@@ -42,7 +42,10 @@ data class TextOverlay(
     val drawing: DrawingDocument? = null,
     val fitExplicitLines: Boolean = false,
     val design: TextDesign = TextDesign(),
-)
+) {
+    // Snapshot lists are immutable by contract. Sort only once per overlay revision.
+    internal val orderedPoseKeys by lazy(LazyThreadSafetyMode.PUBLICATION) { keyframes.sortedBy { it.time } }
+}
 
 /** Optional text overrides preserve existing style presets when unset. */
 data class TextDesign(
@@ -123,10 +126,27 @@ data class TextKeyframe(val time: Double, val pose: TextPose)
 
 fun TextOverlay.poseAt(time: Double): TextPose {
     val fallback = TextPose(x, y, scale = scale.takeIf { it.isFinite() }?.coerceIn(0.35f, if (sticker) 10f else 2f) ?: 1f)
-    val keys = keyframes.sortedBy { it.time }
+    val keys = orderedPoseKeys
     if (keys.isEmpty() || !time.isFinite()) return fallback
-    val from = keys.lastOrNull { it.time <= time } ?: return keys.first().pose
-    val to = keys.firstOrNull { it.time > time } ?: return from.pose
+    // Legacy malformed NaN timestamps retain the previous linear lookup behavior.
+    if (keys.last().time.isNaN()) {
+        val from = keys.lastOrNull { it.time <= time } ?: return keys.first().pose
+        val to = keys.firstOrNull { it.time > time } ?: return from.pose
+        return interpolateTextPose(from, to, time)
+    }
+    var low = 0
+    var high = keys.size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (keys[mid].time <= time) low = mid + 1 else high = mid
+    }
+    if (low == 0) return keys.first().pose
+    val from = keys[low - 1]
+    val to = keys.getOrNull(low) ?: return from.pose
+    return interpolateTextPose(from, to, time)
+}
+
+private fun interpolateTextPose(from: TextKeyframe, to: TextKeyframe, time: Double): TextPose {
     val fraction = ((time - from.time) / (to.time - from.time)).toFloat().coerceIn(0f, 1f)
     fun lerp(a: Float, b: Float) = a + (b - a) * fraction
     return TextPose(lerp(from.pose.x, to.pose.x), lerp(from.pose.y, to.pose.y), lerp(from.pose.scale, to.pose.scale),

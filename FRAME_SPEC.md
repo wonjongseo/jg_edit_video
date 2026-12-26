@@ -1,5 +1,12 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+## 2026-12-26 — Android 성능 최적화 (PERFORMANCE-14)
+
+사용자 확정(2026-12-26): Android 프로젝트 클라우드 동기화는 필수 구현 및 출시 동등성 판정 대상에서 제외한다. Android 로컬 자동 저장, ZIP 백업/복원, 원본 데이터 안전성 및 Apple(iOS/iPadOS/Mac Catalyst) iCloud 동기화는 기존 사양대로 유지한다. 명시적 새 요청 없이는 Android 클라우드 동기화를 구현하지 않는다.
+
+Android PERFORMANCE-14: visible filmstrip cells share a decoder batch (existing 2-decoder gate/cache retained); cached sorted text keys with binary lookup; export overlay boundary sweep preserves layer order and seek behavior; no text layout for images/drawings; fixed-volume PCM fast path and precomputed gate coefficients; reuse preview clip index and waveform peak. No resolution/FPS reduction or export quality policy change. Added 3 JVM regression tests; CI and real-device profiling not yet verified.
+
+
 ## 2026-12-26 — Android export validation (EXPORT-VALIDATION-13)
 
 Android EXPORT-VALIDATION-13 (2026-12-26): finalized MP4 container duration is required for export success; bounded duration tolerance, FPS ceiling validation, overflow-safe free-space check, per-export callback identity and localized HDR rejection reasons (7 locales). Added 3 JVM regression cases. Apple app source unchanged; exact CFR, full HDR composition, process-death resume and real-device parity remain unresolved. New CI not yet verified.

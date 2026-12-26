@@ -3,7 +3,7 @@
 기준: main b2bf48d + integrated regression 9983b0e + CANVAS-RUNTIME-12 (2026-12-26). Apple app source unchanged.
 This is a gap ledger, not a declaration of visual parity. Source wiring, JVM tests,
 emulator tests, and physical-device comparison are separate evidence levels.
-Only verified rows may be marked READY; partial functionality is not a pass.
+Only verified rows may be marked READY; partial functionality is not a pass. EXCLUDED is reserved for explicitly waived scope, not a pass.
 
 | ID | Priority | Scope | Apple reference | Android reference | State | Acceptance / remaining gap |
 |---|---|---|---|---|---|---|
@@ -28,7 +28,7 @@ Only verified rows may be marked READY; partial functionality is not a pass.
 | P1-14 | P1 | PIP | EditorLayerTools.swift / EditorVideoEditing.swift | AdvancedEditorTools.kt / MainActivity.kt | PARTIAL | Layer management/delete routes added; separate source/layout and full contextual tools |
 | P1-15 | P1 | Filters, effects, transitions | EditorColor.swift / EditorEffects.swift / EditorTransitions.swift | CubeLutEffect.kt / AdvancedEditorTools.kt | PARTIAL | External SDR 3D .cube imported; animation samples, full grade/transition equivalence, output tests |
 | P1-16 | P1 | HDR / fixed FPS | VideoExporter.swift / ExportSheet.swift | ProjectComposition.kt / MediaRenderer.kt | PARTIAL | HLG/PQ preservation selected and verified by metadata policy, matching HDR video sources only; HDR errors localized in seven languages; SDR-to-HDR conversion, full HDR compositing and exact CFR missing |
-| P1-17 | P1 | Cloud sync | ProjectSyncView.swift / ProjectSyncCoordinator.swift | ProjectRepository.kt | OPEN | Local backup is not cloud sync; service/auth/conflict and privacy design required |
+| P1-17 | P1 | Cloud sync | ProjectSyncView.swift / ProjectSyncCoordinator.swift | Not required on Android | EXCLUDED | User decision 2026-12-26: Android cloud sync is out of scope; local backup/restore and Apple sync remain required |
 | P2-01 | P2 | Main controls & contextual UI | EditorPlaybackBar.swift / EditorToolOrder.swift | MainActivity.kt / EditorToolOrder.kt | PARTIAL | Action routes compared; physical screen sizes, accessibility and visual snapshots |
 | P2-02 | P2 | All tool surfaces | EditorText.swift / EditorAudio.swift / EditorVideoEditing.swift | AdvancedEditorTools.kt / MainActivity.kt | PARTIAL | Canvas draft graph lifecycle corrected after runtime failure; ratio/cursor/play/pause/EOS/cancel-apply regression added, new CI pending; other sheet layout, navigation, disabled states and localized visual snapshots remain to be compared |
 | P2-03 | P2 | Landscape/tablet | EditorTimelineLayout.swift / EditorView.swift | MainActivity.kt | PENDING | Device matrix in portrait/landscape with identical fixture |
@@ -38,7 +38,7 @@ Only verified rows may be marked READY; partial functionality is not a pass.
 
 ## Gate and evidence
 Run `python3 android/scripts/verify_release_parity.py` to validate the ledger and
-new locale resources. `--require-ready` exits nonzero while unresolved rows exist.
+new locale resources. `--require-ready` exits nonzero while required unresolved rows exist; P1-17 alone is explicitly excluded.
 A source marker or passing build alone does not prove a row READY. Record device,
 OS, fixture, exact commit and actual test/output evidence before changing a state.
 

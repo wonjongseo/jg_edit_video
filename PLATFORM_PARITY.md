@@ -1,5 +1,12 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## 2026-12-26 — Android 성능 최적화 (PERFORMANCE-14)
+
+사용자 확정(2026-12-26): Android 프로젝트 클라우드 동기화는 필수 구현 및 출시 동등성 판정 대상에서 제외한다. Android 로컬 자동 저장, ZIP 백업/복원, 원본 데이터 안전성 및 Apple(iOS/iPadOS/Mac Catalyst) iCloud 동기화는 기존 사양대로 유지한다. 명시적 새 요청 없이는 Android 클라우드 동기화를 구현하지 않는다.
+
+Android PERFORMANCE-14: visible filmstrip cells share a decoder batch (existing 2-decoder gate/cache retained); cached sorted text keys with binary lookup; export overlay boundary sweep preserves layer order and seek behavior; no text layout for images/drawings; fixed-volume PCM fast path and precomputed gate coefficients; reuse preview clip index and waveform peak. No resolution/FPS reduction or export quality policy change. Added 3 JVM regression tests; CI and real-device profiling not yet verified.
+
+
 ## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
 
 - P0-02/P2-02: Apple 기준 비율 편집에서 현재 프레임을 유지하고 실제 비율 초안 적용/취소를 분리. Android 공통 프리뷰 그래프와 EOS 재생 수명 개선. iOS/iPadOS/Mac Catalyst 소스 변경 없음. 새 Android CI 및 전체 실기기 비교 미확정.

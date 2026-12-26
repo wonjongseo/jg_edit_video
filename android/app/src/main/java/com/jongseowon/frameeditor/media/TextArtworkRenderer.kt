@@ -123,7 +123,8 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             if (item.id != editingId && (time < item.start || time >= item.end)) continue
             val drawing = item.drawing
             val image = item.imageFile?.let(::sticker)
-            val art = artwork(item, width, height)
+            // Images and vector drawings do not need StaticLayout or font resolution.
+            val art = if (drawing == null && image == null) artwork(item, width, height) else null
             val pose = item.poseAt(time)
             val effect = item.animationPose(time, suppressAnimation)
             val x = (pose.x + effect.x) * width
@@ -131,9 +132,13 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             val scale = pose.scale * effect.scale
             val alpha = (pose.opacity * effect.alpha).coerceIn(0f, 1f)
             val imageUnit = if (image != null) min(width, height) * .2f / maxOf(image.width, image.height).coerceAtLeast(1) else 0f
-            val halfWidth = if (image != null) image.width * imageUnit / 2 else art.layout.width / 2f + art.paddingX
-            val halfHeight = if (image != null) image.height * imageUnit / 2 else art.layout.height / 2f + art.paddingY + kotlin.math.abs(item.design.curve)*min(width,height)/360f
-            val bounds = if(drawing!=null)DrawingArtworkRenderer.bounds(drawing,width,height) else RectF(-halfWidth, -halfHeight, halfWidth, halfHeight)
+            val bounds = if (drawing != null) DrawingArtworkRenderer.bounds(drawing,width,height) else {
+                val halfWidth = if (image != null) image.width * imageUnit / 2 else requireNotNull(art).let { it.layout.width / 2f + it.paddingX }
+                val halfHeight = if (image != null) image.height * imageUnit / 2 else requireNotNull(art).let {
+                    it.layout.height / 2f + it.paddingY + kotlin.math.abs(item.design.curve)*min(width,height)/360f
+                }
+                RectF(-halfWidth, -halfHeight, halfWidth, halfHeight)
+            }
             val saved = canvas.save()
             canvas.translate(x, y); canvas.rotate(pose.rotation); canvas.scale(scale, scale)
             val background = item.design.background?.toInt() ?: when (item.style) {
@@ -146,6 +151,7 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
                 val origin=canvas.save();canvas.translate(-width/2f,-height/2f)
                 DrawingArtworkRenderer.draw(canvas,drawing,width,height,alpha);canvas.restoreToCount(origin)
             } else if (image == null) {
+            checkNotNull(art)
             paint.style = Paint.Style.FILL
             paint.color = background
             paint.alpha = (Color.alpha(background) * alpha).toInt()
@@ -253,8 +259,10 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
 @UnstableApi
 class ProjectTextOverlay(private val overlays: List<TextOverlay>, asset: (String) -> File? = { null }) : CanvasOverlay(true) {
     private val renderer = TextArtworkRenderer(asset)
+    private val frameIndex = OverlayFrameIndex(overlays)
     override fun onDraw(canvas: Canvas, presentationTimeUs: Long) {
         canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-        renderer.draw(canvas, canvas.width, canvas.height, overlays, presentationTimeUs / 1_000_000.0)
+        val time = presentationTimeUs / 1_000_000.0
+        renderer.draw(canvas, canvas.width, canvas.height, frameIndex.at(time), time)
     }
 }

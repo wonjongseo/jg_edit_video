@@ -19,8 +19,10 @@ assert len(ids) == len(set(ids))
 assert set(r[1] for r in rows) == {"P0", "P1", "P2"}
 assert len(rows) >= 27
 for r in rows:
-    assert r[5] in {"OPEN", "PARTIAL", "PENDING", "READY"}, r
+    assert r[5] in {"OPEN", "PARTIAL", "PENDING", "READY", "EXCLUDED"}, r
     assert r[3] and r[4] and r[6], r
+    if r[5] == "EXCLUDED":
+        assert r[0] == "P1-17" and "User decision 2026-12-26" in r[6], r
     if r[5] == "READY":
         assert re.search(r"evidence:.*[0-9a-f]{7,40}", r[6], re.I), f"READY row lacks commit evidence: {r[0]}"
 res = root / "android/app/src/main/res"
@@ -45,8 +47,10 @@ for k in ("chroma_sample", "lut_import", "lut_intensity", "font_import", "font_c
 parser = argparse.ArgumentParser()
 parser.add_argument("--require-ready", action="store_true")
 args = parser.parse_args()
-unresolved = [r for r in rows if r[5] != "READY"]
-print(f"Parity ledger: {len(rows)} rows, {len(unresolved)} unresolved; {len(base)} resource keys across {len(names)} locales.")
+excluded = [r for r in rows if r[5] == "EXCLUDED"]
+assert [r[0] for r in excluded] == ["P1-17"], "Only Android cloud sync is excluded by user decision"
+unresolved = [r for r in rows if r[5] not in {"READY", "EXCLUDED"}]
+print(f"Parity ledger: {len(rows)} rows, {len(unresolved)} required unresolved, {len(excluded)} excluded; {len(base)} resource keys across {len(names)} locales.")
 for r in unresolved:
     print(f"{r[0]} {r[5]}: {r[2]}")
 if args.require_ready and unresolved:

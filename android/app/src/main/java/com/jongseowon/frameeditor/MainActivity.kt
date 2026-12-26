@@ -1039,7 +1039,7 @@ internal fun EditorScreen(
     val previewWatch = remember(player) { PreviewProgressWatch() }
     fun preparePreview(time: Double, resume: Boolean = false, coalesce: Boolean = false): Boolean {
         if (previewSuspended || needsMultiplePreviewInputs(project)!=multiplePreviewInputs) return false
-        val location = MainClipIndex(project.clips).locate(time) ?: return false
+        val location = (if (index.clips === project.clips) index else MainClipIndex(project.clips)).locate(time) ?: return false
         val position = PreviewSeekPolicy.framePosition(location.time, project.duration)
         previewClipId = location.clip.id
         val model = previewModel(project)
@@ -1074,7 +1074,7 @@ internal fun EditorScreen(
             player.pause()
             if (!previewSeeks.hasPending && preparedProject != null && player.playbackState==Player.STATE_READY) {
                 val time = player.currentPosition / 1000.0
-                MainClipIndex(project.clips).locate(time)?.let { playhead = it.time.toFloat(); previewClipId = it.clip.id }
+                (if (index.clips === project.clips) index else MainClipIndex(project.clips)).locate(time)?.let { playhead = it.time.toFloat(); previewClipId = it.clip.id }
             }
             return
         }
@@ -2153,19 +2153,21 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
         TimelineFilmstrip.visible(sourceDuration, fullWidthPx, fullWidthPx * visibleFrom,
             fullWidthPx * (visibleTo - visibleFrom), densityViewportWidthPx, density.density.toDouble(), spacing)
     }
-    val stillFrame = if (clip.isImage) clipThumbnails(media, listOf(0L), true, precise = true)[0L] else null
+    // One retriever for the visible cells of this clip, rather than one decoder per cell.
+    val times = remember(clip.start, clip.end, clip.speed, clip.speedCurve, clip.isImage, cells) {
+        cells.map { cell -> if (clip.isImage) 0L else (clip.timeMap.sourceAt(clip.duration * cell.fraction)
+            .coerceIn(clip.start, clip.end) * 1_000_000).toLong() }
+    }
+    val thumbnails = clipThumbnails(media, times.distinct(), clip.isImage, precise = true)
     Box(
         modifier.width(width).fillMaxHeight().clip(shape).background(Elevated)
             .border(if (selected) 2.dp else 1.dp, if (selected) Accent else SecondaryText.copy(alpha = .36f), shape)
             .semantics { this.selected=selected; onClick { onSelect(); true } }.testTag("timeline-clip-"+clip.id),
     ) {
-        for (cell in cells) {
-            // Keep each frame request alive while its fixed source cell remains visible.
-            // Android retains the speed-curve mapping rather than sampling a different scene.
-            val time = if (clip.isImage) 0L else (clip.timeMap.sourceAt(clip.duration * cell.fraction)
-                .coerceIn(clip.start, clip.end) * 1_000_000).toLong()
+        for ((i, cell) in cells.withIndex()) {
+            val time = times[i]
             key(cell.index, time) {
-                val frame = if (clip.isImage) stillFrame else clipThumbnails(media, listOf(time), false, precise = true)[time]
+                val frame = thumbnails[time]
                 ClipThumbnail(frame, Modifier.offset { IntOffset(cell.left, 0) }
                     .wrapContentWidth(Alignment.Start, unbounded = true)
                     .width(with(density) { (cell.right - cell.left).toDp() }).fillMaxHeight(),
@@ -2980,9 +2982,9 @@ private fun TimelineAudioWaveform(file:File,from:Double,to:Double,visibleFrom:Do
             catch(e:CancellationException){throw e}catch(_:Exception){emptyList()}
         }}
     }
+    val peak = remember(bins) { bins.maxOfOrNull { it.rms }?.coerceAtLeast(.001) ?: .001 }
     Canvas(modifier){
         if(bins.isEmpty())return@Canvas
-        val peak=bins.maxOf{it.rms}.coerceAtLeast(.001)
         val span=(visibleTo-visibleFrom).coerceAtLeast(.000001)
         val count=(size.width/2).toInt().coerceIn(1,1024)
         for(i in 0 until count){
