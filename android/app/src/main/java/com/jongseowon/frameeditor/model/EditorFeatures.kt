@@ -298,6 +298,7 @@ data class VideoLayer(
     val scale: Float = 0.35f,
     val opacity: Float = 1f,
     val layout: LayoutCell? = null,
+    val sourceAudioEnabled:Boolean=false,
 ) { val end: Double get() = start + clip.duration }
 
 data class ExportOptions(val height: Int = 1080, val fpsLimit: Int = 0, val bitrateMbps: Int = 12,

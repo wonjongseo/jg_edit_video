@@ -52,6 +52,19 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     fun mediaFile(project: EditProject, clip: EditClip) = assetFile(project, clip.fileName)
 
+    private val audioPresence=android.util.LruCache<String,Boolean>(64)
+    fun containsAudio(project:EditProject,clip:EditClip):Boolean{
+        if(clip.isImage)return false
+        val file=mediaFile(project,clip);val key=file.absolutePath+"|"+file.length()+"|"+file.lastModified()
+        audioPresence.get(key)?.let{return it}
+        val extractor=android.media.MediaExtractor()
+        return try{
+            extractor.setDataSource(file.absolutePath)
+            val found=(0 until extractor.trackCount).any{extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/")==true}
+            audioPresence.put(key,found);found
+        }finally{extractor.release()}
+    }
+
     private val ratioCache = android.util.LruCache<String, Double>(32)
     fun canvasSize(project: EditProject, shortSide: Int): androidx.media3.common.util.Size {
         ProjectCanvasRatios.value(project.canvasRatio)?.let { ratio ->

@@ -185,7 +185,7 @@ object ProjectComposition {
             track.add(layer)
         }
         require(tracks.size <= 8) { "동시에 재생되는 오디오 레이어가 너무 많습니다." }
-        return tracks.map { track ->
+        val independent=tracks.map { track ->
             val builder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
             var cursor = 0.0
             for (layer in track) {
@@ -205,6 +205,28 @@ object ProjectComposition {
             }
             val tail = duration - cursor
             if (tail > .000001) builder.addGap(tail.us())
+            builder.build()
+        }
+        // PIP 원본 오디오는 메인과 독립적인 믹서 입력으로 유지. 이전 프로젝트는 기본 무음.
+        val pipTracks=mutableListOf<MutableList<VideoLayer>>()
+        for(layer in project.visibleVideoLayers().filter{it.sourceAudioEnabled&&it.clip.appearance.volume>0f&&!it.clip.originalAudioDetached&&it.start>=0&&it.start<duration&&it.clip.duration>.001}.sortedBy{it.start}){
+            if(!repository.containsAudio(project,layer.clip))continue
+            val track=pipTracks.firstOrNull{it.last().end<=layer.start+.000001}?:mutableListOf<VideoLayer>().also{pipTracks.add(it)}
+            track.add(layer)
+        }
+        require(independent.size+pipTracks.size<=8){"Too many simultaneous audio tracks"}
+        return independent+pipTracks.map{track->
+            val builder=EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO));var cursor=0.0
+            for(layer in track){
+                val length=minOf(layer.clip.duration,duration-layer.start)
+                val clip=layer.clip.copy(end=layer.clip.timeMap.sourceAt(length))
+                if(layer.start-cursor>.000001)builder.addGap((layer.start-cursor).us())
+                builder.addItem(EditedMediaItem.Builder(media(repository.mediaFile(project,clip),clip.start,clip.end))
+                    .setDurationUs(clip.sourceDuration.us()).setRemoveVideo(true).setSpeed(clipSpeedProvider(clip))
+                    .setEffects(Effects(originalAudioEffects(clip),emptyList())).build())
+                cursor=layer.start+length
+            }
+            if(duration-cursor>.000001)builder.addGap((duration-cursor).us())
             builder.build()
         }
     }
