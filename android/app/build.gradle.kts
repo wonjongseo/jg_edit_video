@@ -86,6 +86,7 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.11.1")
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")

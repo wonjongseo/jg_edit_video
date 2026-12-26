@@ -9,6 +9,12 @@ internal fun EditProject.subtitleGroups():List<SubtitleGroup> = overlays.filter{
     .groupBy{requireNotNull(it.subtitleGroup)}.map{(id,items)->SubtitleGroup(id,items.sortedWith(compareBy<TextOverlay>{it.start}.thenBy{it.id}))}
     .sortedBy{it.members.first().start}
 
+internal fun EditProject.translationCandidates():List<TextOverlay>{
+    val states=editorLanes().flatMap{l->l.entries.map{it.id to (tracks.states[l.id]?:TrackState())}}.toMap()
+    val limit=duration
+    return overlays.filter{item->!item.sticker&&item.drawing==null&&item.text.isNotBlank()&&item.start.isFinite()&&item.end.isFinite()&&item.end>item.start&&item.start<limit&&item.end>0&&
+        !item.subtitleLocked&&!item.subtitleHidden&&states[item.id]?.locked!=true&&states[item.id]?.hidden!=true}
+}
 internal fun EditProject.translationEligible(item:TextOverlay):Boolean =
     !item.sticker&&item.drawing==null&&item.text.isNotBlank()&&item.start.isFinite()&&item.end.isFinite()&&
     item.end>item.start&&item.start<duration&&item.end>0&&!trackState(item.id).locked&&!trackState(item.id).hidden
@@ -49,7 +55,8 @@ internal fun EditProject.applyTranslation(originals:List<TextOverlay>,translated
     if(language.isBlank()||originals.isEmpty()||originals.size!=translated.size||translated.any{it.isBlank()}||
         originals.map{it.id}.distinct().size!=originals.size||overlays.map{it.id}.distinct().size!=overlays.size)return null
     val lookup=overlays.associateBy{it.id}
-    if(originals.any{lookup[it.id]!=it||!translationEligible(it)})return null
+    val eligible=translationCandidates().map{it.id}.toSet()
+    if(originals.any{lookup[it.id]!=it||it.id !in eligible})return null
     val values=originals.map{it.id}.zip(translated).toMap()
     if(group!=null){
         val sources=retranslationSources(group)?:return null
