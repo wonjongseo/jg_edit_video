@@ -42,6 +42,40 @@ class AndroidCompletionStorageTest {
             assertFalse(File(dir,"escape").exists())
         }finally{dir.deleteRecursively()}
     }
+    @Test fun backupRestoresHistoryOnlyMediaAndCursor() {
+        val directory = File(context.cacheDir, "backup-history-" + UUID.randomUUID()).apply { mkdirs() }
+        val preferences = context.getSharedPreferences("editor_preferences", android.content.Context.MODE_PRIVATE)
+        val current = EditClip(fileName = "current.mp4", end = 4.0, sourceDuration = 4.0)
+        val project = EditProject(createdAt = "2026-12-24T00:00:00Z", clips = listOf(current))
+        var restoredId: String? = null
+        try {
+            val repository = ProjectRepository(context, directory)
+            val removed = current.copy(fileName = "removed.mp4")
+            val undo = ProjectSnapshot.of(project.copy(clips = listOf(removed)))
+            val redo = ProjectSnapshot.of(project.copy(clips = listOf(current.copy(end = 3.0))))
+            repository.assetFile(project, current.fileName).apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(1, 2))
+            }
+            repository.assetFile(project, removed.fileName).writeBytes(byteArrayOf(3, 4))
+            repository.save(project)
+            repository.saveHistory(project.id, listOf(undo), listOf(redo))
+            preferences.edit().putFloat("cursor.${project.id}", 2.25f).commit()
+            val archive = ByteArrayOutputStream().apply { repository.writeBackup(project, this) }
+            val restored = repository.restoreBackup(ByteArrayInputStream(archive.toByteArray()))
+            restoredId = restored.id
+
+            assertEquals(listOf(undo), repository.history(restored.id).undo)
+            assertEquals(listOf(redo), repository.history(restored.id).redo)
+            assertEquals(2.25f, preferences.getFloat("cursor.${restored.id}", -1f), 0f)
+            assertArrayEquals(byteArrayOf(3, 4), repository.assetFile(restored, removed.fileName).readBytes())
+        } finally {
+            preferences.edit().remove("cursor.${project.id}").apply()
+            restoredId?.let { preferences.edit().remove("cursor.$it").apply() }
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun speedCurveAndMulticamSurviveSaveHistoryAndBackup(){
         val dir=File(context.cacheDir,"advanced-storage-"+UUID.randomUUID()).apply{mkdirs()}
         try{
