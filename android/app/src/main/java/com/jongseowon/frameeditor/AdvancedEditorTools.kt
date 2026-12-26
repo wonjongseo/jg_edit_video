@@ -1025,6 +1025,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var retryPreview by remember { mutableIntStateOf(0) }
     var playbackClock by remember(clip.id,mode) { mutableDoubleStateOf(cursor.coerceIn(start,start+clip.duration)) }
     var requestedDetailTime by remember(clip.id,mode) { mutableStateOf<Double?>(null) }
+    val detailWatch=remember(clip.id,mode){PreviewProgressWatch()}
     var anchorAspects by remember(clip.id) { mutableStateOf<Pair<Float,Float>?>(null) }
     LaunchedEffect(clip.id, mode) {
         if (mode == "키프레임" || mode == "Pan & Zoom") anchorAspects = withContext(Dispatchers.IO) {
@@ -1108,11 +1109,27 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                 playbackClock = previewEnd
                 if(mode=="키프레임") keyTime=clip.end.toFloat() else requestedDetailTime=previewEnd
                 playing = false; player.pause(); break
-            } else if (player.isPlaying) playbackClock=(player.currentPosition/1000.0).coerceIn(rangeStart,previewEnd)
+            } else {
+                if (player.isPlaying) playbackClock=(player.currentPosition/1000.0).coerceIn(rangeStart,previewEnd)
+                when(detailWatch.observe(android.os.SystemClock.elapsedRealtime(),player.currentPosition)){
+                    PreviewProgressWatch.Action.NONE -> Unit
+                    PreviewProgressWatch.Action.RETRY -> {
+                        player.pause()
+                        if(mode=="키프레임")keyTime=clip.timeMap.sourceAt((playbackClock-start).coerceIn(0.0,clip.duration)).toFloat()
+                        else requestedDetailTime=playbackClock
+                        retryPreview++;break
+                    }
+                    PreviewProgressWatch.Action.FAIL -> {
+                        player.pause();playing=false;builtAppearance=null
+                        previewError=context.getString(R.string.l10n_preview_stalled);break
+                    }
+                }
+            }
             delay(30)
         }
     }
     fun toggleDetailPlayback() {
+        detailWatch.reset()
         if (playing) {
             player.pause()
             if(builtAppearance==effective && !previewPreparing){
@@ -1123,7 +1140,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             }
             playing=false
         } else {
-            if(player.playbackState==Player.STATE_ENDED || builtAppearance != effective && !previewPreparing) retryPreview++
+            if(PreviewSeekPolicy.shouldRestart(requestedStart-detailRangeStart,previewEnd-detailRangeStart,player.playbackState==Player.STATE_ENDED) || builtAppearance != effective && !previewPreparing) retryPreview++
             if(mode!="키프레임")requestedDetailTime=PreviewSeekPolicy.playStart(requestedStart,detailRangeStart,previewEnd)
             playing=true
         }
@@ -1192,7 +1209,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
             }
             if(mode!="키프레임"){
                 EditorModeTransport(playbackClock.toFloat(),project.duration,playing,{fraction->
-                    playing=false;val target=(fraction*project.duration).coerceIn(detailRangeStart,previewEnd)
+                    detailWatch.reset();playing=false;val target=(fraction*project.duration).coerceIn(detailRangeStart,previewEnd)
                     player.pause();requestedDetailTime=target;playbackClock=target
                 },{toggleDetailPlayback()})
             }
