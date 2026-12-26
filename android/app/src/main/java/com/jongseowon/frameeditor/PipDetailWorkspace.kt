@@ -34,6 +34,8 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
     var revision by remember{mutableIntStateOf(0)}
     var resume by remember{mutableStateOf(false)}
     var photoDialog by remember{mutableStateOf(false)}
+    var autoKey by remember(layer.id){mutableStateOf(true)}
+    var motionChannel by remember(layer.id){mutableStateOf(ClipMotionChannel.X)}
     val maxDuration=(project.duration-draft.start).coerceAtLeast(.1)
     val valid=draft.clip.duration>=.05&&draft.end<=project.duration+.001&&!project.trackState(layer.id).locked&&!project.trackState(layer.id).hidden
     val next=remember(project,draft){project.copy(videoLayers=project.videoLayers.map{if(it.id==layer.id)draft else it})}
@@ -100,11 +102,34 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
                         AndroidToolbarTool.VIDEO_OPACITY->draft=draft.copy(opacity=1f)
                         AndroidToolbarTool.ANIMATION->update(a.copy(animationIn="none",animationOut="none",animationLoop="none",animationSeconds=.5))
                         AndroidToolbarTool.MASK->update(a.copy(mask="none"))
+                        AndroidToolbarTool.KEYFRAMES->draft=draft.copy(placementKeys=emptyList())
                         AndroidToolbarTool.PHOTO_DURATION->draft.clip.resizedPhoto(minOf(3.0,maxDuration))?.let{draft=draft.copy(clip=it)}
                         else->draft=layer
                     }
                 }){Text(stringResource(R.string.android_shared_ui_034))}
                 when(entry){
+                    AndroidToolbarTool.KEYFRAMES->{
+                        val keyTime=draft.placementKeyAt(cursor)?.sourceTime?:draft.placementSource(cursor)
+                        val motion=draft.placementAppearance()
+                        Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.frame_auto_key),Modifier.weight(1f));Switch(autoKey,{autoKey=it},enabled=!playing)}
+                        pipPlacementChannels.forEach{channel->
+                            val has=motion.channelKeys(channel).any{kotlin.math.abs(it.sourceTime-keyTime)<=.001}
+                            val range=when(channel){ClipMotionChannel.X,ClipMotionChannel.Y->-1f..2f;ClipMotionChannel.SCALE->.1f..3f;else->0f..1f}
+                            val value=channel.get(motion.poseAt(keyTime))
+                            Row(verticalAlignment=Alignment.CenterVertically){
+                                IconButton(enabled=!playing&&valid,onClick={motionChannel=channel;draft=draft.togglePlacementChannel(cursor,channel)}){FrameKeyframeIcon(has,stringResource(if(has)R.string.parity_key_remove else R.string.parity_key_add),MaterialTheme.colorScheme.primary,Modifier.size(22.dp))}
+                                Text(stringResource(motionLabel(channel)),Modifier.weight(1f))
+                                Text(String.format(java.util.Locale.getDefault(),"%.0f%%",value*100))
+                            }
+                            Slider(value=value.coerceIn(range),onValueChange={motionChannel=channel;draft=draft.editPlacementKey(cursor,channel,it,autoKey)},valueRange=range,enabled=!playing&&valid&&(autoKey||has))
+                        }
+                        HorizontalDivider()
+                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){pipPlacementChannels.forEach{channel->FilterChip(selected=motionChannel==channel,onClick={motionChannel=channel},label={Text(stringResource(motionLabel(channel)),maxLines=1)})}}
+                        KeyframeCurveControls(motion.channelCurve(keyTime,motionChannel),keyTime.toFloat()){curve->draft=draft.copy(placementKeys=motion.withChannelCurve(keyTime,motionChannel,curve).keys)}
+                        motion.channelKeys(motionChannel).filter{it.sourceTime in draft.clip.start..draft.clip.end}.forEach{key->
+                            TextButton(enabled=!playing,onClick={rebuild(draft.start+draft.clip.timeMap.localAt(key.sourceTime))}){Text(String.format(java.util.Locale.getDefault(),"%.3f",draft.start+draft.clip.timeMap.localAt(key.sourceTime)))}
+                        }
+                    }
                     AndroidToolbarTool.PHOTO_DURATION->{
                         TextButton(onClick={photoDialog=true}){Text(stringResource(R.string.l10n_duration)+" · "+String.format(java.util.Locale.getDefault(),"%.3f",draft.clip.duration))}
                         if(photoDialog)PhotoDurationDialog(draft.clip.duration,minOf(3600.0,maxDuration),{photoDialog=false}){seconds->

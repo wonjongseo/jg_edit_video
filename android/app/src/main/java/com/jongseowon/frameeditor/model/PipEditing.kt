@@ -22,3 +22,38 @@ internal fun EditProject.duplicatePip(id:String):Pair<EditProject,String>?{
     val next=copy(videoLayers=videoLayers+duplicate,tracks=freezeTracks())
     return if(permitsTrackEdit(next))next to duplicate.id else null
 }
+
+/** PIP 배치 키는 내부 영상 크롭/회전과 별개인 합성 좌표이며 원본 시간으로 저장한다. */
+internal val pipPlacementChannels=listOf(ClipMotionChannel.X,ClipMotionChannel.Y,ClipMotionChannel.SCALE,ClipMotionChannel.OPACITY)
+internal fun VideoLayer.placementAppearance()=ClipAppearance(pose=ClipPose(x=x,y=y,scale=scale,opacity=opacity),keys=placementKeys)
+internal fun VideoLayer.placementSource(time:Double)=clip.timeMap.sourceAt((time-start).coerceIn(0.0,clip.duration))
+internal fun VideoLayer.placementKeyAt(time:Double):ClipMotionKey?{
+    if(!time.isFinite()||time !in start..end||layout!=null)return null
+    val local=time-start
+    return placementKeys.filter{it.sourceTime in clip.start..clip.end}.minByOrNull{kotlin.math.abs(clip.timeMap.localAt(it.sourceTime)-local)}
+        ?.takeIf{kotlin.math.abs(clip.timeMap.localAt(it.sourceTime)-local)<=1.0/60}
+}
+internal fun VideoLayer.togglePlacementKey(time:Double):VideoLayer{
+    if(!time.isFinite()||time !in start..end||layout!=null)return this
+    val existing=placementKeyAt(time)
+    if(existing!=null)return copy(placementKeys=placementKeys.filterNot{it==existing})
+    val source=placementSource(time);val pose=placementAppearance().poseAt(source)
+    return copy(placementKeys=(placementKeys+ClipMotionKey(source,pose,channels=pipPlacementChannels.toSet())).sortedBy{it.sourceTime})
+}
+internal fun VideoLayer.editPlacementKey(time:Double,channel:ClipMotionChannel,value:Float,auto:Boolean):VideoLayer{
+    if(layout!=null||!time.isFinite()||time !in start..end||channel !in pipPlacementChannels||!value.isFinite())return this
+    val a=placementAppearance()
+    val source=placementKeyAt(time)?.sourceTime?:placementSource(time)
+    if(!auto&&a.channelKeys(channel).none{kotlin.math.abs(it.sourceTime-source)<=.001})return this
+    val safe=when(channel){ClipMotionChannel.X,ClipMotionChannel.Y->value.coerceIn(-1f,2f);ClipMotionChannel.SCALE->value.coerceIn(.1f,3f);else->value.coerceIn(0f,1f)}
+    return copy(placementKeys=a.withChannel(source,channel,safe).keys)
+}
+internal fun VideoLayer.togglePlacementChannel(time:Double,channel:ClipMotionChannel):VideoLayer{
+    if(layout!=null||!time.isFinite()||time !in start..end||channel !in pipPlacementChannels)return this
+    val source=placementKeyAt(time)?.sourceTime?:placementSource(time)
+    val a=placementAppearance()
+    return copy(placementKeys=if(a.channelKeys(channel).any{kotlin.math.abs(it.sourceTime-source)<=.001})a.removeChannel(source,channel).keys
+        else a.withChannel(source,channel,channel.get(a.poseAt(source))).keys)
+}
+internal fun VideoLayer.placementMarkerTimes():List<Double> =
+    (placementKeys+clip.appearance.keys).filter{it.sourceTime in clip.start..clip.end}.map{start+clip.timeMap.localAt(it.sourceTime)}.distinct().sorted()

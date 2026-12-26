@@ -1299,7 +1299,9 @@ internal fun EditorScreen(
         if(track!=null) {
             val overlay=project.overlays.firstOrNull{it.id==track}
             val audio=project.audio.firstOrNull{it.id==track}
+            val pip=project.videoLayers.firstOrNull{it.id==track}
             val t=playhead.toDouble()
+            if(project.trackState(track).locked||project.trackState(track).hidden)return
             val linked=project.clips.firstOrNull{"original:"+it.id==track&&!it.originalAudioDetached}
             if(overlay!=null && t in overlay.start..overlay.end) {
                 val key=nearestWorkspaceKey(overlay.keyframes.map{it.time},t)
@@ -1312,6 +1314,9 @@ internal fun EditorScreen(
                 val next=if(key!=null)audio.copy(gainKeys=audio.gainKeys.filterNot{it==key})
                     else audio.withGainKey(source,audio.gainEvaluator().gainAt(source))
                 commit(project.copy(audio=project.audio.map{if(it.id==audio.id)next else it}))
+            } else if(pip!=null) {
+                val next=pip.togglePlacementKey(t)
+                if(next!=pip)commit(project.copy(videoLayers=project.videoLayers.map{if(it.id==pip.id)next else it}))
             } else if(linked!=null) {
                 val local=t-(index.start(linked.id)?:return)
                 if(local !in 0.0..linked.duration)return
@@ -1471,6 +1476,7 @@ internal fun EditorScreen(
     val trackKeyEnabled=when {
         selectedTrackId==null -> null
         trackOverlay!=null -> playhead.toDouble() in trackOverlay.start..trackOverlay.end
+        trackPip!=null -> trackPip.layout==null&&!project.trackState(trackPip.id).locked&&!project.trackState(trackPip.id).hidden&&playhead.toDouble() in trackPip.start..trackPip.end
         trackAudio!=null -> playhead.toDouble() in trackAudio.start..trackAudio.end
         trackOriginal!=null -> (index.start(trackOriginal.id)?:-1.0).let{playhead.toDouble() in it..(it+trackOriginal.duration)}
         else -> false
@@ -1478,6 +1484,7 @@ internal fun EditorScreen(
     val trackHasKey=when {
         selectedTrackId==null -> null
         trackOverlay!=null -> nearestWorkspaceKey(trackOverlay.keyframes.map{it.time},playhead.toDouble())!=null
+        trackPip!=null -> trackPip.placementKeyAt(playhead.toDouble())!=null
         trackAudio!=null -> trackAudio.gainKeys.any{abs(it.sourceTime-trackAudio.sourceAt(playhead.toDouble()))/trackAudio.playbackSpeed<=1.0/60}
         trackOriginal!=null -> trackOriginal.appearance.originalGainKeys.any{it.sourceTime in trackOriginal.start..trackOriginal.end && abs(trackOriginal.timeMap.localAt(it.sourceTime)+(index.start(trackOriginal.id)?:0.0)-playhead)<=1.0/60}
         else -> false
@@ -1485,6 +1492,7 @@ internal fun EditorScreen(
     fun openSelectedMotion() {
         when {
             trackOverlay!=null -> startTextMode(trackOverlay,"키프레임")
+            trackPip!=null && trackPip.layout==null && !project.trackState(trackPip.id).locked && !project.trackState(trackPip.id).hidden -> {requestPipTool=AndroidToolbarTool.KEYFRAMES;requestPip=trackPip.id}
             trackAudio!=null -> openAudioDetail(trackAudio.id,3)
             trackOriginal!=null -> openAudioDetail("original:"+trackOriginal.id,2)
             selectedTrackId==null -> requestMotion=true
@@ -2081,7 +2089,7 @@ internal fun EditorScreen(
             Column(Modifier.weight(1.15f).fillMaxHeight()) {
                 previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.weight(1f).fillMaxWidth(), onOverlaySelect = { if(practiceProgress!=null)startTextMode(it)else selectTrack(it.id) }, trimPreview=trimPreview, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
                 playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,canOpenTrackKey=trackOverlay!=null||trackAudio!=null||trackOriginal!=null,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
+                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,canOpenTrackKey=trackOverlay!=null||trackAudio!=null||trackOriginal!=null||(trackPip!=null&&trackPip.layout==null&&!project.trackState(trackPip.id).locked&&!project.trackState(trackPip.id).hidden),zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 editorHeader(project, undoStack, redoStack, onBack, { player.pause(); onPreferences() }, onUndo = ::undoEditor, onRedo = ::redoEditor, onExport = { requestExport = true },
@@ -2130,7 +2138,7 @@ internal fun EditorScreen(
         previewSurface(player, previewClip, project, repository, playhead, { startTextMode() }, Modifier.fillMaxWidth().weight(previewFraction), onOverlaySelect = { if(practiceProgress!=null)startTextMode(it)else selectTrack(it.id) }, trimPreview=trimPreview, tutorialTextHighlight = tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.TEXT)
         WorkspaceResizeHandle(onDelta={previewFraction=(previewFraction+it/600f).coerceIn(.22f,.72f)})
         playbackControls(player, showPause, playhead, project, selected, onSeek = seekToTimeline,
-                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,canOpenTrackKey=trackOverlay!=null||trackAudio!=null||trackOriginal!=null,zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
+                    onTogglePlayback={togglePreviewPlayback()},onToggleKey={toggleWorkspaceKey()},onOpenMotion={openSelectedMotion()},trackKeyEnabled=trackKeyEnabled,trackKeyState=trackHasKey,canOpenTrackKey=trackOverlay!=null||trackAudio!=null||trackOriginal!=null||(trackPip!=null&&trackPip.layout==null&&!project.trackState(trackPip.id).locked&&!project.trackState(trackPip.id).hidden),zoom=zoom,onZoom={zoom=it},laneDensity=laneDensity,onDensity={laneDensity=it},waveform=waveformVisible,onWaveform={waveformVisible=it},fitZoom=fitZoom,collapsedGroups=collapsedGroups,onToggleGroup={group->collapsedGroups=ArrayList(if(group in collapsedGroups)collapsedGroups-group else collapsedGroups+group)})
         toolbar()
         if(selectedTrackId!=null) selectedTrackToolbar()
         toolPanel(project, selected, activeTool, toolOrder, practiceProgress, tutorialHighlights, onTool = { activeTool = it }, onImport = onImport, onSplit = {
@@ -2910,7 +2918,7 @@ internal fun timelinePanel(
                         when{
                             o!=null->TimelineLaneItem(o.id,o.text,o.start,o.end,o.keyframes.map{it.time},{onTextSelect(o)},{delta->onTextMove(o,delta)},movable=!state.locked&&!o.subtitleLocked)
                             a!=null->TimelineLaneItem(a.id,a.name,a.start,a.end,a.gainKeys.filter{k->k.sourceTime in a.sourceStart..a.sourceEnd}.map{k->a.start+(k.sourceTime-a.sourceStart)/a.playbackSpeed},{onAudioSelect(a.id)},{delta->onAudioMove(a,delta)},if(waveformVisible)repository.assetFile(project,a.fileName)else null,a.sourceStart,a.sourceEnd,movable=!state.locked)
-                            v!=null->TimelineLaneItem(v.id,v.clip.fileName,v.start,v.end,v.clip.appearance.keys.filter{k->k.sourceTime in v.clip.start..v.clip.end}.map{k->v.start+v.clip.timeMap.localAt(k.sourceTime)},{onPipSelect(v.id)},{delta->onPipMove(v,delta)},movable=!state.locked)
+                            v!=null->TimelineLaneItem(v.id,v.clip.fileName,v.start,v.end,v.placementMarkerTimes(),{onPipSelect(v.id)},{delta->onPipMove(v,delta)},movable=!state.locked)
                             else->null
                         }
                     }

@@ -34,13 +34,13 @@ object ProjectComposition {
     private data class CompositedLayer(val clip: EditClip, val start: Double, val end: Double,
                                       val x: Float, val y: Float, val scale: Float, val opacity: Float,
                                       val dissolve: Boolean = false, val reverse: Boolean = false, val layout: LayoutCell? = null,
-                                      val transitionWindow:TransitionWindow?=null)
+                                      val transitionWindow:TransitionWindow?=null,val placementKeys:List<ClipMotionKey> = emptyList())
     fun build(project: EditProject, repository: ProjectRepository, preview: Boolean): Composition {
         require(project.clips.isNotEmpty())
         val duration = project.duration
         val outputSize = repository.canvasSize(project, if (preview) 720 else project.exportOptions.height)
         val visibleLayers = project.visibleVideoLayers().filter { it.start >= 0 && it.start < duration && it.clip.duration > 0 }
-            .map { CompositedLayer(it.clip, it.start, minOf(it.end, duration), it.x, it.y, it.scale, it.opacity, layout = it.layout) }
+            .map { CompositedLayer(it.clip, it.start, minOf(it.end, duration), it.x, it.y, it.scale, it.opacity, layout = it.layout,placementKeys=it.placementKeys) }
         // 메인 시간축은 불변. 전환 경계 전/후의 반대편 소스만 별도 영상 트랙으로 합성.
         val timings=resolvedTransitions(project.clips)
         val mainWindows=mutableMapOf<String,MutableList<TransitionWindow>>()
@@ -123,6 +123,7 @@ object ProjectComposition {
             // 긴 프로젝트에서 모든 이전 레이어를 프레임마다 순회하지 않습니다.
             val ordered = visualTracks.map { it.sortedBy { layer -> layer.start } }
             val opacityEvaluators=visibleLayers.associate{it.clip.id to it.clip.appearance.motionEvaluator()}
+            val placements=visibleLayers.filter{it.layout==null&&it.placementKeys.isNotEmpty()}.associate{it.clip.id to ClipMotionEvaluator(ClipPose(x=it.x,y=it.y,scale=it.scale,opacity=it.opacity),it.placementKeys)}
             val nonOverlapping = ordered.map { track -> track.zipWithNext().all { (a,b) -> a.end <= b.start } }
             composition.setVideoCompositorSettings(object : VideoCompositorSettings {
                 override fun getOutputSize(inputSizes: List<Size>): Size = outputSize
@@ -141,12 +142,13 @@ object ProjectComposition {
                     val layer = candidate
                         ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
                     val fraction = ((t - layer.start) / (layer.end - layer.start)).toFloat().coerceIn(0f, 1f)
-                    val alpha = if(layer.transitionWindow!=null)1f else (if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity)*
+                    val placement=placements[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))
+                    val alpha = if(layer.transitionWindow!=null)1f else (if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else placement?.opacity?:layer.opacity)*
                         (opacityEvaluators[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))?.opacity?:layer.clip.appearance.pose.opacity)*
                         ClipAnimationCatalog.sample(layer.clip.appearance.animationIn,layer.clip.appearance.animationOut,layer.clip.appearance.animationLoop,layer.clip.appearance.animationSeconds,layer.clip.duration,(t-layer.start).coerceIn(0.0,layer.clip.duration)).gain
-                    val scale = if (layer.layout != null) 1f else layer.scale
-                    val x = layer.layout?.x?.toFloat() ?: layer.x
-                    val y = layer.layout?.y?.toFloat() ?: layer.y
+                    val scale = if (layer.layout != null) 1f else (placement?.scale?:layer.scale).coerceIn(.1f,3f)
+                    val x = layer.layout?.x?.toFloat() ?: placement?.x ?: layer.x
+                    val y = layer.layout?.y?.toFloat() ?: placement?.y ?: layer.y
                     val position = pipPlacement(x,y,scale)
                     return StaticOverlaySettings.Builder().setAlphaScale(if (position.visible) alpha.coerceIn(0f, 1f) else 0f)
                         .setScale(scale, scale)
