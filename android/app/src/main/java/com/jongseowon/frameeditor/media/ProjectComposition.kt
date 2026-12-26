@@ -140,7 +140,8 @@ object ProjectComposition {
                         ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
                     val fraction = ((t - layer.start) / (layer.end - layer.start)).toFloat().coerceIn(0f, 1f)
                     val alpha = if(layer.transitionWindow!=null)1f else (if (layer.dissolve) (if (layer.reverse) 1f - fraction else fraction) else layer.opacity)*
-                        (opacityEvaluators[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))?.opacity?:layer.clip.appearance.pose.opacity)
+                        (opacityEvaluators[layer.clip.id]?.poseAt(layer.clip.timeMap.sourceAt(t-layer.start))?.opacity?:layer.clip.appearance.pose.opacity)*
+                        ClipAnimationCatalog.sample(layer.clip.appearance.animationIn,layer.clip.appearance.animationOut,layer.clip.appearance.animationLoop,layer.clip.appearance.animationSeconds,layer.clip.duration,(t-layer.start).coerceIn(0.0,layer.clip.duration)).gain
                     val scale = if (layer.layout != null) 1f else layer.scale
                     val x = layer.layout?.x?.toFloat() ?: layer.x
                     val y = layer.layout?.y?.toFloat() ?: layer.y
@@ -293,7 +294,7 @@ object ProjectComposition {
         }
         val hasOpacity=a.pose.opacity!=1f||a.keys.any{ClipMotionChannel.OPACITY in it.channels&&it.pose.opacity!=1f}
         val opacityMotion=if(hasOpacity)a.motionEvaluator()else null
-        if (ClipAnimationCatalog.usesGain(a.animationIn) || ClipAnimationCatalog.usesGain(a.animationOut) || a.transition == "black" || (!mute&&hasOpacity)) {
+        if (!mute&&(ClipAnimationCatalog.usesGain(a.animationIn) || ClipAnimationCatalog.usesGain(a.animationOut) || a.transition == "black" || hasOpacity)) {
             effects.add(RgbMatrix { us, _ ->
                 val t = us / 1_000_000.0
                 var gain = ClipAnimationCatalog.sample(a.animationIn,a.animationOut,a.animationLoop,a.animationSeconds,clip.duration,t.coerceIn(0.0,clip.duration)).gain
@@ -302,7 +303,7 @@ object ProjectComposition {
                 floatArrayOf(gain,0f,0f,0f, 0f,gain,0f,0f, 0f,0f,gain,0f, 0f,0f,0f,1f)
             })
         }
-        if (a.mask != "none") effects.add(OverlayEffect(listOf(ShapeMask(a.mask))))
+        if (a.mask != "none") effects.add(if(mute)PipMaskEffect(a.mask)else OverlayEffect(listOf(ShapeMask(a.mask))))
         a.personCutout?.let{effects.add(PersonCutoutEffect(it))}
         a.chroma?.let{effects.add(ChromaKeyEffect(it))}
         if(hideVideo)effects.add(RgbMatrix{_,_->floatArrayOf(0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,1f)})

@@ -17,8 +17,8 @@ import androidx.compose.ui.unit.dp
 internal enum class EditorModePlacement { TOOLBAR, SHARED_PREVIEW, OWN_PREVIEW, MODAL }
 internal fun editorModePlacement(route:String?):EditorModePlacement=when(route){
     "텍스트 추가","PIP 추가","영상 더보기"->EditorModePlacement.TOOLBAR
-    "오디오","오디오 편집","원본 오디오","내장 음원","효과음 목록","즐겨찾기 목록","음성 생성","스티커","내장 스티커","PIP 레이아웃"->EditorModePlacement.SHARED_PREVIEW
-    "PIP","비율","크기","회전","위치","배율","자르기","불투명도","크로마키","배경 제거","효과","필터","모자이크","음량","애니메이션","화면전환","마스크","Pan & Zoom","키프레임"->EditorModePlacement.OWN_PREVIEW
+    "오디오","오디오 편집","원본 오디오","내장 음원","효과음 목록","즐겨찾기 목록","음성 생성","스티커","내장 스티커"->EditorModePlacement.SHARED_PREVIEW
+    "PIP","PIP 레이아웃","비율","크기","회전","위치","배율","자르기","불투명도","크로마키","배경 제거","효과","필터","모자이크","음량","애니메이션","화면전환","마스크","Pan & Zoom","키프레임"->EditorModePlacement.OWN_PREVIEW
     else->EditorModePlacement.MODAL
 }
 internal data class InlineEditorMode(val placement:EditorModePlacement,val route:String,

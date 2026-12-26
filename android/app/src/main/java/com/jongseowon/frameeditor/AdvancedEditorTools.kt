@@ -665,60 +665,8 @@ internal fun AdvancedEditorTools(
                 if(commit(updated)){tool=null;true}else false
             }
         }
-        "PIP 레이아웃" -> {
-            val layer = project.videoLayers.firstOrNull { it.id == videoId }
-            var draft by remember(layer) { mutableStateOf(layer) }
-            var layoutDrafts by remember(project.id){mutableStateOf<Map<String,LayoutCell?>>(emptyMap())}
-            AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.android_shared_ui_007)) }, text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Row(Modifier.horizontalScroll(rememberScrollState())) { project.videoLayers.forEachIndexed { i, item ->
-                        FilterChip(selected = item.id == layer?.id, onClick = { videoId = item.id }, label = { Text("PIP ${i+1}") })
-                    } }
-                    draft?.let { v ->
-                        if(v.clip.isImage){
-                            var photoDurationOpen by remember(v.id){mutableStateOf(false)}
-                            TextButton(enabled=!project.trackState(v.id).locked&&!project.trackState(v.id).hidden,onClick={photoDurationOpen=true}){Text(stringResource(R.string.l10n_duration)+" · "+String.format(java.util.Locale.getDefault(),"%.2f",v.clip.duration))}
-                            if(photoDurationOpen)PhotoDurationDialog(v.clip.duration,minOf(3600.0,project.duration-v.start),{photoDurationOpen=false}){seconds->
-                                val changed=v.clip.resizedPhoto(seconds)
-                                if(changed==null)false else {draft=v.copy(clip=changed);photoDurationOpen=false;true}
-                            }
-                        }
-                        Text(stringResource(R.string.android_shared_ui_007))
-                        ChoiceRow(listOf("free" to stringResource(R.string.l10n_free), "topLeft" to stringResource(R.string.l10n_top_left), "topRight" to stringResource(R.string.l10n_top_right),
-                            "bottomLeft" to stringResource(R.string.l10n_bottom_left), "bottomRight" to stringResource(R.string.l10n_bottom_right), "sideBySide" to stringResource(R.string.l10n_side_by_side), "stacked" to stringResource(R.string.l10n_stacked), "grid" to stringResource(R.string.l10n_grid)),
-                            if (v.layout == null) "free" else "") { id ->
-                            val preset = VideoLayoutPreset.entries.firstOrNull { it.stableId == id } ?: return@ChoiceRow
-                            if (preset == VideoLayoutPreset.FREE) draft = v.copy(layout = null)
-                            else if (preset.cells.size == 1) draft = v.copy(layout = preset.cells.single())
-                            else {
-                                val group = project.videoLayers.filter { it.start <= playhead && it.end > playhead }
-                                if (group.size != preset.cells.size) onError(context.getString(R.string.l10n_pip_count,preset.cells.size))
-                                else {
-                                    val cells = group.zip(preset.cells).associate { (layer, cell) -> layer.id to cell }
-                                    if(group.any{project.trackState(it.id).locked||project.trackState(it.id).hidden})onError(context.getString(R.string.l10n_project_changed))
-                                    else {layoutDrafts=layoutDrafts+cells;draft=v.copy(layout=cells[v.id]?:v.layout)}
-                                }
-                            }
-                        }
-                        RangeControl(stringResource(R.string.l10n_start_time), v.start.toFloat(), 0f..maxOf(.001f, (project.duration - v.clip.duration).toFloat())) { draft = v.copy(start = it.toDouble()) }
-                        if (v.layout == null) {
-                            AppliedToolText(stringResource(R.string.android_shared_ui_028), layer?.let { it.x != .65f || it.y != .65f } == true)
-                            Text(stringResource(R.string.l10n_center_position))
-                            RangeControl("X", v.x-.5f, -1.5f..1.5f, percent = true, resetValue = 0f) { draft = v.copy(x = it+.5f) }
-                            RangeControl("Y", v.y-.5f, -1.5f..1.5f, percent = true, resetValue = 0f) { draft = v.copy(y = it+.5f) }
-                            TextButton(onClick = { draft = v.copy(x=.5f,y=.5f) }) { Text(stringResource(R.string.android_shared_ui_048)) }
-                            AppliedToolText(stringResource(R.string.android_shared_ui_036), layer?.scale?.let { it != .35f } == true)
-                            RangeControl(stringResource(R.string.l10n_size), v.scale, .1f..2f) { draft = v.copy(scale = it) }
-                        }
-                        AppliedToolText(stringResource(R.string.android_shared_ui_013), layer?.opacity?.let { it != 1f } == true)
-                        RangeControl(stringResource(R.string.l10n_opacity), v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
-                        ChromaControls(v.clip.appearance.chroma,repository.mediaFile(project,v.clip),v.clip.timeMap.sourceAt((playhead-v.start).coerceIn(0.0,v.clip.duration)),v.clip.isImage){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(chroma=it)))}
-                        PersonCutoutControls(v.clip.appearance.personCutout){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(personCutout=it)))}
-                        TextButton(onClick = { if(commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id }))) videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
-                    }
-                }
-            }, confirmButton = { TextButton(onClick = { if(draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { item->if(item.id==v.id)v else if(item.id in layoutDrafts)item.copy(layout=layoutDrafts[item.id])else item })) } != false) tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
-                dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
+        "PIP 레이아웃" -> PipLayoutWorkspace(project,videoId,repository,playhead.toDouble(),{tool="PIP 추가"},onError){updated->
+            if(commit(updated)){tool="PIP 추가";true}else false
         }
         "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = "텍스트 추가" }, { updated -> if(commit(updated))tool = null })
         "SRT 가져오기","SRT 내보내기" -> SubtitleDialog(project,selected,repository,{tool="텍스트 추가"},{updated->if(commit(updated))tool=null},srtAction=if(active=="SRT 가져오기")"import" else "export")

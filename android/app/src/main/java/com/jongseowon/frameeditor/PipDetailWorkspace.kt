@@ -27,7 +27,9 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
     var view by remember{mutableStateOf<PlayerView?>(null)}
     var ready by remember{mutableStateOf(false)}
     var playing by remember{mutableStateOf(false)}
-    var cursor by remember(layer.id){mutableDoubleStateOf(time.coerceIn(layer.start,minOf(layer.end,project.duration)))}
+    fun rangeStart(v:VideoLayer)=v.start.coerceIn(0.0,project.duration)
+    fun rangeEnd(v:VideoLayer)=minOf(v.end,project.duration).coerceAtLeast(rangeStart(v))
+    var cursor by remember(layer.id){mutableDoubleStateOf(time.coerceIn(rangeStart(layer),rangeEnd(layer)))}
     var anchor by remember(layer.id){mutableDoubleStateOf(cursor)}
     var revision by remember{mutableIntStateOf(0)}
     var resume by remember{mutableStateOf(false)}
@@ -42,7 +44,7 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
             view?.player?.pause();playing=false
             delay(180)
             renderedDraft=draft
-            rebuild(cursor.coerceIn(draft.start,minOf(draft.end,project.duration).coerceAtLeast(draft.start)))
+            rebuild(cursor.coerceIn(rangeStart(draft),rangeEnd(draft)))
         }
     }
     LaunchedEffect(view,ready){
@@ -67,14 +69,14 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
                 },onError)
             }
             EditorModeTransport(cursor.toFloat(),project.duration,playing,{fraction->
-                val t=(fraction*project.duration).coerceIn(renderedDraft.start,minOf(project.duration,renderedDraft.end))
+                val t=(fraction*project.duration).coerceIn(rangeStart(renderedDraft),rangeEnd(renderedDraft))
                 view?.player?.pause();playing=false;cursor=t
                 if(ready&&view?.player?.playbackState!=Player.STATE_ENDED)view?.player?.seekTo(PreviewSeekPolicy.framePosition(t,project.duration))else rebuild(t)
             },{
                 val player=view?.player
                 if(ready&&player!=null){
                     if(playing){player.pause();playing=false}
-                    else if(cursor>=minOf(project.duration,renderedDraft.end)-.02||player.playbackState==Player.STATE_ENDED)rebuild(renderedDraft.start,true)
+                    else if(cursor>=minOf(project.duration,renderedDraft.end)-.02||player.playbackState==Player.STATE_ENDED)rebuild(rangeStart(renderedDraft),true)
                     else{player.play();playing=true}
                 }
             },ready)
@@ -87,7 +89,21 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
     CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(EditorModePlacement.SHARED_PREVIEW,"pip-detail",preview)){
         AndroidEditorWorkspace(onDismissRequest=onClose,title={Text(stringResource(title))},text={
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                TextButton(onClick={draft=layer}){Text(stringResource(R.string.android_shared_ui_034))}
+                TextButton(onClick={
+                    when(entry){
+                        AndroidToolbarTool.SPEED->draft=draft.copy(clip=draft.clip.copy(speed=1.0,speedCurve=null))
+                        AndroidToolbarTool.VIDEO_ROTATE->update(a.copy(mirror=false,pose=a.pose.copy(rotation=0f)))
+                        AndroidToolbarTool.VIDEO_CROP->update(a.copy(crop=ClipCrop()))
+                        AndroidToolbarTool.VIDEO_SCALE->{draft=draft.copy(scale=.35f,layout=null);update(a.copy(pose=a.pose.copy(scale=1f,scaleX=1f,scaleY=1f)))}
+                        AndroidToolbarTool.VIDEO_POSITION->draft=draft.copy(x=.5f,y=.5f,layout=null)
+                        AndroidToolbarTool.VOLUME->draft=draft.copy(sourceAudioEnabled=false,clip=draft.clip.copy(appearance=a.copy(volume=0f)))
+                        AndroidToolbarTool.VIDEO_OPACITY->draft=draft.copy(opacity=1f)
+                        AndroidToolbarTool.ANIMATION->update(a.copy(animationIn="none",animationOut="none",animationLoop="none",animationSeconds=.5))
+                        AndroidToolbarTool.MASK->update(a.copy(mask="none"))
+                        AndroidToolbarTool.PHOTO_DURATION->draft.clip.resizedPhoto(minOf(3.0,maxDuration))?.let{draft=draft.copy(clip=it)}
+                        else->draft=layer
+                    }
+                }){Text(stringResource(R.string.android_shared_ui_034))}
                 when(entry){
                     AndroidToolbarTool.PHOTO_DURATION->{
                         TextButton(onClick={photoDialog=true}){Text(stringResource(R.string.l10n_duration)+" · "+String.format(java.util.Locale.getDefault(),"%.3f",draft.clip.duration))}
