@@ -13,4 +13,9 @@
     <string name="frame_export_pending">已有导出正在进行或尚未保存。</string>
     <string name="frame_export_background_hint">切换到后台或关闭屏幕后导出继续。允许通知即可查看进度。</string>
     <string name="frame_audio_pitch">音高（半音）</string>
+    <string name="frame_hdr_device_error">HDR 导出需要 Android 13 或更高版本及兼容的 HEVC 编码器。</string>
+    <string name="frame_hdr_layers_error">HDR 导出目前不支持合成视频图层和文字。</string>
+    <string name="frame_hdr_video_error">HDR 导出需要 HDR 色彩格式一致的视频素材。</string>
+    <string name="frame_hdr_adjustment_error">HDR 导出目前仅支持基本几何和音频调整。</string>
+    <string name="frame_hdr_source_error">所有源视频必须采用所选的 BT.2020 HLG 或 PQ 格式。</string>
 </resources>

@@ -13,4 +13,9 @@
     <string name="frame_export_pending">Ein Export läuft oder eine Ausgabe wurde noch nicht gespeichert.</string>
     <string name="frame_export_background_hint">Der Export läuft im Hintergrund oder bei ausgeschaltetem Bildschirm weiter. Erlaube Benachrichtigungen für den Fortschritt.</string>
     <string name="frame_audio_pitch">Tonhöhe (Halbtöne)</string>
+    <string name="frame_hdr_device_error">Der HDR-Export benötigt Android 13 oder neuer und einen kompatiblen HEVC-Encoder.</string>
+    <string name="frame_hdr_layers_error">Der HDR-Export unterstützt derzeit keine zusammengesetzten Videoebenen oder Texte.</string>
+    <string name="frame_hdr_video_error">Der HDR-Export benötigt Videoquellen mit übereinstimmendem HDR-Farbformat.</string>
+    <string name="frame_hdr_adjustment_error">Der HDR-Export unterstützt derzeit nur grundlegende Geometrie- und Audioanpassungen.</string>
+    <string name="frame_hdr_source_error">Alle Quellvideos müssen das gewählte BT.2020-HLG- oder PQ-Format verwenden.</string>
 </resources>

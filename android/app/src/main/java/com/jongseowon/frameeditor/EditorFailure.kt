@@ -6,6 +6,7 @@ import android.util.Log
 /** Engine diagnostics are not UI copy. Keep meaningful known reasons, use the
  * selected locale for them, and avoid exposing unlocalized platform messages. */
 internal fun editorFailure(context:Context,error:Throwable,fallback:Int):String {
+    if(error is com.jongseowon.frameeditor.media.HdrValidationException)return context.getString(error.messageRes)
     val value=error.message.orEmpty()
     editorPresetLabelId(value)?.let{return context.getString(it)}
     val key=when(value){

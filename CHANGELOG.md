@@ -1,5 +1,10 @@
 # 변경 기록
 
+## 2026-12-26 — Android export validation (EXPORT-VALIDATION-13)
+
+Android EXPORT-VALIDATION-13 (2026-12-26): finalized MP4 container duration is required for export success; bounded duration tolerance, FPS ceiling validation, overflow-safe free-space check, per-export callback identity and localized HDR rejection reasons (7 locales). Added 3 JVM regression cases. Apple app source unchanged; exact CFR, full HDR composition, process-death resume and real-device parity remain unresolved. New CI not yet verified.
+
+
 ## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
 
 - Android: 화면비율/ArtworkFrame 공통 프리뷰 그래프와 표면 준비 수명 개선, 비율 전환 시 커서 유지 및 EOS 재생 재준비, 진단 로그와 실제 재생 회귀 추가. Apple 앱 소스 변경 없음.

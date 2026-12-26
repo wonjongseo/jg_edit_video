@@ -13,4 +13,9 @@
     <string name="frame_export_pending">An export is running or an output has not been saved.</string>
     <string name="frame_export_background_hint">Export continues when the app is backgrounded or the screen is off. Allow notifications to see progress.</string>
     <string name="frame_audio_pitch">Pitch (semitones)</string>
+    <string name="frame_hdr_device_error">HDR export requires Android 13 or later and a compatible HEVC encoder.</string>
+    <string name="frame_hdr_layers_error">HDR export does not currently support composited video layers or text.</string>
+    <string name="frame_hdr_video_error">HDR export requires video sources with matching HDR color formats.</string>
+    <string name="frame_hdr_adjustment_error">HDR export currently supports only basic geometry and audio adjustments.</string>
+    <string name="frame_hdr_source_error">All source videos must use the selected BT.2020 HLG or PQ format.</string>
 </resources>

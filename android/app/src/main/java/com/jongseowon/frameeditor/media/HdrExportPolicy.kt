@@ -1,9 +1,11 @@
 package com.jongseowon.frameeditor.media
 
+import android.content.Context
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Build
+import com.jongseowon.frameeditor.R
 import com.jongseowon.frameeditor.data.ProjectRepository
 import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.ClipAppearance
@@ -40,21 +42,25 @@ internal object HdrExportPolicy {
         matchesSource(color,mode)&&color?.mime==MediaFormat.MIMETYPE_VIDEO_HEVC&&
             color?.profile in setOf(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10,
                 MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10,MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus)
-    fun validate(project:EditProject,repository:ProjectRepository){
+    fun validate(project:EditProject,repository:ProjectRepository,context:Context){
+        fun checkHdr(condition:Boolean,key:Int){if(!condition)throw HdrValidationException(key,context.getString(key))}
         val mode=project.exportOptions.colorMode
-        require(mode in listOf("sdr","hlg","pq"))
+        checkHdr(mode in listOf("sdr","hlg","pq"),R.string.l10n_invalid_settings)
         if(mode=="sdr")return
-        require(Build.VERSION.SDK_INT>=33&&project.exportOptions.codec=="hevc"){"HDR requires a compatible Android 13+ HEVC encoder."}
-        require(project.videoLayers.isEmpty()&&project.overlays.isEmpty()){"HDR overlays and multiple input compositions are not yet validated."}
-        require(project.clips.none{it.isImage}){"HDR requires video sources with matching color transfer."}
-        require(project.clips.all{clip->
+        checkHdr(Build.VERSION.SDK_INT>=33&&project.exportOptions.codec=="hevc",R.string.frame_hdr_device_error)
+        checkHdr(project.videoLayers.isEmpty()&&project.overlays.isEmpty(),R.string.frame_hdr_layers_error)
+        checkHdr(project.clips.none{it.isImage},R.string.frame_hdr_video_error)
+        checkHdr(project.clips.all{clip->
             // These custom shaders use SDR RGB and must not run against HDR linear values.
             val a=clip.appearance
             a.filter=="none"&&a.lutFile==null&&a.chroma==null&&a.personCutout==null&&a.transition=="none"&&
                 a==ClipAppearance().copy(pose=a.pose,keys=a.keys,volume=a.volume,fadeIn=a.fadeIn,fadeOut=a.fadeOut,
                     originalGainKeys=a.originalGainKeys,noiseThreshold=a.noiseThreshold,pitchSemitones=a.pitchSemitones,crop=a.crop,fillCanvas=a.fillCanvas,mirror=a.mirror,
                     stabilization=a.stabilization)
-        }){"HDR currently supports source clips with basic geometric and audio adjustments only."}
-        require(project.clips.distinctBy{it.fileName}.all{matchesSource(readColor(repository.mediaFile(project,it)),mode)}){"Every video source must already use the requested BT.2020 HLG or PQ transfer function."}
+        },R.string.frame_hdr_adjustment_error)
+        checkHdr(project.clips.distinctBy{it.fileName}.all{runCatching{matchesSource(readColor(repository.mediaFile(project,it)),mode)}.getOrDefault(false)},R.string.frame_hdr_source_error)
     }
 }
+
+/** Keep the resource identity across a service/activity locale change. */
+internal class HdrValidationException(val messageRes:Int,message:String):IllegalArgumentException(message)

@@ -13,4 +13,9 @@
     <string name="frame_export_pending">진행 중이거나 아직 저장하지 않은 내보내기가 있습니다.</string>
     <string name="frame_export_background_hint">홈 화면으로 이동하거나 화면을 꺼도 내보내기가 계속됩니다. 알림 권한을 허용하면 진행 상태를 볼 수 있습니다.</string>
     <string name="frame_audio_pitch">음정 (반음)</string>
+    <string name="frame_hdr_device_error">HDR을 내보내려면 Android 13 이상과 지원되는 HEVC 인코더가 필요합니다.</string>
+    <string name="frame_hdr_layers_error">HDR 내보내기는 현재 합성 영상 레이어와 텍스트를 지원하지 않습니다.</string>
+    <string name="frame_hdr_video_error">HDR 내보내기는 동일한 HDR 색상 형식의 동영상 원본이 필요합니다.</string>
+    <string name="frame_hdr_adjustment_error">HDR 내보내기는 현재 기본 위치·크기·오디오 조절만 지원합니다.</string>
+    <string name="frame_hdr_source_error">모든 원본 영상의 BT.2020 HLG 또는 PQ 형식이 선택한 색상 형식과 일치해야 합니다.</string>
 </resources>
