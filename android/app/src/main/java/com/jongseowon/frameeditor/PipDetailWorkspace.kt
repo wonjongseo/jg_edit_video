@@ -1,0 +1,170 @@
+package com.jongseowon.frameeditor
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import com.jongseowon.frameeditor.model.*
+import com.jongseowon.frameeditor.data.ProjectRepository
+import kotlinx.coroutines.delay
+
+/** PIP 속성 초안과 실제 프로젝트 합성 프레임. 확정 한 번만 프로젝트 이력에 기록한다. */
+@OptIn(UnstableApi::class)
+@Composable
+internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:AndroidToolbarTool,repository:ProjectRepository,
+                                time:Double,onClose:()->Unit,onError:(String)->Unit,onApply:(EditProject)->Boolean){
+    var draft by remember(layer.id){mutableStateOf(layer)}
+    var renderedDraft by remember(layer.id){mutableStateOf(layer)}
+    var view by remember{mutableStateOf<PlayerView?>(null)}
+    var ready by remember{mutableStateOf(false)}
+    var playing by remember{mutableStateOf(false)}
+    fun rangeStart(v:VideoLayer)=v.start.coerceIn(0.0,project.duration)
+    fun rangeEnd(v:VideoLayer)=minOf(v.end,project.duration).coerceAtLeast(rangeStart(v))
+    var cursor by remember(layer.id){mutableDoubleStateOf(time.coerceIn(rangeStart(layer),rangeEnd(layer)))}
+    var anchor by remember(layer.id){mutableDoubleStateOf(cursor)}
+    var revision by remember{mutableIntStateOf(0)}
+    var resume by remember{mutableStateOf(false)}
+    var photoDialog by remember{mutableStateOf(false)}
+    val maxDuration=(project.duration-draft.start).coerceAtLeast(.1)
+    val valid=draft.clip.duration>=.05&&draft.end<=project.duration+.001&&!project.trackState(layer.id).locked&&!project.trackState(layer.id).hidden
+    val next=remember(project,draft){project.copy(videoLayers=project.videoLayers.map{if(it.id==layer.id)draft else it})}
+    val review=remember(project,renderedDraft){project.copy(videoLayers=project.videoLayers.map{if(it.id==layer.id)renderedDraft else it})}
+    fun rebuild(t:Double,play:Boolean=false){view?.player?.pause();ready=false;playing=false;anchor=t;cursor=t;resume=play;revision++}
+    LaunchedEffect(draft){
+        if(draft!=renderedDraft){
+            view?.player?.pause();playing=false
+            delay(180)
+            renderedDraft=draft
+            rebuild(cursor.coerceIn(rangeStart(draft),rangeEnd(draft)))
+        }
+    }
+    LaunchedEffect(view,ready){
+        val player=view?.player?:return@LaunchedEffect
+        while(true){
+            if(ready){
+                playing=player.playWhenReady&&player.playbackState!=Player.STATE_ENDED
+                if(player.isPlaying)cursor=player.currentPosition/1000.0
+                if(player.playbackState==Player.STATE_ENDED||cursor>=minOf(project.duration,renderedDraft.end)){
+                    player.pause();playing=false;cursor=minOf(project.duration,renderedDraft.end)
+                }
+            }
+            delay(40)
+        }
+    }
+    val preview:@Composable (Modifier)->Unit={modifier->
+        Column(modifier){
+            key(revision){
+                ArtworkFrame(review,repository,anchor,Modifier.weight(1f).fillMaxWidth().testTag("pip-draft-preview"),{v,r->
+                    view=v;ready=r
+                    if(r&&resume){resume=false;v?.player?.play();playing=true}
+                },onError)
+            }
+            EditorModeTransport(cursor.toFloat(),project.duration,playing,{fraction->
+                val t=(fraction*project.duration).coerceIn(rangeStart(renderedDraft),rangeEnd(renderedDraft))
+                view?.player?.pause();playing=false;cursor=t
+                if(ready&&view?.player?.playbackState!=Player.STATE_ENDED)view?.player?.seekTo(PreviewSeekPolicy.framePosition(t,project.duration))else rebuild(t)
+            },{
+                val player=view?.player
+                if(ready&&player!=null){
+                    if(playing){player.pause();playing=false}
+                    else if(cursor>=minOf(project.duration,renderedDraft.end)-.02||player.playbackState==Player.STATE_ENDED)rebuild(rangeStart(renderedDraft),true)
+                    else{player.play();playing=true}
+                }
+            },ready)
+        }
+    }
+    val a=draft.clip.appearance
+    fun update(value:ClipAppearance){draft=draft.copy(clip=draft.clip.copy(appearance=value))}
+    fun position(){draft=draft.copy(layout=null)}
+    val title=if(entry==AndroidToolbarTool.ADJUST)R.string.tool_order_pip else entry.titleRes
+    CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(EditorModePlacement.SHARED_PREVIEW,"pip-detail",preview)){
+        AndroidEditorWorkspace(onDismissRequest=onClose,title={Text(stringResource(title))},text={
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                TextButton(onClick={
+                    when(entry){
+                        AndroidToolbarTool.SPEED->draft=draft.copy(clip=draft.clip.copy(speed=1.0,speedCurve=null))
+                        AndroidToolbarTool.VIDEO_ROTATE->update(a.copy(mirror=false,pose=a.pose.copy(rotation=0f)))
+                        AndroidToolbarTool.VIDEO_CROP->update(a.copy(crop=ClipCrop()))
+                        AndroidToolbarTool.VIDEO_SCALE->{draft=draft.copy(scale=.35f,layout=null);update(a.copy(pose=a.pose.copy(scale=1f,scaleX=1f,scaleY=1f)))}
+                        AndroidToolbarTool.VIDEO_POSITION->draft=draft.copy(x=.5f,y=.5f,layout=null)
+                        AndroidToolbarTool.VOLUME->draft=draft.copy(sourceAudioEnabled=false,clip=draft.clip.copy(appearance=a.copy(volume=0f)))
+                        AndroidToolbarTool.VIDEO_OPACITY->draft=draft.copy(opacity=1f)
+                        AndroidToolbarTool.ANIMATION->update(a.copy(animationIn="none",animationOut="none",animationLoop="none",animationSeconds=.5))
+                        AndroidToolbarTool.MASK->update(a.copy(mask="none"))
+                        AndroidToolbarTool.PHOTO_DURATION->draft.clip.resizedPhoto(minOf(3.0,maxDuration))?.let{draft=draft.copy(clip=it)}
+                        else->draft=layer
+                    }
+                }){Text(stringResource(R.string.android_shared_ui_034))}
+                when(entry){
+                    AndroidToolbarTool.PHOTO_DURATION->{
+                        TextButton(onClick={photoDialog=true}){Text(stringResource(R.string.l10n_duration)+" · "+String.format(java.util.Locale.getDefault(),"%.3f",draft.clip.duration))}
+                        if(photoDialog)PhotoDurationDialog(draft.clip.duration,minOf(3600.0,maxDuration),{photoDialog=false}){seconds->
+                            val resized=draft.clip.resizedPhoto(seconds)
+                            if(resized==null)false else{draft=draft.copy(clip=resized);photoDialog=false;true}
+                        }
+                    }
+                    AndroidToolbarTool.SPEED->RangeControl(stringResource(R.string.tool_order_speed),draft.clip.speed.toFloat(),.25f..10f,resetValue=1f){
+                        val c=draft.clip.copy(speed=it.toDouble(),speedCurve=null)
+                        draft=draft.copy(clip=c)
+                    }
+                    AndroidToolbarTool.VIDEO_ROTATE->{
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            OutlinedButton(onClick={update(a.copy(pose=a.pose.copy(rotation=(a.pose.rotation-90)%360)))}){Text("−90°")}
+                            OutlinedButton(onClick={update(a.copy(pose=a.pose.copy(rotation=(a.pose.rotation+90)%360)))}){Text("+90°")}
+                            FilterChip(a.mirror,{update(a.copy(mirror=!a.mirror))},{Text("↔")})
+                        }
+                        RangeControl(stringResource(R.string.frame_video_rotate),a.pose.rotation,-360f..360f,resetValue=0f){update(a.copy(pose=a.pose.copy(rotation=it)))}
+                    }
+                    AndroidToolbarTool.VIDEO_CROP->{
+                        val c=a.crop.normalized()
+                        RangeControl(stringResource(R.string.frame_crop_left),c.left,0f..(c.right-.05f).coerceAtLeast(.001f),percent=true){update(a.copy(crop=c.copy(left=it).normalized()))}
+                        RangeControl(stringResource(R.string.frame_crop_top),c.top,0f..(c.bottom-.05f).coerceAtLeast(.001f),percent=true){update(a.copy(crop=c.copy(top=it).normalized()))}
+                        RangeControl(stringResource(R.string.frame_crop_right),c.right,(c.left+.05f).coerceAtMost(.999f)..1f,percent=true){update(a.copy(crop=c.copy(right=it).normalized()))}
+                        RangeControl(stringResource(R.string.frame_crop_bottom),c.bottom,(c.top+.05f).coerceAtMost(.999f)..1f,percent=true){update(a.copy(crop=c.copy(bottom=it).normalized()))}
+                    }
+                    AndroidToolbarTool.VIDEO_SCALE->{
+                        RangeControl(stringResource(R.string.l10n_size),draft.scale,.1f..3f,percent=true,resetValue=.35f){position();draft=draft.copy(scale=it)}
+                        RangeControl("X",a.pose.scaleX,.25f..4f,percent=true,resetValue=1f){update(a.copy(pose=a.pose.copy(scaleX=it)))}
+                        RangeControl("Y",a.pose.scaleY,.25f..4f,percent=true,resetValue=1f){update(a.copy(pose=a.pose.copy(scaleY=it)))}
+                    }
+                    AndroidToolbarTool.VIDEO_POSITION->{
+                        RangeControl("X",draft.x-.5f,-1.5f..1.5f,percent=true,resetValue=0f){position();draft=draft.copy(x=it+.5f)}
+                        RangeControl("Y",draft.y-.5f,-1.5f..1.5f,percent=true,resetValue=0f){position();draft=draft.copy(y=it+.5f)}
+                        TextButton(onClick={draft=draft.copy(layout=null,x=.5f,y=.5f)}){Text(stringResource(R.string.android_shared_ui_048))}
+                    }
+                    AndroidToolbarTool.VOLUME->{
+                        RangeControl(stringResource(R.string.tool_order_volume),if(draft.sourceAudioEnabled)a.volume else 0f,0f..2f,percent=true,resetValue=0f){
+                            draft=draft.copy(sourceAudioEnabled=it>0f,clip=draft.clip.copy(appearance=a.copy(volume=it)))
+                        }
+                    }
+                    AndroidToolbarTool.VIDEO_OPACITY->RangeControl(stringResource(R.string.l10n_opacity),draft.opacity,0f..1f,percent=true,resetValue=1f){draft=draft.copy(opacity=it)}
+                    AndroidToolbarTool.ANIMATION->{
+                        ChoiceRow(ClipAnimationCatalog.starts,a.animationIn){update(a.copy(animationIn=it))}
+                        ChoiceRow(ClipAnimationCatalog.ends,a.animationOut){update(a.copy(animationOut=it))}
+                        ChoiceRow(ClipAnimationCatalog.loops,a.animationLoop){update(a.copy(animationLoop=it))}
+                        RangeControl(stringResource(R.string.l10n_duration),a.animationSeconds.toFloat(),.1f..3f,resetValue=.5f){update(a.copy(animationSeconds=it.toDouble()))}
+                    }
+                    AndroidToolbarTool.MASK->ChoiceRow(listOf("none" to stringResource(R.string.l10n_none),"circle" to stringResource(R.string.l10n_circle),"rectangle" to stringResource(R.string.l10n_rectangle)),a.mask){update(a.copy(mask=it))}
+                    else->{
+                        RangeControl(stringResource(R.string.l10n_start_time),draft.start.toFloat(),0f..maxOf(.001f,(project.duration-draft.clip.duration).toFloat()),resetValue=0f){draft=draft.copy(start=it.toDouble())}
+                        ChromaControls(a.chroma,repository.mediaFile(project,draft.clip),draft.clip.timeMap.sourceAt((cursor-draft.start).coerceIn(0.0,draft.clip.duration)),draft.clip.isImage){update(a.copy(chroma=it))}
+                        PersonCutoutControls(a.personCutout){update(a.copy(personCutout=it))}
+                        Text(stringResource(R.string.parity_ui_filter))
+                        AndroidFilterGrid(a.filter){update(a.copy(filter=it,lutFile=null))}
+                    }
+                }
+                if(!valid)Text(stringResource(R.string.frame_audio_range_error),color=MaterialTheme.colorScheme.error)
+            }
+        },confirmButton={TextButton(enabled=valid,onClick={onApply(next)}){Text(stringResource(R.string.parity_apply))}},
+            dismissButton={TextButton(onClick=onClose){Text(stringResource(R.string.parity_close))}})
+    }
+}

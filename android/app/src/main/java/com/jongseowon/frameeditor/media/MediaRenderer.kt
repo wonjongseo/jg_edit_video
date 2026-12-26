@@ -128,7 +128,10 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                         onComplete(Result.success(output))
                     } else {
                         output.delete()
-                        onComplete(Result.failure(IllegalStateException(appContext.getString(R.string.l10n_export_invalid))))
+                        val message=appContext.getString(R.string.l10n_export_invalid)
+                        val details="expected=${expectedSize.width}x${expectedSize.height}/${project.duration}s, actual=${exportResult.width}x${exportResult.height}/${seconds}s, frames=${exportResult.videoFrameCount}, fps=$measuredFPS, ceiling=$fpsLimit, color=$colorValid"
+                        android.util.Log.e("FrameExport",details)
+                        onComplete(Result.failure(IllegalStateException(if(BuildConfig.DEBUG)"$message ($details)"else message)))
                     }
                 }
 

@@ -37,6 +37,7 @@ internal object EditorFeatureCodec {
         put("mirror", value.mirror); put("mask", value.mask)
         put("animationIn", value.animationIn); put("animationOut", value.animationOut); put("animationSeconds", value.animationSeconds); put("animationLoop", value.animationLoop)
         put("transition", value.transition); put("transitionSeconds", value.transitionSeconds)
+        value.transitionTarget?.let{put("transitionTarget",it)};value.transitionBefore?.let{put("transitionBefore",it)};value.transitionAfter?.let{put("transitionAfter",it)}
         put("volume", value.volume); put("fadeIn", value.fadeIn); put("fadeOut", value.fadeOut);put("noiseThreshold",value.noiseThreshold);put("pitchSemitones",value.pitchSemitones)
         put("originalGainKeys",JSONArray().apply{value.originalGainKeys.forEach{put(JSONObject().put("time",it.sourceTime).put("gain",it.gain))}})
         put("videoEffects", JSONArray().apply { value.videoEffects.forEach { item ->
@@ -64,6 +65,8 @@ internal object EditorFeatureCodec {
             animationIn = json.optString("animationIn", "none"), animationOut = json.optString("animationOut", "none"),
             animationSeconds = json.optDouble("animationSeconds", 0.5),
             transition = json.optString("transition", "none"), transitionSeconds = json.optDouble("transitionSeconds", 0.5),
+            transitionTarget=json.optString("transitionTarget").takeIf{it.isNotBlank()&&it!="null"},
+            transitionBefore=json.optDouble("transitionBefore").takeIf{it.isFinite()&&it>=0.0},transitionAfter=json.optDouble("transitionAfter").takeIf{it.isFinite()&&it>=0.0},
             pitchSemitones=json.optDouble("pitchSemitones",0.0).takeIf{it.isFinite()}?.toFloat()?.coerceIn(-12f,12f)?:0f,
             noiseThreshold=json.optDouble("noiseThreshold",0.0).takeIf{it.isFinite()}?.toFloat()?.coerceIn(0f,.15f)?:0f,
             volume = json.optDouble("volume", 1.0).toFloat(), fadeIn = json.optDouble("fadeIn", 0.0), fadeOut = json.optDouble("fadeOut", 0.0),
@@ -125,14 +128,14 @@ internal object EditorFeatureCodec {
     }
     fun videos(items: List<VideoLayer>, encodeClip: (EditClip) -> JSONObject) = JSONArray().apply {
         items.forEach { item -> put(JSONObject().put("id", item.id).put("clip", encodeClip(item.clip)).put("start", item.start)
-            .put("x", item.x).put("y", item.y).put("scale", item.scale).put("opacity", item.opacity).apply {
+            .put("x", item.x).put("y", item.y).put("scale", item.scale).put("opacity", item.opacity).put("sourceAudioEnabled",item.sourceAudioEnabled).apply {
                 item.layout?.let { put("layout", JSONObject().put("x", it.x).put("y", it.y).put("width", it.width).put("height", it.height).put("fill", it.fill)) }
             }) }
     }
     fun videos(json: JSONArray, decodeClip: (JSONObject) -> EditClip) = json.objects().map {
         VideoLayer(it.getString("id"), decodeClip(it.getJSONObject("clip")), it.getDouble("start"),
             it.optDouble("x", 0.65).toFloat(), it.optDouble("y", 0.65).toFloat(), it.optDouble("scale", 0.35).toFloat(), it.optDouble("opacity", 1.0).toFloat(),
-            it.optJSONObject("layout")?.let { cell -> LayoutCell(cell.getDouble("x"), cell.getDouble("y"), cell.getDouble("width"), cell.getDouble("height"), cell.optBoolean("fill")) })
+            it.optJSONObject("layout")?.let { cell -> LayoutCell(cell.getDouble("x"), cell.getDouble("y"), cell.getDouble("width"), cell.getDouble("height"), cell.optBoolean("fill")) },it.optBoolean("sourceAudioEnabled",false))
     }
     fun export(value: ExportOptions) = JSONObject().put("height", value.height).put("fpsLimit", value.fpsLimit).put("bitrateMbps", value.bitrateMbps).put("codec", value.codec).put("colorMode",value.colorMode)
     fun export(json: JSONObject) = ExportOptions(json.optInt("height", 1080), json.optInt("fpsLimit", 0), json.optInt("bitrateMbps", 12),

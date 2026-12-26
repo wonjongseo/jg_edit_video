@@ -79,6 +79,7 @@ internal fun AdvancedEditorTools(
     modePreview:(@Composable (Modifier)->Unit)?=null,
     onLayerSelected:(String)->Unit={},onLayerCreation:()->Unit={},onManageLayers:()->Unit={},
     onPreviewOwnershipChanged:(Boolean)->Unit={},
+    requestedTransition:String?=null,clearTransitionRequest:()->Unit={},requestedPipTool:AndroidToolbarTool=AndroidToolbarTool.ADJUST,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -100,6 +101,7 @@ internal fun AdvancedEditorTools(
     var audioId by remember { mutableStateOf<String?>(null) }
     var initialAudioTab by remember { mutableIntStateOf(0) }
     var videoId by remember { mutableStateOf<String?>(null) }
+    var pipDetailTool by remember{mutableStateOf(AndroidToolbarTool.ADJUST)}
     var drawingId by remember { mutableStateOf<String?>(null) }
     var replacementStickerId by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(requestedSticker){if(requestedSticker!=null){pause();replacementStickerId=requestedSticker;tool="내장 스티커";clearStickerRequest()}}
@@ -209,7 +211,8 @@ internal fun AdvancedEditorTools(
     }
     DisposableEffect(Unit) { onDispose { recorder?.let { runCatching { it.stop() }; it.release() }; recordingFile?.delete() } }
     LaunchedEffect(requestedAudio) { if (requestedAudio != null) { pause(); audioId = requestedAudio; initialAudioTab=requestedAudioTab; tool = if(requestedAudio.startsWith("original:")) "원본 오디오" else "오디오 편집"; clearAudioRequest() } }
-    LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip; tool = "PIP"; clearPipRequest() } }
+    LaunchedEffect(requestedPip) { if (requestedPip != null) { pause(); videoId = requestedPip;pipDetailTool=requestedPipTool; tool = "PIP"; clearPipRequest() } }
+    LaunchedEffect(requestedTransition){if(requestedTransition!=null){pause();tool="화면전환";clearTransitionRequest()}}
     LaunchedEffect(requestedMotion){if(requestedMotion){pause();tool="키프레임";clearMotionRequest()}}
     LaunchedEffect(requestedProxy){if(requestedProxy){pause();tool="프로젝트 프록시";clearProxyRequest()}}
     val toolbar:@Composable ()->Unit={
@@ -391,7 +394,8 @@ internal fun AdvancedEditorTools(
         "손떨림 보정" -> selected?.let{clip->StabilizationWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated))tool=null})}
         "크기", "회전", "위치", "배율", "자르기", "불투명도", "크로마키", "배경 제거", "효과", "필터", "모자이크", "음량", "애니메이션", "화면전환", "마스크", "Pan & Zoom", "키프레임" -> selected?.let { clip ->
             ClipAppearanceDialog(project, clip, active, playhead.toDouble(), repository, { tool = null }, { appearance, all ->
-                if(commit(project.applyVideoEffects(clip, appearance, all)))tool = null
+                val next=if(active=="화면전환"){if(appearance==clip.appearance&&!all)project else project.applyTransition(clip.id,appearance,all)}else project.applyVideoEffects(clip, appearance, all)
+                if(commit(next)){if(active=="화면전환")recordTransitionUsage(context,appearance.transition);tool=null}
             })
         }
         "텍스트 추가" -> if(editorContent!=null)Row(Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
@@ -654,61 +658,15 @@ internal fun AdvancedEditorTools(
             IconButton(onClick={tool=null},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.ChevronLeft,stringResource(R.string.editor_back))}
             TextButton(onClick={pipPicker.launch(arrayOf("video/*","image/*"))}){AndroidEditorToolTile(AndroidToolbarTool.ADD)}
             TextButton(onClick={tool=null;onManageLayers()}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.Layers,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.frame_manage_tracks),fontSize=10.sp)}}
-            if(project.videoLayers.isNotEmpty())TextButton(onClick={videoId=project.videoLayers.last().id;tool="PIP"}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.GridOn,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.android_shared_ui_007),fontSize=10.sp)}}
+            if(project.videoLayers.isNotEmpty())TextButton(onClick={videoId=project.videoLayers.last().id;tool="PIP 레이아웃"}){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.GridOn,null,modifier=Modifier.size(18.dp));Text(stringResource(R.string.android_shared_ui_007),fontSize=10.sp)}}
         }
-        "PIP" -> {
-            val layer = project.videoLayers.firstOrNull { it.id == videoId }
-            var draft by remember(layer) { mutableStateOf(layer) }
-            AndroidEditorWorkspace(onDismissRequest = { tool = null }, title = { Text(stringResource(R.string.tool_order_pip)) }, text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TextButton(onClick = { pipPicker.launch(arrayOf("video/*","image/*")) }) { Text(stringResource(R.string.l10n_add_video)) }
-                    Row(Modifier.horizontalScroll(rememberScrollState())) { project.videoLayers.forEachIndexed { i, item ->
-                        FilterChip(selected = item.id == layer?.id, onClick = { videoId = item.id }, label = { Text("PIP ${i+1}") })
-                    } }
-                    draft?.let { v ->
-                        if(v.clip.isImage){
-                            var photoDurationOpen by remember(v.id){mutableStateOf(false)}
-                            TextButton(enabled=!project.trackState(v.id).locked&&!project.trackState(v.id).hidden,onClick={photoDurationOpen=true}){Text(stringResource(R.string.l10n_duration)+" · "+String.format(java.util.Locale.getDefault(),"%.2f",v.clip.duration))}
-                            if(photoDurationOpen)PhotoDurationDialog(v.clip.duration,minOf(3600.0,project.duration-v.start),{photoDurationOpen=false}){seconds->
-                                val changed=v.clip.resizedPhoto(seconds)
-                                if(changed==null)false else {draft=v.copy(clip=changed);photoDurationOpen=false;true}
-                            }
-                        }
-                        Text(stringResource(R.string.android_shared_ui_007))
-                        ChoiceRow(listOf("free" to stringResource(R.string.l10n_free), "topLeft" to stringResource(R.string.l10n_top_left), "topRight" to stringResource(R.string.l10n_top_right),
-                            "bottomLeft" to stringResource(R.string.l10n_bottom_left), "bottomRight" to stringResource(R.string.l10n_bottom_right), "sideBySide" to stringResource(R.string.l10n_side_by_side), "stacked" to stringResource(R.string.l10n_stacked), "grid" to stringResource(R.string.l10n_grid)),
-                            if (v.layout == null) "free" else "") { id ->
-                            val preset = VideoLayoutPreset.entries.firstOrNull { it.stableId == id } ?: return@ChoiceRow
-                            if (preset == VideoLayoutPreset.FREE) draft = v.copy(layout = null)
-                            else if (preset.cells.size == 1) draft = v.copy(layout = preset.cells.single())
-                            else {
-                                val group = project.videoLayers.filter { it.start <= playhead && it.end > playhead }
-                                if (group.size != preset.cells.size) onError(context.getString(R.string.l10n_pip_count,preset.cells.size))
-                                else {
-                                    val cells = group.zip(preset.cells).associate { (layer, cell) -> layer.id to cell }
-                                    commit(project.copy(videoLayers = project.videoLayers.map { layer -> cells[layer.id]?.let { layer.copy(layout = it) } ?: layer }))
-                                }
-                            }
-                        }
-                        RangeControl(stringResource(R.string.l10n_start_time), v.start.toFloat(), 0f..maxOf(.001f, (project.duration - v.clip.duration).toFloat())) { draft = v.copy(start = it.toDouble()) }
-                        if (v.layout == null) {
-                            AppliedToolText(stringResource(R.string.android_shared_ui_028), layer?.let { it.x != .65f || it.y != .65f } == true)
-                            Text(stringResource(R.string.l10n_center_position))
-                            RangeControl("X", v.x-.5f, -1.5f..1.5f, percent = true, resetValue = 0f) { draft = v.copy(x = it+.5f) }
-                            RangeControl("Y", v.y-.5f, -1.5f..1.5f, percent = true, resetValue = 0f) { draft = v.copy(y = it+.5f) }
-                            TextButton(onClick = { draft = v.copy(x=.5f,y=.5f) }) { Text(stringResource(R.string.android_shared_ui_048)) }
-                            AppliedToolText(stringResource(R.string.android_shared_ui_036), layer?.scale?.let { it != .35f } == true)
-                            RangeControl(stringResource(R.string.l10n_size), v.scale, .1f..2f) { draft = v.copy(scale = it) }
-                        }
-                        AppliedToolText(stringResource(R.string.android_shared_ui_013), layer?.opacity?.let { it != 1f } == true)
-                        RangeControl(stringResource(R.string.l10n_opacity), v.opacity, 0f..1f) { draft = v.copy(opacity = it) }
-                        ChromaControls(v.clip.appearance.chroma,repository.mediaFile(project,v.clip),v.clip.timeMap.sourceAt((playhead-v.start).coerceIn(0.0,v.clip.duration)),v.clip.isImage){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(chroma=it)))}
-                        PersonCutoutControls(v.clip.appearance.personCutout){draft=v.copy(clip=v.clip.copy(appearance=v.clip.appearance.copy(personCutout=it)))}
-                        TextButton(onClick = { if(commit(project.copy(videoLayers = project.videoLayers.filterNot { it.id == v.id }))) videoId = null }) { Text(stringResource(R.string.android_shared_ui_015)) }
-                    }
-                }
-            }, confirmButton = { TextButton(onClick = { if(draft?.let { v -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == v.id) v else it })) } != false) tool = null }) { Text(stringResource(R.string.android_shared_ui_049)) } },
-                dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
+        "PIP" -> project.videoLayers.firstOrNull{it.id==videoId}?.let{layer->
+            PipDetailWorkspace(project,layer,pipDetailTool,repository,playhead.toDouble(),{tool=null},onError){updated->
+                if(commit(updated)){tool=null;true}else false
+            }
+        }
+        "PIP 레이아웃" -> PipLayoutWorkspace(project,videoId,repository,playhead.toDouble(),{tool="PIP 추가"},onError){updated->
+            if(commit(updated)){tool="PIP 추가";true}else false
         }
         "자동 자막" -> SubtitleDialog(project, selected, repository, { tool = "텍스트 추가" }, { updated -> if(commit(updated))tool = null })
         "SRT 가져오기","SRT 내보내기" -> SubtitleDialog(project,selected,repository,{tool="텍스트 추가"},{updated->if(commit(updated))tool=null},srtAction=if(active=="SRT 가져오기")"import" else "export")
@@ -880,7 +838,7 @@ private fun AppliedToolText(name: String, applied: Boolean) {
 }
 
 @Composable
-private fun RangeControl(label: String, value: Float, range: ClosedFloatingPointRange<Float>, percent: Boolean = false, resetValue: Float? = null, change: (Float) -> Unit) {
+internal fun RangeControl(label: String, value: Float, range: ClosedFloatingPointRange<Float>, percent: Boolean = false, resetValue: Float? = null, change: (Float) -> Unit) {
     val multiplier = if (percent) 100f else 1f
     var numeric by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
@@ -958,7 +916,7 @@ internal fun AndroidFilterGrid(selected: String, source:android.graphics.Bitmap?
 }
 
 @Composable
-private fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change: (String) -> Unit) {
+internal fun ChoiceRow(items: List<Pair<String,String>>, selected: String, change: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEach { (id, label) -> FilterChip(selected = id == selected, onClick = { change(id) }, label = { Text(editorPresetLabel(label)) }) }
     }
@@ -1008,6 +966,10 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         }
     }
     var allEffects by remember(clip.id,mode) { mutableStateOf(false) }
+    var allTransitions by remember(clip.id,mode){mutableStateOf(false)}
+    val nextClip=project.clips.getOrNull(project.clips.indexOf(clip)+1)
+    val transitionCap=minOf(clip.duration,nextClip?.duration?:0.0).coerceAtLeast(0.0)
+    val existingTransition=remember(project.clips,clip.id){resolvedTransitions(project.clips).getOrNull(project.clips.indexOf(clip))}
     var effectPage by remember(clip.id,mode) { mutableIntStateOf(0) }
     var regionId by remember(clip.id) { mutableStateOf<String?>(null) }
     var mosaicTime by remember(clip.id) { mutableDoubleStateOf(clip.timeMap.sourceAt(cursor-(MainClipIndex(project.clips).start(clip.id)?:0.0))) }
@@ -1036,6 +998,14 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     var retryPreview by remember { mutableIntStateOf(0) }
     var playbackClock by remember(clip.id,mode) { mutableDoubleStateOf(cursor.coerceIn(start,start+clip.duration)) }
     var requestedDetailTime by remember(clip.id,mode) { mutableStateOf<Double?>(null) }
+    fun chooseTransition(id:String){
+        val before=(draft.transitionBefore?:existingTransition?.before?:.3).coerceIn(0.0,transitionCap)
+        val after=(draft.transitionAfter?:existingTransition?.after?:.3).coerceIn(0.0,transitionCap)
+        val b=if(before+after<.001)minOf(.3,transitionCap)else before
+        val a=if(before+after<.001)minOf(.3,transitionCap)else after
+        draft=draft.copy(transition=id,transitionTarget=nextClip?.id,transitionBefore=b,transitionAfter=a,transitionSeconds=b+a)
+        playing=true;requestedDetailTime=null
+    }
     val detailWatch=remember(clip.id,mode){PreviewProgressWatch()}
     var anchorAspects by remember(clip.id) { mutableStateOf<Pair<Float,Float>?>(null) }
     LaunchedEffect(clip.id, mode) {
@@ -1049,7 +1019,10 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     }
     val effective = if (mode == "Pan & Zoom" && bTime > aTime) draft.panZoom(aTime.toDouble(), bTime.toDouble(), aPose, bPose)
         else pendingTracking?.let { (id,result)->draft.copy(mosaicRegions=draft.mosaicRegions.map{ if(it.id==id)result.applyTo(it)else it }) } ?: draft
-    val previewProject=remember(project,clip.id,effective) { project.copy(clips=project.clips.map { if(it.id==clip.id)it.copy(appearance=effective)else it }) }
+    val previewProject=remember(project,clip.id,effective,allTransitions) {
+        if(mode=="화면전환"&&(effective!=clip.appearance||allTransitions))project.applyTransition(clip.id,effective,allTransitions)
+        else project.copy(clips=project.clips.map { if(it.id==clip.id)it.copy(appearance=effective)else it })
+    }
     val multipleInputs=remember(previewProject.clips,previewProject.videoLayers){needsMultiplePreviewInputs(previewProject)}
     val player=remember(clip.id,multipleInputs,retryPreview){createPreviewPlayer(context,multipleInputs)}
     DisposableEffect(player) {
@@ -1061,7 +1034,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         onDispose{player.removeListener(listener);player.release()}
     }
     val previewStart = when (mode) {
-        "화면전환" -> (start + clip.duration - draft.transitionSeconds - .5).coerceAtLeast(start)
+        "화면전환" -> (start + clip.duration - (draft.transitionBefore?:existingTransition?.before?:.3) - .35).coerceAtLeast(start)
         "키프레임" -> start + clip.timeMap.localAt(keyTime.toDouble())
         "모자이크" -> (start + clip.timeMap.localAt(mosaicTime)).coerceIn(start,(start+clip.duration-.001).coerceAtLeast(start))
         "애니메이션" -> when (animationPreviewPart) {
@@ -1073,7 +1046,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
     }
     val previewEnd = when(mode) {
         "애니메이션" -> project.duration
-        "화면전환" -> minOf(project.duration,start+clip.duration+2.0)
+        "화면전환" -> minOf(project.duration,start+clip.duration+(draft.transitionAfter?:existingTransition?.after?:.3)+.35)
         else -> minOf(project.duration,start+clip.duration)
     }
     val detailRangeStart=if(mode in listOf("화면전환","애니메이션"))previewStart else start
@@ -1249,7 +1222,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "효과" -> draft.copy(videoEffects=emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
-                    "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5)
+                    "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5,transitionBefore=null,transitionAfter=null,transitionTarget=nextClip?.id)
                     "마스크" -> draft.copy(mask = "none")
                     "키프레임" -> draft.copy(keys = emptyList(), panZoomStart = null, panZoomEnd = null)
                     else -> draft
@@ -1430,9 +1403,26 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     }
                 }
                 "화면전환" -> {
-                    if (project.clips.lastOrNull()?.id == clip.id) Text(stringResource(R.string.l10n_no_transition))
-                    ChoiceRow(listOf("none" to stringResource(R.string.l10n_none),"dissolve" to stringResource(R.string.l10n_dissolve),"black" to stringResource(R.string.l10n_black)), draft.transition) { draft = draft.copy(transition = it); playing = true }
-                    RangeControl(stringResource(R.string.l10n_duration), draft.transitionSeconds.toFloat(), .1f..3f) { draft = draft.copy(transitionSeconds = it.toDouble()) }
+                    if(nextClip==null)Text(stringResource(R.string.l10n_no_transition))
+                    else{
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            Text(stringResource(R.string.transition16_all_cuts),Modifier.weight(1f))
+                            Switch(allTransitions,{allTransitions=it})
+                        }
+                        if(draft.transition!="none"){
+                            val before=(draft.transitionBefore?:existingTransition?.before?:.3).coerceIn(0.0,transitionCap)
+                            val after=(draft.transitionAfter?:existingTransition?.after?:.3).coerceIn(0.0,transitionCap)
+                            RangeControl(stringResource(R.string.transition16_before),before.toFloat(),0f..transitionCap.toFloat().coerceAtLeast(.001f),resetValue=minOf(.3,transitionCap).toFloat()){v->
+                                draft=draft.copy(transition=AndroidTransitionCatalog.normalized(draft.transition),transitionTarget=nextClip.id,transitionBefore=v.toDouble(),transitionAfter=after,transitionSeconds=v+after)
+                                requestedDetailTime=null
+                            }
+                            RangeControl(stringResource(R.string.transition16_after),after.toFloat(),0f..transitionCap.toFloat().coerceAtLeast(.001f),resetValue=minOf(.3,transitionCap).toFloat()){v->
+                                draft=draft.copy(transition=AndroidTransitionCatalog.normalized(draft.transition),transitionTarget=nextClip.id,transitionBefore=before,transitionAfter=v.toDouble(),transitionSeconds=before+v)
+                                requestedDetailTime=null
+                            }
+                        }
+                        TransitionCatalogPanel(AndroidTransitionCatalog.normalized(draft.transition),::chooseTransition)
+                    }
                 }
                 "마스크" -> ChoiceRow(listOf("none" to stringResource(R.string.l10n_none),"circle" to stringResource(R.string.l10n_circle),"rectangle" to stringResource(R.string.l10n_rectangle)), draft.mask) { draft = draft.copy(mask = it) }
                 "Pan & Zoom" -> {
@@ -1563,7 +1553,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     Text(detailTitle,fontSize=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                     if(mode=="키프레임")Text(stringResource(R.string.frame_auto_key)+" "+(if(autoKey)"ON"else"OFF"),fontSize=10.sp)
                 }
-                IconButton(enabled=!lutBusy&&trackingJob==null&&pendingTracking==null&&(mode!="Pan & Zoom"||bTime>aTime),onClick={save(effective,mode=="효과"&&allEffects)},modifier=Modifier.size(44.dp)){
+                IconButton(enabled=!lutBusy&&trackingJob==null&&pendingTracking==null&&(mode!="Pan & Zoom"||bTime>aTime),onClick={save(effective,mode=="효과"&&allEffects||mode=="화면전환"&&allTransitions)},modifier=Modifier.size(44.dp)){
                     Icon(Icons.Rounded.Check,stringResource(R.string.android_shared_ui_049),tint=MaterialTheme.colorScheme.primary)
                 }
             }

@@ -131,6 +131,32 @@ class AndroidParityRuntimeTest {
                         }finally{image.recycle()}
                     }
                 }
+                // PIP 마스크 바깥쪽은 투명, 중심은 원본 픽셀을 유지한다.
+                for(shape in listOf("circle","rectangle")){
+                    val program=PipMaskEffect(shape).toGlShaderProgram(context,false)
+                    try{program.configure(w,h);GLES20.glClearColor(0f,0f,0f,0f);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);program.drawFrame(texture[0],0)
+                        val mask=read();assertEquals(0,mask[3].toInt() and 255);assertEquals(255,mask[(h/2*w+w/2)*4+3].toInt() and 255)
+                    }finally{program.release()}
+                }
+                // 48개 실제 GPU 전환의 두 마스크 합 및 활성 범위.
+                assertEquals(48,AndroidTransitionCatalog.ids.size)
+                for(id in AndroidTransitionCatalog.ids){
+                    val timing=AndroidTransitionTiming(id,.5,.5)
+                    val incoming=BoundaryTransitionEffect(listOf(TransitionWindow(timing,.25,1.25,0.0,true,true))).toGlShaderProgram(context,false)
+                    val outgoing=BoundaryTransitionEffect(listOf(TransitionWindow(timing,.25,1.25,0.0,false,true))).toGlShaderProgram(context,false)
+                    try{
+                        incoming.configure(w,h);outgoing.configure(w,h)
+                        fun render(p:androidx.media3.effect.BaseGlShaderProgram,us:Long):ByteArray{
+                            GLES20.glClearColor(0f,0f,0f,0f);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                            p.drawFrame(texture[0],us);return read()
+                        }
+                        assertTrue(id+" inactive overlay",render(incoming,100_000).all{it==0.toByte()})
+                        for(us in listOf(400_000L,750_000L,1_100_000L)){
+                            val a=render(incoming,us);val b=render(outgoing,us)
+                            assertTrue(id+" complementary alpha", (3 until a.size step 4).all{k->abs((a[k].toInt() and 255)+(b[k].toInt() and 255)-255)<=2})
+                        }
+                    }finally{incoming.release();outgoing.release()}
+                }
                 // 실제 GPU에서 세로 원본의 좌우 여백을 5개 배경 종류로 합성한다.
                 val backdropImage=File(context.cacheDir,"canvas-backdrop-"+java.util.UUID.randomUUID()+".png")
                 val foreground=Bitmap.createBitmap(w/2,h,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.BLUE)}
@@ -278,7 +304,7 @@ class AndroidParityRuntimeTest {
             }
             try{
                 assertTrue("MP4 export timed out",finished.await(120,TimeUnit.SECONDS))
-                return requireNotNull(outcome.get()).getOrThrow()
+                return requireNotNull(outcome.get()).getOrElse{throw AssertionError("Export fixture $name: "+it.message,it)}
             }finally{instrumentation.runOnMainSync{renderer.cancel()}}
         }
         fun pixels(file:File):IntArray{
@@ -319,6 +345,25 @@ class AndroidParityRuntimeTest {
                 assertEquals("448",customReader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH))
                 assertEquals("320",customReader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT))
             }finally{customReader.release()}
+            val red=EditClip(id="red",fileName="red.png",end=1.0,sourceDuration=1.0,isImage=true)
+            val blue=EditClip(id="blue",fileName="blue.png",end=1.0,sourceDuration=1.0,isImage=true)
+            for((name,color) in listOf(red.fileName to Color.RED,blue.fileName to Color.BLUE)){
+                val image=Bitmap.createBitmap(160,160,Bitmap.Config.ARGB_8888).apply{eraseColor(color)}
+                try{repo.assetFile(base,name).outputStream().use{check(image.compress(Bitmap.CompressFormat.PNG,100,it))}}finally{image.recycle()}
+            }
+            val pair=base.copy(clips=listOf(red,blue)).applyTransition(red.id,red.appearance.copy(transition="wipe",transitionBefore=.4,transitionAfter=.4),false)
+            val wipe=export(pair,"transition-wipe.mp4")
+            val reader=MediaMetadataRetriever()
+            try{
+                reader.setDataSource(wipe.absolutePath)
+                assertEquals(2.0,requireNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toDouble()/1000,.15)
+                val frame=requireNotNull(reader.getFrameAtTime(950_000,MediaMetadataRetriever.OPTION_CLOSEST))
+                try{
+                    val l=frame.getPixel(frame.width/8,frame.height/2);val r=frame.getPixel(frame.width*7/8,frame.height/2)
+                    assertTrue("wipe must expose incoming blue on left",Color.blue(l)>160&&Color.red(l)<90)
+                    assertTrue("wipe must preserve outgoing red on right",Color.red(r)>160&&Color.blue(r)<90)
+                }finally{frame.recycle()}
+            }finally{reader.release()}
             val inverted=base.copy(clips=listOf(clip.copy(appearance=ClipAppearance(videoEffects=listOf(AndroidClipEffect(kind="invert",sourceStart=0.0,sourceEnd=2.0))))))
             val changed=pixels(export(inverted,"effect.mp4"))
             val difference=original.indices.sumOf{i->abs(Color.red(original[i])-Color.red(changed[i]))+

@@ -1,6 +1,6 @@
 package com.jongseowon.frameeditor.model
 
-/** Apple catalogue IDs; unsupported transition styles use a real Android dissolve.
+/** Apple catalogue IDs; transitions are bound to adjacent clip identities.
  * Template application does not replace media, timing, audio, drawings or existing overlays. */
 internal data class FrameProjectTemplate(val id:String,val title:String,val ratio:String,val filter:String,val transition:String,val seconds:Double,val motion:String,val intro:String,val savedStyle:ClipAppearance?=null) {
     fun apply(project:EditProject,addTitle:Boolean):EditProject {
@@ -8,7 +8,8 @@ internal data class FrameProjectTemplate(val id:String,val title:String,val rati
             val length=minOf(.75,c.duration/2).coerceAtLeast(.001)
             val a=c.appearance.copy(filter=filter,keys=emptyList(),panZoomStart=null,panZoomEnd=null,
                 animationIn=motion,animationOut="none",animationLoop="none",animationSeconds=length,
-                transition=if(i<project.clips.lastIndex)transition else "none",
+                transition=if(i<project.clips.lastIndex)AndroidTransitionCatalog.normalized(transition) else "none",
+                transitionTarget=project.clips.getOrNull(i+1)?.id,transitionBefore=null,transitionAfter=null,
                 transitionSeconds=if(i<project.clips.lastIndex)minOf(seconds,minOf(c.duration,project.clips[i+1].duration)*.45)else .5)
             val saved=savedStyle
             c.copy(appearance=if(saved==null)a else a.copy(brightness=saved.brightness,contrast=saved.contrast,blur=saved.blur,
