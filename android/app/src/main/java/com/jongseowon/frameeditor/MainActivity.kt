@@ -2463,21 +2463,24 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
     val inside=trackKeyEnabled ?: (selected!=null&&clipStart!=null&&playhead.toDouble() in clipStart..(clipStart+selected.duration))
     val hasKey=inside && (trackKeyState ?: (selected?.let{clip->clip.appearance.keys.any{it.sourceTime in clip.start..clip.end && abs(clip.timeMap.localAt(it.sourceTime)-(playhead.toDouble()-(clipStart?:0.0)))<=1.0/60}}==true))
     val canToggle=inside && (trackKeyEnabled!=null || hasKey || selected?.appearance?.panZoomStart==null || selected?.appearance?.panZoomEnd==null)
-    BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).background(SurfaceColor)) {
-        val button=minOf(44.dp,maxWidth/7)
-        if(canOpenTrackKey || trackKeyEnabled==null&&selected!=null) Row(Modifier.align(Alignment.CenterStart)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp).background(SurfaceColor)) {
+        val button=minOf(48.dp,maxWidth/7)
+        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+        Row(Modifier.width(button*2),horizontalArrangement=Arrangement.Start){
+        if(canOpenTrackKey || trackKeyEnabled==null&&selected!=null) {
             val toggleColor=if(!canToggle)SecondaryText.copy(alpha=.35f) else if(hasKey)Accent else MainText
             IconButton(onClick=onToggleKey,enabled=canToggle,modifier=Modifier.size(button,44.dp)){FrameKeyframeIcon(hasKey,stringResource(if(hasKey)R.string.parity_key_remove else R.string.parity_key_add),toggleColor,Modifier.size(24.dp))}
             IconButton(onClick=onOpenMotion,modifier=Modifier.size(button,44.dp)){FrameKeyframeCurveIcon(stringResource(R.string.frame_key_detail),MainText,Modifier.size(18.dp))}
         }
-        Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
+        }
+        Row(Modifier.width(button*3),verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick={if(project.duration>0)onSeek(((playhead-1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp).testTag("frame-preview-previous")){Icon(Icons.Rounded.SkipPrevious,null,tint=SecondaryText)}
             IconButton(onClick=onTogglePlayback,enabled=project.duration>0,modifier=Modifier.size(button,44.dp).testTag("frame-preview-play").semantics { stateDescription=playhead.toDouble().timeLabel() }){
                 Box(Modifier.size(minOf(38.dp,button)).background(Elevated,CircleShape),contentAlignment=Alignment.Center){Icon(if(isPlaying)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,stringResource(if(isPlaying)R.string.l10n_stop else R.string.l10n_play),tint=MainText)}
             }
             IconButton(onClick={if(project.duration>0)onSeek(((playhead+1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp).testTag("frame-preview-next")){Icon(Icons.Rounded.SkipNext,null,tint=SecondaryText)}
         }
-        Row(Modifier.align(Alignment.CenterEnd)) {
+        Row(Modifier.width(button*2),horizontalArrangement=Arrangement.End) {
             Box {
                 IconButton(onClick={zoomMenu=true},modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.SwapHoriz,stringResource(R.string.frame_timeline_zoom))}
                 DropdownMenu(expanded=zoomMenu,onDismissRequest={zoomMenu=false}){
@@ -2513,6 +2516,7 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
             }
         }
     }
+    }
 }
 @Composable
 private fun WorkspaceResizeHandle(onDelta:(Float)->Unit) {
@@ -2529,10 +2533,10 @@ private fun WorkspaceResizeHandle(onDelta:(Float)->Unit) {
 internal fun EditorModeTransport(playhead:Float,duration:Double,playing:Boolean,onSeek:(Float)->Unit,onToggle:()->Unit,enabled:Boolean=true){
     Column(Modifier.fillMaxWidth().background(SurfaceColor).testTag("editor-mode-transport")){
         Slider(value=if(duration>0)(playhead/duration).toFloat().coerceIn(0f,1f)else 0f,onValueChange=onSeek,
-            enabled=enabled&&duration>0,modifier=Modifier.fillMaxWidth().height(24.dp).padding(horizontal=10.dp))
-        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+            enabled=enabled&&duration>0,modifier=Modifier.fillMaxWidth().height(32.dp).padding(horizontal=10.dp).testTag("frame-mode-seek"))
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
             Text(playhead.toDouble().timeLabel()+" / "+duration.timeLabel(),fontSize=10.sp,color=SecondaryText,modifier=Modifier.weight(1f))
-            IconButton(enabled=enabled&&duration>0,onClick=onToggle,modifier=Modifier.size(36.dp).testTag("frame-mode-play").semantics{stateDescription=playhead.toDouble().timeLabel()}){
+            IconButton(enabled=enabled&&duration>0,onClick=onToggle,modifier=Modifier.size(48.dp).testTag("frame-mode-play").semantics{stateDescription=playhead.toDouble().timeLabel()}){
                 Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,stringResource(if(playing)R.string.l10n_stop else R.string.l10n_play),tint=MainText)
             }
             Spacer(Modifier.weight(1f))

@@ -5,6 +5,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jongseowon.frameeditor.data.ProjectRepository
@@ -59,9 +65,9 @@ class AndroidEditorPlaybackTest {
                 }
                 assertNull("$phase: editor playback error",error.get())
             }
-            play.performClick()
+            play.assertIsDisplayed().performTouchInput { click(center) }
             until("first play must advance") { time()>=.25 }
-            play.performClick()
+            play.assertIsDisplayed().performTouchInput { click(center) }
             val paused=time()
             Thread.sleep(350)
             assertEquals("Cursor must stop on pause",paused,time(),.12)
@@ -70,12 +76,12 @@ class AndroidEditorPlaybackTest {
             val stepped=time()
             compose.onNodeWithTag("frame-preview-previous").performClick()
             until("previous frame") { time()<=stepped-.02 }
-            play.performClick()
+            play.assertIsDisplayed().performTouchInput { click(center) }
             until("cross clip boundary") { time()>=1.65 } // crosses the real media-item boundary
             until("end of composition") { time()>=2.97 }
-            play.performClick()
+            play.assertIsDisplayed().performTouchInput { click(center) }
             until("restart after end") { time() in .10..1.4 } // end must restart, not keep resetting the cursor
-            play.performClick()
+            play.assertIsDisplayed().performTouchInput { click(center) }
             assertNull(error.get())
         } finally {
             // Dispose the real editor/player before deleting its source files.
@@ -84,4 +90,63 @@ class AndroidEditorPlaybackTest {
             dir.deleteRecursively()
         }
     }
+    @Test fun inlineFilterAndAudioTransportPreserveCursorAndReturnToMain(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val dir=File(context.cacheDir,"editor-mode-playback-"+UUID.randomUUID()).apply{mkdirs()}
+        val repo=ProjectRepository(context,dir)
+        val clip=EditClip(fileName="sample_a.mp4",end=3.0,sourceDuration=3.0)
+        val project=EditProject(createdAt="2026-12-24T00:00:00Z",clips=listOf(clip),canvasRatio="16:9")
+        val error=AtomicReference<String?>(null)
+        val shown=androidx.compose.runtime.mutableStateOf(true)
+        try{
+            val file=repo.assetFile(project,clip.fileName)
+            file.parentFile?.mkdirs()
+            context.assets.open("tutorial/"+clip.fileName).use{input->file.outputStream().use{input.copyTo(it)}}
+            repo.save(project)
+            compose.setContent{
+                MaterialTheme{
+                    if(shown.value)EditorScreen(project,repo,landscape=false,clipTapOpensTools=true,
+                        snapStrength=SnapStrength.OFF,toolOrder=AndroidToolOrder(),practiceProgress=null,
+                        tutorialHighlights=false,onPracticeSave={},onPracticeScrub={_,_->},onTutorialTip={},
+                        exportSuspended=false,onPreferences={},onBack={},onProjectChange={},onExport={},onImport={},
+                        onError={error.set(it)})
+                }
+            }
+            fun cursor(tag:String):Double{
+                val value=compose.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+                return value.substringBefore(':').toDouble()*60+value.substringAfter(':').toDouble()
+            }
+            fun until(phase:String,predicate:()->Boolean){
+                try{compose.waitUntil(30_000){error.get()!=null||predicate()}}
+                catch(e:androidx.compose.ui.test.ComposeTimeoutException){throw AssertionError(phase,e)}
+                assertNull(phase,error.get())
+            }
+            fun tap(tag:String){compose.onNodeWithTag(tag).assertIsDisplayed().performTouchInput{click(center)}}
+            fun verifyMode(){
+                tap("frame-mode-play")
+                until("inline play advances"){cursor("frame-mode-play")>=.35}
+                tap("frame-mode-play")
+                val paused=cursor("frame-mode-play")
+                Thread.sleep(450)
+                assertEquals("inline pause keeps cursor",paused,cursor("frame-mode-play"),.13)
+                tap("frame-mode-play")
+                until("inline resume advances from paused cursor"){cursor("frame-mode-play")>=paused+.18}
+                tap("frame-mode-play")
+            }
+            compose.onNodeWithTag("frame-tool-FILTER").performScrollTo().performClick()
+            verifyMode()
+            compose.onNodeWithContentDescription(context.getString(R.string.android_shared_ui_035)).performClick()
+            tap("frame-preview-play")
+            until("main resumes after detail closes"){cursor("frame-preview-play")>=.25}
+            tap("frame-preview-play")
+            compose.onNodeWithTag("frame-tool-AUDIO").performScrollTo().performClick()
+            verifyMode()
+            assertNull(error.get())
+        }finally{
+            compose.runOnIdle{shown.value=false}
+            compose.waitForIdle()
+            dir.deleteRecursively()
+        }
+    }
+
 }

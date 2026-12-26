@@ -30,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -217,7 +218,7 @@ internal fun AdvancedEditorTools(
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val items=if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)
         items.forEach { entry ->
-            val highlight = Modifier.tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
+            val highlight = Modifier.testTag("frame-tool-"+entry.name).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
                 AndroidToolbarTool.SPLIT,AndroidToolbarTool.TRIM_START,AndroidToolbarTool.TRIM_END,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.DELETE ->
                     TextButton(modifier=highlight.width(56.dp).height(46.dp),contentPadding=PaddingValues(2.dp),enabled=selected!=null&&(entry!=AndroidToolbarTool.DELETE||project.clips.size>1),onClick={onBasicAction(entry)}){AndroidEditorToolTile(entry)}
@@ -721,7 +722,7 @@ internal fun AdvancedEditorTools(
     }
     }
     val placement=editorModePlacement(tool)
-    val ownsPreview=editorContent!=null&&placement==EditorModePlacement.OWN_PREVIEW
+    val ownsPreview=editorContent!=null&&placement==EditorModePlacement.OWN_PREVIEW&&tool!="비율"
     val ownershipCallback=rememberUpdatedState(onPreviewOwnershipChanged)
     DisposableEffect(ownsPreview){
         if(ownsPreview)ownershipCallback.value(true)
@@ -1038,7 +1039,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
         else pendingTracking?.let { (id,result)->draft.copy(mosaicRegions=draft.mosaicRegions.map{ if(it.id==id)result.applyTo(it)else it }) } ?: draft
     val previewProject=remember(project,clip.id,effective) { project.copy(clips=project.clips.map { if(it.id==clip.id)it.copy(appearance=effective)else it }) }
     val multipleInputs=remember(previewProject.clips,previewProject.videoLayers){needsMultiplePreviewInputs(previewProject)}
-    val player=remember(clip.id,multipleInputs){createPreviewPlayer(context,multipleInputs)}
+    val player=remember(clip.id,multipleInputs,retryPreview){createPreviewPlayer(context,multipleInputs)}
     DisposableEffect(player) {
         builtAppearance=null
         val listener=object:Player.Listener{override fun onPlayerError(error:PlaybackException){
