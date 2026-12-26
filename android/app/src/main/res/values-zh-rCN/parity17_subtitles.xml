@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity17_manage_groups">管理翻译组</string>
+    <string name="parity17_no_groups">没有翻译组</string>
+    <string name="parity17_show_group">显示组内全部字幕</string>
+    <string name="parity17_hide_group">隐藏组内全部字幕</string>
+    <string name="parity17_lock_group">锁定组内全部字幕</string>
+    <string name="parity17_unlock_group">解锁组内全部字幕</string>
+    <string name="parity17_retranslate_group">重新翻译组</string>
+    <string name="parity17_export_group">将组导出为 SRT</string>
+    <string name="parity17_ungroup">取消翻译分组</string>
+    <string name="parity17_delete_group">删除翻译组</string>
+    <string name="parity17_delete_group_hint">仅删除此组的翻译字幕。原文和其他组将保留。</string>
+    <string name="parity17_group_changed">组或原文已更改、被锁定，或无法保存。请重新确认。</string>
+    <string name="parity17_keep_original">保留原文</string>
+</resources>

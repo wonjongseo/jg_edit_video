@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity17_manage_groups">번역 그룹 관리</string>
+    <string name="parity17_no_groups">번역 그룹 없음</string>
+    <string name="parity17_show_group">그룹 모두 표시</string>
+    <string name="parity17_hide_group">그룹 모두 숨기기</string>
+    <string name="parity17_lock_group">그룹 모두 잠그기</string>
+    <string name="parity17_unlock_group">그룹 모두 잠금 해제</string>
+    <string name="parity17_retranslate_group">그룹 다시 번역</string>
+    <string name="parity17_export_group">그룹 SRT 내보내기</string>
+    <string name="parity17_ungroup">번역 그룹 해제</string>
+    <string name="parity17_delete_group">번역 그룹 삭제</string>
+    <string name="parity17_delete_group_hint">이 그룹의 번역 자막만 삭제합니다. 원문과 다른 그룹은 유지됩니다.</string>
+    <string name="parity17_group_changed">그룹이나 원문이 변경되었거나 잠겨 있거나 저장하지 못했습니다. 다시 확인해 주세요.</string>
+    <string name="parity17_keep_original">원본 유지</string>
+</resources>

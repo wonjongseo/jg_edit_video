@@ -178,6 +178,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.FormatLineSpacing
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -940,6 +941,7 @@ internal fun EditorScreen(
     var requestPipTool by remember { mutableStateOf(AndroidToolbarTool.ADJUST) }
     var requestDrawing by remember { mutableStateOf<String?>(null) }
     var requestSticker by remember{mutableStateOf<String?>(null)}
+    var requestSubtitleAction by remember{mutableStateOf<Pair<String,String>?>(null)}
     var requestMotion by remember { mutableStateOf(false) }
     var requestTransition by remember { mutableStateOf<String?>(null) }
     var requestProxy by remember { mutableStateOf(false) }
@@ -1524,6 +1526,8 @@ internal fun EditorScreen(
                     tools.add(action(AndroidToolbarTool.TEXT_BACKGROUND.titleRes,Icons.Rounded.Layers,"배경"))
                     tools.add(action(AndroidToolbarTool.ANIMATION.titleRes,Icons.Rounded.Animation,"애니메이션"))
                     tools.add(duplicate);tools.add(delete);tools.add(more)
+                    tools.add(FrameTrackAction(R.string.tool_order_translation,Icons.Rounded.Translate,project.translationEligible(item)){requestSubtitleAction="translate" to item.id})
+                    if(project.subtitleGroups().any{g->g.members.any{it.id==item.id||it.subtitleSourceId==item.id}})tools.add(FrameTrackAction(R.string.parity17_manage_groups,Icons.Rounded.Layers){requestSubtitleAction="group" to item.id})
                 }
             }
         } else if(trackAudio!=null || trackOriginal!=null) {
@@ -1570,7 +1574,7 @@ internal fun EditorScreen(
             tools.add(FrameTrackAction(AndroidToolbarTool.DELETE.titleRes,Icons.Rounded.Delete){if(commit(project.copy(videoLayers=project.videoLayers.filterNot{it.id==v.id})))clearTimelineSelection()})
             tools.add(detail(AndroidToolbarTool.MORE,Icons.Rounded.MoreHoriz))
         }
-        FrameTrackToolbar(if(selectedTrackId?.let{project.trackState(it).locked}==true)emptyList() else tools,{clearTimelineSelection()})
+        FrameTrackToolbar(if(selectedTrackId?.let{project.trackState(it).locked}==true)tools.filter{it.label==R.string.parity17_manage_groups} else tools,{clearTimelineSelection()})
     }
     val animationPreviewDuration = draftOverlay?.let { draft ->
         val kind = when (animationTab) { "인" -> draft.animationIn; "아웃" -> draft.animationOut; else -> draft.animationLoop }
@@ -2159,7 +2163,7 @@ internal fun EditorScreen(
             modifier = Modifier.fillMaxWidth().weight(1f-previewFraction).tutorialHighlight(tutorialHighlights && practiceProgress?.current == AndroidTutorialStep.SCRUB))
     }
         }
-        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},requestedTransition=requestTransition,clearTransitionRequest={requestTransition=null},requestedPipTool=requestPipTool,showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab,requestedProxy=requestProxy,clearProxyRequest={requestProxy=false},requestedSticker=requestSticker,clearStickerRequest={requestSticker=null},editorContent=normalWorkspace,modePreview={modifier->
+        AdvancedEditorTools(project, selected, playhead, repository, toolOrder, practiceProgress, tutorialHighlights, onTutorialTip, { player.pause() }, { commit(it) }, { startTextMode(it) }, onError, onExport, requestExport, { requestExport = false }, requestAudio, { requestAudio = null }, requestPip, { requestPip = null }, { activeTool = it }, onImport, { startTextMode() }, requestDrawing, { requestDrawing=null }, contextual=activeTool=="편집", onBasicAction={basicVideoAction(it)}, requestedMotion=requestMotion, clearMotionRequest={requestMotion=false},requestedTransition=requestTransition,clearTransitionRequest={requestTransition=null},requestedPipTool=requestPipTool,requestedSubtitleAction=requestSubtitleAction,clearSubtitleAction={requestSubtitleAction=null},showToolbar=selectedTrackId==null,requestedAudioTab=requestAudioTab,requestedProxy=requestProxy,clearProxyRequest={requestProxy=false},requestedSticker=requestSticker,clearStickerRequest={requestSticker=null},editorContent=normalWorkspace,modePreview={modifier->
             Column(modifier){
                 previewSurface(player,previewClip,project,repository,playhead,{},Modifier.weight(1f).fillMaxWidth(),showAdd=false,showSelection=false)
                 EditorModeTransport(playhead,project.duration,showPause,seekToTimeline,{togglePreviewPlayback()})
@@ -2900,7 +2904,7 @@ internal fun timelinePanel(
                     val items=lane.entries.mapNotNull{e->
                         val o=project.overlays.firstOrNull{it.id==e.id};val a=project.audio.firstOrNull{it.id==e.id};val v=project.videoLayers.firstOrNull{it.id==e.id}
                         when{
-                            o!=null->TimelineLaneItem(o.id,o.text,o.start,o.end,o.keyframes.map{it.time},{onTextSelect(o)},{delta->onTextMove(o,delta)},movable=!state.locked)
+                            o!=null->TimelineLaneItem(o.id,o.text,o.start,o.end,o.keyframes.map{it.time},{onTextSelect(o)},{delta->onTextMove(o,delta)},movable=!state.locked&&!o.subtitleLocked)
                             a!=null->TimelineLaneItem(a.id,a.name,a.start,a.end,a.gainKeys.filter{k->k.sourceTime in a.sourceStart..a.sourceEnd}.map{k->a.start+(k.sourceTime-a.sourceStart)/a.playbackSpeed},{onAudioSelect(a.id)},{delta->onAudioMove(a,delta)},if(waveformVisible)repository.assetFile(project,a.fileName)else null,a.sourceStart,a.sourceEnd,movable=!state.locked)
                             v!=null->TimelineLaneItem(v.id,v.clip.fileName,v.start,v.end,v.clip.appearance.keys.filter{k->k.sourceTime in v.clip.start..v.clip.end}.map{k->v.start+v.clip.timeMap.localAt(k.sourceTime)},{onPipSelect(v.id)},{delta->onPipMove(v,delta)},movable=!state.locked)
                             else->null

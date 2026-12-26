@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity17_manage_groups">翻訳グループ管理</string>
+    <string name="parity17_no_groups">翻訳グループがありません</string>
+    <string name="parity17_show_group">グループをすべて表示</string>
+    <string name="parity17_hide_group">グループをすべて非表示</string>
+    <string name="parity17_lock_group">グループをすべてロック</string>
+    <string name="parity17_unlock_group">グループをすべてロック解除</string>
+    <string name="parity17_retranslate_group">グループを再翻訳</string>
+    <string name="parity17_export_group">グループをSRTで書き出す</string>
+    <string name="parity17_ungroup">翻訳グループ解除</string>
+    <string name="parity17_delete_group">翻訳グループを削除</string>
+    <string name="parity17_delete_group_hint">このグループの翻訳字幕だけを削除します。原文と他のグループは保持されます。</string>
+    <string name="parity17_group_changed">グループまたは原文が変更されたか、ロックされているか、保存できませんでした。もう一度確認してください。</string>
+    <string name="parity17_keep_original">元のまま維持</string>
+</resources>

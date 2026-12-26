@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity17_manage_groups">Manage translation groups</string>
+    <string name="parity17_no_groups">No translation groups</string>
+    <string name="parity17_show_group">Show all in group</string>
+    <string name="parity17_hide_group">Hide all in group</string>
+    <string name="parity17_lock_group">Lock all in group</string>
+    <string name="parity17_unlock_group">Unlock all in group</string>
+    <string name="parity17_retranslate_group">Retranslate group</string>
+    <string name="parity17_export_group">Export group as SRT</string>
+    <string name="parity17_ungroup">Ungroup translations</string>
+    <string name="parity17_delete_group">Delete translation group</string>
+    <string name="parity17_delete_group_hint">Deletes only this group’s translated subtitles. Originals and other groups are preserved.</string>
+    <string name="parity17_group_changed">The group or original has changed, is locked, or could not be saved. Please check again.</string>
+    <string name="parity17_keep_original">Keep original</string>
+</resources>
