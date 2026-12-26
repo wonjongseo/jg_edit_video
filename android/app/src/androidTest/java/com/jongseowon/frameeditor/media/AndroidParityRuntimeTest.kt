@@ -366,6 +366,29 @@ class AndroidParityRuntimeTest {
                     }finally{frame.recycle()}
                 }
             }finally{reader.release()}
+            // 실제 합성 프레임에서 PIP 위치 키가 움직이며 JSON/백업 복원도 유지되는지 확인.
+            val pip=VideoLayer(clip=red.copy(id="moving-pip"),start=0.0,x=.25f,y=.5f,scale=.3f)
+                .editPlacementKey(0.0,ClipMotionChannel.X,.25f,true)
+                .editPlacementKey(1.0,ClipMotionChannel.X,.75f,true)
+            val motionProject=base.copy(clips=listOf(blue),videoLayers=listOf(pip))
+            repo.save(motionProject)
+            val motionArchive=java.io.ByteArrayOutputStream();repo.writeBackup(motionProject,motionArchive)
+            val motionRestored=repo.restoreBackup(java.io.ByteArrayInputStream(motionArchive.toByteArray()))
+            assertEquals(pip.placementKeys,motionRestored.videoLayers.single().placementKeys)
+            val moving=export(motionRestored,"pip-motion.mp4")
+            val motionReader=MediaMetadataRetriever()
+            try{
+                motionReader.setDataSource(moving.absolutePath)
+                for((time,leftRed) in listOf(100_000L to true,900_000L to false)){
+                    val frame=requireNotNull(motionReader.getFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST))
+                    try{
+                        val l=frame.getPixel(frame.width*3/10,frame.height/2);val r=frame.getPixel(frame.width*7/10,frame.height/2)
+                        val foreground=if(leftRed)l else r;val background=if(leftRed)r else l
+                        assertTrue("PIP placement at $time: "+Integer.toHexString(foreground),Color.red(foreground)>160&&Color.blue(foreground)<90)
+                        assertTrue("PIP background at $time: "+Integer.toHexString(background),Color.blue(background)>160&&Color.red(background)<90)
+                    }finally{frame.recycle()}
+                }
+            }finally{motionReader.release()}
             val inverted=base.copy(clips=listOf(clip.copy(appearance=ClipAppearance(videoEffects=listOf(AndroidClipEffect(kind="invert",sourceStart=0.0,sourceEnd=2.0))))))
             val changed=pixels(export(inverted,"effect.mp4"))
             val difference=original.indices.sumOf{i->abs(Color.red(original[i])-Color.red(changed[i]))+

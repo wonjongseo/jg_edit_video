@@ -138,15 +138,32 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     fun recordingFile(project: EditProject): File = File(File(root, project.id).apply { mkdirs() }, "recording_${UUID.randomUUID()}.m4a")
 
-    fun history(projectId: String): History = runCatching {
-        val json = JSONObject(File(root, "history_$projectId.json").readText())
-        History(readSnapshots(json.optJSONArray("undo")), readSnapshots(json.optJSONArray("redo")))
-    }.getOrDefault(History(emptyList(), emptyList()))
+    private fun historyFile(projectId: String) = File(root, "history_$projectId.json")
+
+    private fun decodeHistory(json: JSONObject): History {
+        val undo = json.getJSONArray("undo")
+        val redo = json.getJSONArray("redo")
+        require(undo.length() <= 50 && redo.length() <= 50)
+        return History(readSnapshots(undo), readSnapshots(redo))
+    }
+
+    private fun readHistory(projectId: String): History {
+        val file = historyFile(projectId)
+        if (!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+            return History(emptyList(), emptyList())
+        }
+        return decodeHistory(JSONObject(String(AtomicFile(file).readFully(), Charsets.UTF_8)))
+    }
+
+    fun history(projectId: String): History =
+        runCatching { readHistory(projectId) }.getOrDefault(History(emptyList(), emptyList()))
+
+    private fun encodeHistory(history: History) = JSONObject()
+        .put("undo", snapshots(history.undo.takeLast(50)))
+        .put("redo", snapshots(history.redo.takeLast(50)))
 
     fun saveHistory(projectId: String, undo: List<ProjectSnapshot>, redo: List<ProjectSnapshot>) {
-        val json = JSONObject().apply { put("undo", snapshots(undo.takeLast(50))); put("redo", snapshots(redo.takeLast(50))) }
-        val destination = File(root, "history_$projectId.json")
-        writeAtomic(destination, json.toString())
+        writeAtomic(historyFile(projectId), encodeHistory(History(undo, redo)).toString())
     }
 
     private fun snapshots(values: List<ProjectSnapshot>) = JSONArray().apply {
@@ -267,12 +284,18 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         File(root, "history_${project.id}.json").delete()
     }
 
-    /** Snapshot only the currently referenced media, never cache or other projects. */
+    private val editorPreferences get() = appContext.getSharedPreferences("editor_preferences", Context.MODE_PRIVATE)
+
+    /** 현재 편집과 Undo/Redo를 다시 열 때 필요한 원본 자산을 보존합니다. */
     @Synchronized fun writeBackup(project: EditProject, destination: java.io.OutputStream) {
         val saved = projects().firstOrNull { it.id == project.id } ?: error("Project not found")
-        val names = backupAssets(saved)
+        val editHistory = readHistory(saved.id)
+        val names = backupAssets(saved, editHistory)
+        val cursor = editorPreferences.getFloat("cursor.${saved.id}", 0f)
+            .takeIf(Float::isFinite)?.toDouble()?.coerceIn(0.0, saved.duration) ?: 0.0
         require(names.size <= 4096)
-        val manifest = JSONObject().put("format","frame-project-backup").put("version",1).put("project",encode(saved))
+        val manifest = JSONObject().put("format", "frame-project-backup").put("version", 2)
+            .put("project", encode(saved)).put("history", encodeHistory(editHistory)).put("cursor", cursor)
             .toString().toByteArray(Charsets.UTF_8)
         require(manifest.size <= 16*1024*1024)
         val files = names.map { assetFile(saved,it).also { file -> require(file.isFile && file.length()>0) { "Missing media: ${file.name}" } } }
@@ -291,55 +314,97 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         val id = UUID.randomUUID().toString().uppercase()
         val staging = File(root,id)
         check(staging.mkdir())
+        val input = source.buffered()
+        try {
+            input.mark(8)
+            val header = ByteArray(8)
+            val isApple = runCatching { java.io.DataInputStream(input).readFully(header) }.isSuccess &&
+                header.contentEquals(AppleProjectArchive.magic)
+            input.reset()
+            val payload = if (isApple) AppleProjectArchive.read(input, staging, ::validBackupName)
+                else readZipBackup(input, staging)
+            validateBackupModel(payload.project)
+            val expected = backupAssets(payload.project, payload.history)
+            require(staging.listFiles().orEmpty().map { it.name }.toSet() == expected) { "Backup media mismatch" }
+            val now = Instant.now().toString()
+            val restored = payload.project.copy(id = id, createdAt = now, modifiedAt = now, proxySources = emptySet())
+            val undo = payload.history.undo.map { it.copy(proxySources = emptySet()) }
+            val redo = payload.history.redo.map { it.copy(proxySources = emptySet()) }
+            saveHistory(id, undo, redo)
+            check(editorPreferences.edit().putFloat("cursor.$id", payload.cursor.coerceAtMost(restored.duration).toFloat()).commit())
+            save(restored)
+            return restored
+        } catch (error: Throwable) {
+            AtomicFile(historyFile(id)).delete()
+            editorPreferences.edit().remove("cursor.$id").apply()
+            staging.deleteRecursively()
+            throw error
+        }
+    }
+
+    internal data class BackupPayload(val project: EditProject, val history: History, val cursor: Double)
+
+    private fun readZipBackup(source: java.io.InputStream, staging: File): BackupPayload {
         val names=mutableSetOf<String>()
         var model: EditProject?=null
+        var restoredHistory = History(emptyList(), emptyList())
+        var cursor = 0.0
         var total=0L
         val cap=minOf(20L*1024*1024*1024,(root.usableSpace-64L*1024*1024).coerceAtLeast(0L))
         val buffer=ByteArray(64*1024)
-        try {
-            java.util.zip.ZipInputStream(source.buffered()).use { zip ->
-                while(true) {
-                    val entry=zip.nextEntry?:break
-                    require(!entry.isDirectory && names.add(entry.name) && names.size<=4097) { "Invalid or duplicate archive entry" }
-                    if(entry.name=="project.json") {
-                        val bytes=java.io.ByteArrayOutputStream()
+        java.util.zip.ZipInputStream(source).use { zip ->
+            while(true) {
+                val entry=zip.nextEntry?:break
+                require(!entry.isDirectory && names.add(entry.name) && names.size<=4097) { "Invalid or duplicate archive entry" }
+                if(entry.name=="project.json") {
+                    val bytes=java.io.ByteArrayOutputStream()
+                    while(true) {
+                        val n=zip.read(buffer);if(n<0)break
+                        require(bytes.size()+n<=16*1024*1024) { "Backup manifest too large" };bytes.write(buffer,0,n)
+                    }
+                    val json=JSONObject(bytes.toString("UTF-8"))
+                    val version = json.getInt("version")
+                    require(json.getString("format") == "frame-project-backup" && version in 1..2)
+                    if (version == 2) {
+                        restoredHistory = decodeHistory(json.getJSONObject("history"))
+                        cursor = json.getDouble("cursor")
+                        require(cursor.isFinite() && cursor >= 0)
+                    }
+                    val projectJson=json.getJSONObject("project")
+                    require(projectJson.optInt("schemaVersion",1)==1)
+                    model=decode(projectJson).also { validateBackupModel(it) }
+                } else {
+                    require(entry.name.startsWith("media/"))
+                    val name=entry.name.removePrefix("media/")
+                    require(validBackupName(name))
+                    val output=File(staging,name)
+                    check(output.createNewFile())
+                    output.outputStream().buffered().use { stream ->
                         while(true) {
                             val n=zip.read(buffer);if(n<0)break
-                            require(bytes.size()+n<=16*1024*1024) { "Backup manifest too large" };bytes.write(buffer,0,n)
+                            total+=n;require(total<=cap) { "Backup too large or insufficient storage" }
+                            stream.write(buffer,0,n)
                         }
-                        val json=JSONObject(bytes.toString("UTF-8"))
-                        require(json.getString("format")=="frame-project-backup" && json.getInt("version")==1)
-                        val projectJson=json.getJSONObject("project")
-                        require(projectJson.optInt("schemaVersion",1)==1)
-                        model=decode(projectJson).also { validateBackupModel(it) }
-                    } else {
-                        require(entry.name.startsWith("media/"))
-                        val name=entry.name.removePrefix("media/")
-                        require(validBackupName(name))
-                        val output=File(staging,name)
-                        check(output.createNewFile())
-                        output.outputStream().buffered().use { stream ->
-                            while(true) {
-                                val n=zip.read(buffer);if(n<0)break
-                                total+=n;require(total<=cap) { "Backup too large or insufficient storage" }
-                                stream.write(buffer,0,n)
-                            }
-                        }
-                        require(output.length()>0)
                     }
-                    zip.closeEntry()
+                    require(output.length()>0)
                 }
+                zip.closeEntry()
             }
-            val imported=requireNotNull(model) { "Missing project manifest" }
-            val expected=backupAssets(imported)
-            require(staging.listFiles().orEmpty().map { it.name }.toSet()==expected) { "Backup media mismatch" }
-            val now=Instant.now().toString()
-            return imported.copy(id=id,createdAt=now,modifiedAt=now,proxySources=emptySet()).also(::save)
-        } catch(e:Throwable) { staging.deleteRecursively();throw e }
+        }
+        return BackupPayload(requireNotNull(model) { "Missing project manifest" }, restoredHistory, cursor)
     }
 
     private fun validBackupName(name:String):Boolean = name.isNotBlank() && name.length<=240 &&
         name!="." && name!=".." && name.none { it=='/' || it=='\\' || it.code<32 } && File(name).name==name
+
+    private fun backupAssets(project: EditProject, history: History): Set<String> = buildSet {
+        addAll(backupAssets(project))
+        for (snapshot in history.undo + history.redo) {
+            val prior = snapshot.applyTo(project)
+            validateBackupModel(prior)
+            addAll(backupAssets(prior))
+        }
+    }
 
     private fun backupAssets(project:EditProject):Set<String> = buildSet {
         fun addClip(c:EditClip){add(c.fileName);c.interpolationOriginalFile?.let{add(it)};c.appearance.lutFile?.let{add(it)};c.appearance.backdrop?.imageFile?.let{add(it)}}

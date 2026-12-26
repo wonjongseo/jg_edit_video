@@ -575,10 +575,6 @@ internal fun AdvancedEditorTools(
                                 if (split == null) onError(context.getString(R.string.l10n_audio_split))
                                 else if (commit(project.copy(audio = project.audio.flatMap { if (it.id == a.id) listOf(split.first, split.second) else listOf(it) }))) audioId = split.first.id
                             }) { Text(stringResource(R.string.android_shared_ui_012)) }
-                            TextButton(onClick = {
-                                val updated = project.copy(audio = project.audio.map { if (it.id == a.id) a else it }).duplicateAudio(a.id)
-                                if (updated.audio.size == project.audio.size) onError(context.getString(R.string.l10n_duplicate_space)) else commit(updated)
-                            }) { Text(stringResource(R.string.android_shared_ui_011)) }
                             TextButton(onClick = { if(commit(project.copy(audio = project.audio.filterNot { it.id == a.id }))) { audioId = null; tool = null } }) { Text(stringResource(R.string.android_shared_ui_015)) }
                         }
                     }
@@ -1610,7 +1606,7 @@ private fun PoseControls(pose: ClipPose, keyframe: Boolean = false, aspects: Pai
 }
 
 @Composable
-private fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (String)->Unit) {
+internal fun KeyframeCurveControls(easing: String?, keyTime: Float, apply: (String)->Unit) {
     Text(stringResource(R.string.android_shared_ui_001))
     if (easing == null) {
         Text(stringResource(R.string.android_shared_ui_005), fontSize = 11.sp)
@@ -1962,7 +1958,7 @@ private fun ProxyDialog(project: EditProject, clip: EditClip, repository: Projec
     }, dismissButton = { TextButton(onClick = { renderer.cancel(); dismiss() }) { Text(stringResource(if(busy) R.string.l10n_cancel else R.string.l10n_close)) } })
 }
 
-private fun motionLabel(channel:ClipMotionChannel):Int=when(channel){
+internal fun motionLabel(channel:ClipMotionChannel):Int=when(channel){
     ClipMotionChannel.X->R.string.frame_motion_x
     ClipMotionChannel.Y->R.string.frame_motion_y
     ClipMotionChannel.SCALE->R.string.frame_motion_scale
