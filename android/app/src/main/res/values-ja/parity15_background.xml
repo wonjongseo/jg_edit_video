@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_background_gradient">背景グラデーション</string>
+    <string name="parity15_background_border">背景の枠線</string>
+    <string name="parity15_border_color">枠線の色</string>
+</resources>

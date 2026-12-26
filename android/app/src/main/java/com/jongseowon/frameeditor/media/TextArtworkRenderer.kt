@@ -153,9 +153,32 @@ class TextArtworkRenderer(private val asset: (String) -> File? = { null }) {
             } else if (image == null) {
             checkNotNull(art)
             paint.style = Paint.Style.FILL
+            paint.shader = null
             paint.color = background
-            paint.alpha = (Color.alpha(background) * alpha).toInt()
-            canvas.drawRoundRect(bounds, art.paddingY * 1.33f, art.paddingY * 1.33f, paint)
+            val backgroundDesign=item.design
+            val radius=art.paddingY*1.33f
+            backgroundDesign.backgroundGradientEnd?.let { end ->
+                val angle=Math.toRadians(backgroundDesign.backgroundGradientAngle.toDouble())
+                val dx=kotlin.math.cos(angle).toFloat();val dy=kotlin.math.sin(angle).toFloat()
+                val distance=kotlin.math.abs(dx)*bounds.width()/2+kotlin.math.abs(dy)*bounds.height()/2
+                if(distance>.001f){
+                    val cx=bounds.centerX();val cy=bounds.centerY()
+                    paint.shader=android.graphics.LinearGradient(cx-dx*distance,cy-dy*distance,cx+dx*distance,cy+dy*distance,background,end.toInt(),android.graphics.Shader.TileMode.CLAMP)
+                }
+            }
+            paint.alpha=if(paint.shader==null)(Color.alpha(background)*alpha).toInt()else (255*alpha).toInt()
+            canvas.drawRoundRect(bounds,radius,radius,paint)
+            paint.shader=null
+            val border=(backgroundDesign.backgroundBorderWidth*min(width,height)/360f).coerceAtMost(min(bounds.width(),bounds.height())/2)
+            if(border>0f){
+                val inner=RectF(bounds).apply{inset(border/2,border/2)}
+                paint.style=Paint.Style.STROKE;paint.strokeWidth=border
+                paint.color=backgroundDesign.backgroundBorderColor.toInt()
+                paint.alpha=(Color.alpha(paint.color)*alpha).toInt()
+                val r=(radius-border/2).coerceAtLeast(0f)
+                canvas.drawRoundRect(inner,r,r,paint)
+                paint.style=Paint.Style.FILL
+            }
             val textOrigin = canvas.save()
             canvas.translate(-art.layout.width / 2f, -art.layout.height / 2f)
             val unit = min(width, height).coerceAtLeast(1) / 360f

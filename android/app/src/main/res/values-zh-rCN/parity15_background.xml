@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_background_gradient">背景渐变</string>
+    <string name="parity15_background_border">背景边框</string>
+    <string name="parity15_border_color">边框颜色</string>
+</resources>

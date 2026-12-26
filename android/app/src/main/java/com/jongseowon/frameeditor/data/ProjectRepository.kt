@@ -440,6 +440,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     private fun encodeTextDesign(d: TextDesign) = JSONObject().apply {
         d.background?.let { put("background", it) }
+        d.backgroundGradientEnd?.let { put("backgroundGradientEnd", it) }
+        put("backgroundGradientAngle",d.backgroundGradientAngle);put("backgroundBorderColor",d.backgroundBorderColor);put("backgroundBorderWidth",d.backgroundBorderWidth)
         put("lineSpacing", d.lineSpacing);put("letterSpacing",d.letterSpacing)
         d.gradientEnd?.let{put("gradientEnd",it)};put("gradientAngle",d.gradientAngle);put("curve",d.curve)
         put("outlineColor", d.outlineColor); put("outlineWidth", d.outlineWidth)
@@ -452,6 +454,9 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
             d.optDouble(key, fallback).toFloat().takeIf { it.isFinite() }?.coerceIn(min, max) ?: fallback.toFloat()
         return TextDesign(
             background = if (d.has("background") && !d.isNull("background")) d.optLong("background") else null,
+            backgroundGradientEnd = if(d.has("backgroundGradientEnd")&&!d.isNull("backgroundGradientEnd"))d.optLong("backgroundGradientEnd")else null,
+            backgroundGradientAngle=number("backgroundGradientAngle",0.0,-360f,360f),
+            backgroundBorderColor=d.optLong("backgroundBorderColor",0xFFFFFFFFL),backgroundBorderWidth=number("backgroundBorderWidth",0.0,0f,12f),
             lineSpacing = number("lineSpacing", 0.0, 0f, 30f),letterSpacing=number("letterSpacing",0.0,-.1f,.5f),
             outlineColor = d.optLong("outlineColor", 0xFF000000L), outlineWidth = number("outlineWidth", 0.0, 0f, 8f),
             shadowColor = d.optLong("shadowColor", 0xFF000000L), shadowRadius = number("shadowRadius", 0.0, 0f, 12f),

@@ -1799,7 +1799,7 @@ internal fun EditorScreen(
                         fun updateDesign(change:(TextDesign)->TextDesign) { updateTextDraft{it.copy(design=change(it.design))} }
                         TextButton(onClick={
                             when(textTab) {
-                                "배경" -> updateDesign{it.copy(background=null)}
+                                "배경" -> updateDesign{it.copy(background=null,backgroundGradientEnd=null,backgroundGradientAngle=0f,backgroundBorderWidth=0f,backgroundBorderColor=0xFFFFFFFFL)}
                                 "간격" -> updateDesign{it.copy(lineSpacing=0f,letterSpacing=0f)}
                                 "외곽선" -> updateDesign{it.copy(outlineWidth=0f,outlineColor=0xFF000000L)}
                                 "그림자" -> updateDesign{it.copy(shadowRadius=0f,shadowDistance=2f,shadowColor=0xFF000000L)}
@@ -1824,6 +1824,29 @@ internal fun EditorScreen(
                                                 else -> d.copy(shadowColor=value,shadowRadius=if(d.shadowRadius==0f)4f else d.shadowRadius)
                                             }}},contentAlignment=Alignment.Center) {
                                             if(value==0L)Text("×",color=MainText)
+                                        }
+                                    }
+                                }
+                                if(textTab=="배경"){
+                                    Row(verticalAlignment=Alignment.CenterVertically){
+                                        Text(stringResource(R.string.parity15_background_gradient),Modifier.weight(1f))
+                                        androidx.compose.material3.Switch(design.backgroundGradientEnd!=null,{enabled->updateDesign{it.copy(backgroundGradientEnd=if(enabled)0xFFB48BFFL else null)}})
+                                    }
+                                    if(design.backgroundGradientEnd!=null){
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            for(value in listOf(0xFF000000L,0xFFFFFFFFL,0xFFFF334FL,0xFFFFD84DL,0xFF58A6FFL,0xFFB48BFFL)){
+                                                Box(Modifier.size(36.dp).clip(CircleShape).background(Color(value)).border(if(design.backgroundGradientEnd==value)3.dp else 1.dp,Accent,CircleShape).clickable{updateDesign{it.copy(backgroundGradientEnd=value)}})
+                                            }
+                                        }
+                                        KeyValueSlider(stringResource(R.string.parity15_background_gradient),design.backgroundGradientAngle,0f..360f,{v->updateDesign{it.copy(backgroundGradientAngle=v)}},{})
+                                    }
+                                    KeyValueSlider(stringResource(R.string.parity15_background_border),design.backgroundBorderWidth,0f..12f,{v->updateDesign{it.copy(backgroundBorderWidth=v)}},{})
+                                    if(design.backgroundBorderWidth>0f){
+                                        Text(stringResource(R.string.parity15_border_color))
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            for(value in listOf(0xFF000000L,0xFFFFFFFFL,0xFFFF334FL,0xFFFFD84DL,0xFF58A6FFL,0xFFB48BFFL)){
+                                                Box(Modifier.size(36.dp).clip(CircleShape).background(Color(value)).border(if(design.backgroundBorderColor==value)3.dp else 1.dp,Accent,CircleShape).clickable{updateDesign{it.copy(backgroundBorderColor=value)}})
+                                            }
                                         }
                                     }
                                 }

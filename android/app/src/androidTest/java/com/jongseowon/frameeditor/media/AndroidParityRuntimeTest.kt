@@ -27,6 +27,27 @@ class AndroidParityRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
 
+    @Test fun textBackgroundGradientBorderRenderAndPersist(){
+        val style=TextDesign(background=0xFFFF0000L,backgroundGradientEnd=0xFF0000FFL,
+            backgroundGradientAngle=0f,backgroundBorderColor=0xFF00FF00L,backgroundBorderWidth=4f)
+        val item=TextOverlay(text="FRAME",color=0x00000000L,fontSize=60f,design=style)
+        val bitmap=Bitmap.createBitmap(360,360,Bitmap.Config.ARGB_8888)
+        val dir=File(context.cacheDir,"text-background-"+java.util.UUID.randomUUID()).apply{mkdirs()}
+        try{
+            TextArtworkRenderer().draw(Canvas(bitmap),360,360,listOf(item),.5)
+            val pixels=IntArray(360*360);bitmap.getPixels(pixels,0,360,0,0,360,360)
+            assertTrue(pixels.any{Color.red(it)>150&&Color.blue(it)<100&&Color.alpha(it)>200})
+            assertTrue(pixels.any{Color.blue(it)>150&&Color.red(it)<100&&Color.alpha(it)>200})
+            assertTrue(pixels.any{Color.green(it)>220&&Color.red(it)<40&&Color.blue(it)<40})
+            val repo=ProjectRepository(context,dir)
+            val project=EditProject(createdAt="2026-12-26",clips=listOf(EditClip(fileName="sample.mp4",end=3.0,sourceDuration=3.0)),overlays=listOf(item))
+            repo.save(project)
+            assertEquals(style,repo.projects().single().overlays.single().design)
+            repo.saveHistory(project.id,listOf(ProjectSnapshot.of(project)),emptyList())
+            assertEquals(style,repo.history(project.id).undo.single().overlays!!.single().design)
+        }finally{bitmap.recycle();dir.deleteRecursively()}
+    }
+
     @Test fun allEffectProgramsRenderAndRespectInactiveRanges() {
         val w=256
         val h=192
