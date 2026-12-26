@@ -153,9 +153,9 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
     val preferences=remember(context){context.getSharedPreferences("editor_preferences",android.content.Context.MODE_PRIVATE)}
     val languages = remember { TranslateLanguage.getAllLanguages().sortedBy { Locale.forLanguageTag(it).displayLanguage } }
     val sourceLanguages=remember(languages){listOf("auto")+languages}
-    var contextTranslation by remember{mutableStateOf(true)}
-    var source by remember { mutableStateOf(preferences.getString("translationSource","auto")?.takeIf{it in sourceLanguages}?:"auto") }
-    var target by remember { mutableStateOf(group?.members?.mapNotNull{it.subtitleLanguage}?.distinct()?.singleOrNull()?.takeIf{it in languages}?:preferences.getString("translationTarget","en")?.takeIf{it in languages}?:"en") }
+    var contextTranslation by remember(project.id){mutableStateOf(preferences.getBoolean("translationContext."+project.id,true))}
+    var source by remember(project.id) { mutableStateOf(preferences.getString("translationSource."+project.id,preferences.getString("translationSource","auto"))?.takeIf{it in sourceLanguages}?:"auto") }
+    var target by remember(project.id,group?.id) { mutableStateOf(group?.members?.mapNotNull{it.subtitleLanguage}?.distinct()?.singleOrNull()?.takeIf{it in languages}?:preferences.getString("translationTarget."+project.id,preferences.getString("translationTarget","en"))?.takeIf{it in languages}?:"en") }
     val eligible=remember(project,group){if(group==null)project.translationCandidates()else project.retranslationSources(group).orEmpty()}
     var selectedIds by remember(project,group,initialId){mutableStateOf(if(initialId!=null&&group==null)eligible.filter{it.id==initialId}.map{it.id}.toSet()else eligible.map{it.id}.toSet())}
     var keepOriginal by remember{mutableStateOf(true)}
@@ -166,15 +166,15 @@ internal fun TranslationDialog(project: EditProject, dismiss: () -> Unit, save: 
     var message by remember { mutableStateOf<String?>(null) }
     val busy = job != null
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
-    val canApply = !busy && result.isNotEmpty() && result.all { it.text.isNotBlank() }
+    val canApply = !busy && result.isNotEmpty() && result.all { it.text.isNotBlank() } && result.map{it.id}==originals.map{it.id}
     AndroidEditorWorkspace(onDismissRequest = { job?.cancel(); dismiss() }, title = { Text(stringResource(if(group==null)R.string.android_shared_ui_009 else R.string.parity17_retranslate_group)) }, text = {
         Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
             Text(stringResource(R.string.l10n_translation_hint), fontSize = 12.sp)
-            LanguageMenu(stringResource(R.string.l10n_source_lang), source, sourceLanguages, !busy) { source = it; result = emptyList();preferences.edit().putString("translationSource",it).apply() }
-            LanguageMenu(stringResource(R.string.l10n_target_lang), target, languages, !busy) { target = it; result = emptyList();preferences.edit().putString("translationTarget",it).apply() }
-            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text(stringResource(R.string.parity17_context_translation),Modifier.weight(1f));Switch(contextTranslation,{contextTranslation=it;result=emptyList()},enabled=!busy)}
+            LanguageMenu(stringResource(R.string.l10n_source_lang), source, sourceLanguages, !busy) { source = it; result = emptyList();preferences.edit().putString("translationSource."+project.id,it).apply() }
+            LanguageMenu(stringResource(R.string.l10n_target_lang), target, languages, !busy) { target = it; result = emptyList();preferences.edit().putString("translationTarget."+project.id,it).apply() }
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text(stringResource(R.string.parity17_context_translation),Modifier.weight(1f));Switch(contextTranslation,{contextTranslation=it;result=emptyList();preferences.edit().putBoolean("translationContext."+project.id,it).apply()},enabled=!busy)}
             if(group==null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text(stringResource(R.string.parity17_keep_original),Modifier.weight(1f));Switch(keepOriginal,{keepOriginal=it},enabled=!busy)}
             if(group==null)TextButton(enabled=!busy,onClick={choosing=!choosing}){Text(stringResource(R.string.parity15_translation_selection)+" ("+selectedIds.size+"/"+eligible.size+")")}
             if(choosing&&!busy)Row{
