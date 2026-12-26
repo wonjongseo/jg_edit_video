@@ -375,19 +375,8 @@ internal fun AdvancedEditorTools(
                 }) { Text(stringResource(R.string.android_shared_ui_049)) }
             },dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
-        "비율" -> {
-            var ratio by remember(project.id) { mutableStateOf(project.canvasRatio) }
-            AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.parity_canvas))},text={
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    ProjectCanvasRatios.choices.keys.chunked(3).forEach { choices ->
-                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                            choices.forEach { id -> FilterChip(selected=id==ratio,onClick={ratio=id},
-                                label={Text(if(id=="source")stringResource(R.string.parity_original) else id)}) }
-                        }
-                    }
-                }
-            },confirmButton={TextButton(onClick={if(commit(project.copy(canvasRatio=ratio)))tool=null}){Text(stringResource(R.string.parity_apply))}},
-                dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
+        "비율" -> CanvasRatioWorkspace(project,repository,playhead.toDouble(),{tool=null},onError){ratio->
+            if(commit(project.copy(canvasRatio=ratio)))tool=null
         }
         "프레임 혼합" -> selected?.let{clip->FrameBlendWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated)){tool=null;true}else false})}
         "복합 클립" -> CompoundWorkspace(project,selected,repository,{tool=null},{updated->if(commit(updated))tool=null})
@@ -724,7 +713,7 @@ internal fun AdvancedEditorTools(
     }
     }
     val placement=editorModePlacement(tool)
-    val ownsPreview=editorContent!=null&&placement==EditorModePlacement.OWN_PREVIEW&&tool!="비율"
+    val ownsPreview=editorContent!=null&&placement==EditorModePlacement.OWN_PREVIEW
     val ownershipCallback=rememberUpdatedState(onPreviewOwnershipChanged)
     DisposableEffect(ownsPreview){
         if(ownsPreview)ownershipCallback.value(true)

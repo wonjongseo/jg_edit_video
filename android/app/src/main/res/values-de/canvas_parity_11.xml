@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_canvas_project_scope">Gilt für das gesamte Projekt</string>
+    <string name="frame_canvas_safe_area">Sicherer Bereich</string>
+    <string name="frame_canvas_custom">Eigenes Seitenverhältnis</string>
+    <string name="frame_canvas_custom_limit">Breite und Höhe 1–1000, Verhältnis 1:4–4:1</string>
+</resources>

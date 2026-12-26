@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_canvas_project_scope">Applies to the entire project</string>
+    <string name="frame_canvas_safe_area">Safe area</string>
+    <string name="frame_canvas_custom">Custom ratio</string>
+    <string name="frame_canvas_custom_limit">Width and height 1–1000, ratio 1:4–4:1</string>
+</resources>

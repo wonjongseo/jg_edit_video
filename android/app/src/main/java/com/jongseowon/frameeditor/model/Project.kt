@@ -199,11 +199,26 @@ fun TextOverlay.animationPose(time: Double, suppress: Boolean = false): TextAnim
 object ProjectCanvasRatios {
     val choices=linkedMapOf("source" to null, "16:9" to 16.0/9, "9:16" to 9.0/16, "1:1" to 1.0,
         "4:3" to 4.0/3, "3:4" to 3.0/4, "4:5" to 4.0/5, "5:4" to 5.0/4, "2.35:1" to 2.35, "21:9" to 21.0/9)
-    fun normalized(id:String)=id.takeIf { it in choices } ?: "source"
+    private fun customValue(id:String):Double?{
+        val parts=id.split(":")
+        if(parts.size!=2||parts.any{it.length !in 1..4||it.any{c->c !in '0'..'9'}})return null
+        val w=parts[0].toIntOrNull()?.takeIf{it in 1..1000}?:return null
+        val h=parts[1].toIntOrNull()?.takeIf{it in 1..1000}?:return null
+        return (w.toDouble()/h).takeIf{it in .25..4.0}
+    }
+    fun value(id:String):Double?=choices[id]?:customValue(id)
+    fun normalized(id:String)=when{
+        id in choices->id
+        customValue(id)!=null->id.split(":").joinToString(":"){it.toInt().toString()}
+        else->"source"
+    }
     fun dimensions(shortSide:Int, ratio:Double):Pair<Int,Int>{
         val r=ratio.takeIf { it.isFinite()&&it>0 }?.coerceIn(.25,4.0)?:16.0/9
         fun even(n:Double)=((n/2).toInt().coerceAtLeast(1)*2).coerceAtMost(7680)
-        return if(r>=1)even(shortSide*r) to even(shortSide.toDouble()) else even(shortSide.toDouble()) to even(shortSide/r)
+        val rawWidth=if(r>=1)shortSide*r else shortSide.toDouble()
+        val rawHeight=if(r>=1)shortSide.toDouble() else shortSide/r
+        val scale=minOf(1.0,7680.0/maxOf(rawWidth,rawHeight))
+        return even(rawWidth*scale) to even(rawHeight*scale)
     }
 }
 

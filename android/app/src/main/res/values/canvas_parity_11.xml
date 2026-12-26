@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_canvas_project_scope">프로젝트 전체에 적용</string>
+    <string name="frame_canvas_safe_area">안전 영역</string>
+    <string name="frame_canvas_custom">사용자 지정 비율</string>
+    <string name="frame_canvas_custom_limit">가로·세로 1~1000, 비율 1:4~4:1</string>
+</resources>

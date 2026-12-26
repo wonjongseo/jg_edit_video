@@ -54,7 +54,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
 
     private val ratioCache = android.util.LruCache<String, Double>(32)
     fun canvasSize(project: EditProject, shortSide: Int): androidx.media3.common.util.Size {
-        ProjectCanvasRatios.choices[project.canvasRatio]?.let { ratio ->
+        ProjectCanvasRatios.value(project.canvasRatio)?.let { ratio ->
             val (w,h)=ProjectCanvasRatios.dimensions(shortSide,ratio)
             return androidx.media3.common.util.Size(w,h)
         }
