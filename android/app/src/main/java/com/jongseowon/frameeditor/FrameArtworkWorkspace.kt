@@ -29,8 +29,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.MultipleInputVideoGraph
-import androidx.media3.transformer.CompositionPlayer
+import com.jongseowon.frameeditor.media.createPreviewPlayer
+import com.jongseowon.frameeditor.media.needsMultiplePreviewInputs
 import androidx.media3.ui.PlayerView
 import com.jongseowon.frameeditor.data.ProjectRepository
 import com.jongseowon.frameeditor.media.DrawingArtworkRenderer
@@ -48,28 +48,45 @@ internal fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:
     val context=LocalContext.current
     val onReady by rememberUpdatedState(onView)
     val onFailure by rememberUpdatedState(onError)
-    val player=remember(project.id) { CompositionPlayer.Builder(context).setVideoGraphFactory(MultipleInputVideoGraph.Factory()).build() }
-    var view by remember { mutableStateOf<PlayerView?>(null) }
-    var rendered by remember { mutableStateOf(false) }
-    var ratio by remember(project) { mutableStateOf<Float?>(null) }
+    // 일반 편집기와 동일한 입력 수별 그래프 및 스트림 진행 정책을 사용한다.
+    // 다른 초안/시간은 이전 디코더의 콜백과 분리한다.
+    val player=remember(project,time) { createPreviewPlayer(context,needsMultiplePreviewInputs(project)) }
+    var view by remember(player) { mutableStateOf<PlayerView?>(null) }
+    var rendered by remember(player) { mutableStateOf(false) }
+    var ratio by remember(player) { mutableStateOf<Float?>(null) }
     DisposableEffect(player) {
         val listener=object:Player.Listener {
             override fun onRenderedFirstFrame(){rendered=true}
-            override fun onPlayerError(error:PlaybackException){rendered=false;onFailure(editorFailure(context,error,R.string.l10n_preview_error))}
+            override fun onPlayerError(error:PlaybackException){
+                rendered=false
+                android.util.Log.e("FrameArtworkPreview","Detail preview failed: "+error.errorCodeName,error)
+                onFailure(editorFailure(context,error,R.string.l10n_preview_error))
+            }
         }
         player.addListener(listener)
         onDispose{view?.player=null;player.removeListener(listener);player.release();onReady(null,false)}
     }
-    LaunchedEffect(player,project,time) {
+    LaunchedEffect(player,repository) {
+        try {
+            val size=withContext(Dispatchers.IO){repository.canvasSize(project,720)}
+            ratio=size.width.toFloat()/size.height
+        }catch(e:CancellationException){throw e}catch(e:Exception){
+            android.util.Log.e("FrameArtworkPreview","Canvas size failed",e)
+            onFailure(editorFailure(context,e,R.string.l10n_preview_error))
+        }
+    }
+    // 먼저 실제 PlayerView를 붙인 뒤 준비하여 첫 프레임의 표면 경쟁을 막는다.
+    LaunchedEffect(player,view,repository) {
+        if(view?.player!==player)return@LaunchedEffect
         rendered=false
         try {
-            val review=project.copy(exportOptions=project.exportOptions.copy(height=720,fpsLimit=0))
-            val size=withContext(Dispatchers.IO){repository.canvasSize(review,720)}
-            ratio=size.width.toFloat()/size.height
-            val t=time.coerceIn(0.0,(project.duration-.001).coerceAtLeast(0.0))
-            player.setComposition(ProjectComposition.build(review,repository,preview=false),(t*1000).toLong())
-            player.prepare();player.pause()
-        }catch(e:CancellationException){throw e}catch(e:Exception){onFailure(editorFailure(context,e,R.string.l10n_preview_error))}
+            val review=project.copy(exportOptions=project.exportOptions.copy(height=720,fpsLimit=0,colorMode="sdr"))
+            player.setComposition(ProjectComposition.build(review,repository,preview=false),PreviewSeekPolicy.framePosition(time,project.duration))
+            player.prepare()
+        }catch(e:CancellationException){throw e}catch(e:Exception){
+            android.util.Log.e("FrameArtworkPreview","Detail preview preparation failed",e)
+            onFailure(editorFailure(context,e,R.string.l10n_preview_error))
+        }
     }
     LaunchedEffect(view,rendered){onReady(view,rendered)}
     BoxWithConstraints(modifier.background(Color.Black),contentAlignment=Alignment.Center){
@@ -77,8 +94,11 @@ internal fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:
         if(aspect!=null && maxWidth>0.dp && maxHeight>0.dp) {
             val w=minOf(maxWidth,maxHeight*aspect);val h=w/aspect
             Box(Modifier.size(w,h)) {
-                AndroidView(factory={ctx->PlayerView(ctx).apply { this.player=player;useController=showControls;view=this }},
-                    update={it.player=player; if(view!==it)view=it},modifier=Modifier.fillMaxSize())
+                key(player){
+                    AndroidView(factory={ctx->PlayerView(ctx).apply { this.player=player;useController=showControls;view=this }},
+                        update={if(it.player!==player)it.player=player;it.useController=showControls;if(view!==it)view=it},
+                        onRelease={it.player=null},modifier=Modifier.fillMaxSize())
+                }
                 overlay(aspect)
             }
         }else CircularProgressIndicator()

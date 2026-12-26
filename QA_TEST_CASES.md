@@ -1,5 +1,10 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
+
+- AndroidUiParityTest.canvasRatioDraftPreviewAppliesOnlyOnConfirmation: 첫 프레임/비율 전환/취소/확정 기존 검사를 유지하고 재생 진행·일시정지·비율 변경 후 커서 보존·EOS 및 재시작을 추가한다. 그리기와 프레임 캡처의 원본/다중 입력 및 SDR 검토, 실기기 프레임/레이어 비교는 별도 확인한다.
+
+
 ## 2026-12-26 — Integrated Android regression (INTEGRATION-11)
 
 - AndroidUiParityTest.canvasRatioDraftPreviewAppliesOnlyOnConfirmation: actual rendered preview aspect 16:9, 9:16, 1:1; cancel and apply. CanvasParityTest: custom ratio validation and proportional dimension limit. AndroidParityRuntimeTest: custom 7:5 MP4 dimensions 448x320. AndroidForegroundExportTest: foreground export from resumed activity, move activity to CREATED, validate actual completed MP4 and reopen state. Pending final execution; separate physical-device notification permission, cancellation, process death, HDR/decoder matrix and long-duration QA remain.

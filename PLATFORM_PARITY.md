@@ -1,5 +1,10 @@
 # FRAME 멀티 플랫폼 동등 개발 지침
 
+## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
+
+- P0-02/P2-02: Apple 기준 비율 편집에서 현재 프레임을 유지하고 실제 비율 초안 적용/취소를 분리. Android 공통 프리뷰 그래프와 EOS 재생 수명 개선. iOS/iPadOS/Mac Catalyst 소스 변경 없음. 새 Android CI 및 전체 실기기 비교 미확정.
+
+
 ## 2026-12-24 — EXPORT-001 / PERF-001
 
 - `perf/media-export-and-thumbnails`에서 Apple 공통 오디오 편집 출력의 압축 영상 재사용·내보내기 원본 트랙 캐시·개발 진단을 적용했다. Android는 미리보기 타임라인의 클립별 썸네일 일괄 읽기를 적용했다. 양 플랫폼의 장시간 실기기 개선율은 미측정이다.

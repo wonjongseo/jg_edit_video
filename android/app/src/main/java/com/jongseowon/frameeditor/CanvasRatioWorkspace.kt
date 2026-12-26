@@ -20,6 +20,7 @@ import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import com.jongseowon.frameeditor.model.EditProject
 import com.jongseowon.frameeditor.model.ProjectCanvasRatios
+import com.jongseowon.frameeditor.model.PreviewSeekPolicy
 import com.jongseowon.frameeditor.data.ProjectRepository
 import kotlinx.coroutines.delay
 
@@ -37,25 +38,39 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
     var view by remember{mutableStateOf<PlayerView?>(null)}
     var ready by remember{mutableStateOf(false)}
     var playing by remember{mutableStateOf(false)}
+    var revision by remember{mutableIntStateOf(0)}
+    var resumeOnFrame by remember{mutableStateOf(false)}
     val preview=remember(project,ratio){project.copy(canvasRatio=ratio,exportOptions=project.exportOptions.copy(colorMode="sdr"))}
+    fun rebuildAt(value:Double,resume:Boolean=false){
+        view?.player?.pause()
+        anchor=value;cursor=value;playing=false;ready=false;resumeOnFrame=resume
+        revision++
+    }
     fun choose(value:String){
         if(value==ratio)return
-        view?.player?.pause();anchor=cursor;playing=false;ready=false;ratio=value
+        rebuildAt(cursor);ratio=value
     }
     LaunchedEffect(view,ready){
         val player=view?.player?:return@LaunchedEffect
         while(true){
             if(ready){
                 playing=player.playWhenReady&&player.playbackState!=Player.STATE_ENDED
-                cursor=(player.currentPosition/1000.0).coerceIn(0.0,project.duration)
+                // 정지/탐색 요청 위치를 이전 프레임 콜백으로 덮어쓰지 않는다.
+                if(player.playbackState==Player.STATE_ENDED)cursor=project.duration
+                else if(player.isPlaying)cursor=(player.currentPosition/1000.0).coerceIn(0.0,project.duration)
             }
             delay(40)
         }
     }
     val video:@Composable (Modifier)->Unit={modifier->
         Column(modifier){
-            key(ratio,anchor){
-                ArtworkFrame(preview,repository,anchor,Modifier.weight(1f).fillMaxWidth().testTag("canvas-ratio-preview"),{v,rendered->view=v;ready=rendered},onError){_->
+            key(ratio,anchor,revision){
+                ArtworkFrame(preview,repository,anchor,Modifier.weight(1f).fillMaxWidth().testTag("canvas-ratio-preview"),{v,rendered->
+                    view=v;ready=rendered
+                    if(rendered&&v?.player!=null&&resumeOnFrame){
+                        resumeOnFrame=false;v.player?.play();playing=true
+                    }
+                },onError){_->
                     Box(Modifier.fillMaxSize().then(if(ready)Modifier.testTag("canvas-ratio-rendered-frame")else Modifier),contentAlignment=Alignment.Center){
                         if(safeArea)Box(Modifier.fillMaxSize(.9f).border(1.dp,MaterialTheme.colorScheme.primary))
                     }
@@ -64,14 +79,14 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
             EditorModeTransport(cursor.toFloat(),project.duration,playing,{fraction->
                 val player=view?.player
                 player?.pause();cursor=(fraction*project.duration).coerceIn(0.0,project.duration);playing=false
-                if(player!=null&&ready&&player.playbackState!=Player.STATE_ENDED)player.seekTo((cursor.coerceAtMost((project.duration-.001).coerceAtLeast(0.0))*1000).toLong())
-                else{anchor=cursor;ready=false}
+                if(player!=null&&ready&&player.playbackState!=Player.STATE_ENDED)player.seekTo(PreviewSeekPolicy.framePosition(cursor,project.duration))
+                else rebuildAt(cursor)
             },{
                 val player=view?.player
                 if(ready&&player!=null){
                     if(player.playWhenReady&&player.playbackState!=Player.STATE_ENDED){player.pause();playing=false}else{
-                        if(player.playbackState==Player.STATE_ENDED){player.seekTo(0L);cursor=0.0}
-                        player.play();playing=true
+                        if(PreviewSeekPolicy.shouldRestart(cursor,project.duration,player.playbackState==Player.STATE_ENDED))rebuildAt(0.0,true)
+                        else{player.play();playing=true}
                     }
                 }
             },enabled=ready)

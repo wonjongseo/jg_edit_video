@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
+
+- 통합 선행 브랜치 9983b0e의 Android CI 51944641174: 빌드/JVM/AAB 및 7언어 검사 성공, 에뮬레이터 `canvasRatioDraftPreviewAppliesOnlyOnConfirmation` 1건 실패(Preview error), Apple CI 51944641100 성공. 이번 변경은 공통 그래프/표면 준비 경로를 수정하고 회귀 테스트 및 상세 원인 로그를 추가한 것임. 새 커밋 CI 및 물리기기 검증은 아직 미확정. 실패의 정확한 Media3 하위 원인은 기존 로그에서 확인되지 않음.
+
+
 ## 2026-12-26 — Integrated Android regression (INTEGRATION-11)
 
 - main b2bf48d and integration 0c2bd5f Android CI both completed successfully; 18 emulator tests passed on integration (51943675666), Android debug/JVM/AAB verified, 1304 keys in seven locales and Apple static passed (51943675654). New canvas/service regression cases authored after this verified commit; final head not verified at time of recording. No physical phone/tablet or Apple device execution here. Full parity ledger still unresolved; no claim of complete release readiness.

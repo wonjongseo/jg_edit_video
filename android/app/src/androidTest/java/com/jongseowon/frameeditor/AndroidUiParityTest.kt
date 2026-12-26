@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import java.io.File
 import java.util.UUID
 import com.jongseowon.frameeditor.data.ProjectRepository
@@ -127,8 +128,28 @@ class AndroidUiParityTest {
                 }
             }
             assertPreviewRatio(16f/9f)
+            val play=compose.onNodeWithTag("frame-mode-play")
+            fun cursor():Double{
+                val value=play.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+                return value.substringBefore(':').toDouble()*60+value.substringAfter(':').toDouble()
+            }
+            play.performClick()
+            compose.waitUntil(30_000){error.get()!=null||cursor()>=.75}
+            assertNull(error.get())
+            play.performClick()
+            val paused=cursor()
+            Thread.sleep(300)
+            assertEquals("Canvas pause must preserve cursor",paused,cursor(),.12)
             compose.onNodeWithTag("canvas-ratio-9:16").performScrollTo().performClick()
             assertPreviewRatio(9f/16f)
+            assertEquals("Ratio change must preserve cursor",paused,cursor(),.12)
+            play.performClick()
+            compose.waitUntil(30_000){error.get()!=null||cursor()>=2.97}
+            assertNull(error.get())
+            play.performClick()
+            compose.waitUntil(30_000){error.get()!=null||cursor() in .10..1.5}
+            assertNull(error.get())
+            play.performClick()
             compose.runOnIdle{assertNull(result);assertEquals("16:9",project.canvasRatio)}
             compose.onNodeWithText(label(R.string.parity_close)).performClick()
             compose.runOnIdle{assertNull(result);shown.value=true}

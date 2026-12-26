@@ -1,5 +1,10 @@
 # Android v1.1.40 — 동등성 작업
 
+## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
+
+- 선행 통합 브랜치 9983b0e의 런타임 비율 테스트 실패(51944641174)를 대응한다. ArtworkFrame의 무조건 다중 입력 그래프 대신 입력 수별 공통 생성기와 표면 연결 후 준비 사용, 비율 변경·EOS 재생·커서 유지 회귀 추가. 7언어 기존 문구 유지. 새 CI/실기기 미확정.
+
+
 ## 2026-12-26 — Integrated Android regression (INTEGRATION-11)
 
 - Reconciled unmerged feat/android-apple-parity-07 with main b2bf48d, retaining localization-09 and playback-10. Integration 0c2bd5f passes Android JVM/debug/AAB, 18 emulator cases (51943675666) and Apple static (51943675654). Restored conditional HLG/PQ, 2–4 camera monitor, member editing, foreground export and audio pitch. Added real draft canvas preview, custom 1–1000 component ratios within 1:4–4:1, 7680 dimension cap with proportional scaling, safe-area guide, seven-language labels. Added canvas actual preview and MP4 dimension tests and foreground-service export test. Latest combined CI and device coverage not yet established. Existing feature limits remain; see ledger.
