@@ -43,7 +43,7 @@ internal fun CanvasBackdropControls(value:CanvasBackdrop?,busy:Boolean,change:(C
         var text by remember(initial){mutableStateOf(hex(initial))}
         val valid=color(text)
         Row(verticalAlignment=Alignment.CenterVertically){
-            OutlinedTextField(text,{text=it.take(7)},Modifier.weight(1f),singleLine=true,label={Text("HEX")},enabled=!busy)
+            OutlinedTextField(text,{text=it.take(7)},Modifier.weight(1f),singleLine=true,label={Text("#RRGGBB")},enabled=!busy)
             TextButton(enabled=valid!=null&&!busy,onClick={valid?.let(apply)}){Text(stringResource(R.string.parity_apply))}
         }
     }

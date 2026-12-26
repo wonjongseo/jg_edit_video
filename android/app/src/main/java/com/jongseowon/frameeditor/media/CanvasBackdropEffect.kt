@@ -138,6 +138,7 @@ internal class CanvasBackdropEffect(private val style:CanvasBackdrop,private val
 private fun decodeBackdrop(file:File,limit:Int):Bitmap{
     if(Build.VERSION.SDK_INT>=28)return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
         decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
         val ratio=min(1.0,limit.toDouble()/maxOf(info.size.width,info.size.height))
         decoder.setTargetSize(maxOf(1,(info.size.width*ratio).toInt()),maxOf(1,(info.size.height*ratio).toInt()))
     }

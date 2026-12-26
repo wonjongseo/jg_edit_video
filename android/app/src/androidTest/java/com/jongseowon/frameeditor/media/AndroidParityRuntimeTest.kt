@@ -131,6 +131,41 @@ class AndroidParityRuntimeTest {
                         }finally{image.recycle()}
                     }
                 }
+                // 실제 GPU에서 세로 원본의 좌우 여백을 5개 배경 종류로 합성한다.
+                val backdropImage=File(context.cacheDir,"canvas-backdrop-"+java.util.UUID.randomUUID()+".png")
+                val foreground=Bitmap.createBitmap(w/2,h,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.BLUE)}
+                val background=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.YELLOW)}
+                val foregroundTex=IntArray(1)
+                try{
+                    backdropImage.outputStream().use{check(background.compress(Bitmap.CompressFormat.PNG,100,it))}
+                    GLES20.glGenTextures(1,foregroundTex,0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,foregroundTex[0])
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE)
+                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE)
+                    android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,foreground,0)
+                    val styles=listOf(CanvasBackdrop("solid",0xFFFF0000L),CanvasBackdrop("gradient",0xFFFF0000L,0xFF00FF00L),
+                        CanvasBackdrop("blur"),CanvasBackdrop("pattern",pattern="checker"),CanvasBackdrop("image",imageFile=backdropImage.name))
+                    fun rgb(bytes:ByteArray,x:Int,y:Int):List<Int>{val p=(y*w+x)*4;return (0..2).map{bytes[p+it].toInt() and 255}}
+                    for(style in styles){
+                        val program=CanvasBackdropEffect(style,androidx.media3.common.util.Size(w,h),false,backdropImage).toGlShaderProgram(context,false)
+                        try{
+                            assertEquals(w,program.configure(w/2,h).width)
+                            GLES20.glViewport(0,0,w,h);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                            program.drawFrame(foregroundTex[0],500_000)
+                            val rendered=read()
+                            val center=rgb(rendered,w/2,h/2);assertTrue(style.mode+" foreground changed",center[2]>240&&center[0]<10)
+                            val left=rgb(rendered,10,h/2);val right=rgb(rendered,w-11,h/2)
+                            when(style.mode){
+                                "solid"->assertTrue(left[0]>240&&left[1]<10)
+                                "gradient"->assertTrue(left[0]>right[0]+100&&right[1]>left[1]+100)
+                                "blur"->assertTrue(left[2]>240)
+                                "pattern"->assertTrue(left[0]>100&&left[1]>100)
+                                "image"->assertTrue(left[0]>240&&left[1]>240&&left[2]<10)
+                            }
+                        }finally{program.release()}
+                    }
+                }finally{GLES20.glDeleteTextures(1,foregroundTex,0);foreground.recycle();background.recycle();backdropImage.delete()}
                 // Every shared grade must compile and modify real pixels, not just have a UI label.
                 for(grade in SharedColorGrades.entries) {
                     val program=SharedColorGradeEffect(grade).toGlShaderProgram(context,false)
@@ -260,6 +295,23 @@ class AndroidParityRuntimeTest {
         }
         try{
             val original=pixels(export(base,"base.mp4"))
+            // 합성 이미지와 배경 파일이 실제 MP4 출력 및 백업/복원에 포함된다.
+            val photo=EditClip(fileName="foreground.png",end=2.0,sourceDuration=2.0,isImage=true,
+                appearance=ClipAppearance(backdrop=CanvasBackdrop("image",imageFile="background.png")))
+            val photoProject=base.copy(clips=listOf(photo))
+            for((name,color) in listOf("foreground.png" to Color.BLUE,"background.png" to Color.YELLOW)){
+                val image=Bitmap.createBitmap(160,90,Bitmap.Config.ARGB_8888).apply{eraseColor(color)}
+                try{repo.assetFile(photoProject,name).outputStream().use{check(image.compress(Bitmap.CompressFormat.PNG,100,it))}}finally{image.recycle()}
+            }
+            repo.save(photoProject)
+            val archive=java.io.ByteArrayOutputStream();repo.writeBackup(photoProject,archive)
+            val restored=repo.restoreBackup(java.io.ByteArrayInputStream(archive.toByteArray()))
+            assertEquals(photo.appearance.backdrop,restored.clips.single().appearance.backdrop)
+            assertTrue(repo.assetFile(restored,"background.png").isFile)
+            val withBackdrop=pixels(export(restored,"backdrop.mp4"))
+            val corner=withBackdrop[5*64+5];val center=withBackdrop[32*64+32]
+            assertTrue("image backdrop not rendered",Color.red(corner)>180&&Color.green(corner)>180&&Color.blue(corner)<80)
+            assertTrue("foreground changed",Color.blue(center)>180&&Color.red(center)<80)
             val custom=export(base.copy(canvasRatio="7:5"),"custom.mp4")
             val customReader=MediaMetadataRetriever()
             try{
