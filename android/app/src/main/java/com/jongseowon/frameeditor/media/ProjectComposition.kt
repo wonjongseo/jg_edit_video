@@ -313,7 +313,12 @@ object ProjectComposition {
                 if(fill)Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
         }
         if(!hideVideo&&transitionWindows.isNotEmpty())effects.add(BoundaryTransitionEffect(transitionWindows))
-        return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
+        // 정지 사진은 물리 원본 시간이 없다. 잘린 사진을 실제 표시 소스 길이만큼
+        // 생성해 전환용 앞/뒤 조각과 PIP의 메인 시간축을 일치시킨다.
+        val stillDurationMs=((clip.end-clip.start)*1000).roundToLong().coerceAtLeast(1)
+        val item=if(clip.isImage)MediaItem.Builder().setUri(Uri.fromFile(file)).setImageDurationMs(stillDurationMs).build()
+            else media(file,clip.start,clip.end)
+        return EditedMediaItem.Builder(item).setDurationUs(if(clip.isImage)stillDurationMs*1000 else clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
             .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty() || a.noiseThreshold>0f || a.pitchSemitones!=0f))
                 if(hideOriginal)listOf(VolumeEnvelope(0f,0.0,0.0,clip.duration))else originalAudioEffects(clip) else emptyList(), effects)).build()

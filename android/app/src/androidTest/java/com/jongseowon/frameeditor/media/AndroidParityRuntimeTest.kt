@@ -131,6 +131,13 @@ class AndroidParityRuntimeTest {
                         }finally{image.recycle()}
                     }
                 }
+                // PIP 마스크 바깥쪽은 투명, 중심은 원본 픽셀을 유지한다.
+                for(shape in listOf("circle","rectangle")){
+                    val program=PipMaskEffect(shape).toGlShaderProgram(context,false)
+                    try{program.configure(w,h);GLES20.glClearColor(0f,0f,0f,0f);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);program.drawFrame(texture[0],0)
+                        val mask=read();assertEquals(0,mask[3].toInt() and 255);assertEquals(255,mask[(h/2*w+w/2)*4+3].toInt() and 255)
+                    }finally{program.release()}
+                }
                 // 48개 실제 GPU 전환의 두 마스크 합 및 활성 범위.
                 assertEquals(48,AndroidTransitionCatalog.ids.size)
                 for(id in AndroidTransitionCatalog.ids){
@@ -297,7 +304,7 @@ class AndroidParityRuntimeTest {
             }
             try{
                 assertTrue("MP4 export timed out",finished.await(120,TimeUnit.SECONDS))
-                return requireNotNull(outcome.get()).getOrThrow()
+                return requireNotNull(outcome.get()).getOrElse{throw AssertionError("Export fixture $name: "+it.message,it)}
             }finally{instrumentation.runOnMainSync{renderer.cancel()}}
         }
         fun pixels(file:File):IntArray{
