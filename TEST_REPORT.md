@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-27 — 통합 백업 회귀 검사
+
+2026-12-27 통합 검증: 7726a2d Android 컴파일·단위 테스트, 7개 언어 및 GPU 정적 검사 통과. Apple 정적 검사 51982688922에서 DATA-002 파일 선택기의 이전 [.frameProject] 단독 조건이 실패. 새 [.frameProject, .zip] 조건, 기존 복원 경로·ZIP 검증 라우팅 및 ZIP/ZIP64 테스트 존재를 함께 검사하도록 수정. 파일 선택기와 실제 복원 구현은 변경하지 않음. 통합 AAB/에뮬레이터 및 수정 후 Apple CI, 실기기 검증은 미확정.
+
+
 ## 2026-12-27 — Android PIP 배치 키프레임 (ANDROID-PARITY-18, QA-15/QA-17)
 
 - 기준 main 5577f28. 사용자 지정 로컬 android/IOS_PARITY_CHECKLIST.md 원문은 원격 main에서 404, Project/Library에서도 미확인. 저장소의 RELEASE_PARITY_LEDGER.md P1-14 기준으로 진행하며 사용자 로컬 파일은 덮어쓰거나 새로 생성하지 않는다. 클라우드 동기화만 제외.
