@@ -56,7 +56,9 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
         Column(modifier){
             key(ratio,anchor){
                 ArtworkFrame(preview,repository,anchor,Modifier.weight(1f).fillMaxWidth().testTag("canvas-ratio-preview"),{v,rendered->view=v;ready=rendered},onError){_->
-                    if(safeArea)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Box(Modifier.fillMaxSize(.9f).border(1.dp,MaterialTheme.colorScheme.primary))}
+                    Box(Modifier.fillMaxSize().then(if(ready)Modifier.testTag("canvas-ratio-rendered-frame")else Modifier),contentAlignment=Alignment.Center){
+                        if(safeArea)Box(Modifier.fillMaxSize(.9f).border(1.dp,MaterialTheme.colorScheme.primary))
+                    }
                 }
             }
             EditorModeTransport(cursor.toFloat(),project.duration,playing,{fraction->

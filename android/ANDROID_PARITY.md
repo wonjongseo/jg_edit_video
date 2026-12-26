@@ -1,5 +1,9 @@
 # Android v1.1.40 — 동등성 작업
 
+## 2026-12-26 — Integrated Android regression (INTEGRATION-11)
+
+- Reconciled unmerged feat/android-apple-parity-07 with main b2bf48d, retaining localization-09 and playback-10. Integration 0c2bd5f passes Android JVM/debug/AAB, 18 emulator cases (51943675666) and Apple static (51943675654). Restored conditional HLG/PQ, 2–4 camera monitor, member editing, foreground export and audio pitch. Added real draft canvas preview, custom 1–1000 component ratios within 1:4–4:1, 7680 dimension cap with proportional scaling, safe-area guide, seven-language labels. Added canvas actual preview and MP4 dimension tests and foreground-service export test. Latest combined CI and device coverage not yet established. Existing feature limits remain; see ledger.
+
 ## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
 
 - 재생/정지 회귀: 상세 편집에서 정지/탐색 시 시작 위치로 되돌아가는 경로를 분리된 요청 위치로 수정. 상세 모드가 자체 플레이어를 쓰는 경우 메인 그래프 정지 및 복귀 시 재준비. 재생 종료 시 정지, 재재생 시 플레이어 재생성. 메인 EOS 중 탐색 및 재생 취소 보강, 겹치지 않는 조작 행과 48dp 모드 버튼. Android만 변경.

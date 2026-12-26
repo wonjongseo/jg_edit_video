@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-26 — Integrated Android regression (INTEGRATION-11)
+
+- main b2bf48d and integration 0c2bd5f Android CI both completed successfully; 18 emulator tests passed on integration (51943675666), Android debug/JVM/AAB verified, 1304 keys in seven locales and Apple static passed (51943675654). New canvas/service regression cases authored after this verified commit; final head not verified at time of recording. No physical phone/tablet or Apple device execution here. Full parity ledger still unresolved; no claim of complete release readiness.
+
 ## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
 
 - 기준 main 64d940a Android CI 51940399984: android 및 android-runtime 성공. 기존 자동화가 메인 재생만 다뤄 상세 모드에서 위치 초기화하는 문제를 검출하지 못함. 신규 실제 터치/필터/오디오 테스트 추가. 중간 커밋 587ae1c에서 testTag import 누락으로 컴파일 실패, 0bce9de에서 수정. 기존 Apple 공유 정적 검사 단일 편집기 호스트 계약 불일치도 수정. 최신 커밋의 CI와 실제 기기 결과 미확정.

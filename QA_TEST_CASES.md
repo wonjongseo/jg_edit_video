@@ -1,5 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-26 — Integrated Android regression (INTEGRATION-11)
+
+- AndroidUiParityTest.canvasRatioDraftPreviewAppliesOnlyOnConfirmation: actual rendered preview aspect 16:9, 9:16, 1:1; cancel and apply. CanvasParityTest: custom ratio validation and proportional dimension limit. AndroidParityRuntimeTest: custom 7:5 MP4 dimensions 448x320. AndroidForegroundExportTest: foreground export from resumed activity, move activity to CREATED, validate actual completed MP4 and reopen state. Pending final execution; separate physical-device notification permission, cancellation, process death, HDR/decoder matrix and long-duration QA remain.
+
 ## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
 
 - AndroidEditorPlaybackTest: 메인 실제 터치로 재생/일시정지/프레임 전후/클립 경계/EOS/재재생, 추가 필터 상세 모드와 오디오 공유 모드의 재생/일시정지/재개, 상세 탐색/종료/재재생/메인 복귀. 실기기에서 다양한 코덱, 다층 오디오/영상, 긴 영상 및 화면 회전도 별도 검증 필요.

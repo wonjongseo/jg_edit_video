@@ -1,5 +1,9 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+## 2026-12-26 — Integrated Android regression (INTEGRATION-11)
+
+- Android canvas editing uses an isolated draft composition, preserves cursor on ratio change, and commits only after confirmation. Custom ratios accept integer components 1–1000 within 1:4–4:1; exported dimensions preserve aspect under 7680 limit. Safe area is a preview-only 90% guide. Foreground export ownership, HDR metadata validation, live multicam, compound member editing, and pitch processing restored without overwriting playback/localization changes. Full Apple parity and device QA are not implied.
+
 ## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
 
 - 메인 및 편집 모드의 일시정지는 현재 위치를 유지하고, 탐색은 요청 위치로 이동하며, 끝에서 재생을 누르면 구간 시작부터 재생한다. 상세 편집용 그래프와 메인 그래프의 디코더 경쟁을 피하도록 메인 그래프를 정지/재준비한다. 미리보기용 편집 초안과 실제 프로젝트 데이터는 별개로 유지.

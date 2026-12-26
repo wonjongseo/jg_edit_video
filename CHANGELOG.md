@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-26 — Integrated Android regression (INTEGRATION-11)
+
+- Android: integrated previously unmerged advanced parity branch, preserved newer transport and localization, added real canvas ratio preview/custom ratio/safe guide, new regression tests. Apple app code unchanged.
+
 ## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
 
 - Android 재생/정지, 상세 모드 위치 보존, EOS 재생, 플레이어 소유권 전환 및 실제 터치 회귀 테스트 개선. iOS/iPadOS/Mac Catalyst 앱 코드 미변경.

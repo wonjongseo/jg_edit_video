@@ -1,14 +1,14 @@
 # FRAME Apple → Android release parity ledger
 
-기준: Apple editor source in main b09872c (2026-12-25). Apple app source unchanged.
+기준: main b2bf48d + advanced parity integration 0c2bd5f (2026-12-26). Apple app source unchanged.
 This is a gap ledger, not a declaration of visual parity. Source wiring, JVM tests,
 emulator tests, and physical-device comparison are separate evidence levels.
 Only verified rows may be marked READY; partial functionality is not a pass.
 
 | ID | Priority | Scope | Apple reference | Android reference | State | Acceptance / remaining gap |
 |---|---|---|---|---|---|---|
-| P0-01 | P0 | Build / package | VideoEditApp.xcodeproj | .github/workflows/android-parity.yml | PENDING | New head: compile, JVM, emulator, unsigned AAB, native alignment; prior main passed only |
-| P0-02 | P0 | Playback, seek, timeline | EditorPlayback.swift / EditorTimeline.swift | MainActivity.kt / TimelineGesture.kt | PENDING | EOS, tap/seek, trim, direct vertical drop, rotation, cancellation |
+| P0-01 | P0 | Build / package | VideoEditApp.xcodeproj | .github/workflows/android-parity.yml | PENDING | Integration 0c2bd5f: Android compile/JVM/AAB and 18 emulator cases passed (run 51943675666); newer canvas/service tests pending |
+| P0-02 | P0 | Playback, seek, timeline | EditorPlayback.swift / EditorTimeline.swift | MainActivity.kt / TimelineGesture.kt | PENDING | Integration 0c2bd5f: existing main/detail playback, tap/seek, trim and vertical drop tests passed; rotation, long projects and full device matrix remain |
 | P0-03 | P0 | Export & preview | VideoExporter.swift / ExportSheet.swift | ProjectComposition.kt / MediaRenderer.kt | PARTIAL | Golden output comparison incl alpha, audio, color, long projects and thermal stress |
 | P0-04 | P0 | Data safety | ProjectBackup.swift / EditorHistory.swift | ProjectRepository.kt / Project.kt | PENDING | JSON/history/backup round trip including tracks, fonts, LUT, source restoration, malformed imports |
 | P0-05 | P0 | Real-device QA | EditorPerformanceTests.swift | Android instrumentation tests | OPEN | Android phone/tablet min API & recent API, Apple phone/tablet/Mac real devices |
@@ -30,9 +30,9 @@ Only verified rows may be marked READY; partial functionality is not a pass.
 | P1-16 | P1 | HDR / fixed FPS | VideoExporter.swift / ExportSheet.swift | ProjectComposition.kt / MediaRenderer.kt | PARTIAL | HLG/PQ preservation selected and verified by metadata policy, matching HDR video sources only; SDR-to-HDR conversion, full HDR compositing and exact CFR missing |
 | P1-17 | P1 | Cloud sync | ProjectSyncView.swift / ProjectSyncCoordinator.swift | ProjectRepository.kt | OPEN | Local backup is not cloud sync; service/auth/conflict and privacy design required |
 | P2-01 | P2 | Main controls & contextual UI | EditorPlaybackBar.swift / EditorToolOrder.swift | MainActivity.kt / EditorToolOrder.kt | PARTIAL | Action routes compared; physical screen sizes, accessibility and visual snapshots |
-| P2-02 | P2 | All tool surfaces | EditorText.swift / EditorAudio.swift / EditorVideoEditing.swift | AdvancedEditorTools.kt / MainActivity.kt | PARTIAL | Sheet layout, navigation, disabled states, cancel/apply, localized visual snapshots |
+| P2-02 | P2 | All tool surfaces | EditorText.swift / EditorAudio.swift / EditorVideoEditing.swift | AdvancedEditorTools.kt / MainActivity.kt | PARTIAL | Canvas draft now has real ratio preview/custom ratio/cancel-apply; all other sheet layout, navigation, disabled states and localized visual snapshots remain to be compared |
 | P2-03 | P2 | Landscape/tablet | EditorTimelineLayout.swift / EditorView.swift | MainActivity.kt | PENDING | Device matrix in portrait/landscape with identical fixture |
-| P2-04 | P2 | Localization | FrameTutorial.swift / EditorToolOrder.swift | res/values* | PENDING | Seven locale key consistency automated; long labels and visual truncation on devices |
+| P2-04 | P2 | Localization | FrameTutorial.swift / EditorToolOrder.swift | res/values* | PENDING | 1304 keys across 7 locales verified on 0c2bd5f; added canvas keys pending; long labels and visual truncation on devices remain |
 | P2-05 | P2 | Tutorial | FrameTutorial.swift | Android tutorial code | PARTIAL | Completion state, every tool route and repeated launch, visual parity |
 | P2-06 | P2 | Long task notification/background | EditorPersistence.swift / EditorMediaServices.swift | MediaRenderer.kt / Android workspaces | PARTIAL | Export mediaProcessing foreground service, notifications/cancel and completed-output recovery added; process-kill restart (not resume) and other long operations still need coverage |
 

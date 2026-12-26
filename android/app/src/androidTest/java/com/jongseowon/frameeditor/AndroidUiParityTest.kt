@@ -16,7 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.onAllNodesWithTag
 import java.io.File
 import java.util.UUID
 import com.jongseowon.frameeditor.data.ProjectRepository
@@ -113,18 +113,27 @@ class AndroidUiParityTest {
         context.assets.open("tutorial/"+clip.fileName).use{input->file.outputStream().use{input.copyTo(it)}}
         val shown=mutableStateOf(true)
         var result:String?=null
+        val error=java.util.concurrent.atomic.AtomicReference<String?>(null)
+        fun assertPreviewRatio(expected:Float){
+            compose.waitUntil(30_000){error.get()!=null||compose.onAllNodesWithTag("canvas-ratio-rendered-frame").fetchSemanticsNodes().isNotEmpty()}
+            assertNull(error.get())
+            val bounds=compose.onNodeWithTag("canvas-ratio-rendered-frame").fetchSemanticsNode().boundsInRoot
+            assertEquals(expected,bounds.width/bounds.height,.06f)
+        }
         try{
             compose.setContent{
                 MaterialTheme{
-                    if(shown.value)CanvasRatioWorkspace(project,repository,.5,{shown.value=false},{}){result=it;shown.value=false}
+                    if(shown.value)CanvasRatioWorkspace(project,repository,.5,{shown.value=false},{error.set(it)}){result=it;shown.value=false}
                 }
             }
-            compose.onNodeWithTag("canvas-ratio-preview").assertExists()
+            assertPreviewRatio(16f/9f)
             compose.onNodeWithTag("canvas-ratio-9:16").performScrollTo().performClick()
+            assertPreviewRatio(9f/16f)
             compose.runOnIdle{assertNull(result);assertEquals("16:9",project.canvasRatio)}
             compose.onNodeWithText(label(R.string.parity_close)).performClick()
             compose.runOnIdle{assertNull(result);shown.value=true}
             compose.onNodeWithTag("canvas-ratio-1:1").performScrollTo().performClick()
+            assertPreviewRatio(1f)
             compose.onNodeWithText(label(R.string.parity_apply)).performClick()
             compose.runOnIdle{assertEquals("1:1",result);assertEquals("16:9",project.canvasRatio)}
         }finally{
