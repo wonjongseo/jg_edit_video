@@ -1,5 +1,9 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
+
+- 메인 및 편집 모드의 일시정지는 현재 위치를 유지하고, 탐색은 요청 위치로 이동하며, 끝에서 재생을 누르면 구간 시작부터 재생한다. 상세 편집용 그래프와 메인 그래프의 디코더 경쟁을 피하도록 메인 그래프를 정지/재준비한다. 미리보기용 편집 초안과 실제 프로젝트 데이터는 별개로 유지.
+
 ## 2026-12-26 — Android localization audit (L10N-09)
 
 - Android: use string resources for visible static copy and accessibility labels, configuration locale for display; preserve persisted IDs, user text, file names, and existing user titles. Engine errors mapped to localized messages with fallback; do not expose raw platform messages from converted paths. 7 declared locales; system language follows on older Android. New keys use positional format arguments and are checked in CI. Apple app source unchanged.

@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
+
+- Android 재생/정지, 상세 모드 위치 보존, EOS 재생, 플레이어 소유권 전환 및 실제 터치 회귀 테스트 개선. iOS/iPadOS/Mac Catalyst 앱 코드 미변경.
+
 ## 2026-12-26 — Android localization audit (L10N-09)
 
 - Android: add 301 seven-language string keys and wire actual editor/preset/error paths, per-app locale declaration, localized project defaults, regression guards. Repair inherited filter thumbnail build blockers and shared editor static contracts.

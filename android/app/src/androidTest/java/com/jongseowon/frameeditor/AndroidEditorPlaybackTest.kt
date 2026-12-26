@@ -135,6 +135,15 @@ class AndroidEditorPlaybackTest {
             }
             compose.onNodeWithTag("frame-tool-FILTER").performScrollTo().performClick()
             verifyMode()
+            compose.onNodeWithTag("frame-mode-seek").performTouchInput{click(center)}
+            until("detail seek keeps requested midpoint"){cursor("frame-mode-play") in 1.3..1.7}
+            Thread.sleep(400)
+            assertTrue("seek must not reset to clip start",cursor("frame-mode-play") in 1.3..1.7)
+            tap("frame-mode-play")
+            until("detail reaches end"){cursor("frame-mode-play")>=2.97}
+            tap("frame-mode-play")
+            until("detail restarts after end"){cursor("frame-mode-play") in .1..1.2}
+            tap("frame-mode-play")
             compose.onNodeWithContentDescription(context.getString(R.string.android_shared_ui_035)).performClick()
             tap("frame-preview-play")
             until("main resumes after detail closes"){cursor("frame-preview-play")>=.25}

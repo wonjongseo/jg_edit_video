@@ -1,5 +1,9 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
+
+- AndroidEditorPlaybackTest: 메인 실제 터치로 재생/일시정지/프레임 전후/클립 경계/EOS/재재생, 추가 필터 상세 모드와 오디오 공유 모드의 재생/일시정지/재개, 상세 탐색/종료/재재생/메인 복귀. 실기기에서 다양한 코덱, 다층 오디오/영상, 긴 영상 및 화면 회전도 별도 검증 필요.
+
 ## 2026-12-26 — Android localization audit (L10N-09)
 
 - AndroidLocalization09Test uses seven configuration contexts for export title, preset label, localized engine errors, fallback and formatted captions/progress. verify_android_localization.py compares locale key sets, new format tokens, l10n refs, direct label literals. On-device: switch each language and reopen home/editor/menus/text/audio/sticker/filter/effects/ratio/export/captions/settings/errors; inspect clipping, actual generated names and accessibility; confirm old project content not translated. Test unknown platform exception fallback. Do not mark all languages passed without execution.

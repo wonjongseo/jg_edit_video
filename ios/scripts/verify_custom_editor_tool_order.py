@@ -93,7 +93,8 @@ assert "toolOrder.items(if (draft.sticker) AndroidToolOrderGroup.STICKER else An
 assert "if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
 assert "items.forEach { entry ->" in advanced
 assert "onBasicAction(entry)" in advanced
-assert main.count('contextual = activeTool == "편집"') + main.count('contextual=activeTool=="편집"') == 2
+assert main.count('contextual = activeTool == "편집"') + main.count('contextual=activeTool=="편집"') == 1
+assert main.count("toolbar()") == 2
 assert "toolOrder.items(AndroidToolOrderGroup.GLOBAL)" in advanced
 assert "detectDragGestures" in android_order and "change.consume()" in android_order
 assert "draft.replacing(active, null)" in android_order
