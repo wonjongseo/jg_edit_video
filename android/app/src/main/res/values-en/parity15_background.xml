@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_background_gradient">Background gradient</string>
+    <string name="parity15_background_border">Background border</string>
+    <string name="parity15_border_color">Border color</string>
+</resources>

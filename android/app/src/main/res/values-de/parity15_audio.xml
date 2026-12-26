@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_voice_track">Als Sprachspur markieren</string>
+    <string name="parity15_duck_voice">Lautstärke bei Sprache absenken</string>
+    <string name="parity15_duck_hint">Spielt während der Sprache mit 25% Lautstärke und sanften Übergängen.</string>
+</resources>

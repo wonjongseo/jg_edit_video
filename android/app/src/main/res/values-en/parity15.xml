@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_translation_selection">Select text to translate</string>
+    <string name="parity15_select_all">Select all</string>
+    <string name="parity15_clear_selection">Clear selection</string>
+</resources>

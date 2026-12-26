@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_canvas_background">Leinwandhintergrund</string>
+    <string name="parity15_canvas_solid">Volltonfarbe</string>
+    <string name="parity15_canvas_pattern">Muster</string>
+    <string name="parity15_canvas_image">Hintergrundbild</string>
+    <string name="parity15_canvas_all">Auf alle Clips anwenden</string>
+    <string name="parity15_pattern_grid">Raster</string>
+    <string name="parity15_pattern_stripes">Diagonal</string>
+    <string name="parity15_pattern_checker">Schachbrett</string>
+    <string name="parity15_pattern_dots">Punkte</string>
+    <string name="parity15_pattern_paper">Papier</string>
+    <string name="parity15_pattern_darkgrid">Dunkles Raster</string>
+</resources>

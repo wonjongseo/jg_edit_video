@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_background_gradient">Dégradé du fond</string>
+    <string name="parity15_background_border">Bordure du fond</string>
+    <string name="parity15_border_color">Couleur de bordure</string>
+</resources>

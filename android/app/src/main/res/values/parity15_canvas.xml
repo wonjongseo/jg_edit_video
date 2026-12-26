@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_canvas_background">캔버스 배경</string>
+    <string name="parity15_canvas_solid">단색</string>
+    <string name="parity15_canvas_pattern">패턴</string>
+    <string name="parity15_canvas_image">배경 이미지</string>
+    <string name="parity15_canvas_all">모든 영상에 적용</string>
+    <string name="parity15_pattern_grid">격자</string>
+    <string name="parity15_pattern_stripes">대각선</string>
+    <string name="parity15_pattern_checker">체크</string>
+    <string name="parity15_pattern_dots">도트</string>
+    <string name="parity15_pattern_paper">종이</string>
+    <string name="parity15_pattern_darkgrid">어두운 격자</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_translation_selection">번역 대상 선택</string>
+    <string name="parity15_select_all">전체 선택</string>
+    <string name="parity15_clear_selection">선택 해제</string>
+</resources>

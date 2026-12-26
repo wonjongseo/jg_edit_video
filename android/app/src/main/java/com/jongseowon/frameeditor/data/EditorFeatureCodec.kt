@@ -22,6 +22,7 @@ internal object EditorFeatureCodec {
             .put("channelCurves",JSONObject().apply{it.channelCurves.forEach{(c,v)->put(c.name,v)}})) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
         put("fillCanvas",value.fillCanvas)
+        value.backdrop?.let{b->put("backdrop",JSONObject().put("mode",b.mode).put("first",b.first).put("second",b.second).put("angle",b.angle).put("strength",b.strength).put("pattern",b.pattern).apply{b.imageFile?.let{put("imageFile",it)}})}
         value.personCutout?.let{put("personCutout",JSONObject().put("threshold",it.threshold).put("feather",it.feather))}
         value.chroma?.let{put("chroma",JSONObject().put("color",it.color).put("tolerance",it.tolerance).put("softness",it.softness).put("spill",it.spill))}
         value.stabilization?.let{st->put("stabilization",JSONObject().put("strength",st.strength).put("zoom",st.zoom).put("points",JSONArray().apply{st.points.forEach{put(JSONObject().put("time",it.sourceTime).put("x",it.x).put("y",it.y))}}))}
@@ -71,6 +72,7 @@ internal object EditorFeatureCodec {
             }?:emptyList(),
             animationLoop = json.optString("animationLoop","none"),
             fillCanvas = json.optBoolean("fillCanvas"),
+            backdrop=json.optJSONObject("backdrop")?.let{b->CanvasBackdrop(b.optString("mode"),b.optLong("first",0xFF000000L),b.optLong("second",0xFFFFFFFFL),b.optDouble("angle",0.0).toFloat(),b.optDouble("strength",.5).toFloat(),b.optString("pattern","grid"),b.optString("imageFile").takeIf{it.isNotBlank()&&it!="null"}).normalized()},
             personCutout=json.optJSONObject("personCutout")?.let{PersonCutout(it.optDouble("threshold",.5).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(.05f,.95f)?:.5f,it.optDouble("feather",.12).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(.001f,.45f)?:.12f)},
             chroma=json.optJSONObject("chroma")?.let{ChromaSettings(it.optLong("color",0xFF00FF00L),it.optDouble("tolerance",.28).toFloat(),it.optDouble("softness",.12).toFloat(),it.optDouble("spill",.5).toFloat()).normalized()},
             stabilization=json.optJSONObject("stabilization")?.let{st->
@@ -106,6 +108,7 @@ internal object EditorFeatureCodec {
         put(JSONObject().put("id", item.id).put("fileName", item.fileName).put("name", item.name)
             .put("sourceDuration", item.sourceDuration).put("sourceStart", item.sourceStart).put("sourceEnd", item.sourceEnd)
             .put("start", item.start).put("speed", item.playbackSpeed).put("volume", item.volume).put("noiseThreshold",item.noiseThreshold).put("pitchSemitones",item.pitchSemitones).put("fadeIn", item.fadeIn).put("fadeOut", item.fadeOut)
+            .put("voice",item.voice).put("duckUnderVoice",item.duckUnderVoice)
             .put("gainKeys",JSONArray().apply { item.gainKeys.forEach { key -> put(JSONObject().put("time",key.sourceTime).put("gain",key.gain)) } }).apply{item.originalClipId?.let{put("originalClipId",it)}})
     } }
     fun audio(json: JSONArray) = json.objects().map {
@@ -117,7 +120,8 @@ internal object EditorFeatureCodec {
                 if(time.isFinite()&&gain.isFinite())AudioGainKey(time,gain.coerceIn(0.0,2.0).toFloat()) else null
             } ?: emptyList(), speed=it.optDouble("speed",1.0).takeIf { value -> value.isFinite() }?.coerceIn(.25,4.0) ?: 1.0,
             originalClipId=it.optString("originalClipId").takeIf{v->v.isNotBlank()&&v!="null"},noiseThreshold=it.optDouble("noiseThreshold",0.0).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(0f,.15f)?:0f,
-            pitchSemitones=it.optDouble("pitchSemitones",0.0).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(-12f,12f)?:0f)
+            pitchSemitones=it.optDouble("pitchSemitones",0.0).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(-12f,12f)?:0f,
+            voice=it.optBoolean("voice"),duckUnderVoice=it.optBoolean("duckUnderVoice"))
     }
     fun videos(items: List<VideoLayer>, encodeClip: (EditClip) -> JSONObject) = JSONArray().apply {
         items.forEach { item -> put(JSONObject().put("id", item.id).put("clip", encodeClip(item.clip)).put("start", item.start)

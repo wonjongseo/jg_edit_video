@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_canvas_background">Arrière-plan du canevas</string>
+    <string name="parity15_canvas_solid">Couleur unie</string>
+    <string name="parity15_canvas_pattern">Motif</string>
+    <string name="parity15_canvas_image">Image de fond</string>
+    <string name="parity15_canvas_all">Appliquer à tous les clips</string>
+    <string name="parity15_pattern_grid">Grille</string>
+    <string name="parity15_pattern_stripes">Diagonale</string>
+    <string name="parity15_pattern_checker">Damier</string>
+    <string name="parity15_pattern_dots">Pois</string>
+    <string name="parity15_pattern_paper">Papier</string>
+    <string name="parity15_pattern_darkgrid">Grille sombre</string>
+</resources>

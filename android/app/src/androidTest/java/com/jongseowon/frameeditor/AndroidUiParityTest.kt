@@ -124,7 +124,7 @@ class AndroidUiParityTest {
         try{
             compose.setContent{
                 MaterialTheme{
-                    if(shown.value)CanvasRatioWorkspace(project,repository,.5,{shown.value=false},{error.set(it)}){result=it;shown.value=false}
+                    if(shown.value)CanvasRatioWorkspace(project,repository,.5,{shown.value=false},{error.set(it)}){result=it.canvasRatio;shown.value=false;true}
                 }
             }
             assertPreviewRatio(16f/9f)

@@ -21,6 +21,8 @@ internal fun linkedSourceAudioSpans(clips: List<EditClip>, hasAudio: (EditClip) 
  * projects may reconnect only if exactly one detached video and one unowned audio match. */
 internal fun EditProject.reconnectOriginalAudio(audioId:String):EditProject? {
     val audioLayer=audio.firstOrNull{it.id==audioId}?:return null
+    // 원본 연결 모델이 보존하지 못하는 독립 레이어 설정은 재연결 전 해제해야 한다.
+    if(audioLayer.voice||audioLayer.duckUnderVoice)return null
     val index=MainClipIndex(clips)
     fun matches(c:EditClip):Boolean=c.originalAudioDetached&&!c.isImage&&c.speedCurve==null&&
         c.fileName==audioLayer.fileName&&kotlin.math.abs(c.start-audioLayer.sourceStart)<.001&&

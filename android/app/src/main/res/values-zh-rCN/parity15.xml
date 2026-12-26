@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_translation_selection">选择要翻译的文本</string>
+    <string name="parity15_select_all">全选</string>
+    <string name="parity15_clear_selection">取消选择</string>
+</resources>

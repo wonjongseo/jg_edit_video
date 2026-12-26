@@ -62,6 +62,10 @@ data class TextDesign(
     val gradientEnd:Long?=null,
     val gradientAngle:Float=0f,
     val curve:Float=0f,
+    val backgroundGradientEnd:Long?=null,
+    val backgroundGradientAngle:Float=0f,
+    val backgroundBorderColor:Long=0xFFFFFFFFL,
+    val backgroundBorderWidth:Float=0f,
 )
 
 data class TextPosition(val x:Float=.5f,val y:Float=.5f)

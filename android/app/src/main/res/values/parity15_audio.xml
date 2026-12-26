@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_voice_track">음성 트랙으로 지정</string>
+    <string name="parity15_duck_voice">음성 중 자동 음량 감소</string>
+    <string name="parity15_duck_hint">음성 구간에 25% 음량으로 재생하고 앞뒤로 부드럽게 전환합니다.</string>
+</resources>

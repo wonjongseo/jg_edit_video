@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_voice_track">标记为人声轨道</string>
+    <string name="parity15_duck_voice">人声期间自动降低音量</string>
+    <string name="parity15_duck_hint">人声期间以25%音量播放，前后平滑过渡。</string>
+</resources>

@@ -18,7 +18,15 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
-import com.jongseowon.frameeditor.model.EditProject
+import com.jongseowon.frameeditor.model.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import com.jongseowon.frameeditor.model.ProjectCanvasRatios
 import com.jongseowon.frameeditor.model.PreviewSeekPolicy
 import com.jongseowon.frameeditor.data.ProjectRepository
@@ -27,7 +35,16 @@ import kotlinx.coroutines.delay
 @OptIn(UnstableApi::class)
 @Composable
 internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectRepository,time:Double,
-                                  onClose:()->Unit,onError:(String)->Unit,onApply:(String)->Unit){
+                                  onClose:()->Unit,onError:(String)->Unit,onApply:(EditProject)->Boolean){
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val initialClip=remember(project.id){MainClipIndex(project.clips).locate(time)?.clip ?: project.clips.first()}
+    var backdrop by remember(project.id){mutableStateOf(initialClip.appearance.backdrop)}
+    var applyAll by remember(project.id){mutableStateOf(false)}
+    val imported=remember(project.id){mutableListOf<File>()}
+    val kept=remember(project.id){mutableSetOf<String>()}
+    var importing by remember{mutableStateOf(false)}
+    DisposableEffect(project.id){onDispose{imported.filterNot{it.name in kept}.forEach{it.delete()}}}
     var ratio by remember(project.id){mutableStateOf(project.canvasRatio)}
     var custom by remember(project.id){mutableStateOf(false)}
     var width by remember(project.id){mutableStateOf("16")}
@@ -40,7 +57,13 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
     var playing by remember{mutableStateOf(false)}
     var revision by remember{mutableIntStateOf(0)}
     var resumeOnFrame by remember{mutableStateOf(false)}
-    val preview=remember(project,ratio){project.copy(canvasRatio=ratio,exportOptions=project.exportOptions.copy(colorMode="sdr"))}
+    val draft=remember(project,ratio,backdrop,applyAll){
+        project.copy(canvasRatio=ratio,clips=project.clips.map{clip->
+            if((applyAll||clip.id==initialClip.id)&&clip.appearance.backdrop!=backdrop)clip.copy(appearance=clip.appearance.copy(backdrop=backdrop))
+            else clip
+        })
+    }
+    val preview=remember(draft){draft.copy(exportOptions=draft.exportOptions.copy(colorMode="sdr"))}
     fun rebuildAt(value:Double,resume:Boolean=false){
         view?.player?.pause()
         anchor=value;cursor=value;playing=false;ready=false;resumeOnFrame=resume
@@ -49,6 +72,33 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
     fun choose(value:String){
         if(value==ratio)return
         rebuildAt(cursor);ratio=value
+    }
+    fun chooseBackdrop(value:CanvasBackdrop?){
+        val next=value?.normalized()
+        if(next==backdrop)return
+        rebuildAt(cursor);backdrop=next
+    }
+    val imagePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null&&!importing){
+            importing=true
+            scope.launch{
+                var file:File?=null
+                var accepted=false
+                try{
+                    withContext(Dispatchers.IO){
+                        val importedFile=repository.importAsset(context,project,uri)
+                        file=importedFile
+                        val opts=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                        android.graphics.BitmapFactory.decodeFile(importedFile.absolutePath,opts)
+                        require(opts.outWidth in 1..32768&&opts.outHeight in 1..32768&&opts.outMimeType!="image/gif")
+                    }
+                    val readyFile=requireNotNull(file);imported.add(readyFile)
+                    chooseBackdrop(CanvasBackdrop("image",imageFile=readyFile.name));accepted=true
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){onError(editorFailure(context,e,R.string.l10n_image_invalid))}
+                finally{if(!accepted)file?.delete();importing=false}
+            }
+        }
     }
     LaunchedEffect(view,ready){
         val player=view?.player?:return@LaunchedEffect
@@ -64,7 +114,7 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
     }
     val video:@Composable (Modifier)->Unit={modifier->
         Column(modifier){
-            key(ratio,anchor,revision){
+            key(ratio,backdrop,applyAll,anchor,revision){
                 ArtworkFrame(preview,repository,anchor,Modifier.weight(1f).fillMaxWidth().testTag("canvas-ratio-preview"),{v,rendered->
                     view=v;ready=rendered
                     if(rendered&&v?.player!=null&&resumeOnFrame){
@@ -132,8 +182,16 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
                     }
                     Text(stringResource(R.string.frame_canvas_custom_limit),style=MaterialTheme.typography.bodySmall)
                 }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Text(stringResource(R.string.parity15_canvas_all),Modifier.weight(1f))
+                    Switch(applyAll,{if(it!=applyAll){rebuildAt(cursor);applyAll=it}})
+                }
+                CanvasBackdropControls(backdrop,importing,{chooseBackdrop(it)},{imagePicker.launch(arrayOf("image/*"))})
             }
-        },confirmButton={TextButton(onClick={onApply(ratio)}){Text(stringResource(R.string.parity_apply))}},
+        },confirmButton={TextButton(enabled=!importing,onClick={
+            if(onApply(draft))kept.addAll(draft.clips.mapNotNull{it.appearance.backdrop?.imageFile})
+        }){Text(stringResource(R.string.parity_apply))}},
             dismissButton={TextButton(onClick=onClose){Text(stringResource(R.string.parity_close))}})
     }
 }

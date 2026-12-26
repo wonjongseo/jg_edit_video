@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_voice_track">Marcar como pista de voz</string>
+    <string name="parity15_duck_voice">Reducir el volumen durante la voz</string>
+    <string name="parity15_duck_hint">Reproduce al 25% durante la voz con transiciones suaves.</string>
+</resources>

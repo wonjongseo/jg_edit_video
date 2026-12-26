@@ -200,7 +200,7 @@ internal fun AdvancedEditorTools(
             file.delete(); if (save) onError(context.getString(R.string.l10n_record_short)); return
         }
         val base = latest.value
-        runCatching { repository.audioAsset(base, file, recordingStart) }.onSuccess {
+        runCatching { repository.audioAsset(base, file, recordingStart).copy(voice=true) }.onSuccess {
             if (commit(base.copy(audio = base.audio + it))) { audioId = it.id; if(practiceProgress!=null)tool="오디오 편집" else {tool=null;onLayerSelected(it.id)} } else file.delete()
         }.onFailure { file.delete(); onError(editorFailure(context,it,R.string.l10n_record_save_failed)) }
     }
@@ -218,6 +218,7 @@ internal fun AdvancedEditorTools(
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val items=if(contextual)toolOrder.items(AndroidToolOrderGroup.VIDEO)else toolOrder.items(AndroidToolOrderGroup.GLOBAL)
         items.forEach { entry ->
+            if(entry==AndroidToolbarTool.PHOTO_DURATION && selected?.isImage!=true)return@forEach
             val highlight = Modifier.testTag("frame-tool-"+entry.name).tutorialHighlight(tutorialHighlights && practiceProgress?.current?.highlights(entry) == true)
             when (entry) {
                 AndroidToolbarTool.SPLIT,AndroidToolbarTool.TRIM_START,AndroidToolbarTool.TRIM_END,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.DELETE ->
@@ -228,6 +229,7 @@ internal fun AdvancedEditorTools(
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
                     val name = when (entry) {
+                        AndroidToolbarTool.PHOTO_DURATION -> "사진 재생 시간"
                         AndroidToolbarTool.EFFECTS -> "효과"
                         AndroidToolbarTool.FILTER -> "필터"
                         AndroidToolbarTool.MOSAIC -> "모자이크"
@@ -306,6 +308,12 @@ internal fun AdvancedEditorTools(
     }
     val modeContent:@Composable ()->Unit={
     when (val active = tool) {
+        "사진 재생 시간" -> selected?.takeIf{it.isImage}?.let{clip->
+            PhotoDurationDialog(clip.duration,3600.0,{tool=null}){seconds->
+                val updated=project.withPhotoDuration(clip.id,seconds)
+                if(updated!=null&&commit(updated)){tool=null;true}else false
+            }
+        }
         "정지 프레임" -> selected?.let{clip->
             FreezeFrameWorkspace(project,clip,repository,playhead.toDouble(),{tool=null},onError){updated->
                 if(commit(updated)){tool=null;true}else false
@@ -375,8 +383,8 @@ internal fun AdvancedEditorTools(
                 }) { Text(stringResource(R.string.android_shared_ui_049)) }
             },dismissButton = { TextButton(onClick = { tool = null }) { Text(stringResource(R.string.android_shared_ui_035)) } })
         }
-        "비율" -> CanvasRatioWorkspace(project,repository,playhead.toDouble(),{tool=null},onError){ratio->
-            if(commit(project.copy(canvasRatio=ratio)))tool=null
+        "비율" -> CanvasRatioWorkspace(project,repository,playhead.toDouble(),{tool=null},onError){draft->
+            if(commit(draft)){tool=null;true}else false
         }
         "프레임 혼합" -> selected?.let{clip->FrameBlendWorkspace(project,clip,repository,{tool=null},{updated->if(commit(updated)){tool=null;true}else false})}
         "복합 클립" -> CompoundWorkspace(project,selected,repository,{tool=null},{updated->if(commit(updated))tool=null})
@@ -526,6 +534,9 @@ internal fun AdvancedEditorTools(
                         AudioWaveform(repository.assetFile(project,a.fileName),a.sourceStart,a.sourceEnd)
                         if(audioTab==0) {
                         RangeControl(stringResource(R.string.tool_order_volume), a.volume, 0f..2f,percent=true) { draft = a.copy(volume = it) }
+                        Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.parity15_voice_track),Modifier.weight(1f));Switch(a.voice,{draft=a.copy(voice=it,duckUnderVoice=if(it)false else a.duckUnderVoice)})}
+                        Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.parity15_duck_voice),Modifier.weight(1f));Switch(a.duckUnderVoice,{draft=a.copy(duckUnderVoice=it)},enabled=!a.voice)}
+                        Text(stringResource(R.string.parity15_duck_hint),fontSize=11.sp)
                         }
                         if(audioTab==1) {
                         RangeControl(stringResource(R.string.frame_fade_in), a.fadeIn.toFloat(), 0f..minOf(5f, a.duration.toFloat()).coerceAtLeast(.001f)) { draft = a.copy(fadeIn = it.toDouble()) }
@@ -655,6 +666,14 @@ internal fun AdvancedEditorTools(
                         FilterChip(selected = item.id == layer?.id, onClick = { videoId = item.id }, label = { Text("PIP ${i+1}") })
                     } }
                     draft?.let { v ->
+                        if(v.clip.isImage){
+                            var photoDurationOpen by remember(v.id){mutableStateOf(false)}
+                            TextButton(enabled=!project.trackState(v.id).locked&&!project.trackState(v.id).hidden,onClick={photoDurationOpen=true}){Text(stringResource(R.string.l10n_duration)+" · "+String.format(java.util.Locale.getDefault(),"%.2f",v.clip.duration))}
+                            if(photoDurationOpen)PhotoDurationDialog(v.clip.duration,minOf(3600.0,project.duration-v.start),{photoDurationOpen=false}){seconds->
+                                val changed=v.clip.resizedPhoto(seconds)
+                                if(changed==null)false else {draft=v.copy(clip=changed);photoDurationOpen=false;true}
+                            }
+                        }
                         Text(stringResource(R.string.android_shared_ui_007))
                         ChoiceRow(listOf("free" to stringResource(R.string.l10n_free), "topLeft" to stringResource(R.string.l10n_top_left), "topRight" to stringResource(R.string.l10n_top_right),
                             "bottomLeft" to stringResource(R.string.l10n_bottom_left), "bottomRight" to stringResource(R.string.l10n_bottom_right), "sideBySide" to stringResource(R.string.l10n_side_by_side), "stacked" to stringResource(R.string.l10n_stacked), "grid" to stringResource(R.string.l10n_grid)),
@@ -790,6 +809,7 @@ internal fun AndroidEditorWorkspace(
 // The tool tile is purely presentational: the existing command, tutorial and
 // enablement routes above remain the source of truth.
 private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when (entry) {
+    AndroidToolbarTool.PHOTO_DURATION -> Icons.Rounded.Schedule
     AndroidToolbarTool.SPLIT -> Icons.Rounded.ContentCut
     AndroidToolbarTool.TRIM_START -> Icons.Rounded.FirstPage
     AndroidToolbarTool.TRIM_END -> Icons.Rounded.LastPage

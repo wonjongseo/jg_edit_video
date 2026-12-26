@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parity15_voice_track">Mark as voice track</string>
+    <string name="parity15_duck_voice">Lower volume under voice</string>
+    <string name="parity15_duck_hint">Plays at 25% volume during voice with smooth fades.</string>
+</resources>
