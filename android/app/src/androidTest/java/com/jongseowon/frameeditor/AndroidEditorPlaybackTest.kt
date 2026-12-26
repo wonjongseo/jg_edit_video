@@ -78,7 +78,7 @@ class AndroidEditorPlaybackTest {
             until("previous frame") { time()<=stepped-.02 }
             play.assertIsDisplayed().performTouchInput { click(center) }
             until("cross clip boundary") { time()>=1.65 } // crosses the real media-item boundary
-            until("end of composition") { time()>=2.97 }
+            until("end of composition") { time()>=2.97 && play.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(context.getString(R.string.l10n_play)) }
             play.assertIsDisplayed().performTouchInput { click(center) }
             until("restart after end") { time() in .10..1.4 } // end must restart, not keep resetting the cursor
             play.assertIsDisplayed().performTouchInput { click(center) }
@@ -90,7 +90,7 @@ class AndroidEditorPlaybackTest {
             dir.deleteRecursively()
         }
     }
-    @Test fun inlineFilterAndAudioTransportPreserveCursorAndReturnToMain(){
+    @Test fun inlineFilterAudioAndTextTransportPreserveCursorAndReturnToMain(){
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val dir=File(context.cacheDir,"editor-mode-playback-"+UUID.randomUUID()).apply{mkdirs()}
         val repo=ProjectRepository(context,dir)
@@ -123,8 +123,9 @@ class AndroidEditorPlaybackTest {
             }
             fun tap(tag:String){compose.onNodeWithTag(tag).assertIsDisplayed().performTouchInput{click(center)}}
             fun verifyMode(){
+                val initial=cursor("frame-mode-play")
                 tap("frame-mode-play")
-                until("inline play advances"){cursor("frame-mode-play")>=.35}
+                until("inline play advances"){cursor("frame-mode-play")>=initial+.25}
                 tap("frame-mode-play")
                 val paused=cursor("frame-mode-play")
                 Thread.sleep(450)
@@ -140,7 +141,7 @@ class AndroidEditorPlaybackTest {
             Thread.sleep(400)
             assertTrue("seek must not reset to clip start",cursor("frame-mode-play") in 1.3..1.7)
             tap("frame-mode-play")
-            until("detail reaches end"){cursor("frame-mode-play")>=2.97}
+            until("detail reaches end"){cursor("frame-mode-play")>=2.97 && compose.onNodeWithTag("frame-mode-play").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(context.getString(R.string.l10n_play))}
             tap("frame-mode-play")
             until("detail restarts after end"){cursor("frame-mode-play") in .1..1.2}
             tap("frame-mode-play")
@@ -149,6 +150,11 @@ class AndroidEditorPlaybackTest {
             until("main resumes after detail closes"){cursor("frame-preview-play")>=.25}
             tap("frame-preview-play")
             compose.onNodeWithTag("frame-tool-AUDIO").performScrollTo().performClick()
+            verifyMode()
+            compose.onNodeWithText(context.getString(R.string.android_shared_ui_006)).performClick()
+            compose.onNodeWithText(context.getString(R.string.editor_add_text)).performClick()
+            compose.onNodeWithTag("frame-mode-seek").performTouchInput{click(center)}
+            until("text mode seek"){cursor("frame-mode-play") in 1.3..1.7}
             verifyMode()
             assertNull(error.get())
         }finally{
