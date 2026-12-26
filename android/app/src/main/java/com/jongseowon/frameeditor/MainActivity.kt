@@ -976,6 +976,8 @@ internal fun EditorScreen(
     var animationTab by remember { mutableStateOf("인") }
     var animationPreviewSeconds by remember { mutableFloatStateOf(0f) }
     var animationPreviewRevision by remember { mutableStateOf(0) }
+    var detailOwnsPreview by remember(initialProject.id) { mutableStateOf(false) }
+    val previewSuspended=exportSuspended||detailOwnsPreview
     var showPause by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var playhead by remember(initialProject.id) { mutableFloatStateOf(restoredTime) }
@@ -1002,7 +1004,7 @@ internal fun EditorScreen(
     val previewSeeks = remember(player) { PreviewSeekQueue() }
     val previewWatch = remember(player) { PreviewProgressWatch() }
     fun preparePreview(time: Double, resume: Boolean = false, coalesce: Boolean = false): Boolean {
-        if (exportSuspended || needsMultiplePreviewInputs(project)!=multiplePreviewInputs) return false
+        if (previewSuspended || needsMultiplePreviewInputs(project)!=multiplePreviewInputs) return false
         val location = MainClipIndex(project.clips).locate(time) ?: return false
         val position = PreviewSeekPolicy.framePosition(location.time, project.duration)
         previewClipId = location.clip.id
@@ -1030,11 +1032,11 @@ internal fun EditorScreen(
         }
     }
     fun togglePreviewPlayback() {
-        if (exportSuspended || project.duration <= 0) return
+        if (previewSuspended || project.duration <= 0) return
         previewWatch.reset()
-        if(restartAt!=null) return
+        if(restartAt!=null) { restartAt=null;showPause=false;player.pause();return }
         val atEnd=PreviewSeekPolicy.shouldRestart(playhead.toDouble(),project.duration,player.playbackState==Player.STATE_ENDED)
-        if (player.playWhenReady && !atEnd) {
+        if (player.playWhenReady && player.playbackState!=Player.STATE_ENDED) {
             player.pause()
             if (!previewSeeks.hasPending && preparedProject != null && player.playbackState==Player.STATE_READY) {
                 val time = player.currentPosition / 1000.0
@@ -1048,6 +1050,7 @@ internal fun EditorScreen(
             previewSeeks.clear()
             preparedProject=null
             restartAt=0.0
+            showPause=true
             playhead=0f
             playerRevision++
             return
@@ -1115,8 +1118,8 @@ internal fun EditorScreen(
             player.release()
         }
     }
-    LaunchedEffect(player, project.id, exportSuspended) {
-        if (exportSuspended) {
+    LaunchedEffect(player, project.id, previewSuspended) {
+        if (previewSuspended) {
             restartAt=null
             previewSeeks.clear(); player.pause(); player.stop(); preparedProject = null
         } else {
@@ -1137,7 +1140,7 @@ internal fun EditorScreen(
             }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state:Int) {
-                if(state==Player.STATE_ENDED && restartAt==null && preparedProject!=null && !previewSeeks.hasPending) {
+                if(state==Player.STATE_ENDED && restartAt==null && preparedProject!=null && !previewSeeks.hasPending && playhead>=project.duration-.25) {
                     MainClipIndex(project.clips).locate(project.duration)?.let {
                         playhead=it.time.toFloat();previewClipId=it.clip.id
                     }
@@ -1153,8 +1156,8 @@ internal fun EditorScreen(
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    LaunchedEffect(player,project.clips, exportSuspended) {
-        while (!exportSuspended) {
+    LaunchedEffect(player,project.clips, previewSuspended) {
+        while (!previewSuspended) {
             val pending = previewSeeks.take()
             if (pending != null) previewWatch.reset()
             if (pending != null && preparedProject != null) {
@@ -1200,9 +1203,13 @@ internal fun EditorScreen(
     val seekToTimeline: (Float) -> Unit = { fraction ->
         val location = index.locate(fraction.coerceIn(0f, 1f) * index.duration)
         if (location != null) {
+            restartAt=null
             playhead = location.time.toFloat()
             player.pause()
-            preparePreview(location.time, coalesce = true)
+            if(player.playbackState==Player.STATE_ENDED && location.time<project.duration-.05){
+                // A seek away from EOS must recreate the player, not reuse its terminal graph.
+                preparedProject=null;previewSeeks.clear();playerRevision++
+            }else preparePreview(location.time, coalesce = true)
             if (practiceProgress != null && !textDialog) onPracticeScrub(location.time, project)
             else if (!textDialog) onTutorialTip(AndroidTutorialTopic.TIMELINE)
         }
@@ -2082,7 +2089,7 @@ internal fun EditorScreen(
                 previewSurface(player,previewClip,project,repository,playhead,{},Modifier.weight(1f).fillMaxWidth(),showAdd=false,showSelection=false)
                 EditorModeTransport(playhead,project.duration,showPause,seekToTimeline,{togglePreviewPlayback()})
             }
-        },onLayerSelected={selectTrack(it)},onLayerCreation={clearTimelineSelection()},onManageLayers={showTrackManager=true})
+        },onLayerSelected={selectTrack(it)},onLayerCreation={clearTimelineSelection()},onManageLayers={showTrackManager=true},onPreviewOwnershipChanged={owns->detailOwnsPreview=owns})
     }
     editorNotice?.let { (_,message) ->
         androidx.compose.material3.Surface(Modifier.align(Alignment.BottomCenter).padding(bottom=12.dp,start=16.dp,end=16.dp).testTag("editor-snackbar"),
@@ -2456,21 +2463,24 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
     val inside=trackKeyEnabled ?: (selected!=null&&clipStart!=null&&playhead.toDouble() in clipStart..(clipStart+selected.duration))
     val hasKey=inside && (trackKeyState ?: (selected?.let{clip->clip.appearance.keys.any{it.sourceTime in clip.start..clip.end && abs(clip.timeMap.localAt(it.sourceTime)-(playhead.toDouble()-(clipStart?:0.0)))<=1.0/60}}==true))
     val canToggle=inside && (trackKeyEnabled!=null || hasKey || selected?.appearance?.panZoomStart==null || selected?.appearance?.panZoomEnd==null)
-    BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).background(SurfaceColor)) {
-        val button=minOf(44.dp,maxWidth/7)
-        if(canOpenTrackKey || trackKeyEnabled==null&&selected!=null) Row(Modifier.align(Alignment.CenterStart)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp).background(SurfaceColor)) {
+        val button=minOf(48.dp,maxWidth/7)
+        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+        Row(Modifier.width(button*2),horizontalArrangement=Arrangement.Start){
+        if(canOpenTrackKey || trackKeyEnabled==null&&selected!=null) {
             val toggleColor=if(!canToggle)SecondaryText.copy(alpha=.35f) else if(hasKey)Accent else MainText
             IconButton(onClick=onToggleKey,enabled=canToggle,modifier=Modifier.size(button,44.dp)){FrameKeyframeIcon(hasKey,stringResource(if(hasKey)R.string.parity_key_remove else R.string.parity_key_add),toggleColor,Modifier.size(24.dp))}
             IconButton(onClick=onOpenMotion,modifier=Modifier.size(button,44.dp)){FrameKeyframeCurveIcon(stringResource(R.string.frame_key_detail),MainText,Modifier.size(18.dp))}
         }
-        Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically) {
+        }
+        Row(Modifier.width(button*3),verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick={if(project.duration>0)onSeek(((playhead-1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp).testTag("frame-preview-previous")){Icon(Icons.Rounded.SkipPrevious,null,tint=SecondaryText)}
             IconButton(onClick=onTogglePlayback,enabled=project.duration>0,modifier=Modifier.size(button,44.dp).testTag("frame-preview-play").semantics { stateDescription=playhead.toDouble().timeLabel() }){
-                Box(Modifier.size(minOf(38.dp,button)).background(Elevated,CircleShape),contentAlignment=Alignment.Center){Icon(if(isPlaying)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,tint=MainText)}
+                Box(Modifier.size(minOf(38.dp,button)).background(Elevated,CircleShape),contentAlignment=Alignment.Center){Icon(if(isPlaying)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,stringResource(if(isPlaying)R.string.l10n_stop else R.string.l10n_play),tint=MainText)}
             }
             IconButton(onClick={if(project.duration>0)onSeek(((playhead+1f/30)/project.duration).toFloat())},modifier=Modifier.size(button,44.dp).testTag("frame-preview-next")){Icon(Icons.Rounded.SkipNext,null,tint=SecondaryText)}
         }
-        Row(Modifier.align(Alignment.CenterEnd)) {
+        Row(Modifier.width(button*2),horizontalArrangement=Arrangement.End) {
             Box {
                 IconButton(onClick={zoomMenu=true},modifier=Modifier.size(button,44.dp)){Icon(Icons.Rounded.SwapHoriz,stringResource(R.string.frame_timeline_zoom))}
                 DropdownMenu(expanded=zoomMenu,onDismissRequest={zoomMenu=false}){
@@ -2506,6 +2516,7 @@ private fun playbackControls(player:Player,isPlaying:Boolean,playhead:Float,proj
             }
         }
     }
+    }
 }
 @Composable
 private fun WorkspaceResizeHandle(onDelta:(Float)->Unit) {
@@ -2522,11 +2533,11 @@ private fun WorkspaceResizeHandle(onDelta:(Float)->Unit) {
 internal fun EditorModeTransport(playhead:Float,duration:Double,playing:Boolean,onSeek:(Float)->Unit,onToggle:()->Unit,enabled:Boolean=true){
     Column(Modifier.fillMaxWidth().background(SurfaceColor).testTag("editor-mode-transport")){
         Slider(value=if(duration>0)(playhead/duration).toFloat().coerceIn(0f,1f)else 0f,onValueChange=onSeek,
-            enabled=enabled&&duration>0,modifier=Modifier.fillMaxWidth().height(24.dp).padding(horizontal=10.dp))
-        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+            enabled=enabled&&duration>0,modifier=Modifier.fillMaxWidth().height(32.dp).padding(horizontal=10.dp).testTag("frame-mode-seek"))
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
             Text(playhead.toDouble().timeLabel()+" / "+duration.timeLabel(),fontSize=10.sp,color=SecondaryText,modifier=Modifier.weight(1f))
-            IconButton(enabled=enabled,onClick=onToggle,modifier=Modifier.size(36.dp)){
-                Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,stringResource(if(playing)R.string.parity_stop else R.string.parity_preview),tint=MainText)
+            IconButton(enabled=enabled&&duration>0,onClick=onToggle,modifier=Modifier.size(48.dp).testTag("frame-mode-play").semantics{stateDescription=playhead.toDouble().timeLabel()}){
+                Icon(if(playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,stringResource(if(playing)R.string.l10n_stop else R.string.l10n_play),tint=MainText)
             }
             Spacer(Modifier.weight(1f))
         }

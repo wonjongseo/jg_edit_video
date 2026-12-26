@@ -1,5 +1,9 @@
 # Android v1.1.40 — 동등성 작업
 
+## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
+
+- 재생/정지 회귀: 상세 편집에서 정지/탐색 시 시작 위치로 되돌아가는 경로를 분리된 요청 위치로 수정. 상세 모드가 자체 플레이어를 쓰는 경우 메인 그래프 정지 및 복귀 시 재준비. 재생 종료 시 정지, 재재생 시 플레이어 재생성. 메인 EOS 중 탐색 및 재생 취소 보강, 겹치지 않는 조작 행과 48dp 모드 버튼. Android만 변경.
+
 ## 2026-12-26 — Android localization audit (L10N-09)
 
 - Android user-facing editor, export, text, audio, sticker, PIP, filter/adjustment, caption/translation, timeline controls, project default names, motion presets and errors: 301 new resource keys in 7 locales (ko/en/ja/zh-Hans/es/fr/de). Model route IDs and previously saved user text unchanged. Android 13+ app language settings declared. Legacy engine diagnostics mapped at presentation boundary, unknown OS errors use localized fallback. New static all-resource coverage / direct literal guard and instrumented locale-switch test. Base main d080f09 had missing filter sample functions and resources; supplied source thumbnail + shared grade approximation and corrected source-contract tests. Actual screen QA, complete indirect-string audit and latest CI results are pending; do not label localization fully verified.

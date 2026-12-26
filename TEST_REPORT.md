@@ -1,5 +1,9 @@
 # 테스트 보고서
 
+## 2026-12-26 — Android preview playback regression (PLAYBACK-10)
+
+- 기준 main 64d940a Android CI 51940399984: android 및 android-runtime 성공. 기존 자동화가 메인 재생만 다뤄 상세 모드에서 위치 초기화하는 문제를 검출하지 못함. 신규 실제 터치/필터/오디오 테스트 추가. 중간 커밋 587ae1c에서 testTag import 누락으로 컴파일 실패, 0bce9de에서 수정. 기존 Apple 공유 정적 검사 단일 편집기 호스트 계약 불일치도 수정. 최신 커밋의 CI와 실제 기기 결과 미확정.
+
 ## 2026-12-26 — Android localization audit (L10N-09)
 
 - Base main d080f09 Android CI failed for missing filter sample helpers and resources; Apple source-contract failures after editor host refactor. Added helpers and resource references; updated contract checks. Intermediate localization build 7b63320 failed due to ProjectRepository constructor context scope, fixed in a40f3d3. 301 resource keys authored in seven locales. New static and instrumented tests added; final CI, all actual screens and complete indirect catalog verification not yet confirmed. No Apple app source change.
