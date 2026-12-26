@@ -91,7 +91,8 @@ object ProjectComposition {
                 val dimensions = if (cell != null) Size(((outputSize.width * cell.width / 2).toInt().coerceAtLeast(1) * 2),
                     ((outputSize.height * cell.height / 2).toInt().coerceAtLeast(1) * 2)) else outputSize
                 builder.addItem(clipItem(clip, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), true,
-                    dimensions, fill = cell?.fill == true,lutFile=clip.appearance.lutFile?.let{repository.assetFile(project,it)}))
+                    dimensions, fill = if(layer.dissolve)clip.appearance.fillCanvas else cell?.fill == true,lutFile=clip.appearance.lutFile?.let{repository.assetFile(project,it)},
+                    backdrop=clip.appearance.backdrop.takeIf{layer.dissolve},backdropFile=clip.appearance.backdrop?.imageFile?.takeIf{layer.dissolve}?.let{repository.assetFile(project,it)}))
                 cursor = layer.end
             }
             if (duration - cursor > .000001) builder.addGap((duration - cursor).us())
@@ -107,7 +108,8 @@ object ProjectComposition {
                 animationIn = if (i > 0 && appearance.animationIn == "fade") "none" else appearance.animationIn,
                 animationOut = if (i < project.clips.lastIndex && appearance.animationOut == "fade") "none" else appearance.animationOut
             ))
-            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas, hideVideo=project.tracks.states["main"]?.hidden==true, hideOriginal=project.tracks.states["original"]?.hidden==true,lutFile=adjusted.appearance.lutFile?.let{repository.assetFile(project,it)}))
+            main.addItem(clipItem(adjusted, if (preview) repository.previewFile(project, clip) else repository.mediaFile(project, clip), false, outputSize, fill = adjusted.appearance.fillCanvas, hideVideo=project.tracks.states["main"]?.hidden==true, hideOriginal=project.tracks.states["original"]?.hidden==true,lutFile=adjusted.appearance.lutFile?.let{repository.assetFile(project,it)},
+                backdrop=adjusted.appearance.backdrop,backdropFile=adjusted.appearance.backdrop?.imageFile?.let{repository.assetFile(project,it)}))
         }
         sequences.add(main.build())
         sequences.addAll(audioTracks(project, repository))
@@ -218,7 +220,7 @@ object ProjectComposition {
         override fun getSpeed(timeUs:Long)=map.rateAt(clip.start+timeUs/1_000_000.0).toFloat()
         override fun getNextSpeedChangeTimeUs(timeUs:Long):Long = map.nextSourceChange(clip.start+timeUs/1_000_000.0)?.let { maxOf(timeUs+1,((it-clip.start)*1_000_000).roundToLong()) }?:C.TIME_UNSET
     }
-    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false,lutFile:File?=null): EditedMediaItem {
+    private fun clipItem(clip: EditClip, file: File, mute: Boolean, outputSize: Size? = null, fill: Boolean = false, hideVideo:Boolean=false,hideOriginal:Boolean=false,lutFile:File?=null,backdrop:CanvasBackdrop?=null,backdropFile:File?=null): EditedMediaItem {
         val a = clip.appearance
         val effects = mutableListOf<Effect>()
         val crop=a.crop.normalized()
@@ -280,8 +282,11 @@ object ProjectComposition {
         a.personCutout?.let{effects.add(PersonCutoutEffect(it))}
         a.chroma?.let{effects.add(ChromaKeyEffect(it))}
         if(hideVideo)effects.add(RgbMatrix{_,_->floatArrayOf(0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,0f,1f)})
-        outputSize?.let { effects.add(Presentation.createForWidthAndHeight(it.width, it.height,
-            if (fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT)) }
+        outputSize?.let {
+            if(backdrop!=null&&!hideVideo)effects.add(CanvasBackdropEffect(backdrop,it,fill,backdropFile))
+            else effects.add(Presentation.createForWidthAndHeight(it.width,it.height,
+                if(fill)Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
+        }
         return EditedMediaItem.Builder(media(file, clip.start, clip.end, if (clip.isImage) clip.sourceDuration else null)).setDurationUs(clip.sourceDuration.us())
             .apply { if (clip.isImage) setFrameRate(30) }
             .setRemoveAudio(mute).setSpeed(clipSpeedProvider(clip)).setEffects(Effects(if (!mute && (hideOriginal || clip.originalAudioDetached || a.volume != 1f || a.fadeIn > 0 || a.fadeOut > 0 || a.originalGainKeys.isNotEmpty() || a.noiseThreshold>0f || a.pitchSemitones!=0f))

@@ -22,6 +22,7 @@ internal object EditorFeatureCodec {
             .put("channelCurves",JSONObject().apply{it.channelCurves.forEach{(c,v)->put(c.name,v)}})) } })
         value.panZoomStart?.let { put("panZoomStart", it) }; value.panZoomEnd?.let { put("panZoomEnd", it) }
         put("fillCanvas",value.fillCanvas)
+        value.backdrop?.let{b->put("backdrop",JSONObject().put("mode",b.mode).put("first",b.first).put("second",b.second).put("angle",b.angle).put("strength",b.strength).put("pattern",b.pattern).apply{b.imageFile?.let{put("imageFile",it)}})}
         value.personCutout?.let{put("personCutout",JSONObject().put("threshold",it.threshold).put("feather",it.feather))}
         value.chroma?.let{put("chroma",JSONObject().put("color",it.color).put("tolerance",it.tolerance).put("softness",it.softness).put("spill",it.spill))}
         value.stabilization?.let{st->put("stabilization",JSONObject().put("strength",st.strength).put("zoom",st.zoom).put("points",JSONArray().apply{st.points.forEach{put(JSONObject().put("time",it.sourceTime).put("x",it.x).put("y",it.y))}}))}
@@ -71,6 +72,7 @@ internal object EditorFeatureCodec {
             }?:emptyList(),
             animationLoop = json.optString("animationLoop","none"),
             fillCanvas = json.optBoolean("fillCanvas"),
+            backdrop=json.optJSONObject("backdrop")?.let{b->CanvasBackdrop(b.optString("mode"),b.optLong("first",0xFF000000L),b.optLong("second",0xFFFFFFFFL),b.optDouble("angle",0.0).toFloat(),b.optDouble("strength",.5).toFloat(),b.optString("pattern","grid"),b.optString("imageFile").takeIf{it.isNotBlank()&&it!="null"}).normalized()},
             personCutout=json.optJSONObject("personCutout")?.let{PersonCutout(it.optDouble("threshold",.5).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(.05f,.95f)?:.5f,it.optDouble("feather",.12).takeIf{v->v.isFinite()}?.toFloat()?.coerceIn(.001f,.45f)?:.12f)},
             chroma=json.optJSONObject("chroma")?.let{ChromaSettings(it.optLong("color",0xFF00FF00L),it.optDouble("tolerance",.28).toFloat(),it.optDouble("softness",.12).toFloat(),it.optDouble("spill",.5).toFloat()).normalized()},
             stabilization=json.optJSONObject("stabilization")?.let{st->
