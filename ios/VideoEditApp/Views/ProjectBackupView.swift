@@ -55,7 +55,7 @@ struct ProjectBackupView: View {
             if let shareArchive { try? FileManager.default.removeItem(at: shareArchive.deletingLastPathComponent()) }
             shareArchive = nil
         }
-        .fileImporter(isPresented: $pickingFile, allowedContentTypes: choosingFolder ? [.folder] : [.frameProject], allowsMultipleSelection: false) { result in
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: choosingFolder ? [.folder] : [.frameProject, .zip], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }

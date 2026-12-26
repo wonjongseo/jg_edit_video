@@ -658,6 +658,62 @@ final class ProjectModelTests: XCTestCase {
     }
 
     @MainActor
+    func testAndroidZIPRestoresVideoHistoryAndRejectsUnsupportedEdits() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let archive = root.appendingPathComponent("Android.zip")
+        let staging = root.appendingPathComponent(".restore-android")
+        // Android ZIP v2 스키마와 압축된 두 엔트리를 사용하는 검증 파일입니다.
+        let supported = try XCTUnwrap(Data(base64Encoded: """
+            UEsDBBQACAAIANEOm10AAAAAAAAAAAAAAAAMAAAAcHJvamVjdC5qc29uxVHJTgMxDP2Vas5M1VYtlN4qcUFCIHHg
+            UvVgEk8bmCxykhFV1X8n9iyfAD5YeV7ei+1r1XiykKrdrGoILNaB/BeqVH+C+s6huptVHVI03pWSVUFDvqBrZTT3
+            rQarxa3ZbUc4GvNEdUYLHxPbssRckWSOvdPkjZ6hNolrVWtCLInDKLIcrBa3Zrcd4Wjc2JgWXwfS6DMpnFvfiXwC
+            SoMsOiZdczQg6mG0vv4pE6T+h5sShBAQCJxCGTn42D/Ip7FsceMt+TaLLPNbQ+SpgAbaiJw28dnCCafQkYcE10F8
+            ZxoZ8X73yB9NVFYfRQRiNCdn0SXBt36MhBPypJF1DkdGCX/SWzlXCxdZHotA1kIvoDMa/Qtcyg2mprOJydNF9LLT
+            vt/6nxxg858HkBMQ9gPLJlSmKE2L+cPm9gtQSwcIQMNIlToBAAAbAwAAUEsDBBQACAAIANEOm10AAAAAAAAAAAAA
+            AAAQAAAAbWVkaWEvc291cmNlLm1vdmNkYmYBAFBLBwjN+zy2BgAAAAQAAABQSwECFAMUAAgACADRDptdQMNIlToB
+            AAAbAwAADAAAAAAAAAAAAAAAgAEAAAAAcHJvamVjdC5qc29uUEsBAhQDFAAIAAgA0Q6bXc37PLYGAAAABAAAABAA
+            AAAAAAAAAAAAAIABdAEAAG1lZGlhL3NvdXJjZS5tb3ZQSwUGAAAAAAIAAgB4AAAAuAEAAAAA
+            """, options: .ignoreUnknownCharacters))
+        let unsupported = try XCTUnwrap(Data(base64Encoded: """
+            UEsDBBQACAAIANEOm10AAAAAAAAAAAAAAAAMAAAAcHJvamVjdC5qc29uxVFNT8MwDP0rVc902qYOxm5IXBAIJA5c
+            ph1M4m6B5kNOUjFN++/EadqfAD5YeY79nj8udWdJQ6h3Vd0RaGwc2S8UofkE8R1dfVPVA5JX1qSUdULlP6FLrSTX
+            rYs12bXsthOcjHm8OKGGj5ltlWImSTLHg5FklaxQqsC5olfOp4/9JLIq1mTXsttOcDIu7FSPr4XU20gCF9oOWT4A
+            hSKLhklbjjpEWUYb8x8jQRg73KQgOIdAYATmkZ3144NsmNKWV96S7WOWZX6tiCwl0EHvkb+Vf9JwxDl04CHBDODf
+            mSaPeLu750YDpdX7LALeq6PRaELG13GMgDOyJJF19gdGAX/CWzpXD+eyPI4w9zOiq1J7WReizIp7BoOSaF/gnM4y
+            85yUD5bOuYVopB25/uQmm/+8Sd4O4Thw3oSI5HPRcnG3uf4CUEsHCKRUy5lEAQAALgMAAFBLAwQUAAgACADRDptd
+            AAAAAAAAAAAAAAAAEAAAAG1lZGlhL3NvdXJjZS5tb3ZjZGJmAQBQSwcIzfs8tgYAAAAEAAAAUEsBAhQDFAAIAAgA
+            0Q6bXaRUy5lEAQAALgMAAAwAAAAAAAAAAAAAAIABAAAAAHByb2plY3QuanNvblBLAQIUAxQACAAIANEOm13N+zy2
+            BgAAAAQAAAAQAAAAAAAAAAAAAACAAX4BAABtZWRpYS9zb3VyY2UubW92UEsFBgAAAAACAAIAeAAAAMIBAAAAAA==
+            """, options: .ignoreUnknownCharacters))
+        try supported.write(to: archive)
+        let restored = try ProjectBackupIO.restoreArchive(archive, staging: staging) { _, _ in }
+        XCTAssertEqual(restored.manifest.project.name, "Android edit")
+        XCTAssertEqual(restored.manifest.project.duration, 1.5)
+        XCTAssertEqual(restored.manifest.history.undo.first?.clips.first?.end, 5)
+        XCTAssertEqual(restored.manifest.cursor, 0.75)
+        XCTAssertEqual(try Data(contentsOf: staging.appendingPathComponent("source.mov")), Data([1, 2, 3, 4]))
+
+        let input = ProjectBackupInput(project: restored.manifest.project, history: restored.manifest.history,
+            cursor: restored.manifest.cursor, sources: ["source.mov": staging.appendingPathComponent("source.mov")])
+        let native = try ProjectBackupIO.export(input, to: root, deviceID: UUID()) { _, _ in }
+        let reopened = try ProjectBackupIO.restoreArchive(native, staging: root.appendingPathComponent(".restore-native")) { _, _ in }
+        XCTAssertEqual(reopened.manifest.project, restored.manifest.project)
+        XCTAssertEqual(reopened.manifest.history, restored.manifest.history)
+
+        let rejected = root.appendingPathComponent(".restore-rejected")
+        try unsupported.write(to: archive)
+        XCTAssertThrowsError(try ProjectBackupIO.restoreArchive(archive, staging: rejected) { _, _ in })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: rejected.path))
+        var damaged = supported
+        damaged[45] ^= 0xff
+        try damaged.write(to: archive)
+        XCTAssertThrowsError(try ProjectBackupIO.restoreArchive(archive, staging: rejected) { _, _ in })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: rejected.path))
+    }
+
+    @MainActor
     func testBackupArchiveRoundTripPreservesHistoryMediaAndCollision() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }

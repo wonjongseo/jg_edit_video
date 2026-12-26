@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import UniformTypeIdentifiers
+import zlib
 
 // 공통 교환 포맷: UTF-8 JSON manifest + 원본 바이트 스트림. 플랫폼 고유 경로를 저장하지 않습니다.
 extension UTType {
@@ -316,7 +317,11 @@ enum ProjectBackupIO {
         let size = try handle.seekToEnd()
         guard size >= UInt64(magic.count + footerSize) else { throw ProjectBackupError.invalid }
         try handle.seek(toOffset: 0)
-        guard try readExact(handle, count: magic.count) == magic else { throw ProjectBackupError.invalid }
+        let header = try readExact(handle, count: magic.count)
+        if header.starts(with: [0x50, 0x4b, 0x03, 0x04]) {
+            return try AndroidProjectZIP.restore(handle, size: size, staging: staging, progress: progress)
+        }
+        guard header == magic else { throw ProjectBackupError.invalid }
         try handle.seek(toOffset: size - UInt64(footerSize))
         let length = try readExact(handle, count: 8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         let expectedHash = try readExact(handle, count: 32)
@@ -363,5 +368,294 @@ enum ProjectBackupIO {
         try Task.checkCancellation()
         complete = true
         return ProjectBackupRestore(manifest: manifest, directory: staging)
+    }
+}
+
+// Android의 ZIP 백업을 검증한 뒤 Apple의 기존 원자적 설치 경로에 전달합니다.
+private enum AndroidProjectZIP {
+    private static let manifestCap = 16 * 1024 * 1024
+    private static let mediaCap: UInt64 = 20 * 1024 * 1024 * 1024
+
+    private struct Entry {
+        let name: String
+        let method: UInt32
+        let flags: UInt32
+        let crc: UInt32
+        let compressed: UInt64
+        let original: UInt64
+        let offset: UInt64
+    }
+
+    static func restore(_ handle: FileHandle, size: UInt64, staging: URL,
+                        progress: (UInt64, UInt64) -> Void) throws -> ProjectBackupRestore {
+        let (entries, directoryOffset) = try readDirectory(handle, size: size)
+        guard let metadata = entries.first(where: { $0.name == "project.json" }),
+              metadata.original <= UInt64(manifestCap) else { throw ProjectBackupError.invalid }
+        var json = Data()
+        try extract(metadata, from: handle, before: directoryOffset) { json.append($0) }
+        let (project, history, cursor) = try decode(json)
+        let expected = ProjectBackupInput.requiredFiles(project: project, history: history)
+        let media = entries.filter { $0.name != "project.json" }
+        let names = Set(media.map { String($0.name.dropFirst(6)) })
+        guard names == expected else { throw ProjectBackupError.missing }
+        let total = media.reduce(UInt64(0)) { $0 + $1.original }
+        guard total <= mediaCap else { throw ProjectBackupError.invalid }
+        try ProjectBackupIO.ensureSpace(total, at: staging.deletingLastPathComponent())
+
+        let manager = FileManager.default
+        try manager.createDirectory(at: staging, withIntermediateDirectories: false)
+        var complete = false
+        defer { if !complete { try? manager.removeItem(at: staging) } }
+        var sources: [String: URL] = [:]
+        var done: UInt64 = 0
+        for entry in media {
+            let name = String(entry.name.dropFirst(6))
+            let url = staging.appendingPathComponent(name)
+            guard manager.createFile(atPath: url.path, contents: nil) else { throw ProjectBackupError.storage }
+            let output = try FileHandle(forWritingTo: url)
+            defer { try? output.close() }
+            try extract(entry, from: handle, before: directoryOffset) { data in
+                try output.write(contentsOf: data)
+                done += UInt64(data.count)
+                progress(done, total)
+            }
+            try output.synchronize()
+            sources[name] = url
+        }
+        let input = ProjectBackupInput(project: project, history: history, cursor: cursor, sources: sources)
+        let manifest = try ProjectBackupIO.build(input, deviceID: UUID(), consume: { _, _ in })
+        try Task.checkCancellation()
+        complete = true
+        return ProjectBackupRestore(manifest: manifest, directory: staging)
+    }
+
+    private static func readDirectory(_ handle: FileHandle, size: UInt64) throws -> ([Entry], UInt64) {
+        guard size >= 22 else { throw ProjectBackupError.invalid }
+        let tailSize = Int(min(size, 65_557))
+        try handle.seek(toOffset: size - UInt64(tailSize))
+        let tail = try ProjectBackupIO.readExact(handle, count: tailSize)
+        guard let footer = (0...(tailSize - 22)).reversed().first(where: {
+            field(tail, $0, 4) == 0x06054b50 && $0 + 22 + Int(field(tail, $0 + 20, 2)) == tailSize
+        }) else { throw ProjectBackupError.invalid }
+        let count = Int(field(tail, footer + 10, 2))
+        let directorySize = UInt64(field(tail, footer + 12, 4))
+        let offset = UInt64(field(tail, footer + 16, 4))
+        guard field(tail, footer + 4, 4) == 0, field(tail, footer + 8, 2) == UInt32(count),
+              (1...4097).contains(count), offset + directorySize == size - UInt64(tailSize - footer)
+        else { throw ProjectBackupError.invalid }
+
+        try handle.seek(toOffset: offset)
+        var entries: [Entry] = []
+        var names = Set<String>()
+        for _ in 0..<count {
+            let item = try ProjectBackupIO.readExact(handle, count: 46)
+            let flags = field(item, 8, 2)
+            let method = field(item, 10, 2)
+            let nameLength = Int(field(item, 28, 2))
+            let extra = UInt64(field(item, 30, 2)) + UInt64(field(item, 32, 2))
+            let compressed = field(item, 20, 4)
+            let original = field(item, 24, 4)
+            let localOffset = field(item, 42, 4)
+            guard field(item, 0, 4) == 0x02014b50, field(item, 34, 2) == 0,
+                  flags & ~UInt32(0x080e) == 0, [0, 8].contains(method), (1...261).contains(nameLength),
+                  compressed != UInt32.max, original != UInt32.max, localOffset != UInt32.max, original > 0
+            else { throw ProjectBackupError.invalid }
+            let nameData = try ProjectBackupIO.readExact(handle, count: nameLength)
+            guard let name = String(data: nameData, encoding: .utf8),
+                  name == "project.json" || (name.hasPrefix("media/") && ProjectBackupIO.safeName(String(name.dropFirst(6)))),
+                  names.insert(name.precomposedStringWithCanonicalMapping.lowercased()).inserted
+            else { throw ProjectBackupError.invalid }
+            let next = try handle.offset() + extra
+            guard next <= offset + directorySize else { throw ProjectBackupError.invalid }
+            try handle.seek(toOffset: next)
+            entries.append(Entry(name: name, method: method, flags: flags, crc: field(item, 16, 4),
+                                 compressed: UInt64(compressed), original: UInt64(original), offset: UInt64(localOffset)))
+        }
+        guard try handle.offset() == offset + directorySize else { throw ProjectBackupError.invalid }
+        return (entries, offset)
+    }
+
+    private static func extract(_ entry: Entry, from handle: FileHandle, before limit: UInt64,
+                                consume: (Data) throws -> Void) throws {
+        guard entry.offset < limit, limit - entry.offset >= 30 else { throw ProjectBackupError.invalid }
+        try handle.seek(toOffset: entry.offset)
+        let local = try ProjectBackupIO.readExact(handle, count: 30)
+        let nameLength = Int(field(local, 26, 2))
+        guard field(local, 0, 4) == 0x04034b50, field(local, 6, 2) == entry.flags,
+              field(local, 8, 2) == entry.method, nameLength == entry.name.utf8.count,
+              try ProjectBackupIO.readExact(handle, count: nameLength) == Data(entry.name.utf8)
+        else { throw ProjectBackupError.invalid }
+        let start = try handle.offset() + UInt64(field(local, 28, 2))
+        guard start <= limit, entry.compressed <= limit - start else { throw ProjectBackupError.invalid }
+        try handle.seek(toOffset: start)
+        var written: UInt64 = 0
+        var crc = crc32(0, nil, 0)
+        func emit(_ data: Data) throws {
+            written += UInt64(data.count)
+            guard written <= entry.original else { throw ProjectBackupError.invalid }
+            crc = data.withUnsafeBytes { crc32(crc, $0.bindMemory(to: UInt8.self).baseAddress, uInt(data.count)) }
+            try consume(data)
+        }
+
+        var remaining = entry.compressed
+        if entry.method == 0 {
+            while remaining > 0 {
+                let data = try ProjectBackupIO.readExact(handle, count: Int(min(remaining, 65_536)))
+                remaining -= UInt64(data.count)
+                try emit(data)
+            }
+        } else {
+            var stream = z_stream()
+            guard inflateInit2_(&stream, -MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK
+            else { throw ProjectBackupError.invalid }
+            defer { inflateEnd(&stream) }
+            var output = [UInt8](repeating: 0, count: 65_536)
+            var ended = false
+            while remaining > 0 && !ended {
+                var data = try ProjectBackupIO.readExact(handle, count: Int(min(remaining, 65_536)))
+                remaining -= UInt64(data.count)
+                try data.withUnsafeMutableBytes { input in
+                    stream.next_in = input.bindMemory(to: UInt8.self).baseAddress
+                    stream.avail_in = uInt(input.count)
+                    repeat {
+                        try Task.checkCancellation()
+                        let capacity = output.count
+                        let status = output.withUnsafeMutableBufferPointer { buffer in
+                            stream.next_out = buffer.baseAddress
+                            stream.avail_out = uInt(capacity)
+                            return inflate(&stream, remaining == 0 ? Z_FINISH : Z_NO_FLUSH)
+                        }
+                        let count = capacity - Int(stream.avail_out)
+                        if count > 0 { try emit(Data(output.prefix(count))) }
+                        ended = status == Z_STREAM_END
+                        guard ended || status == Z_OK || (status == Z_BUF_ERROR && count > 0)
+                        else { throw ProjectBackupError.invalid }
+                    } while !ended && (stream.avail_in > 0 || remaining == 0)
+                }
+            }
+            guard ended, remaining == 0, stream.avail_in == 0 else { throw ProjectBackupError.invalid }
+        }
+        guard written == entry.original, crc == entry.crc else { throw ProjectBackupError.invalid }
+    }
+
+    private static func field(_ data: Data, _ offset: Int, _ count: Int) -> UInt32 {
+        (0..<count).reduce(UInt32(0)) { $0 | UInt32(data[offset + $1]) << ($1 * 8) }
+    }
+
+    private static func decode(_ data: Data) throws -> (EditProject, EditorHistory, Double) {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["format"] as? String == "frame-project-backup",
+              let version = root["version"] as? Int, (1...2).contains(version),
+              let project = root["project"] as? [String: Any], project["schemaVersion"] as? Int == 1,
+              let idString = project["id"] as? String, let id = UUID(uuidString: idString),
+              let name = project["name"] as? String
+        else { throw ProjectBackupError.invalid }
+        let allowed: Set<String> = ["id", "schemaVersion", "name", "createdAt", "modifiedAt", "clips",
+            "textOverlays", "audio", "videoLayers", "exportOptions", "proxySources", "canvasRatio", "multicamGroups",
+            "defaultTextPosition", "recentTemplateId", "tracks", "compoundGroups"]
+        guard Set(project.keys).isSubset(of: allowed) else { throw ProjectBackupError.invalid }
+        try requireEmpty(project, ["textOverlays", "audio", "videoLayers", "multicamGroups", "compoundGroups"])
+        if let tracks = project["tracks"] as? [String: Any] {
+            guard tracks.values.allSatisfy({ ($0 as? [Any])?.isEmpty == true || ($0 as? [String: Any])?.isEmpty == true })
+            else { throw ProjectBackupError.invalid }
+        }
+        let defaultExport: [String: Any] = ["height": 1080, "fpsLimit": 0, "bitrateMbps": 12, "codec": "h264", "colorMode": "sdr"]
+        if let export = project["exportOptions"] as? [String: Any] {
+            try requireDefaults(export, defaultExport)
+        }
+        let revision = UUID()
+        let model = EditProject(id: id, name: name, historyRevision: revision, clips: try clips(project),
+                                canvas: project["canvasRatio"] as? String,
+                                recentTemplateID: project["recentTemplateId"] as? String,
+                                defaultTextPosition: try position(project))
+        var history = EditorHistory(revision: revision)
+        let cursor: Double
+        if version == 2 {
+            guard let state = root["history"] as? [String: Any], let saved = root["cursor"] as? Double,
+                  saved.isFinite, saved >= 0 else { throw ProjectBackupError.invalid }
+            func snapshots(_ key: String) throws -> [EditorSnapshot] {
+                guard let list = state[key] as? [[String: Any]], list.count <= 50 else { throw ProjectBackupError.invalid }
+                return try list.map { item in
+                    let supported: Set<String> = ["clips", "textOverlays", "audio", "videoLayers", "exportOptions", "canvasRatio",
+                        "multicamGroups", "defaultTextPosition", "recentTemplateId", "tracks", "compoundGroups", "proxySources"]
+                    guard Set(item.keys).isSubset(of: supported) else { throw ProjectBackupError.invalid }
+                    try requireEmpty(item, ["textOverlays", "audio", "videoLayers", "multicamGroups", "compoundGroups"])
+                    if let export = item["exportOptions"] as? [String: Any] { try requireDefaults(export, defaultExport) }
+                    if let tracks = item["tracks"] as? [String: Any] {
+                        guard tracks.values.allSatisfy({ ($0 as? [Any])?.isEmpty == true || ($0 as? [String: Any])?.isEmpty == true })
+                        else { throw ProjectBackupError.invalid }
+                    }
+                    return EditorSnapshot(clips: try clips(item), canvas: item["canvasRatio"] as? String ?? model.canvas,
+                                          recentTemplateID: item["recentTemplateId"] as? String ?? model.recentTemplateID,
+                                          defaultTextPosition: try position(item) ?? model.defaultTextPosition, name: name)
+                }
+            }
+            history.undo = try snapshots("undo")
+            history.redo = try snapshots("redo")
+            cursor = saved
+        } else {
+            cursor = 0
+        }
+        return (model, history, min(cursor, model.duration))
+    }
+
+    private static func requireEmpty(_ json: [String: Any], _ keys: [String]) throws {
+        for key in keys where json[key] != nil {
+            guard (json[key] as? [Any])?.isEmpty == true else { throw ProjectBackupError.invalid }
+        }
+    }
+
+    private static func requireDefaults(_ json: [String: Any], _ defaults: [String: Any]) throws {
+        for (key, value) in json {
+            guard let expected = defaults[key] as? NSObject, expected.isEqual(value)
+            else { throw ProjectBackupError.invalid }
+        }
+    }
+
+    private static func position(_ json: [String: Any]) throws -> ProjectTextPosition? {
+        guard let value = json["defaultTextPosition"] else { return nil }
+        guard let fields = value as? [String: Any], let x = fields["x"] as? Double, let y = fields["y"] as? Double,
+              let position = ProjectTextPosition(x: x, y: y) else { throw ProjectBackupError.invalid }
+        return position
+    }
+
+    private static func clips(_ json: [String: Any]) throws -> [EditClip] {
+        guard let entries = json["clips"] as? [[String: Any]], (1...4096).contains(entries.count)
+        else { throw ProjectBackupError.invalid }
+        var ids = Set<UUID>()
+        return try entries.map { item in
+            let supported: Set<String> = ["id", "fileName", "sourceDuration", "start", "end", "speed",
+                "appearance", "isImage", "originalAudioDetached"]
+            guard Set(item.keys).isSubset(of: supported), item["isImage"] as? Bool != true
+            else { throw ProjectBackupError.invalid }
+            guard let rawID = item["id"] as? String, let id = UUID(uuidString: rawID), ids.insert(id).inserted,
+                  let file = item["fileName"] as? String, ProjectBackupIO.safeName(file),
+                  let duration = item["sourceDuration"] as? Double, let start = item["start"] as? Double,
+                  let end = item["end"] as? Double, let speed = item["speed"] as? Double,
+                  duration.isFinite, start >= 0, end > start, end <= duration, (0.25...10).contains(speed)
+            else { throw ProjectBackupError.invalid }
+            var clip = EditClip(id: id, fileName: file, sourceDuration: duration, start: start, end: end, speed: speed)
+            clip.originalAudioDetached = item["originalAudioDetached"] as? Bool
+            if var appearance = item["appearance"] as? [String: Any] {
+                let pose = appearance.removeValue(forKey: "pose") as? [String: Any] ?? [:]
+                var staticPose = pose
+                let rotation = staticPose.removeValue(forKey: "rotation") as? Double ?? 0
+                try requireDefaults(staticPose, ["x": 0, "y": 0, "scale": 1, "anchorX": 0.5, "anchorY": 0.5,
+                                                "scaleX": 1, "scaleY": 1, "opacity": 1])
+                let mirror = appearance.removeValue(forKey: "mirror") as? Bool ?? false
+                let volume = appearance.removeValue(forKey: "volume") as? Double ?? 1
+                guard rotation.isFinite, (-360...360).contains(rotation), (0...2).contains(volume)
+                else { throw ProjectBackupError.invalid }
+                try requireDefaults(appearance, ["keys": [], "fillCanvas": false, "filter": "none", "brightness": 0,
+                    "contrast": 0, "lutIntensity": 1, "blur": 0, "mosaic": 0, "mosaicRegions": [], "mask": "none",
+                    "animationIn": "none", "animationOut": "none", "animationSeconds": 0.5, "animationLoop": "none",
+                    "transition": "none", "transitionSeconds": 0.5, "fadeIn": 0, "fadeOut": 0, "noiseThreshold": 0,
+                    "pitchSemitones": 0, "originalGainKeys": [], "videoEffects": []])
+                clip.rotationDegrees = rotation == 0 ? nil : rotation
+                clip.mirrored = mirror ? true : nil
+                clip.volume = volume == 1 ? nil : Float(volume)
+            }
+            return clip
+        }
     }
 }
