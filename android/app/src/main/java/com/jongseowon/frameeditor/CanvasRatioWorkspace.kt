@@ -46,7 +46,7 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
         val player=view?.player?:return@LaunchedEffect
         while(true){
             if(ready){
-                playing=player.isPlaying
+                playing=player.playWhenReady&&player.playbackState!=Player.STATE_ENDED
                 cursor=(player.currentPosition/1000.0).coerceIn(0.0,project.duration)
             }
             delay(40)
@@ -56,17 +56,20 @@ internal fun CanvasRatioWorkspace(project:EditProject,repository:ProjectReposito
         Column(modifier){
             key(ratio,anchor){
                 ArtworkFrame(preview,repository,anchor,Modifier.weight(1f).fillMaxWidth().testTag("canvas-ratio-preview"),{v,rendered->view=v;ready=rendered},onError){_->
-                    if(safeArea)Box(Modifier.fillMaxSize().padding(12.dp).border(1.dp,MaterialTheme.colorScheme.primary))
+                    if(safeArea)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Box(Modifier.fillMaxSize(.9f).border(1.dp,MaterialTheme.colorScheme.primary))}
                 }
             }
             EditorModeTransport(cursor.toFloat(),project.duration,playing,{fraction->
-                view?.player?.pause();cursor=(fraction*project.duration).coerceIn(0.0,project.duration);anchor=cursor;ready=false;playing=false
+                val player=view?.player
+                player?.pause();cursor=(fraction*project.duration).coerceIn(0.0,project.duration);playing=false
+                if(player!=null&&ready&&player.playbackState!=Player.STATE_ENDED)player.seekTo((cursor.coerceAtMost((project.duration-.001).coerceAtLeast(0.0))*1000).toLong())
+                else{anchor=cursor;ready=false}
             },{
                 val player=view?.player
                 if(ready&&player!=null){
-                    if(player.isPlaying)player.pause()else{
-                        if(player.playbackState==Player.STATE_ENDED)player.seekTo(0L)
-                        player.play()
+                    if(player.playWhenReady&&player.playbackState!=Player.STATE_ENDED){player.pause();playing=false}else{
+                        if(player.playbackState==Player.STATE_ENDED){player.seekTo(0L);cursor=0.0}
+                        player.play();playing=true
                     }
                 }
             },enabled=ready)
