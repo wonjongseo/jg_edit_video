@@ -357,12 +357,14 @@ class AndroidParityRuntimeTest {
             try{
                 reader.setDataSource(wipe.absolutePath)
                 assertEquals(2.0,requireNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toDouble()/1000,.15)
-                val frame=requireNotNull(reader.getFrameAtTime(950_000,MediaMetadataRetriever.OPTION_CLOSEST))
-                try{
-                    val l=frame.getPixel(frame.width/8,frame.height/2);val r=frame.getPixel(frame.width*7/8,frame.height/2)
-                    assertTrue("wipe must expose incoming blue on left",Color.blue(l)>160&&Color.red(l)<90)
-                    assertTrue("wipe must preserve outgoing red on right",Color.red(r)>160&&Color.blue(r)<90)
-                }finally{frame.recycle()}
+                for(time in listOf(950_000L,1_050_000L)){
+                    val frame=requireNotNull(reader.getFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST))
+                    try{
+                        val l=frame.getPixel(frame.width/8,frame.height/2);val r=frame.getPixel(frame.width*7/8,frame.height/2)
+                        assertTrue("wipe must expose incoming blue on left at $time: "+Integer.toHexString(l),Color.blue(l)>160&&Color.red(l)<90)
+                        assertTrue("wipe must preserve outgoing red on right at $time: "+Integer.toHexString(r),Color.red(r)>160&&Color.blue(r)<90)
+                    }finally{frame.recycle()}
+                }
             }finally{reader.release()}
             val inverted=base.copy(clips=listOf(clip.copy(appearance=ClipAppearance(videoEffects=listOf(AndroidClipEffect(kind="invert",sourceStart=0.0,sourceEnd=2.0))))))
             val changed=pixels(export(inverted,"effect.mp4"))

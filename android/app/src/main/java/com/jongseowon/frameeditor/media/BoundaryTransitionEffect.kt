@@ -88,7 +88,8 @@ void main(){
  if(p<=0.0||p>=1.0){color=source(uv);}
  if(p<=0.0)alpha=overlay?(incoming?0.0:1.0):1.0;
  if(p>=1.0)alpha=overlay?(incoming?1.0:0.0):1.0;
- gl_FragColor=color*alpha;
+ // Media3 DefaultCompositorGlProgram uses straight source alpha; avoid multiplying RGB twice.
+ gl_FragColor=alpha<=0.0?vec4(0.0):vec4(color.rgb,color.a*alpha);
 }
 """.trimIndent()).apply{
             setBufferAttribute("aPosition",GlUtil.getNormalizedCoordinateBounds(),GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)

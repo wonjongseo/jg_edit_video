@@ -48,6 +48,8 @@ internal data class TransitionWindow(val timing:AndroidTransitionTiming,val from
     val elapsedAtFrom:Double,val incoming:Boolean,val overlay:Boolean){
     fun progress(time:Double)=((time-from+elapsedAtFrom)/timing.duration).coerceIn(0.0,1.0)
     fun active(time:Double)=time>=from-.000001&&time<until
+    /** Media3 1.11.1 VideoEncoderGraphInput adds the media-item offset before GlEffect. */
+    fun shifted(offset:Double)=copy(from=from+offset,until=until+offset)
 }
 
 /** 선택 경계만 또는 전체 경계에 전환을 확정한다. 영상/오디오 길이 및 다른 속성은 보존. */
