@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_export_color">Color format</string>
+    <string name="frame_hdr_source_notice">HDR requires matching HLG or PQ sources and a compatible device. Composited overlays, text and SDR conversion are not yet supported.</string>
+    <string name="frame_multicam_live">Play all cameras</string>
+    <string name="frame_multicam_monitor_limit">Variable-speed sources are not supported in the live monitor.</string>
+    <string name="frame_multicam_monitor_audio">Monitor audio uses the chosen master or the first camera. Final output follows the edited cuts and audio settings.</string>
+    <string name="frame_compound_edit_members">Edit member clips</string>
+    <string name="frame_member_trim">Trim source range</string>
+    <string name="frame_export_channel">FRAME video export</string>
+    <string name="frame_export_interrupted">Export was interrupted. Start it again.</string>
+    <string name="frame_export_failed">Export failed</string>
+    <string name="frame_export_pending">An export is running or an output has not been saved.</string>
+    <string name="frame_export_background_hint">Export continues when the app is backgrounded or the screen is off. Allow notifications to see progress.</string>
+    <string name="frame_audio_pitch">Pitch (semitones)</string>
+</resources>

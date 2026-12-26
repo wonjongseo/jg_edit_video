@@ -77,6 +77,7 @@ data class ClipAppearance(
     val chroma:ChromaSettings?=null,
     val personCutout:PersonCutout?=null,
     val noiseThreshold:Float=0f,
+    val pitchSemitones:Float=0f,
     val stabilization:StabilizationSettings?=null,
     val lutFile:String?=null,
     val lutIntensity:Float=1f,
@@ -260,6 +261,7 @@ data class AudioLayer(
     val speed: Double = 1.0,
     val originalClipId:String? = null,
     val noiseThreshold:Float=0f,
+    val pitchSemitones:Float=0f,
 ) {
     fun gainEvaluator() = AudioGainEvaluator(volume,gainKeys)
     fun withGainKey(sourceTime:Double,gain:Float):AudioLayer {
@@ -293,7 +295,7 @@ data class VideoLayer(
 ) { val end: Double get() = start + clip.duration }
 
 data class ExportOptions(val height: Int = 1080, val fpsLimit: Int = 0, val bitrateMbps: Int = 12,
-                         val codec: String = "h264") {
+                         val codec: String = "h264", val colorMode:String="sdr") {
     fun qualityPreset(tier: String): ExportOptions {
         val balanced = when (height) { 2160 -> 45; 720 -> 8; else -> 12 }
         val rate = when (tier) { "small" -> balanced * 0.55; "high" -> balanced * 1.6; else -> balanced.toDouble() }

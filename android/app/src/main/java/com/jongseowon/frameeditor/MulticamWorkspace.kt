@@ -29,6 +29,7 @@ internal fun MulticamWorkspace(project:EditProject,selected:EditClip?,repository
     var group by remember{mutableStateOf(existing)}
     var cursor by remember{mutableDoubleStateOf(0.0)}
     var review by remember{mutableStateOf(false)}
+    var liveMonitor by remember{mutableStateOf(false)}
     var job by remember{mutableStateOf<Job?>(null)}
     var error by remember{mutableStateOf<String?>(null)}
     DisposableEffect(Unit){onDispose{job?.cancel()}}
@@ -48,6 +49,10 @@ internal fun MulticamWorkspace(project:EditProject,selected:EditClip?,repository
                     val a=available.take(count).map{MulticamAngle(it)}
                     group=MulticamGroup(angles=a,cuts=listOf(MulticamCut(time=0.0,angleId=a.first().clip.id)));cursor=0.0
                 }){Text(stringResource(R.string.advanced_multicam_create))}
+            }else if(liveMonitor&&plan.valid){
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){
+                    MulticamLiveMonitor(project,plan,repository,cursor,{cursor=it},{time,id->group=plan.switch(time,id)},{liveMonitor=false})
+                }
             }else if(review&&result!=null){
                 ArtworkFrame(result,repository,MainClipIndex(result.clips).start(plan.cuts.first().id)?:0.0,Modifier.weight(1f).fillMaxWidth(),{_,_->},onError,showControls=true)
                 TextButton(onClick={review=false}){Text(stringResource(R.string.advanced_back_to_edit))}
@@ -118,6 +123,7 @@ internal fun MulticamWorkspace(project:EditProject,selected:EditClip?,repository
                                 TextButton(enabled=i>0&&job==null,onClick={group=plan.copy(cuts=plan.cuts.filterNot{it.id==c.id})}){Text(stringResource(R.string.parity_remove))}
                             }
                         }
+                        Button(enabled=job==null&&plan.monitorProject(project)!=null,onClick={liveMonitor=true}){Text(stringResource(R.string.frame_multicam_live))}
                         Button(enabled=result!=null&&job==null,onClick={review=true}){Text(stringResource(R.string.android_shared_ui_050))}
                     }
                     Text(stringResource(R.string.advanced_multicam_notice),style=MaterialTheme.typography.bodySmall)

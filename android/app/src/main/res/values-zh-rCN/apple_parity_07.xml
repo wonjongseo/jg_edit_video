@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_export_color">色彩格式</string>
+    <string name="frame_hdr_source_notice">HDR 需要相同 HLG 或 PQ 素材及兼容设备。暂不支持合成图层、文字和 SDR 转换。</string>
+    <string name="frame_multicam_live">同时播放所有相机</string>
+    <string name="frame_multicam_monitor_limit">实时监视器不支持可变速度素材。</string>
+    <string name="frame_multicam_monitor_audio">监视音频使用主相机或第一台相机。最终输出遵循编辑后的剪辑和音频设置。</string>
+    <string name="frame_compound_edit_members">编辑组成片段</string>
+    <string name="frame_member_trim">裁剪原始范围</string>
+    <string name="frame_export_channel">FRAME 视频导出</string>
+    <string name="frame_export_interrupted">导出已中断，请重新开始。</string>
+    <string name="frame_export_failed">导出失败</string>
+    <string name="frame_export_pending">已有导出正在进行或尚未保存。</string>
+    <string name="frame_export_background_hint">切换到后台或关闭屏幕后导出继续。允许通知即可查看进度。</string>
+    <string name="frame_audio_pitch">音高（半音）</string>
+</resources>

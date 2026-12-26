@@ -25,17 +25,22 @@ for r in rows:
         assert re.search(r"evidence:.*[0-9a-f]{7,40}", r[6], re.I), f"READY row lacks commit evidence: {r[0]}"
 res = root / "android/app/src/main/res"
 names = ["values", "values-en", "values-ja", "values-zh-rCN", "values-es", "values-fr", "values-de"]
-base = None
-for locale in names:
-    xml = ET.parse(res / locale / "advanced_parity_05.xml").getroot()
-    keys = [x.attrib["name"] for x in xml if x.tag == "string"]
-    assert len(keys) == len(set(keys)), f"Duplicate key: {locale}"
-    assert all((x.text or "").strip() for x in xml if x.tag == "string"), locale
-    if base is None:
-        base = set(keys)
-    else:
-        assert set(keys) == base, f"Locale mismatch: {locale}"
-for k in ("chroma_sample", "lut_import", "lut_intensity", "font_import", "font_custom"):
+base = set()
+for filename in ("advanced_parity_05.xml", "apple_parity_07.xml"):
+    expected = None
+    for locale in names:
+        xml = ET.parse(res / locale / filename).getroot()
+        keys = [x.attrib["name"] for x in xml if x.tag == "string"]
+        assert len(keys) == len(set(keys)), f"Duplicate key: {locale}/{filename}"
+        assert all((x.text or "").strip() for x in xml if x.tag == "string"), locale
+        if expected is None:
+            expected = set(keys)
+        else:
+            assert set(keys) == expected, f"Locale mismatch: {locale}/{filename}"
+    assert not base.intersection(expected), f"Duplicate new keys: {filename}"
+    base.update(expected)
+for k in ("chroma_sample", "lut_import", "lut_intensity", "font_import", "font_custom",
+          "export_color", "multicam_live", "compound_edit_members", "export_channel", "audio_pitch"):
     assert "frame_" + k in base
 parser = argparse.ArgumentParser()
 parser.add_argument("--require-ready", action="store_true")

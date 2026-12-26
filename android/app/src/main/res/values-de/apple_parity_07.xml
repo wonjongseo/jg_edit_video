@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_export_color">Farbformat</string>
+    <string name="frame_hdr_source_notice">HDR erfordert passende HLG- oder PQ-Quellen und ein kompatibles Gerät. Überlagerungen, Text und SDR-Konvertierung werden noch nicht unterstützt.</string>
+    <string name="frame_multicam_live">Alle Kameras abspielen</string>
+    <string name="frame_multicam_monitor_limit">Quellen mit variabler Geschwindigkeit werden im Live-Monitor nicht unterstützt.</string>
+    <string name="frame_multicam_monitor_audio">Der Monitor nutzt Master-Audio oder die erste Kamera. Die Ausgabe folgt den Schnitten und Audioeinstellungen.</string>
+    <string name="frame_compound_edit_members">Gruppenclips bearbeiten</string>
+    <string name="frame_member_trim">Quellbereich zuschneiden</string>
+    <string name="frame_export_channel">FRAME Videoexport</string>
+    <string name="frame_export_interrupted">Der Export wurde unterbrochen. Starte ihn erneut.</string>
+    <string name="frame_export_failed">Export fehlgeschlagen</string>
+    <string name="frame_export_pending">Ein Export läuft oder eine Ausgabe wurde noch nicht gespeichert.</string>
+    <string name="frame_export_background_hint">Der Export läuft im Hintergrund oder bei ausgeschaltetem Bildschirm weiter. Erlaube Benachrichtigungen für den Fortschritt.</string>
+    <string name="frame_audio_pitch">Tonhöhe (Halbtöne)</string>
+</resources>

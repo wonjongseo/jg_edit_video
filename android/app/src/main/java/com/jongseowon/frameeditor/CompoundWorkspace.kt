@@ -9,10 +9,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.jongseowon.frameeditor.model.*
+import com.jongseowon.frameeditor.data.ProjectRepository
 
 @Composable
-internal fun CompoundWorkspace(project:EditProject,selected:EditClip?,onClose:()->Unit,onSave:(EditProject)->Unit){
+internal fun CompoundWorkspace(project:EditProject,selected:EditClip?,repository:ProjectRepository,onClose:()->Unit,onSave:(EditProject)->Unit){
     val existing=project.validCompounds().firstOrNull{selected?.id in it.members}
+    var editMembers by remember{mutableStateOf(false)}
+    if(existing!=null&&editMembers){CompoundMembersWorkspace(project,existing,repository,{editMembers=false},onSave);return}
     val start=project.clips.indexOfFirst{it.id==selected?.id}.coerceAtLeast(0)
     val available=project.clips.drop(start).takeWhile{c->project.validCompounds().none{c.id in it.members}&&project.multicamGroups.none{g->g.cuts.any{it.id==c.id}}}
     val defaultName=stringResource(R.string.frame_compound)
@@ -34,6 +37,7 @@ internal fun CompoundWorkspace(project:EditProject,selected:EditClip?,onClose:()
                     available.take(count).forEachIndexed{i,c->Text("${start+i+1}. ${c.fileName} · ${c.duration.timeLabel()}")}
                 }else Text(stringResource(R.string.frame_compound_need),color=MaterialTheme.colorScheme.error)
             }else{
+                Button(onClick={editMembers=true}){Text(stringResource(R.string.frame_compound_edit_members))}
                 project.clips.filter{it.id in existing.members}.forEachIndexed{i,c->Text("${i+1}. ${c.fileName} · ${c.duration.timeLabel()}")}
                 Text(stringResource(R.string.tool_order_speed)+" × "+String.format(java.util.Locale.US,"%.2f",speed))
                 Slider(speed,{speed=it},valueRange=.25f..4f)

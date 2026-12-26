@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_export_color">색상 형식</string>
+    <string name="frame_hdr_source_notice">HDR은 동일 HLG 또는 PQ 원본과 지원 기기가 필요합니다. 현재 복합 영상 레이어·텍스트 및 SDR 전환은 지원하지 않습니다.</string>
+    <string name="frame_multicam_live">동시 카메라 재생</string>
+    <string name="frame_multicam_monitor_limit">이 소스의 가변 속도는 동시 모니터에서 지원하지 않습니다.</string>
+    <string name="frame_multicam_monitor_audio">모니터는 선택한 마스터(미지정 시 첫 카메라) 음성을 재생합니다. 최종 출력은 편집된 컷과 오디오 설정을 따릅니다.</string>
+    <string name="frame_compound_edit_members">구성 영상 편집</string>
+    <string name="frame_member_trim">원본 구간 자르기</string>
+    <string name="frame_export_channel">FRAME 영상 내보내기</string>
+    <string name="frame_export_interrupted">내보내기가 중단되었습니다. 다시 시작해 주세요.</string>
+    <string name="frame_export_failed">내보내기 실패</string>
+    <string name="frame_export_pending">진행 중이거나 아직 저장하지 않은 내보내기가 있습니다.</string>
+    <string name="frame_export_background_hint">홈 화면으로 이동하거나 화면을 꺼도 내보내기가 계속됩니다. 알림 권한을 허용하면 진행 상태를 볼 수 있습니다.</string>
+    <string name="frame_audio_pitch">음정 (반음)</string>
+</resources>
