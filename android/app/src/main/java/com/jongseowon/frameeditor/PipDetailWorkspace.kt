@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
@@ -28,11 +31,25 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
     var ready by remember{mutableStateOf(false)}
     var playing by remember{mutableStateOf(false)}
     fun rangeStart(v:VideoLayer)=v.start.coerceIn(0.0,project.duration)
-    fun rangeEnd(v:VideoLayer)=minOf(v.end,project.duration).coerceAtLeast(rangeStart(v))
+    val isAnimation = entry == AndroidToolbarTool.ANIMATION
+    fun rangeEnd(v: VideoLayer) =
+        if (isAnimation) project.duration else minOf(v.end, project.duration).coerceAtLeast(rangeStart(v))
     var cursor by remember(layer.id){mutableDoubleStateOf(time.coerceIn(rangeStart(layer),rangeEnd(layer)))}
     var anchor by remember(layer.id){mutableDoubleStateOf(cursor)}
     var revision by remember{mutableIntStateOf(0)}
     var resume by remember{mutableStateOf(false)}
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                resume = false
+                view?.player?.pause()
+                playing = false
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     var photoDialog by remember{mutableStateOf(false)}
     val maxDuration=(project.duration-draft.start).coerceAtLeast(.1)
     val valid=draft.clip.duration>=.05&&draft.end<=project.duration+.001&&!project.trackState(layer.id).locked&&!project.trackState(layer.id).hidden
@@ -41,6 +58,7 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
     fun rebuild(t:Double,play:Boolean=false){view?.player?.pause();ready=false;playing=false;anchor=t;cursor=t;resume=play;revision++}
     LaunchedEffect(draft){
         if(draft!=renderedDraft){
+            resume = false
             view?.player?.pause();playing=false
             delay(180)
             renderedDraft=draft
@@ -53,8 +71,8 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
             if(ready){
                 playing=player.playWhenReady&&player.playbackState!=Player.STATE_ENDED
                 if(player.isPlaying)cursor=player.currentPosition/1000.0
-                if(player.playbackState==Player.STATE_ENDED||cursor>=minOf(project.duration,renderedDraft.end)){
-                    player.pause();playing=false;cursor=minOf(project.duration,renderedDraft.end)
+                if(player.playbackState==Player.STATE_ENDED||cursor>=rangeEnd(renderedDraft)){
+                    player.pause();playing=false;cursor=rangeEnd(renderedDraft)
                 }
             }
             delay(40)
@@ -62,28 +80,56 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
     }
     val preview:@Composable (Modifier)->Unit={modifier->
         Column(modifier){
-            key(revision){
+            val requestRevision = revision
+            key(requestRevision){
                 ArtworkFrame(review,repository,anchor,Modifier.weight(1f).fillMaxWidth().testTag("pip-draft-preview"),{v,r->
-                    view=v;ready=r
-                    if(r&&resume){resume=false;v?.player?.play();playing=true}
+                    if (requestRevision == revision) {
+                        view = v
+                        ready = r
+                        if (r && resume) {
+                            resume = false
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                v?.player?.play()
+                                playing = true
+                            }
+                        }
+                    }
                 },onError)
             }
             EditorModeTransport(cursor.toFloat(),project.duration,playing,{fraction->
                 val t=(fraction*project.duration).coerceIn(rangeStart(renderedDraft),rangeEnd(renderedDraft))
-                view?.player?.pause();playing=false;cursor=t
+                resume=false;view?.player?.pause();playing=false;cursor=t
                 if(ready&&view?.player?.playbackState!=Player.STATE_ENDED)view?.player?.seekTo(PreviewSeekPolicy.framePosition(t,project.duration))else rebuild(t)
             },{
                 val player=view?.player
                 if(ready&&player!=null){
                     if(playing){player.pause();playing=false}
-                    else if(cursor>=minOf(project.duration,renderedDraft.end)-.02||player.playbackState==Player.STATE_ENDED)rebuild(rangeStart(renderedDraft),true)
+                    else if(cursor>=rangeEnd(renderedDraft)-.02||player.playbackState==Player.STATE_ENDED)rebuild(rangeStart(renderedDraft),true)
                     else{player.play();playing=true}
                 }
-            },ready)
+                else if (resume) resume = false
+            },ready || resume)
         }
     }
     val a=draft.clip.appearance
     fun update(value:ClipAppearance){draft=draft.copy(clip=draft.clip.copy(appearance=value))}
+    fun previewAnimation(appearance: ClipAppearance, exit: Boolean) {
+        val updated = draft.copy(clip = draft.clip.copy(appearance = appearance))
+        val start = if (exit) {
+            (updated.end - appearance.animationSeconds).coerceIn(rangeStart(updated), project.duration)
+        } else rangeStart(updated)
+        val player = view?.player
+        draft = updated
+        if (updated == renderedDraft && ready && player != null && player.playbackState != Player.STATE_ENDED) {
+            cursor = start
+            player.seekTo(PreviewSeekPolicy.framePosition(start, project.duration))
+            player.play()
+            playing = true
+        } else {
+            renderedDraft = updated
+            rebuild(start, play = true)
+        }
+    }
     fun position(){draft=draft.copy(layout=null)}
     val title=if(entry==AndroidToolbarTool.ADJUST)R.string.tool_order_pip else entry.titleRes
     CompositionLocalProvider(LocalInlineEditorMode provides InlineEditorMode(EditorModePlacement.SHARED_PREVIEW,"pip-detail",preview)){
@@ -148,9 +194,9 @@ internal fun PipDetailWorkspace(project:EditProject,layer:VideoLayer,entry:Andro
                     }
                     AndroidToolbarTool.VIDEO_OPACITY->RangeControl(stringResource(R.string.l10n_opacity),draft.opacity,0f..1f,percent=true,resetValue=1f){draft=draft.copy(opacity=it)}
                     AndroidToolbarTool.ANIMATION->{
-                        ChoiceRow(ClipAnimationCatalog.starts,a.animationIn){update(a.copy(animationIn=it))}
-                        ChoiceRow(ClipAnimationCatalog.ends,a.animationOut){update(a.copy(animationOut=it))}
-                        ChoiceRow(ClipAnimationCatalog.loops,a.animationLoop){update(a.copy(animationLoop=it))}
+                        ChoiceRow(ClipAnimationCatalog.starts,a.animationIn){previewAnimation(a.copy(animationIn=it), exit = false)}
+                        ChoiceRow(ClipAnimationCatalog.ends,a.animationOut){previewAnimation(a.copy(animationOut=it), exit = true)}
+                        ChoiceRow(ClipAnimationCatalog.loops,a.animationLoop){previewAnimation(a.copy(animationLoop=it), exit = false)}
                         RangeControl(stringResource(R.string.l10n_duration),a.animationSeconds.toFloat(),.1f..3f,resetValue=.5f){update(a.copy(animationSeconds=it.toDouble()))}
                     }
                     AndroidToolbarTool.MASK->ChoiceRow(listOf("none" to stringResource(R.string.l10n_none),"circle" to stringResource(R.string.l10n_circle),"rectangle" to stringResource(R.string.l10n_rectangle)),a.mask){update(a.copy(mask=it))}
