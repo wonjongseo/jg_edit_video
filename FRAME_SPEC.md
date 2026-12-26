@@ -1,5 +1,10 @@
 # FRAME — 제품·기능·공통 UI/UX 통합 사양서
 
+## 2026-12-26 — Android export validation (EXPORT-VALIDATION-13)
+
+Android EXPORT-VALIDATION-13 (2026-12-26): finalized MP4 container duration is required for export success; bounded duration tolerance, FPS ceiling validation, overflow-safe free-space check, per-export callback identity and localized HDR rejection reasons (7 locales). Added 3 JVM regression cases. Apple app source unchanged; exact CFR, full HDR composition, process-death resume and real-device parity remain unresolved. New CI not yet verified.
+
+
 ## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
 
 - Android P0-02/P2-02: 비율·그리기·프레임 캡처의 ArtworkFrame은 입력 수별 공통 재생 그래프, 스트림 진행 정책, 표면 연결 후 준비 및 SDR 검토 경로를 사용한다. 비율 초안 전환/탐색은 현재 논리 커서를 보존하며 EOS 재생은 새 그래프에서 시작. 실제 합성, 적용/취소 및 기존 Apple 앱 소스 유지.

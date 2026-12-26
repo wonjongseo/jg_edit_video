@@ -1,5 +1,10 @@
 # 테스트 보고서
 
+## 2026-12-26 — Android export validation (EXPORT-VALIDATION-13)
+
+Android EXPORT-VALIDATION-13 (2026-12-26): finalized MP4 container duration is required for export success; bounded duration tolerance, FPS ceiling validation, overflow-safe free-space check, per-export callback identity and localized HDR rejection reasons (7 locales). Added 3 JVM regression cases. Apple app source unchanged; exact CFR, full HDR composition, process-death resume and real-device parity remain unresolved. New CI not yet verified.
+
+
 ## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
 
 - 통합 선행 브랜치 9983b0e의 Android CI 51944641174: 빌드/JVM/AAB 및 7언어 검사 성공, 에뮬레이터 `canvasRatioDraftPreviewAppliesOnlyOnConfirmation` 1건 실패(Preview error), Apple CI 51944641100 성공. 이번 변경은 공통 그래프/표면 준비 경로를 수정하고 회귀 테스트 및 상세 원인 로그를 추가한 것임. 새 커밋 CI 및 물리기기 검증은 아직 미확정. 실패의 정확한 Media3 하위 원인은 기존 로그에서 확인되지 않음.

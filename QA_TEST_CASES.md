@@ -1,5 +1,10 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-26 — Android export validation (EXPORT-VALIDATION-13)
+
+Android EXPORT-VALIDATION-13 (2026-12-26): finalized MP4 container duration is required for export success; bounded duration tolerance, FPS ceiling validation, overflow-safe free-space check, per-export callback identity and localized HDR rejection reasons (7 locales). Added 3 JVM regression cases. Apple app source unchanged; exact CFR, full HDR composition, process-death resume and real-device parity remain unresolved. New CI not yet verified.
+
+
 ## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
 
 - AndroidUiParityTest.canvasRatioDraftPreviewAppliesOnlyOnConfirmation: 첫 프레임/비율 전환/취소/확정 기존 검사를 유지하고 재생 진행·일시정지·비율 변경 후 커서 보존·EOS 및 재시작을 추가한다. 그리기와 프레임 캡처의 원본/다중 입력 및 SDR 검토, 실기기 프레임/레이어 비교는 별도 확인한다.

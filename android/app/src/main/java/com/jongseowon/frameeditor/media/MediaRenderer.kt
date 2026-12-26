@@ -1,6 +1,7 @@
 package com.jongseowon.frameeditor.media
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -37,13 +38,23 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
     private var transformer: Transformer? = null
 
     private var pendingOutput: File? = null
+    private var exportToken: Any? = null
 
     fun cancel() {
         val current = transformer
+        val output = pendingOutput
+        exportToken = null
         transformer = null
-        current?.cancel()
-        pendingOutput?.delete()
         pendingOutput = null
+        try { current?.cancel() } finally { output?.delete() }
+    }
+
+    private fun readOutputDurationMs(output: File): Long? {
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(output.absolutePath)
+            return reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        } finally { reader.release() }
     }
 
     fun export(project: EditProject, output: File, onProgress: (ExportProgress) -> Unit, onComplete: (Result<File>) -> Unit) {
@@ -52,10 +63,9 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
         check(directory.isDirectory || directory.mkdirs()) { appContext.getString(R.string.l10n_export_folder) }
         require(project.clips.isNotEmpty() && project.duration.isFinite() && project.duration > 0) { appContext.getString(R.string.l10n_empty_export) }
         require(project.exportOptions.height in 144..4320 && project.exportOptions.bitrateMbps in 1..200 && project.exportOptions.codec in listOf("h264","hevc")) { appContext.getString(R.string.l10n_invalid_settings) }
-        HdrExportPolicy.validate(project,repository)
+        HdrExportPolicy.validate(project, repository, appContext)
         val reserve = 128L * 1024 * 1024
-        val estimatedBytes = (project.duration * (project.exportOptions.bitrateMbps * 1_000_000L + 256_000) / 8).toLong()
-        check(directory.usableSpace >= reserve + estimatedBytes) { appContext.getString(R.string.l10n_export_space) }
+        check(ExportOutputValidation.hasSpace(project.duration, project.exportOptions.bitrateMbps, directory.usableSpace, reserve)) { appContext.getString(R.string.l10n_export_space) }
         val start = SystemClock.elapsedRealtime()
         var encodingStart = start
         var peakPss = 0L
@@ -81,22 +91,26 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
             .setRequestedVideoEncoderSettings(settings)
             .setEnableFallback(false)
             .build()
+        val token = Any()
         val current = Transformer.Builder(appContext)
             .setVideoMimeType(if (project.exportOptions.codec == "hevc") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(encoderFactory)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    if (pendingOutput != output) return
+                    if (exportToken !== token) return
+                    exportToken = null
                     transformer = null
                     pendingOutput = null
                     val now = SystemClock.elapsedRealtime()
                     sample(now,true)
-                    val seconds = exportResult.approximateDurationMs / 1000.0
+                    // Read the finalized container, not just Transformer's last sample timestamp.
+                    val durationMs = runCatching { readOutputDurationMs(output) }.getOrNull()
+                    val seconds = (durationMs ?: 0L) / 1000.0
                     val measuredFPS = if(seconds > 0) exportResult.videoFrameCount / seconds else 0.0
                     val fpsLimit = project.exportOptions.fpsLimit
                     val colorValid=project.exportOptions.colorMode=="sdr" || runCatching{HdrExportPolicy.matchesOutput(HdrExportPolicy.readColor(output),project.exportOptions.colorMode)}.getOrDefault(false)
-                    if (colorValid && output.isFile && output.length() > 0 && exportResult.videoFrameCount > 0 && exportResult.width == expectedSize.width && exportResult.height == expectedSize.height && kotlin.math.abs(exportResult.approximateDurationMs - project.duration * 1000) < maxOf(1000.0, project.duration * 5.0) && (fpsLimit <= 0 || measuredFPS <= fpsLimit+maxOf(0.5,2/seconds.coerceAtLeast(.001)))) {
+                    if (colorValid && output.isFile && output.length() > 0 && exportResult.videoFrameCount > 0 && exportResult.width == expectedSize.width && exportResult.height == expectedSize.height && ExportOutputValidation.matches(project.duration, durationMs, exportResult.videoFrameCount, fpsLimit)) {
                         val bytes = android.text.format.Formatter.formatFileSize(appContext, output.length())
                         val summary = appContext.getString(R.string.export_output_summary,
                             exportResult.width, exportResult.height, measuredFPS, exportResult.videoFrameCount, seconds, bytes)
@@ -119,7 +133,8 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
                 }
 
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    if (pendingOutput != output) return
+                    if (exportToken !== token) return
+                    exportToken = null
                     transformer = null
                     pendingOutput = null
                     output.delete()
@@ -129,6 +144,7 @@ class MediaRenderer(context: Context, private val repository: ProjectRepository)
             .build()
         transformer = current
         pendingOutput = output
+        exportToken = token
         try {
             encodingStart = SystemClock.elapsedRealtime()
             current.start(composition, output.absolutePath)

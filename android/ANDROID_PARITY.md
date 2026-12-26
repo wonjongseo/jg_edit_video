@@ -1,5 +1,10 @@
 # Android v1.1.40 — 동등성 작업
 
+## 2026-12-26 — Android export validation (EXPORT-VALIDATION-13)
+
+Android EXPORT-VALIDATION-13 (2026-12-26): finalized MP4 container duration is required for export success; bounded duration tolerance, FPS ceiling validation, overflow-safe free-space check, per-export callback identity and localized HDR rejection reasons (7 locales). Added 3 JVM regression cases. Apple app source unchanged; exact CFR, full HDR composition, process-death resume and real-device parity remain unresolved. New CI not yet verified.
+
+
 ## 2026-12-26 — Android canvas preview runtime (CANVAS-RUNTIME-12)
 
 - 선행 통합 브랜치 9983b0e의 런타임 비율 테스트 실패(51944641174)를 대응한다. ArtworkFrame의 무조건 다중 입력 그래프 대신 입력 수별 공통 생성기와 표면 연결 후 준비 사용, 비율 변경·EOS 재생·커서 유지 회귀 추가. 7언어 기존 문구 유지. 새 CI/실기기 미확정.
