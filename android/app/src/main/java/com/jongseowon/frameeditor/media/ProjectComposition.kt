@@ -322,19 +322,39 @@ private class VolumeEnvelope(private val volume: Float, private val fadeIn: Doub
         val output = replaceOutputBuffer(inputBuffer.remaining()).order(ByteOrder.nativeOrder())
         inputBuffer.order(ByteOrder.nativeOrder())
         val channels = inputAudioFormat.channelCount
+        val sampleRate = inputAudioFormat.sampleRate
+        val fixedGain = volume.coerceIn(0f, 2f).toDouble()
+        // The common fixed-volume path needs neither time mapping nor exponentials.
+        if (fadeIn <= 0 && fadeOut <= 0 && gainKeys == null && noiseThreshold <= 0f) {
+            val frameCount = inputBuffer.remaining() / (channels * 2)
+            val samples = frameCount * channels
+            repeat(samples) {
+                val value = inputBuffer.short
+                output.putShort(if (fixedGain == 1.0) value else
+                    (value * fixedGain).roundToInt().coerceIn(-32768, 32767).toShort())
+            }
+            frames += frameCount
+            output.flip()
+            return
+        }
+        // These coefficients depend only on sample rate, never on sample values.
+        val rate = sampleRate.coerceAtLeast(1)
+        val attack = 1-kotlin.math.exp(-1.0/(rate*.004))
+        val release = 1-kotlin.math.exp(-1.0/(rate*.065))
+        val gateAttack = 1-kotlin.math.exp(-1.0/(rate*.008))
+        val gateRelease = 1-kotlin.math.exp(-1.0/(rate*.09))
+        val threshold = noiseThreshold.coerceAtLeast(.0001f)
         while (inputBuffer.remaining() >= channels * 2) {
-            val t = frames.toDouble() / inputAudioFormat.sampleRate
+            val t = frames.toDouble() / sampleRate
             val incoming = if (fadeIn > 0) (t / fadeIn).coerceIn(0.0, 1.0) else 1.0
             val outgoing = if (fadeOut > 0) ((duration - t) / fadeOut).coerceIn(0.0, 1.0) else 1.0
-            val gain = (gainKeys?.gainAt(sourceTime?.invoke(t)?:sourceStart+t*sourceSpeed) ?: volume.coerceIn(0f, 2f)) * minOf(incoming, outgoing)
+            val gain = (gainKeys?.gainAt(sourceTime?.invoke(t)?:sourceStart+t*sourceSpeed)?.toDouble() ?: fixedGain) * minOf(incoming, outgoing)
             if(noiseThreshold>0f){
                 var peak=0.0;val offset=inputBuffer.position()
                 for(ch in 0 until channels)peak=maxOf(peak,kotlin.math.abs(inputBuffer.getShort(offset+ch*2).toDouble())/32768)
-                val rate=inputAudioFormat.sampleRate.coerceAtLeast(1)
-                val decay=if(peak>envelope).004 else .065
-                envelope+=(peak-envelope)*(1-kotlin.math.exp(-1.0/(rate*decay)))
-                val target=(envelope/noiseThreshold.coerceAtLeast(.0001f)).coerceIn(.08,1.0)
-                gate+=(target-gate)*(1-kotlin.math.exp(-1.0/(rate*(if(target>gate).008 else .09))))
+                envelope+=(peak-envelope)*(if(peak>envelope)attack else release)
+                val target=(envelope/threshold).coerceIn(.08,1.0)
+                gate+=(target-gate)*(if(target>gate)gateAttack else gateRelease)
             }
             repeat(channels) { output.putShort((inputBuffer.short * gain * gate).roundToInt().coerceIn(-32768, 32767).toShort()) }
             frames++
