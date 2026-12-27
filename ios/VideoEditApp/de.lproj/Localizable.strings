@@ -3389,3 +3389,7 @@
 "ui.camcorder_noise" = "Rauschstärke";
 "ui.reuse_video_mix_audio" = "Originalvideo · gemischtes Audio";
 "ui.encoder_input_wait" = "Wartezeit am Encodereingang %.2f s";
+
+"ui.export_delete_original_videos" = "Originalvideos löschen";
+"ui.export_original_deletion_warning" = "Originale werden erst nach erfolgreichem Speichern des exportierten Videos gelöscht. Originale anderer Projekte, Bearbeitungskopien und das exportierte Video bleiben erhalten. Bestätige separat in Fotos; Rückgängig in FRAME stellt gelöschte Originale nicht wieder her.";
+"ui.export_original_deletion_failed" = "Das exportierte Video wurde gespeichert, aber die Originalvideos wurden nicht gelöscht.";

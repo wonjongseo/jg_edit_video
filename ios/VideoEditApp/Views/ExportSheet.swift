@@ -184,7 +184,7 @@ struct ExportSheet: View {
             }
         }
         #endif
-        .alert(AppString.deletePhotoOriginalNotDeleted.localized, isPresented: $originalDeletionFailed) {
+        .alert(AppString.exportOriginalDeletionFailed.localized, isPresented: $originalDeletionFailed) {
             Button(AppString.ok.localized, role: .cancel) {}
         }
         .alert(AppString.exportFailed.localized, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button(AppString.ok.localized, role: .cancel) {} } message: { Text(FrameLocalization.text(error ?? "")) }
@@ -381,13 +381,13 @@ struct ExportSheet: View {
                 if !exportOriginalIdentifiers.isEmpty && !originalsDeleted {
                     if savedToPhotos || savedToFiles {
                         Button(role: .destructive) { Task { await deleteExportOriginals() } } label: {
-                            Label(AppString.deletePhotoOriginalAlso.localized, systemImage: "trash")
+                            Label(AppString.exportDeleteOriginalVideos.localized, systemImage: "trash")
                         }.disabled(saving || finishingResult)
                     } else {
-                        Toggle(AppString.deletePhotoOriginalAlso.localized, isOn: $deleteOriginals)
+                        Toggle(AppString.exportDeleteOriginalVideos.localized, isOn: $deleteOriginals)
                             .disabled(saving || finishingResult)
                     }
-                    Text(AppString.deletePhotoOriginalWarning.localized).font(.caption).foregroundStyle(.secondary)
+                    Text(AppString.exportOriginalDeletionWarning.localized).font(.caption).foregroundStyle(.secondary)
                 }
             #if targetEnvironment(macCatalyst)
                 Button { showFileSave = true } label: {

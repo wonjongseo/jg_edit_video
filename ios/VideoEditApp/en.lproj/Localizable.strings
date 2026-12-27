@@ -3389,3 +3389,7 @@
 "ui.camcorder_noise" = "Noise intensity";
 "ui.reuse_video_mix_audio" = "Original video · mixed audio";
 "ui.encoder_input_wait" = "Encoder input wait %.2f s";
+
+"ui.export_delete_original_videos" = "Delete original videos";
+"ui.export_original_deletion_warning" = "Originals are deleted only after the exported video is saved. Originals used in other projects, editing copies and the exported video are kept. Confirm separately in Photos; FRAME Undo cannot restore deleted originals.";
+"ui.export_original_deletion_failed" = "The exported video was saved, but the original videos were not deleted.";
