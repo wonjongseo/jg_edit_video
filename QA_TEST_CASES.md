@@ -1,5 +1,19 @@
 # FRAME 기능별 인수 테스트 목록
 
+## 2026-12-27 — 원본 영상 삭제 및 분할 재생 회귀
+
+| 케이스 | 기대 결과 | 대상 |
+|---|---|---|
+| 내보내기 저장 성공 + 삭제 선택 | OS 승인 후 원본만 삭제, 출력/편집 복사본 보존 | 전 플랫폼 |
+| 저장 실패/취소, 공유만 수행, 삭제 미선택/거부 | 원본 보존 | 전 플랫폼 |
+| 동일 원본 여러 조각, 타 프로젝트 참조 | 중복 요청 방지, 타 프로젝트 원본 보호 | 전 플랫폼 |
+| 분할 양쪽 삭제 및 저장/재열기/재분할 | 원본 삭제 팝업 없음 | 전 플랫폼 |
+| A(3.0004초)–B1(4초)–B2(6초)–C(5초), B1 삭제 | 14.0004초, A–B2–C, B2 원본 4초부터 재생, 잔존 전환/프레임 없음 | 전 플랫폼 |
+| Undo/Redo, 트림 조각, 프리뷰 정지/재생 중 삭제 | 새 그래프와 타임라인 일치, 원본 보호 | 전 플랫폼 |
+| Android 이전 가져오기/권한 없는 URI | 원본 삭제 금지 | Android |
+
+자동 회귀: ProjectModelTests.testOriginalDeletionSplitMiddleAndBoundary / TimelineClipEditingTest.splitFrontRemovalPreservesSourceAndSelectsSurvivingMiddleClip. 실제 Photos/MediaStore 삭제 및 영상 프레임은 실기기 확인 필요.
+
 ## 2026-12-27 — 체크리스트·PIP 작업 통합
 
 2026-12-27 통합: 사용자가 지정한 원본 체크리스트는 fix/android-ios-parity의 android/IOS_PARITY_CHECKLIST.md (fa455b3)에서 확인했다. 기존 8개 커밋과 PIP 모션 3개 커밋(0d86e7f)을 모두 보존한다. 독립 브랜치 PIP CI 51981129290의 Android 빌드/단위 테스트/AAB/에뮬레이터 성공을 확인했다. 통합 후 새 회귀 및 실기기 검증은 미확정이며, 체크리스트 21번은 부분 구현이다. 백업 교환의 PIP 변환은 미구현(로컬 ZIP 보존과 구분). Android 클라우드만 제외.
