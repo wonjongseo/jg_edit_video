@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_delete_also">Auch Originalvideos löschen</string>
+    <string name="frame_original_delete_warning">Originale, die in anderen Projekten verwendet werden, bleiben erhalten. Das Löschen aus der Galerie ist möglicherweise schwer rückgängig zu machen. Bearbeitungskopien und gespeicherte Videos bleiben erhalten.</string>
+    <string name="frame_original_delete_default">Originale standardmäßig zum Löschen auswählen</string>
+    <string name="frame_original_clip_delete_title">Clip löschen</string>
+    <string name="frame_original_delete_confirm">Löschen</string>
+    <string name="frame_original_delete_failed">Originalvideos konnten nicht gelöscht werden. Prüfe die Zugriffsrechte und andere Projekte.</string>
+</resources>

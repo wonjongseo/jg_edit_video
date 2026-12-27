@@ -12,6 +12,9 @@ import com.jongseowon.frameeditor.MainActivity
 import com.jongseowon.frameeditor.R
 import com.jongseowon.frameeditor.editorFailure
 import com.jongseowon.frameeditor.data.ProjectRepository
+import com.jongseowon.frameeditor.data.OriginalVideoDeletion
+import com.jongseowon.frameeditor.model.OriginalVideoSource
+import org.json.JSONArray
 import com.jongseowon.frameeditor.model.EditProject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +28,7 @@ internal object ExportJobs {
     sealed interface State {
         data object Idle:State
         data class Running(val id:String,val progress:ExportProgress=ExportProgress()):State
-        data class Complete(val id:String,val file:File,val name:String,val progress:ExportProgress):State
+        data class Complete(val id:String,val file:File,val name:String,val progress:ExportProgress,val projectId:String?=null,val originals:List<OriginalVideoSource> = emptyList()):State
         data class Failed(val id:String,val message:String):State
         data object Cancelled:State
     }
@@ -41,7 +44,7 @@ internal object ExportJobs {
         val name=p.getString("name","FRAME.mp4")?:"FRAME.mp4"
         val file=File(context.filesDir,"pending-exports/"+id+".mp4")
         when(p.getString("status",null)){
-            "complete"->if(file.isFile&&file.length()>0)mutable.value=State.Complete(id,file,name,ExportProgress(1f,bytes=file.length(),summary=p.getString("summary",null)))
+            "complete"->if(file.isFile&&file.length()>0)mutable.value=State.Complete(id,file,name,ExportProgress(1f,bytes=file.length(),summary=p.getString("summary",null)),p.getString("projectId",null),runCatching { val a=JSONArray(p.getString("originals","[]") ?: "[]"); (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(OriginalVideoDeletion::decode) } }.getOrDefault(emptyList()))
                 else{p.edit().clear().apply();mutable.value=State.Failed(id,context.getString(R.string.frame_export_interrupted))}
             "running"->{file.delete();p.edit().clear().apply();mutable.value=State.Failed(id,context.getString(R.string.frame_export_interrupted))}
         }
@@ -52,7 +55,8 @@ internal object ExportJobs {
         check(directory.isDirectory||directory.mkdirs())
         val id=UUID.randomUUID().toString()
         val req=Request(id,project,File(directory,id+".mp4"))
-        check(prefs(context).edit().clear().putString("id",id).putString("name",project.name+".mp4").putString("status","running").commit())
+        check(prefs(context).edit().clear().putString("id",id).putString("name",project.name+".mp4").putString("status","running").putString("projectId",project.id)
+            .putString("originals",JSONArray().apply { OriginalVideoDeletion.exportSources(project).forEach { put(OriginalVideoDeletion.encode(it)) } }.toString()).commit())
         pending=req
         mutable.value=State.Running(id)
         try{context.startForegroundService(Intent(context,FrameExportService::class.java).setAction("start").putExtra("id",id))}
@@ -64,7 +68,7 @@ internal object ExportJobs {
         if((mutable.value as? State.Running)?.id!=req.id)return
         val p=prefs(context)
         val saved=p.edit().putString("status","complete").putString("summary",progress.summary).commit()
-        if(saved)mutable.value=State.Complete(req.id,req.output,req.project.name+".mp4",progress)
+        if(saved)mutable.value=State.Complete(req.id,req.output,req.project.name+".mp4",progress,req.project.id,OriginalVideoDeletion.exportSources(req.project))
         else{req.output.delete();fail(context,req,context.getString(R.string.frame_export_interrupted))}
     }
     fun fail(context:Context,req:Request,message:String){

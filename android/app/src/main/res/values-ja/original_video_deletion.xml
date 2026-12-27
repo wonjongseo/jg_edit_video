@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_delete_also">元の動画も削除</string>
+    <string name="frame_original_delete_warning">別のプロジェクトで使用中の元の動画は対象外です。写真ライブラリから削除すると、アプリ外では復元が難しい場合があります。編集用コピーと保存した動画は保持されます。</string>
+    <string name="frame_original_delete_default">元の動画の削除を既定で選択</string>
+    <string name="frame_original_clip_delete_title">クリップを削除</string>
+    <string name="frame_original_delete_confirm">削除</string>
+    <string name="frame_original_delete_failed">元の動画を削除できませんでした。アクセス権限や他のプロジェクトでの使用状況を確認してください。</string>
+</resources>

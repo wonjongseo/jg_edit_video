@@ -235,7 +235,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
                     (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
                 } finally { retriever.release() }
                 require(duration > 0) { context.getString(R.string.l10n_valid_video) }
-                EditClip(fileName = name, end = duration, sourceDuration = duration)
+                EditClip(fileName = name, end = duration, sourceDuration = duration, originalVideoSource = OriginalVideoDeletion.capture(context, uri))
             }
             require(clips.isNotEmpty()) { context.getString(R.string.l10n_valid_video) }
             return clips
@@ -489,6 +489,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         clip.derivedEditLabel?.let { put("derivedEditLabel", it) }
         if (clip.originalAudioDetached) put("originalAudioDetached", true)
         clip.interpolationOriginalFile?.let{put("interpolationOriginalFile",it)}
+        clip.originalVideoSource?.let { put("originalVideoSource", OriginalVideoDeletion.encode(it)) }
+        if (clip.splitFragment) put("splitFragment", true)
         clip.speedCurve?.let { c -> put("speedCurve",JSONObject().put("easing",c.easing).put("points",JSONArray().apply { c.points.forEach { put(JSONObject().put("source",it.source).put("speed",it.speed)) } })) }
     }
 
@@ -499,6 +501,8 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         clip.optJSONObject("speedCurve")?.let { c -> val p=c.optJSONArray("points")?:JSONArray(); ClipSpeedCurve((0 until minOf(p.length(),32)).mapNotNull { i -> p.optJSONObject(i)?.let { SpeedPoint(it.optDouble("source"),it.optDouble("speed")) } },c.optString("easing")).normalized().takeIf { it.points.size>=2 } },
         clip.optBoolean("originalAudioDetached", false),
         clip.optString("interpolationOriginalFile").takeIf{it.isNotBlank()&&it!="null"},
+        clip.optJSONObject("originalVideoSource")?.let(OriginalVideoDeletion::decode),
+        clip.optBoolean("splitFragment", false),
     )
 
     private fun encodeOverlay(item: TextOverlay) = JSONObject().apply {

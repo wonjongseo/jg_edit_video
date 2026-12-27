@@ -2,6 +2,10 @@ package com.jongseowon.frameeditor.model
 
 import java.util.UUID
 
+data class OriginalVideoSource(val uri: String, val mediaUri: String?, val device: String, val size: Long, val modified: Long, val name: String) {
+    val identity: String get() = mediaUri ?: uri
+}
+
 data class EditClip(
     val id: String = UUID.randomUUID().toString().uppercase(),
     val fileName: String,
@@ -15,7 +19,10 @@ data class EditClip(
     val speedCurve: ClipSpeedCurve? = null,
     val originalAudioDetached: Boolean = false,
     val interpolationOriginalFile:String?=null,
+    val originalVideoSource: OriginalVideoSource? = null,
+    val splitFragment: Boolean = false,
 ) {
+    val suppressOriginalDeletionForFragment: Boolean get() = splitFragment || start > .001 || end < sourceDuration - .001
     val timeMap by lazy { ClipTimeMap(start,end,speed,speedCurve) }
     val duration: Double get() = timeMap.duration
 }

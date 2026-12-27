@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_delete_also">Also delete original videos</string>
+    <string name="frame_original_delete_warning">Originals used by another project are excluded. Deleting originals from your gallery may be difficult to undo outside the app. Imported editing copies and the saved output are kept.</string>
+    <string name="frame_original_delete_default">Select original deletion by default</string>
+    <string name="frame_original_clip_delete_title">Delete clip</string>
+    <string name="frame_original_delete_confirm">Delete</string>
+    <string name="frame_original_delete_failed">Could not delete the original videos. Check access permissions or whether another project uses them.</string>
+</resources>
