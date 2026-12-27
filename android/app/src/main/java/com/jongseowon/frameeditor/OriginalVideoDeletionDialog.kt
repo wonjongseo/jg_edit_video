@@ -24,7 +24,9 @@ internal fun OriginalVideoDeletionDialog(repository: ProjectRepository,request: 
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var busy by remember(request) { mutableStateOf(false) }
+    var awaitingSystem by remember(request) { mutableStateOf(false) }
     val launcher=rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        awaitingSystem=false
         busy=false
         onFinished(result.resultCode==Activity.RESULT_OK)
     }
@@ -41,8 +43,10 @@ internal fun OriginalVideoDeletionDialog(repository: ProjectRepository,request: 
                         onFinished(false);onError(context.getString(R.string.frame_original_delete_failed))
                     } else {
                         val intent=withContext(Dispatchers.IO){OriginalVideoDeletion.systemDeleteIntent(context,sources)}
-                        if(intent!=null)launcher.launch(IntentSenderRequest.Builder(intent.intentSender).build())
-                        else {
+                        if(intent!=null) {
+                            awaitingSystem=true
+                            launcher.launch(IntentSenderRequest.Builder(intent.intentSender).build())
+                        } else {
                             val deleted=withContext(Dispatchers.IO){
                                 OriginalVideoDeletion.deleteDocuments(context,OriginalVideoDeletion.eligible(context,repository,request))
                             }
@@ -51,8 +55,8 @@ internal fun OriginalVideoDeletionDialog(repository: ProjectRepository,request: 
                         }
                     }
                 }catch(e:CancellationException){throw e}
-                catch(e:Exception){onFinished(false);onError(context.getString(R.string.frame_original_delete_failed))}
-                finally { busy=false }
+                catch(e:Exception){awaitingSystem=false;onFinished(false);onError(context.getString(R.string.frame_original_delete_failed))}
+                finally { if(!awaitingSystem)busy=false }
             }
         }){Text(stringResource(R.string.frame_original_delete_confirm))}},
         dismissButton={TextButton(enabled=!busy,onClick={onFinished(false)}){Text(stringResource(R.string.android_shared_ui_035))}}

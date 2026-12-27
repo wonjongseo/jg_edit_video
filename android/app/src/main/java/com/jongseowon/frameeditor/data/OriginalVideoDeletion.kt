@@ -45,7 +45,8 @@ internal object OriginalVideoDeletion {
         }
     }
     private data class Metadata(val source:OriginalVideoSource,val flags:Int)
-    private fun metadata(context:Context,uri:Uri):Metadata? = runCatching {
+    private fun metadata(context:Context,uri:Uri):Metadata? {
+        return runCatching {
         if(!DocumentsContract.isDocumentUri(context,uri))return null
         if(uri.authority!=MEDIA_DOCUMENTS && uri.authority!=EXTERNAL_DOCUMENTS)return null
         if(uri.authority==MEDIA_DOCUMENTS && !DocumentsContract.getDocumentId(uri).startsWith("video:"))return null
@@ -61,7 +62,8 @@ internal object OriginalVideoDeletion {
             if(size<=0||modified<=0)return null
             Metadata(OriginalVideoSource(uri.toString(),media?.toString(),id,size,modified,name),c.getInt(4))
         }
-    }.getOrNull()
+        }.getOrNull()
+    }
 
     fun capture(context:Context,uri:Uri):OriginalVideoSource? {
         val source=metadata(context,uri)?.source ?: return null
@@ -69,7 +71,7 @@ internal object OriginalVideoDeletion {
         val read=Intent.FLAG_GRANT_READ_URI_PERMISSION
         runCatching { resolver.takePersistableUriPermission(uri,read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
             .recoverCatching { resolver.takePersistableUriPermission(uri,read) }
-        return source.takeIf { resolver.persistedUriPermissions.any { it.uri==uri && it.isReadPermission } }
+        return source.takeIf { runCatching { resolver.persistedUriPermissions.any { it.uri==uri && it.isReadPermission } }.getOrDefault(false) }
     }
 
     fun exportSources(project:EditProject):List<OriginalVideoSource> =

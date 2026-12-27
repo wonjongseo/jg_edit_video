@@ -677,7 +677,7 @@ private fun FrameApp() {
             } },
             confirmButton = { TextButton(onClick = { if(serviceExporting)runCatching{ExportJobs.cancel(context)}.onFailure{error=editorFailure(context,it,R.string.frame_export_failed)} else { activeRenderer.cancel(); exporting = false } }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         )
-        if (!exporting && !savingExport) exportResultSummary?.let { summary ->
+        if (!exporting && !savingExport && pendingOriginalDeletion==null) exportResultSummary?.let { summary ->
             val diagnostics = if (BuildConfig.DEBUG) exportProgress.diagnosticsSummary else null
             AlertDialog(onDismissRequest = { if (exportFile == null) { exportResultSummary = null; exportOriginals = null } },
                 title = { Text(context.getString(R.string.export_complete_title)) },
@@ -1085,8 +1085,9 @@ internal fun EditorScreen(
     val previewWatch = remember(player) { PreviewProgressWatch() }
     fun preparePreview(time: Double, resume: Boolean = false, coalesce: Boolean = false): Boolean {
         if (previewSuspended || needsMultiplePreviewInputs(project)!=multiplePreviewInputs) return false
-        val location = (if (index.clips === project.clips) index else MainClipIndex(project.clips)).locate(time) ?: return false
-        val position = PreviewSeekPolicy.framePosition(location.time, project.duration)
+        val currentIndex = if (index.clips === project.clips) index else MainClipIndex(project.clips)
+        val location = currentIndex.locate(time) ?: return false
+        val position = PreviewSeekPolicy.clipFramePosition(location.time, project.duration, currentIndex.start(location.clip.id) ?: 0.0)
         previewClipId = location.clip.id
         val model = previewModel(project)
         try {

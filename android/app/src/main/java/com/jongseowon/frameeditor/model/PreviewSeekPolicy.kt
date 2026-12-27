@@ -19,6 +19,14 @@ internal object PreviewSeekPolicy {
         val target = ((if (time.isFinite()) time else 0.0).coerceIn(0.0, duration) * 1000).roundToLong()
         return target.coerceIn(0L, (end - 1).coerceAtLeast(0))
     }
+    // A sub-millisecond project boundary must not round back into the preceding clip.
+    fun clipFramePosition(time: Double, duration: Double, clipStart: Double): Long {
+        val position=framePosition(time,duration)
+        if(!clipStart.isFinite() || !duration.isFinite() || duration<=0)return position
+        val first=kotlin.math.ceil(clipStart*1000-1e-7).toLong()
+        val last=((duration*1000).roundToLong()-1).coerceAtLeast(0L)
+        return maxOf(position,first).coerceIn(0L,last)
+    }
     fun playStart(time: Double, lower: Double, upper: Double): Double =
         if (!time.isFinite() || time < lower || time >= upper - minOf(.02, (upper-lower)/2)) lower else time
     fun shouldRestart(cursor:Double,duration:Double,ended:Boolean):Boolean =
