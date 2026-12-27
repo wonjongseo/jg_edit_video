@@ -655,17 +655,7 @@ struct ExportSheet: View {
     private var exportOriginalIdentifiers: [String] {
         guard allowsOriginalDeletion, !library.indexLoadFailed,
               let device = UIDevice.current.identifierForVendor?.uuidString else { return [] }
-        let clips = project.clips + (project.videoLayers ?? []).map(\.clip)
-        let protected = library.projects.filter { $0.id != project.id }.flatMap {
-            $0.clips + ($0.videoLayers ?? []).map(\.clip)
-        }.compactMap(\.photoLibrarySource).filter { $0.deviceIdentifier == device }
-        let blocked = Set(protected.map(\.localIdentifier))
-        return Array(Set(clips.compactMap { clip -> String? in
-            guard !clip.isStillImage, clip.multicam == nil,
-                  let source = clip.photoLibrarySource, source.deviceIdentifier == device,
-                  !blocked.contains(source.localIdentifier) else { return nil }
-            return source.localIdentifier
-        })).sorted()
+        return PhotoOriginalExportPolicy.identifiers(project: project, library: library.projects, device: device)
     }
 
     private func deleteExportOriginals() async {
@@ -683,7 +673,7 @@ struct ExportSheet: View {
         fetched.enumerateObjects { asset, _, _ in
             if asset.mediaType == .video { videos.append(asset) }
         }
-        guard !videos.isEmpty else { originalDeletionFailed = true; return }
+        guard videos.count == identifiers.count else { originalDeletionFailed = true; return }
         do {
             let targets = videos as NSArray
             try await PHPhotoLibrary.shared().performChanges {

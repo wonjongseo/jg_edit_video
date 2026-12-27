@@ -28,7 +28,7 @@ jobs:
           fi
           python3 ios/scripts/verify_recorded_sfx.py --require-decode
   cross-platform-sdk:
-    if: startsWith(github.ref_name, 'fix/cross-platform-') || startsWith(github.head_ref, 'fix/cross-platform-')
+    if: startsWith(github.ref_name, 'fix/cross-platform-') || startsWith(github.head_ref, 'fix/cross-platform-') || github.ref_name == 'fix/export-original-delete-split-preview' || github.head_ref == 'fix/export-original-delete-split-preview'
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -40,7 +40,7 @@ jobs:
       - name: Build and run shared drawing and translation regression on Apple
         run: |
           UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,items in reversed(list(devices.items())) if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("${{ matrix.device }}")))' )"
-          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/ProjectModelTests/testDrawingFollowsLeadingTrimAndSpeed -only-testing:VideoEditAppTests/ProjectModelTests/testDrawingFollowsSplitDeleteAndReorder -only-testing:VideoEditAppTests/ProjectModelTests/testTranslationLineLayoutPreservesExplicitEmptyLines -only-testing:VideoEditAppTests/ProjectModelTests/testTranslatedPunctuationFitsExplicitLines test
+          xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:VideoEditAppTests/ProjectModelTests/testDrawingFollowsLeadingTrimAndSpeed -only-testing:VideoEditAppTests/ProjectModelTests/testDrawingFollowsSplitDeleteAndReorder -only-testing:VideoEditAppTests/ProjectModelTests/testTranslationLineLayoutPreservesExplicitEmptyLines -only-testing:VideoEditAppTests/ProjectModelTests/testTranslatedPunctuationFitsExplicitLines -only-testing:VideoEditAppTests/ProjectModelTests/testOriginalDeletionSplitMiddleAndBoundary test
       - name: Compile Mac Catalyst
         if: matrix.device == 'iPhone'
         run: xcodebuild -project ios/VideoEditApp.xcodeproj -scheme VideoEditApp-DevelopmentLite -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO -quiet build

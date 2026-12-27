@@ -24,7 +24,7 @@ struct MainClipTimeIndex {
             if offsets[clip.id] == nil { offsets[clip.id] = cursor; indexes[clip.id] = index }
             if index > 0 {
                 let left = clips[index - 1]
-                if left.fileName == clip.fileName && abs(left.end - clip.start) > 1.0 / 600.0 {
+                if PreviewFrameTime.needsBoundaryInset(left: left, right: clip) {
                     boundaries.append((cursor, clip.duration))
                 }
             }
@@ -81,7 +81,11 @@ struct MainClipTimeIndex {
 
 // 논리적인 커서는 끝점에 놓일 수 있지만 디코더에는 유효한 마지막 프레임 시점을 전달합니다.
 enum PreviewFrameTime {
-    // 반복된 원본의 접점에서는 실제 합성 타임스케일 반올림을 피해 다음 구간 안에서 디코딩합니다.
+    static func needsBoundaryInset(left: EditClip, right: EditClip) -> Bool {
+        if left.fileName == right.fileName { return abs(left.end - right.start) > 1.0 / 600.0 }
+        return right.start > 0.001 && right.suppressOriginalDeletionForFragment
+    }
+    // 반복된 원본/앞부분이 제거된 원본의 접점에서는 합성 타임스케일 반올림을 피해 다음 구간 안에서 디코딩합니다.
     // 표시되는 커서 시간 자체는 바꾸지 않습니다.
     static func repeatedSourceBoundary(_ time: Double, clips: [EditClip], frameDuration: Double) -> Double {
         guard clips.count > 1, time.isFinite else { return time }
@@ -89,8 +93,7 @@ enum PreviewFrameTime {
         var boundary = 0.0
         for (left, right) in zip(clips, clips.dropFirst()) {
             boundary += left.duration
-            guard abs(time - boundary) < 0.000001, left.fileName == right.fileName,
-                  abs(left.end - right.start) > 1.0 / 600.0 else { continue }
+            guard abs(time - boundary) < 0.000001, needsBoundaryInset(left: left, right: right) else { continue }
             return boundary + min(frame / 2, right.duration / 2)
         }
         return time
