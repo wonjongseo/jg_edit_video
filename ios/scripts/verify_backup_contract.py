@@ -51,9 +51,14 @@ for expected in ("func backupInput", "func installBackup", "project.id = UUID()"
     assert expected in library, expected
 for expected in ("backup.autoLoop", "autoBackupAllowed", "setEditing", ".onOpenURL", "ProjectBackupView"):
     assert expected in home, expected
-for expected in ("ShareLink", ".fileImporter", "[.folder]", "[.frameProject]", "showConsent", "restoreVersion", "removeAllCloudBackups"):
+for expected in ("ShareLink", ".fileImporter", "[.folder]", "showConsent", "restoreVersion", "removeAllCloudBackups"):
     assert expected in view, expected
-for test in ("testBackupArchiveRoundTripPreservesHistoryMediaAndCollision", "testBackupIncrementalReuseAndChunkDeduplication",
+# Folder export stays separate; both native FRAMEPK1 and Android ZIP must be restorable.
+assert re.search(r"allowedContentTypes:\s*choosingFolder\s*\?\s*\[\.folder\]\s*:\s*\[\.frameProject,\s*\.zip\]", view)
+assert "backup.restoreArchive(url, library: library)" in view
+assert "return try AndroidProjectZIP.restore(handle, size: size, staging: staging, progress: progress)" in model
+for test in ("testAndroidZIPRestoresVideoHistoryAndRejectsUnsupportedEdits", "testAndroidZIP64RestoresIndependentAudio",
+             "testBackupArchiveRoundTripPreservesHistoryMediaAndCollision", "testBackupIncrementalReuseAndChunkDeduplication",
              "testBackupArchiveRejectsDamagedMediaAndManifest", "testBackupRejectsTraversalAndMissingReferencedFiles",
              "testLocalCloudChunkStoreDeduplicatesAndRestoresWithoutReportingUpload"):
     assert f"func {test}" in tests
