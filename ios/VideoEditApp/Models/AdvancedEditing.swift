@@ -877,6 +877,7 @@ enum DerivedClipEdit {
 
     static func slice(_ clip: EditClip, from start: Double, to end: Double, id: UUID) -> EditClip {
         var result = clip; result.id = id
+        if start > 0 || end < clip.duration { result.splitFragment = true }
         let speed = min(10, max(0.25, clip.speed))
         result.start = clip.start+start*speed; result.end = clip.start+end*speed
         if start > 0 { result.fadeIn = nil; result.originalAudioSettings?.fadeInDuration = nil; result.originalAudioSettings?.fadeInCurve = nil }

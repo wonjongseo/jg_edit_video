@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_delete_also">Eliminar también los vídeos originales</string>
+    <string name="frame_original_delete_warning">Se excluyen los originales usados en otros proyectos. Puede ser difícil recuperar los vídeos borrados de la galería. Se conservan las copias de edición y el vídeo guardado.</string>
+    <string name="frame_original_delete_default">Seleccionar la eliminación de originales por defecto</string>
+    <string name="frame_original_clip_delete_title">Eliminar clip</string>
+    <string name="frame_original_delete_confirm">Eliminar</string>
+    <string name="frame_original_delete_failed">No se pudieron eliminar los vídeos originales. Comprueba los permisos y los demás proyectos.</string>
+</resources>

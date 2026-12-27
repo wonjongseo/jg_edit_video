@@ -22,3 +22,20 @@ internal fun trimTimelineEdge(clip: EditClip, leading: Boolean, delta: Double): 
 internal fun fitTimelineZoom(viewportPx:Float, pixelsPerSecond:Float, duration:Double):Float =
     if(viewportPx<=0f || pixelsPerSecond<=0f || duration<=0 || !duration.isFinite()) 1f
     else (viewportPx/(pixelsPerSecond*duration)).toFloat().coerceIn(.05f,16f)
+
+/** One canonical deletion plan for every toolbar and the new preview graph. */
+internal data class MainClipRemoval(val project: EditProject, val nextId: String, val time: Double)
+internal fun removeMainClip(project: EditProject, id: String): MainClipRemoval? {
+    val index = project.clips.indexOfFirst { it.id == id }
+    if (index < 0 || project.clips.size <= 1) return null
+    val clips = project.clips.filterNot { it.id == id }.toMutableList()
+    // A transition must not be transferred to an unrelated new neighbour.
+    if (index > 0) {
+        val previous = clips[index - 1]
+        clips[index - 1] = previous.copy(appearance = previous.appearance.copy(
+            transition = "none", transitionTarget = null, transitionBefore = null, transitionAfter = null))
+    }
+    val next = clips[minOf(index, clips.lastIndex)]
+    val time = clips.takeWhile { it.id != next.id }.sumOf(EditClip::duration)
+    return MainClipRemoval(project.copy(clips = clips), next.id, time)
+}

@@ -3389,3 +3389,7 @@
 "ui.camcorder_noise" = "노이즈 강도";
 "ui.reuse_video_mix_audio" = "원본 영상 유지 · 오디오 믹스";
 "ui.encoder_input_wait" = "인코더 입력 대기 %.2f초";
+
+"ui.export_delete_original_videos" = "원본 영상 삭제";
+"ui.export_original_deletion_warning" = "내보낸 영상 저장에 성공한 뒤에만 삭제합니다. 다른 프로젝트에서 사용 중인 원본, 앱의 편집용 복사본, 내보낸 영상은 유지됩니다. 사진 앱에서 삭제를 별도로 확인하며 FRAME의 실행 취소로 복구할 수 없습니다.";
+"ui.export_original_deletion_failed" = "내보낸 영상은 저장되었지만 원본 영상은 삭제하지 못했습니다.";

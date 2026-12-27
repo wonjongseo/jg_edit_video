@@ -52,6 +52,9 @@ import androidx.compose.ui.platform.testTag
 import com.jongseowon.frameeditor.model.TextOverlay
 import com.jongseowon.frameeditor.model.ProjectSnapshot
 import com.jongseowon.frameeditor.model.MainClipIndex
+import com.jongseowon.frameeditor.model.removeMainClip
+import com.jongseowon.frameeditor.data.OriginalVideoDeletion
+import com.jongseowon.frameeditor.data.OriginalVideoDeletionRequest
 import com.jongseowon.frameeditor.model.linkedSourceAudioSpans
 import com.jongseowon.frameeditor.model.PreviewSeekQueue
 import com.jongseowon.frameeditor.model.PreviewSeekPolicy
@@ -292,6 +295,10 @@ private fun FrameApp() {
     var exportName by remember { mutableStateOf("FRAME.mp4") }
     var serviceResultId by remember { mutableStateOf<String?>(null) }
     var serviceExporting by remember { mutableStateOf(false) }
+    var deleteOriginalsDefault by remember { mutableStateOf(preferences.getBoolean(OriginalVideoDeletion.PREFERENCE_KEY, false)) }
+    var deleteOriginalsAfterExport by rememberSaveable { mutableStateOf(deleteOriginalsDefault) }
+    var exportOriginals by remember { mutableStateOf<OriginalVideoDeletionRequest?>(null) }
+    var pendingOriginalDeletion by remember { mutableStateOf<OriginalVideoDeletionRequest?>(null) }
     val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ /* Service works even if notifications are denied. */ }
     LaunchedEffect(Unit){
         ExportJobs.recover(context.applicationContext)
@@ -302,6 +309,7 @@ private fun FrameApp() {
                     serviceExporting=false;exporting=false;serviceResultId=state.id
                     exportFile=state.file;exportName=state.name;exportProgress=state.progress
                     exportResultSummary=state.progress.summary?:context.getString(R.string.export_complete_title)
+                    exportOriginals=state.projectId?.let { OriginalVideoDeletionRequest(it,state.originals) }
                 }
                 is ExportJobs.State.Failed->{serviceExporting=false;exporting=false;error=state.message;ExportJobs.acknowledge(context,state.id)}
                 ExportJobs.State.Cancelled->{serviceExporting=false;exporting=false;ExportJobs.acknowledge(context)}
@@ -441,6 +449,8 @@ private fun FrameApp() {
                     source.delete()
                     serviceResultId?.let{ExportJobs.acknowledge(context,it)};serviceResultId=null
                     exportFile = null
+                    exportOriginals=exportOriginals?.copy(outputUri=uri.toString())
+                    if(deleteOriginalsAfterExport) pendingOriginalDeletion=exportOriginals?.takeIf { it.sources.isNotEmpty() }
                 } catch (failure: Exception) { error = editorFailure(context,failure,R.string.l10n_save_output_failed) }
                 finally { savingExport = false }
             }
@@ -516,6 +526,9 @@ private fun FrameApp() {
                 onExport = { project ->
                     if (project.clips.isEmpty()) { error = context.getString(R.string.l10n_empty_export); return@EditorScreen }
                     if(exporting||savingExport||exportFile!=null){error=context.getString(R.string.frame_export_pending);return@EditorScreen}
+                    exportOriginals=null
+                    pendingOriginalDeletion=null
+                    deleteOriginalsAfterExport=deleteOriginalsDefault
                     if(!isPracticeEditor){
                         runCatching{ExportJobs.start(context,project)}.onSuccess{
                             exporting=true;serviceExporting=true;exportResultSummary=null;exportProgress=ExportProgress()
@@ -612,6 +625,13 @@ private fun FrameApp() {
                     })
                 }
                 Text(stringResource(R.string.parity_ui_clip_tools_hint), color = SecondaryText, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.frame_original_delete_default), modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = deleteOriginalsDefault, onCheckedChange = {
+                        deleteOriginalsDefault = it
+                        preferences.edit().putBoolean(OriginalVideoDeletion.PREFERENCE_KEY, it).apply()
+                    })
+                }
                 TextButton(onClick = { showPreferences = false; showToolOrder = true }) {
                     Text(context.getString(R.string.tool_order_title))
                 }
@@ -657,13 +677,26 @@ private fun FrameApp() {
             } },
             confirmButton = { TextButton(onClick = { if(serviceExporting)runCatching{ExportJobs.cancel(context)}.onFailure{error=editorFailure(context,it,R.string.frame_export_failed)} else { activeRenderer.cancel(); exporting = false } }) { Text(stringResource(R.string.android_shared_ui_035)) } },
         )
-        if (!exporting && !savingExport) exportResultSummary?.let { summary ->
+        if (!exporting && !savingExport && pendingOriginalDeletion==null) exportResultSummary?.let { summary ->
             val diagnostics = if (BuildConfig.DEBUG) exportProgress.diagnosticsSummary else null
-            AlertDialog(onDismissRequest = { if (exportFile == null) exportResultSummary = null },
+            AlertDialog(onDismissRequest = { if (exportFile == null) { exportResultSummary = null; exportOriginals = null } },
                 title = { Text(context.getString(R.string.export_complete_title)) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(summary)
+                        if (exportOriginals?.sources?.isNotEmpty() == true) {
+                            if (exportFile != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    androidx.compose.material3.Checkbox(checked = deleteOriginalsAfterExport, onCheckedChange = { deleteOriginalsAfterExport = it })
+                                    Text(stringResource(R.string.frame_original_delete_also))
+                                }
+                            } else {
+                                TextButton(onClick = { pendingOriginalDeletion = exportOriginals }) {
+                                    Text(stringResource(R.string.frame_original_delete_also))
+                                }
+                            }
+                            Text(stringResource(R.string.frame_original_delete_warning), fontSize = 12.sp)
+                        }
                         if (diagnostics != null) {
                             Text(context.getString(R.string.export_debug_only_label, context.getString(R.string.export_measurements_title)))
                             Text(diagnostics, fontSize = 12.sp)
@@ -678,13 +711,19 @@ private fun FrameApp() {
                     }
                 },
                 confirmButton = { TextButton(onClick = {
-                    if (exportFile != null) exporterPicker.launch(exportName) else exportResultSummary = null
+                    if (exportFile != null) exporterPicker.launch(exportName) else { exportResultSummary = null; exportOriginals = null }
                 }) { Text(stringResource(if(exportFile!=null) R.string.l10n_save_video else R.string.l10n_done)) } },
                 dismissButton = { Row {
                     if (exportFile != null) TextButton(onClick = {
-                        exportFile?.delete(); serviceResultId?.let{ExportJobs.acknowledge(context,it)};serviceResultId=null; exportFile = null; exportResultSummary = null
+                        exportFile?.delete(); serviceResultId?.let{ExportJobs.acknowledge(context,it)};serviceResultId=null; exportFile = null; exportResultSummary = null; exportOriginals = null
                     }) { Text(stringResource(R.string.l10n_discard)) }
                 } })
+        }
+        pendingOriginalDeletion?.let { request ->
+            OriginalVideoDeletionDialog(repository, request, onFinished = { deleted ->
+                pendingOriginalDeletion = null
+                if (deleted) exportOriginals = null
+            }, onError = { error = it })
         }
         if (backupBusy) AlertDialog(onDismissRequest={},title={Text(stringResource(R.string.parity_completion_backup_busy))},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
     error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text(stringResource(R.string.android_shared_ui_008)) }, text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text(stringResource(R.string.android_shared_ui_049)) } }) }
@@ -1032,6 +1071,9 @@ internal fun EditorScreen(
     // previous composition must not cancel the new playback request.
     var playerRevision by remember(initialProject.id) { mutableIntStateOf(0) }
     var restartAt by remember(initialProject.id) { mutableStateOf<Double?>(null) }
+    var rebuildAt by remember(initialProject.id) { mutableStateOf<Double?>(null) }
+    var clipDeletion by remember(initialProject.id) { mutableStateOf<EditClip?>(null) }
+    var clipOriginalDelete by remember(initialProject.id) { mutableStateOf<OriginalVideoDeletionRequest?>(null) }
     val player = remember(initialProject.id,multiplePreviewInputs,playerRevision) { createPreviewPlayer(context,multiplePreviewInputs) }
     val index = remember(project.clips) { MainClipIndex(project.clips) }
     val selected = project.clips.firstOrNull { it.id == selectedId } ?: index.locate(playhead.toDouble())?.clip
@@ -1043,8 +1085,9 @@ internal fun EditorScreen(
     val previewWatch = remember(player) { PreviewProgressWatch() }
     fun preparePreview(time: Double, resume: Boolean = false, coalesce: Boolean = false): Boolean {
         if (previewSuspended || needsMultiplePreviewInputs(project)!=multiplePreviewInputs) return false
-        val location = (if (index.clips === project.clips) index else MainClipIndex(project.clips)).locate(time) ?: return false
-        val position = PreviewSeekPolicy.framePosition(location.time, project.duration)
+        val currentIndex = if (index.clips === project.clips) index else MainClipIndex(project.clips)
+        val location = currentIndex.locate(time) ?: return false
+        val position = PreviewSeekPolicy.clipFramePosition(location.time, project.duration, currentIndex.start(location.clip.id) ?: 0.0)
         previewClipId = location.clip.id
         val model = previewModel(project)
         try {
@@ -1098,7 +1141,7 @@ internal fun EditorScreen(
         if(preparePreview(target, resume = true)) player.play()
     }
 
-    fun commit(candidate: EditProject, recordUndo: Boolean = true): Boolean {
+    fun commit(candidate: EditProject, recordUndo: Boolean = true, removalTime: Double? = null, nextClipId: String? = null): Boolean {
         val adjusted = if(recordUndo) candidate.followDrawingFrames(project) else candidate
         val resolved=if(recordUndo&&adjusted.tracks!=TimelineTracks())adjusted.copy(tracks=adjusted.freezeTracks())else adjusted
         val updated=if(recordUndo)resolved.copy(compoundGroups=resolved.validCompounds())else resolved
@@ -1119,14 +1162,20 @@ internal fun EditorScreen(
             .onFailure { onError(editorFailure(context,it,R.string.l10n_history_failed)) }
         onProjectChange(updated)
         if (practiceProgress != null) onPracticeSave(updated)
-        selectedId = updated.clips.firstOrNull { it.id == selectedId }?.id
+        selectedId = updated.clips.firstOrNull { it.id == (nextClipId ?: selectedId) }?.id
         selectedTrackId=selectedTrackId?.takeIf{id->updated.overlays.any{it.id==id}||updated.audio.any{it.id==id}||updated.videoLayers.any{it.id==id}||updated.clips.any{"original:"+it.id==id&&!it.originalAudioDetached}}
         if(selectedId==null && activeTool=="편집") activeTool=""
         if (oldPreview != previewModel(updated)) {
-            val location = MainClipIndex(updated.clips).locate(playhead.toDouble())
+            val location = MainClipIndex(updated.clips).locate(removalTime ?: playhead.toDouble())
             if (location != null) {
                 playhead = location.time.toFloat()
-                if(needsMultiplePreviewInputs(updated)==multiplePreviewInputs) preparePreview(location.time)
+                if (removalTime != null) {
+                    // Discard the old graph and its callbacks after deleting a timeline range.
+                    previewSeeks.clear(); preparedProject=null; restartAt=null; rebuildAt=location.time
+                    previewClipId=nextClipId ?: location.clip.id
+                    showPause=false; isPlaying=false
+                    playerRevision++
+                } else if(needsMultiplePreviewInputs(updated)==multiplePreviewInputs) preparePreview(location.time)
             } else {
                 previewSeeks.clear(); previewClipId = null; preparedProject = null; playhead = 0f
                 player.stop()
@@ -1163,8 +1212,12 @@ internal fun EditorScreen(
             previewSeeks.clear(); player.pause(); player.stop(); preparedProject = null
         } else {
             val restart=restartAt
-            restartAt=null
-            if(restart!=null) {
+            val rebuild=rebuildAt
+            restartAt=null; rebuildAt=null
+            if(rebuild!=null) {
+                playhead=rebuild.toFloat()
+                preparePreview(rebuild)
+            } else if(restart!=null) {
                 playhead=restart.toFloat()
                 if(preparePreview(restart,resume=true))player.play()
             } else preparePreview(playhead.toDouble())
@@ -1268,6 +1321,45 @@ internal fun EditorScreen(
         if(!commit(next.applyTo(project),false)){undoStack.removeLast();redoStack.addLast(next)}
         else { selectedId=null;selectedTrackId=null;activeTool="";editorNotice=android.os.SystemClock.uptimeMillis() to redoNotice }
     }
+    fun deleteMainClip(clip: EditClip, deleteOriginal: Boolean = false) {
+        val plan = removeMainClip(project, clip.id) ?: return
+        if (commit(plan.project, removalTime = plan.time, nextClipId = plan.nextId)) {
+            selectedTrackId=null
+            if (deleteOriginal && !clip.suppressOriginalDeletionForFragment && practiceProgress == null) {
+                clip.originalVideoSource?.let { source ->
+                    clipOriginalDelete=OriginalVideoDeletionRequest(project.id,listOf(source),includeCurrentProject=true)
+                }
+            }
+        }
+    }
+    fun requestMainClipDeletion(clip: EditClip) {
+        if(project.clips.size<=1)return
+        val source=clip.originalVideoSource
+        val sharesSource=project.clips.any { it.id!=clip.id && (it.fileName==clip.fileName ||
+            (source!=null && it.originalVideoSource?.identity==source.identity)) } ||
+            project.videoLayers.any { it.clip.fileName==clip.fileName || (source!=null && it.clip.originalVideoSource?.identity==source.identity) }
+        if(practiceProgress!=null || clip.suppressOriginalDeletionForFragment || source==null || sharesSource) deleteMainClip(clip)
+        else { player.pause(); clipDeletion=clip }
+    }
+    clipDeletion?.let { clip ->
+        var deleteOriginal by remember(clip.id) { mutableStateOf(cursorPreferences.getBoolean(OriginalVideoDeletion.PREFERENCE_KEY,false)) }
+        AlertDialog(onDismissRequest={clipDeletion=null},
+            title={Text(stringResource(R.string.frame_original_clip_delete_title))},
+            text={
+                Column {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked=deleteOriginal,onCheckedChange={deleteOriginal=it})
+                        Text(stringResource(R.string.frame_original_delete_also))
+                    }
+                    Text(stringResource(R.string.frame_original_delete_warning),fontSize=12.sp)
+                }
+            },
+            confirmButton={TextButton(onClick={clipDeletion=null;deleteMainClip(clip,deleteOriginal)}){Text(stringResource(R.string.frame_original_delete_confirm))}},
+            dismissButton={TextButton(onClick={clipDeletion=null}){Text(stringResource(R.string.android_shared_ui_035))}})
+    }
+    clipOriginalDelete?.let { request ->
+        OriginalVideoDeletionDialog(repository,request,onFinished={clipOriginalDelete=null},onError=onError)
+    }
     fun basicVideoAction(entry:AndroidToolbarTool) {
         val clip=selected?:return
         val i=project.clips.indexOf(clip)
@@ -1276,7 +1368,7 @@ internal fun EditorScreen(
             AndroidToolbarTool.TRIM_START->trimClip(project,clip,playhead,true)
             AndroidToolbarTool.TRIM_END->trimClip(project,clip,playhead,false)
             AndroidToolbarTool.DUPLICATE->if(i>=0)project.copy(clips=project.clips.toMutableList().apply{add(i+1,clip.copy(id=java.util.UUID.randomUUID().toString().uppercase()))})else null
-            AndroidToolbarTool.DELETE->if(project.clips.size>1)project.copy(clips=project.clips.filterNot{it.id==clip.id})else null
+            AndroidToolbarTool.DELETE->{requestMainClipDeletion(clip);null}
             else->null
         }
         next?.let{commit(it)}
@@ -2107,7 +2199,7 @@ internal fun EditorScreen(
                     val i = project.clips.indexOf(clip)
                     if (i >= 0) commit(project.copy(clips = project.clips.toMutableList().apply { add(i + 1, clip.copy(id = java.util.UUID.randomUUID().toString().uppercase())) }))
                 } }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
-                    selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
+                    selected?.let(::requestMainClipDeletion)
                 }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
                     val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble(),speedCurve=null) else it })
@@ -2151,7 +2243,7 @@ internal fun EditorScreen(
                     val i = project.clips.indexOf(clip)
                     if (i >= 0) commit(project.copy(clips = project.clips.toMutableList().apply { add(i + 1, clip.copy(id = java.util.UUID.randomUUID().toString().uppercase())) }))
                 } }, onTrimStart = { selected?.let { trimClip(project, it, playhead, true)?.let { updated -> commit(updated) } } }, onTrimEnd = { selected?.let { trimClip(project, it, playhead, false)?.let { updated -> commit(updated) } } }, onDelete = {
-            selected?.let { clip -> if (project.clips.size > 1) commit(project.copy(clips = project.clips.filterNot { it.id == clip.id })) }
+            selected?.let(::requestMainClipDeletion)
         }, onSpeed = { clip, speed ->
                     val source = index.locate(playhead.toDouble())
                     val updated = project.copy(clips = project.clips.map { if (it.id == clip.id) it.copy(speed = speed.toDouble(),speedCurve=null) else it })
@@ -3104,8 +3196,8 @@ private fun splitClip(project: EditProject, clip: EditClip, playhead: Float): Ed
     val clipStart = project.clips.take(index).sumOf(EditClip::duration)
     val sourceTime = clip.timeMap.sourceAt(playhead-clipStart)
     if (sourceTime <= clip.start + 0.05 || sourceTime >= clip.end - 0.05) return null
-    val first = clip.copy(end = sourceTime, appearance = clip.appearance.copy(transition = "none", animationOut = "none", fadeOut = 0.0))
-    val second = clip.copy(id = java.util.UUID.randomUUID().toString().uppercase(), start = sourceTime, appearance = clip.appearance.copy(animationIn = "none", fadeIn = 0.0))
+    val first = clip.copy(end = sourceTime, splitFragment = true, appearance = clip.appearance.copy(transition = "none", transitionTarget = null, transitionBefore = null, transitionAfter = null, animationOut = "none", fadeOut = 0.0))
+    val second = clip.copy(id = java.util.UUID.randomUUID().toString().uppercase(), start = sourceTime, splitFragment = true, appearance = clip.appearance.copy(animationIn = "none", fadeIn = 0.0))
     return project.copy(clips = project.clips.toMutableList().apply { removeAt(index); add(index, second); add(index, first) })
 }
 

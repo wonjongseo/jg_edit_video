@@ -20,11 +20,32 @@ struct PhotoLibraryVideoSource: Codable, Equatable {
     let deviceIdentifier: String
 }
 
+enum PhotoOriginalExportPolicy {
+    static func identifiers(project: EditProject, library: [EditProject], device: String) -> [String] {
+        let clips = project.clips + (project.videoLayers ?? []).map(\.clip)
+        let protected = library.filter { $0.id != project.id }.flatMap {
+            $0.clips + ($0.videoLayers ?? []).map(\.clip)
+        }.compactMap(\.photoLibrarySource).filter { $0.deviceIdentifier == device }
+        let blocked = Set(protected.map(\.localIdentifier))
+        return Array(Set(clips.compactMap { clip -> String? in
+            guard !clip.isStillImage, clip.multicam == nil,
+                  let source = clip.photoLibrarySource, source.deviceIdentifier == device,
+                  !blocked.contains(source.localIdentifier) else { return nil }
+            return source.localIdentifier
+        })).sorted()
+    }
+}
+
 struct EditClip: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var fileName: String
     // A Photos identifier is only actionable on the device that originally imported it.
     var photoLibrarySource: PhotoLibraryVideoSource? = nil
+    // Optional for projects created before split provenance was recorded.
+    var splitFragment: Bool? = nil
+    var suppressOriginalDeletionForFragment: Bool {
+        splitFragment == true || start > (sourceStart ?? 0) + 0.001 || end < sourceDuration - 0.001 || (sourceStart ?? 0) > 0.001
+    }
     var start: Double = 0
     var end: Double
     var speed: Double = 1

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_delete_also">Supprimer aussi les vidéos originales</string>
+    <string name="frame_original_delete_warning">Les originaux utilisés dans d’autres projets sont exclus. La suppression de la galerie peut être difficile à annuler. Les copies de montage et la vidéo enregistrée sont conservées.</string>
+    <string name="frame_original_delete_default">Sélectionner la suppression des originaux par défaut</string>
+    <string name="frame_original_clip_delete_title">Supprimer le clip</string>
+    <string name="frame_original_delete_confirm">Supprimer</string>
+    <string name="frame_original_delete_failed">Impossible de supprimer les vidéos originales. Vérifiez les autorisations et les autres projets.</string>
+</resources>

@@ -7,6 +7,36 @@ import CoreImage
 @testable import VideoEditApp
 
 final class ProjectModelTests: XCTestCase {
+    func testOriginalDeletionSplitMiddleAndBoundary() throws {
+        let a = EditClip(fileName: "a.mp4", sourceDuration: 3.0004, end: 3.0004)
+        var b = EditClip(fileName: "b.mp4", sourceDuration: 10, end: 10)
+        b.photoLibrarySource = PhotoLibraryVideoSource(localIdentifier: "asset-b", deviceIdentifier: "device")
+        let c = EditClip(fileName: "c.mp4", sourceDuration: 5, end: 5)
+        let left = DerivedClipEdit.slice(b, from: 0, to: 4, id: b.id)
+        let right = DerivedClipEdit.slice(b, from: 4, to: 10, id: UUID())
+        XCTAssertFalse(b.suppressOriginalDeletionForFragment)
+        XCTAssertTrue(left.suppressOriginalDeletionForFragment)
+        XCTAssertTrue(right.suppressOriginalDeletionForFragment)
+        var expanded = right; expanded.start = 0; expanded.end = 10
+        XCTAssertTrue(expanded.suppressOriginalDeletionForFragment)
+        let decoded = try JSONDecoder().decode(EditClip.self, from: JSONEncoder().encode(expanded))
+        XCTAssertTrue(decoded.suppressOriginalDeletionForFragment)
+        var legacy = right; legacy.splitFragment = nil
+        XCTAssertTrue(legacy.suppressOriginalDeletionForFragment)
+        let edited = EditProject(name: "split", clips: [a, right, c])
+        let index = MainClipTimeIndex(clips: edited.clips)
+        let boundary = try XCTUnwrap(index.start(of: right.id))
+        XCTAssertEqual(boundary, a.duration, accuracy: 0.000001)
+        XCTAssertEqual(index.clip(at: boundary)?.id, right.id)
+        XCTAssertEqual(index.clip(at: boundary)?.start, 4)
+        XCTAssertEqual(index.decodeBoundary(boundary, frameDuration: 1.0 / 30), boundary + 1.0 / 60, accuracy: 0.000001)
+        XCTAssertEqual(index.duration, 14.0004, accuracy: 0.000001)
+        let split = EditProject(name: "originals", clips: [a, left, right, c])
+        XCTAssertEqual(PhotoOriginalExportPolicy.identifiers(project: split, library: [split], device: "device"), ["asset-b"])
+        XCTAssertEqual(PhotoOriginalExportPolicy.identifiers(project: split, library: [split, EditProject(name: "other", clips: [b])], device: "device"), [])
+        XCTAssertEqual(PhotoOriginalExportPolicy.identifiers(project: split, library: [split], device: "another-device"), [])
+    }
+
     func testDrawingFollowsLeadingTrimAndSpeed() throws {
         let clip = EditClip(fileName: "original.mov", sourceDuration: 20, end: 20)
         let item = CanvasOverlay(text: nil, x: 0.5, y: 0.5,

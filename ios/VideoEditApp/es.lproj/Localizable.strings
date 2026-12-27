@@ -3389,3 +3389,7 @@
 "ui.camcorder_noise" = "Intensidad del ruido";
 "ui.reuse_video_mix_audio" = "Vídeo original · audio mezclado";
 "ui.encoder_input_wait" = "Espera de entrada del codificador %.2f s";
+
+"ui.export_delete_original_videos" = "Eliminar vídeos originales";
+"ui.export_original_deletion_warning" = "Los originales se eliminan solo después de guardar el vídeo exportado. Se conservan los originales usados en otros proyectos, las copias de edición y el vídeo exportado. Confirma en Fotos; Deshacer en FRAME no permite recuperar los originales eliminados.";
+"ui.export_original_deletion_failed" = "Se guardó el vídeo exportado, pero no se eliminaron los vídeos originales.";

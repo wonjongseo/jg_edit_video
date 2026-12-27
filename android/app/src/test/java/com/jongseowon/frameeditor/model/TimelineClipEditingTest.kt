@@ -4,6 +4,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TimelineClipEditingTest {
+    @Test fun splitFrontRemovalPreservesSourceAndSelectsSurvivingMiddleClip() {
+        val a=EditClip(id="a",fileName="a.mp4",end=3.0004,sourceDuration=3.0004,
+            appearance=ClipAppearance(transition="dissolve",transitionTarget="b1",transitionBefore=.1,transitionAfter=.1))
+        val source=OriginalVideoSource("content://source",null,"device",100,100,"b.mp4")
+        val b=EditClip(id="b1",fileName="b.mp4",end=10.0,sourceDuration=10.0,originalVideoSource=source)
+        val left=b.copy(end=4.0,splitFragment=true)
+        val right=b.copy(id="b2",start=4.0,splitFragment=true)
+        val c=EditClip(id="c",fileName="c.mp4",end=5.0,sourceDuration=5.0)
+        val project=EditProject(createdAt="2026-12-27",clips=listOf(a,left,right,c))
+        val plan=removeMainClip(project,left.id)!!
+        assertEquals(listOf("a","b2","c"),plan.project.clips.map{it.id})
+        assertEquals(right,plan.project.clips[1])
+        assertEquals("b2",plan.nextId)
+        assertEquals(a.duration,plan.time,1e-9)
+        assertEquals("none",plan.project.clips[0].appearance.transition)
+        val location=MainClipIndex(plan.project.clips).locate(plan.time)!!
+        assertEquals("b2",location.clip.id)
+        assertEquals(4.0,location.source,1e-9)
+        assertEquals(3001L,PreviewSeekPolicy.clipFramePosition(plan.time,plan.project.duration,plan.time))
+        assertEquals(14.0004,plan.project.duration,1e-8)
+        assertTrue(left.suppressOriginalDeletionForFragment)
+        assertTrue(right.suppressOriginalDeletionForFragment)
+        assertTrue(right.copy(start=0.0,end=10.0).suppressOriginalDeletionForFragment)
+        assertTrue(left.copy(splitFragment=false).suppressOriginalDeletionForFragment)
+        assertTrue(right.copy(splitFragment=false).suppressOriginalDeletionForFragment)
+        assertFalse(b.suppressOriginalDeletionForFragment)
+        assertEquals(source,right.originalVideoSource)
+        assertNull(removeMainClip(project.copy(clips=listOf(b)),b.id))
+    }
+
     @Test fun nearestKeyUsesHalfFrameInProjectTime() {
         assertEquals(1.0, nearestWorkspaceKey(listOf(1.0, 2.0), 1.012)!!, 1e-9)
         assertNull(nearestWorkspaceKey(listOf(1.0), 1.020))

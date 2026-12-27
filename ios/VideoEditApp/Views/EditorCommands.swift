@@ -96,7 +96,8 @@ extension EditorView {
         guard let local = localTime(global: playhead, clipID: clip.id), canCut(clip, margin: 0.12),
               let index = project.clips.firstIndex(where: { $0.id == clip.id }) else { return }
         // 실제 배속 제한을 적용한 원본 시간으로 계산하며, 두 조각의 ID/효과/전환 정책은 기존 규약을 유지합니다.
-        pushUndo(); var left = clip; left.end = local; left.transitionOut = nil; left.transitionTarget = nil; left.transitionDuration = nil; left.transitionBefore = nil; left.transitionAfter = nil; var right = clip; right.id = UUID(); right.start = local; right.fadeIn = nil
+        var left = clip; left.end = local; left.transitionOut = nil; left.transitionTarget = nil; left.transitionDuration = nil; left.transitionBefore = nil; left.transitionAfter = nil; var right = clip; right.id = UUID(); right.start = local; right.fadeIn = nil
+        left.splitFragment = true; right.splitFragment = true
         left.originalAudioSettings?.fadeOutDuration = nil
         right.originalAudioSettings?.fadeInDuration = nil
         if clip.visualEffect != nil {
@@ -111,12 +112,16 @@ extension EditorView {
             left.additionalEffects = effects.compactMap { $0.slice(0..<boundary) }
             right.additionalEffects = effects.compactMap { $0.slice(boundary..<clip.duration) }
         }
-        project.clips.replaceSubrange(index...index, with: [left, right])
+        var next = project
+        next.clips.replaceSubrange(index...index, with: [left, right])
+        guard commitEditorChange(next) else { return }
         selectedClipID = right.id
-        persist()
-        // 단순 분할은 재생 구간을 바꾸지 않으므로 준비된 미리보기를 계속 씁니다.
-        let incomingTransition = index > 0 && project.clips[index - 1].transitionOut != nil && project.clips[index - 1].transitionTarget == left.id
-        if previewLoading || player.currentItem == nil || clip.subjectMosaic != nil || clip.subjectReframe != nil || clip.stabilization != nil || clip.compoundAppearance?.isEmpty == false || clip.mainMotion?.isEmpty == false || clip.originalAudioSettings != nil || clip.fadeIn == true || clip.visualEffect != nil || clip.additionalEffects?.isEmpty == false || clip.transitionOut != nil || incomingTransition { refreshPreview() }
+        // A split changes logical clip IDs even when continuous source ranges can be coalesced.
+        // Rebuild the graph rather than retaining the pre-split preview mapping.
+        trimPausedBoundary = nil
+        cancelMotionWarmup()
+        cancelPreviewStill(clear: true)
+        refreshPreview()
     }
 
     func clipStart(_ clip: EditClip) -> Double {
@@ -316,8 +321,12 @@ extension EditorView {
     func removeClip(_ clip: EditClip) {
         guard project.clips.count > 1, project.clips.contains(where: { $0.id == clip.id }) else { return }
         if let group = compoundInternalGroup, project.compoundMembers(for: group).count <= 2 { return }
-        if isTutorialPractice { _ = removeMainClipFromProject(clip); return }
         guard pendingMainClipDeletion == nil, confirmedMainClipDeletion == nil, !overlayDraftMode else { return }
+        if isTutorialPractice || clip.suppressOriginalDeletionForFragment ||
+            project.clips.contains(where: { $0.id != clip.id && ($0.fileName == clip.fileName ||
+                (clip.photoLibrarySource != nil && $0.photoLibrarySource == clip.photoLibrarySource)) }) {
+            _ = removeMainClipFromProject(clip); return
+        }
         pausePlayback()
         pendingMainClipDeletion = clip
     }
@@ -335,7 +344,7 @@ extension EditorView {
     }
 
     func canDeletePhotoOriginal(for clip: EditClip) -> Bool {
-        guard !isTutorialPractice, !library.indexLoadFailed, !clip.isStillImage,
+        guard !isTutorialPractice, !library.indexLoadFailed, !clip.isStillImage, !clip.suppressOriginalDeletionForFragment,
               clip.multicam == nil, let source = clip.photoLibrarySource,
               source.deviceIdentifier == UIDevice.current.identifierForVendor?.uuidString else { return false }
         // Imported copies and split clips can share a source. Never delete while another
@@ -394,6 +403,13 @@ extension EditorView {
         var next = project
         next.shiftLayers(afterRemoving: removedStart..<(removedStart + clip.duration), audioSourceEnds: audioSourceEnds, audioSourceStarts: audioSourceStarts)
         next.clips.remove(at: index)
+        // A transition belongs to a specific adjacent pair; never carry it across a removed clip.
+        for i in next.clips.indices where next.clips[i].transitionTarget != nil {
+            if i + 1 >= next.clips.count || next.clips[i].transitionTarget != next.clips[i + 1].id {
+                next.clips[i].transitionOut = nil; next.clips[i].transitionTarget = nil
+                next.clips[i].transitionDuration = nil; next.clips[i].transitionBefore = nil; next.clips[i].transitionAfter = nil
+            }
+        }
         next.followDrawingFrames(from: project.clips, oldOverlays: project.overlays)
         let nextIndex = min(index, next.clips.count - 1)
         let nextClip = compoundInternalGroup.flatMap { group in next.compoundMembers(for: group).first } ?? next.clips[nextIndex]
@@ -403,7 +419,11 @@ extension EditorView {
         selectedClipID = nextClip.id
         selectedTrack = nil; pipSelection = nil; overlaySelection = nil
         timelineViewportOffset = 0
-        playhead = clipStart(nextClip)
+        playhead = next.clips.prefix { $0.id != nextClip.id }.reduce(0) { $0 + $1.duration }
+        // Invalidate the paused frame and in-flight seek tied to the removed composition.
+        trimPausedBoundary = nil
+        cancelMotionWarmup()
+        cancelPreviewStill(clear: true)
         refreshPreview()
         return true
     }

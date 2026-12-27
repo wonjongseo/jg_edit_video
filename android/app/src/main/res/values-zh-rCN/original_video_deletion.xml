@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frame_original_delete_also">同时删除原始视频</string>
+    <string name="frame_original_delete_warning">其他项目正在使用的原始视频不在删除范围内。从相册删除后可能难以恢复。编辑副本和已保存的视频将保留。</string>
+    <string name="frame_original_delete_default">默认选中删除原始视频</string>
+    <string name="frame_original_clip_delete_title">删除片段</string>
+    <string name="frame_original_delete_confirm">删除</string>
+    <string name="frame_original_delete_failed">无法删除原始视频。请检查访问权限或其他项目是否正在使用。</string>
+</resources>
