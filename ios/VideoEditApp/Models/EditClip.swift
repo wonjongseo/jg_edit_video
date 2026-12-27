@@ -25,6 +25,11 @@ struct EditClip: Identifiable, Codable, Equatable {
     var fileName: String
     // A Photos identifier is only actionable on the device that originally imported it.
     var photoLibrarySource: PhotoLibraryVideoSource? = nil
+    // Optional for projects created before split provenance was recorded.
+    var splitFragment: Bool? = nil
+    var suppressOriginalDeletionForFragment: Bool {
+        splitFragment == true || start > (sourceStart ?? 0) + 0.001 || end < sourceDuration - 0.001 || (sourceStart ?? 0) > 0.001
+    }
     var start: Double = 0
     var end: Double
     var speed: Double = 1

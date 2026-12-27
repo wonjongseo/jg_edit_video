@@ -2,6 +2,7 @@ import SwiftUI
 import AVKit
 import UIKit
 import Combine
+import Photos
 
 @MainActor
 struct ExportSheet: View {
@@ -12,6 +13,7 @@ struct ExportSheet: View {
     let project: EditProject
     let library: ProjectLibrary
     let adsEnabled: Bool
+    let allowsOriginalDeletion: Bool
     let tutorialHighlightStart: Bool
     let onTutorialExportStart: () -> Void
     @State private var outputURL: URL?
@@ -20,6 +22,10 @@ struct ExportSheet: View {
     @State private var showFileSave = false
     @State private var saving = false
     @State private var savedToPhotos = false
+    @State private var savedToFiles = false
+    @State private var deleteOriginals = false
+    @State private var originalDeletionFailed = false
+    @State private var originalsDeleted = false
     @State private var selectedQuality: ExportQuality?
     @State private var selectedFrameRate = 0
     @State private var analysis: ExportSourceAnalysis?
@@ -38,9 +44,11 @@ struct ExportSheet: View {
     private enum ScrollAnchor: Hashable { case settingsTop, exportActions }
     private var isShowingResultOrProgress: Bool { exporter.isExporting || outputURL != nil || exportTask != nil }
 
-    init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true, tutorialHighlightStart: Bool = false, onTutorialExportStart: @escaping () -> Void = {}) {
+    init(project: EditProject, library: ProjectLibrary, adsEnabled: Bool = true, allowsOriginalDeletion: Bool = true, tutorialHighlightStart: Bool = false, onTutorialExportStart: @escaping () -> Void = {}) {
         self.project = project; self.library = library; self.adsEnabled = adsEnabled; self.tutorialHighlightStart = tutorialHighlightStart
         self.onTutorialExportStart = onTutorialExportStart
+        self.allowsOriginalDeletion = allowsOriginalDeletion
+        _deleteOriginals = State(initialValue: UserDefaults.standard.bool(forKey: MainClipDeletionPreference.key))
         _selectedQuality = State(initialValue: ExportQuality(rawValue: UserDefaults.standard.string(forKey: "defaultExportQuality") ?? ""))
     }
 
@@ -159,7 +167,12 @@ struct ExportSheet: View {
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
         #if targetEnvironment(macCatalyst)
         .sheet(isPresented: $showFileSave) {
-            if let outputURL { ExportFilePicker(url: outputURL) { showFileSave = false } }
+            if let outputURL { ExportFilePicker(url: outputURL) { completed in
+                showFileSave = false
+                guard completed else { return }
+                savedToFiles = true
+                if deleteOriginals { Task { await deleteExportOriginals() } }
+            } }
         }
         #else
         .sheet(isPresented: $showShare) {
@@ -171,6 +184,9 @@ struct ExportSheet: View {
             }
         }
         #endif
+        .alert(AppString.deletePhotoOriginalNotDeleted.localized, isPresented: $originalDeletionFailed) {
+            Button(AppString.ok.localized, role: .cancel) {}
+        }
         .alert(AppString.exportFailed.localized, isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button(AppString.ok.localized, role: .cancel) {} } message: { Text(FrameLocalization.text(error ?? "")) }
     }
 
@@ -362,6 +378,17 @@ struct ExportSheet: View {
                     #endif
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                if !exportOriginalIdentifiers.isEmpty && !originalsDeleted {
+                    if savedToPhotos || savedToFiles {
+                        Button(role: .destructive) { Task { await deleteExportOriginals() } } label: {
+                            Label(AppString.deletePhotoOriginalAlso.localized, systemImage: "trash")
+                        }.disabled(saving || finishingResult)
+                    } else {
+                        Toggle(AppString.deletePhotoOriginalAlso.localized, isOn: $deleteOriginals)
+                            .disabled(saving || finishingResult)
+                    }
+                    Text(AppString.deletePhotoOriginalWarning.localized).font(.caption).foregroundStyle(.secondary)
+                }
             #if targetEnvironment(macCatalyst)
                 Button { showFileSave = true } label: {
                     Label(AppString.saveToFiles.localized, systemImage: "folder").frame(maxWidth: .infinity).padding(15)
@@ -385,7 +412,7 @@ struct ExportSheet: View {
                 }.buttonStyle(.plain).disabled(finishingResult || saving)
             #endif
                 Button(AppString.changeSettingsAndExportAgain.localized) {
-                    finishResult { self.outputURL = nil; savedToPhotos = false; adGate.reset() }
+                    finishResult { self.outputURL = nil; savedToPhotos = false; savedToFiles = false; originalsDeleted = false; adGate.reset() }
                 }.buttonStyle(.bordered).disabled(saving || finishingResult)
                 if adsEnabled && FrameAdConfiguration.mode != nil && adGate.delivered {
                     Button(AppString.done.localized) { finishResult { dismiss() } }
@@ -623,6 +650,49 @@ struct ExportSheet: View {
         completion()
     }
     private func cancelExport() { if exporter.isExporting { exporter.cancel() } else { exportTask?.cancel() } }
+    // Project media is copied on import. Only delete identified device-local Photos videos,
+    // and never a source still referenced by another project.
+    private var exportOriginalIdentifiers: [String] {
+        guard allowsOriginalDeletion, !library.indexLoadFailed,
+              let device = UIDevice.current.identifierForVendor?.uuidString else { return [] }
+        let clips = project.clips + (project.videoLayers ?? []).map(\.clip)
+        let protected = library.projects.filter { $0.id != project.id }.flatMap {
+            $0.clips + ($0.videoLayers ?? []).map(\.clip)
+        }.compactMap(\.photoLibrarySource).filter { $0.deviceIdentifier == device }
+        let blocked = Set(protected.map(\.localIdentifier))
+        return Array(Set(clips.compactMap { clip -> String? in
+            guard !clip.isStillImage, clip.multicam == nil,
+                  let source = clip.photoLibrarySource, source.deviceIdentifier == device,
+                  !blocked.contains(source.localIdentifier) else { return nil }
+            return source.localIdentifier
+        })).sorted()
+    }
+
+    private func deleteExportOriginals() async {
+        guard outputURL != nil, savedToPhotos || savedToFiles, !originalsDeleted else { return }
+        let wasSaving = saving
+        saving = true
+        defer { saving = wasSaving }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        let granted = status == .notDetermined ? await PHPhotoLibrary.requestAuthorization(for: .readWrite) : status
+        guard granted == .authorized || granted == .limited else { originalDeletionFailed = true; return }
+        let identifiers = exportOriginalIdentifiers
+        guard !identifiers.isEmpty else { return }
+        let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
+        var videos: [PHAsset] = []
+        fetched.enumerateObjects { asset, _, _ in
+            if asset.mediaType == .video { videos.append(asset) }
+        }
+        guard !videos.isEmpty else { originalDeletionFailed = true; return }
+        do {
+            let targets = videos as NSArray
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.deleteAssets(targets)
+            }
+            originalsDeleted = true
+        } catch { originalDeletionFailed = true }
+    }
+
     private func save(_ url: URL) async {
         let resultID = adGate.resultID
         saving = true; defer { saving = false }
@@ -630,6 +700,7 @@ struct ExportSheet: View {
             try await exporter.saveToPhotos(url)
             savedToPhotos = true
             adGate.recordDelivery(result: resultID)
+            if deleteOriginals { await deleteExportOriginals() }
         } catch { self.error = error.localizedDescription }
     }
 }
@@ -1007,7 +1078,7 @@ private struct ShareView: UIViewControllerRepresentable {
 // 파일 전체를 Data로 적재하지 않고 운영체제 문서 선택기에 URL을 전달합니다.
 private struct ExportFilePicker: UIViewControllerRepresentable {
     let url: URL
-    let close: () -> Void
+    let close: (Bool) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(close: close) }
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
@@ -1016,10 +1087,10 @@ private struct ExportFilePicker: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let close: () -> Void
-        init(close: @escaping () -> Void) { self.close = close }
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { close() }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { close() }
+        let close: (Bool) -> Void
+        init(close: @escaping (Bool) -> Void) { self.close = close }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { close(!urls.isEmpty) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { close(false) }
     }
 }
 #endif

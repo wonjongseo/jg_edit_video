@@ -1521,7 +1521,7 @@ struct EditorView: View {
             if tutorialTipRequest?.topic == .export { tutorialTip = nil }
             if editorViewVisible { refreshPreview() }
         }) {
-            ExportSheet(project: project, library: library, adsEnabled: !isTutorialPractice,
+            ExportSheet(project: project, library: library, adsEnabled: !isTutorialPractice, allowsOriginalDeletion: !isTutorialPractice,
                         tutorialHighlightStart: tutorialTip == .export, onTutorialExportStart: { tutorialTip = nil })
                 .overlayPreferenceValue(TutorialTargetPreference.self) { anchors in
                     tutorialGuideOverlay(anchors, surface: .export)
