@@ -81,7 +81,7 @@ enum TimelineMath {
 enum TimelineKeyframeSnapStrength: String, CaseIterable, Identifiable, Hashable {
     case weak, normal, strong
     static let preferenceKey = "editor.timeline.keyframeSnapStrength"
-    static let defaultValue: Self = .normal
+    static let defaultValue: Self = .weak
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -127,7 +127,7 @@ struct TimelineKeyframeSnap {
     // 상세 시간축(keys만 전달)은 모든 키를 선택 대상으로 취급합니다.
     // 넓은 타임라인에서 다른 행의 표식은 실제 8pt 범위에서도 놓치지 않도록 합니다.
     init(keys: [Double] = [], preferredKeys: [Double]? = nil, wideViewport: Bool = false,
-         correctSparseSamples: Bool = false, strength: TimelineKeyframeSnapStrength = .defaultValue) {
+         correctSparseSamples: Bool = false, strength: TimelineKeyframeSnapStrength = .normal) {
         let preferred = Set((preferredKeys ?? keys).filter(\.isFinite))
         let all = Set((keys + (preferredKeys ?? [])).filter(\.isFinite))
         self.preferredSet = preferred

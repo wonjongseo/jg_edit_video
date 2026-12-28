@@ -898,6 +898,7 @@ enum DerivedClipEdit {
         let source = clip.start+seconds*min(10, max(0.1, clip.speed))
         var result = retimed(clip,file:file,duration:duration,type:.freeze,timeMap:{ _ in 0 },silent:true)
         result.id = UUID(); result.stillImage = true
+        result.photoLibrarySource = nil; result.splitFragment = nil
         result.visualEffect = nil; result.additionalEffects = nil; result.fadeIn = nil
         result.transitionOut = nil; result.transitionTarget = nil; result.transitionDuration = nil
         result.transitionBefore = nil; result.transitionAfter = nil; result.mainPanRange = nil
