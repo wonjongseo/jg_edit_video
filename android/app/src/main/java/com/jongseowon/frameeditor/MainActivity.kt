@@ -2220,7 +2220,7 @@ internal fun EditorScreen(
                     val from = project.clips.indexOfFirst { it.id == id }
                     val to = (from + delta).coerceIn(0, project.clips.lastIndex)
                     if (from >= 0 && from != to) commit(project.moveMainUnit(id,to))
-                }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);if(practiceProgress!=null)requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},onTrimPreview={id,leading,delta->previewTrim(id,leading,delta)},onManageTracks={showTrackManager=true},onLaneDrop={id,lane,delta->commit(project.dragLaneItem(id,lane,delta))},onTransition={id->selectTimelineClip(id);requestTransition=id},
+                }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);if(practiceProgress!=null)requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},onTrimPreview={id,leading,delta->previewTrim(id,leading,delta)},onLayerTrim={id,leading,edge->commit(project.trimLayerTimelineEdge(id,leading,edge))},onManageTracks={showTrackManager=true},onLaneDrop={id,lane,delta->commit(project.dragLaneItem(id,lane,delta))},onTransition={id->selectTimelineClip(id);requestTransition=id},
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
                     onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -2264,7 +2264,7 @@ internal fun EditorScreen(
             val from = project.clips.indexOfFirst { it.id == id }
             val to = (from + delta).coerceIn(0, project.clips.lastIndex)
             if (from >= 0 && from != to) commit(project.moveMainUnit(id,to))
-        }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);if(practiceProgress!=null)requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},onTrimPreview={id,leading,delta->previewTrim(id,leading,delta)},onManageTracks={showTrackManager=true},onLaneDrop={id,lane,delta->commit(project.dragLaneItem(id,lane,delta))},onTransition={id->selectTimelineClip(id);requestTransition=id},
+        }, onSeek = seekToTimeline, onTextSelect = { if(practiceProgress!=null)startTextMode(it) else selectTrack(it.id) }, snapStrength = snapStrength, laneDensity=laneDensity, waveformVisible=waveformVisible,onImport=onImport, onAudioSelect = { if(practiceProgress!=null)openAudioDetail(it,0) else selectTrack(it) }, onPipSelect = { selectTrack(it);if(practiceProgress!=null)requestPip=it }, selectedTrackId=selectedTrackId,collapsedGroups=collapsedGroups,onFitZoom={fitZoom=it},onTrimEdge={id,leading,delta->trimSelectedEdge(id,leading,delta)},onTrimPreview={id,leading,delta->previewTrim(id,leading,delta)},onLayerTrim={id,leading,edge->commit(project.trimLayerTimelineEdge(id,leading,edge))},onManageTracks={showTrackManager=true},onLaneDrop={id,lane,delta->commit(project.dragLaneItem(id,lane,delta))},onTransition={id->selectTimelineClip(id);requestTransition=id},
                     onAudioMove = { item, delta -> commit(project.copy(audio = project.audio.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
                     onPipMove = { item, delta -> commit(project.copy(videoLayers = project.videoLayers.map { if (it.id == item.id) it.copy(start = (it.start + delta).coerceIn(0.0, (project.duration - it.clip.duration).coerceAtLeast(0.0))) else it })) },
             onTextMove = { item, delta -> commit(project.copy(overlays = project.overlays.map { if (it.id == item.id) it.moveBy(delta, project.duration) else it })) },
@@ -2297,7 +2297,7 @@ internal fun EditorScreen(
 @Composable
 private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: androidx.compose.ui.unit.Dp,
                      fullWidthPx: Double, densityViewportWidthPx: Double,
-                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, hasOriginalAudio: Boolean = false, onTrim:((Boolean,Float)->Unit)?=null,onTrimBegin:()->Unit={},onTrimPreview:((Boolean,Float?)->Unit)?=null,compoundName:String?=null,onSelect: () -> Unit) {
+                     modifier: Modifier = Modifier, visibleFrom: Double = 0.0, visibleTo: Double = 1.0, hasOriginalAudio: Boolean = false, onTrim:((Boolean,Float)->Unit)?=null,onTrimBegin:()->Unit={},onTrimPreview:((Boolean,Float?)->Unit)?=null,compoundName:String?=null,snapStrength:SnapStrength=SnapStrength.OFF,onSelect: () -> Unit) {
     val shape = RoundedCornerShape(7.dp)
     val density = LocalDensity.current
     val sourceDuration = if (clip.isImage) .05 else clip.end - clip.start
@@ -2328,8 +2328,13 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
             }
         }
         if(selected && onTrim!=null) {
-            if(visibleFrom<=.000001) TimelineTrimHandle(Modifier.align(Alignment.CenterStart),true,clip.id,onTrimBegin,{onTrimPreview?.invoke(true,it)}){onTrim(true,it)}
-            if(visibleTo>=.999999) TimelineTrimHandle(Modifier.align(Alignment.CenterEnd),false,clip.id,onTrimBegin,{onTrimPreview?.invoke(false,it)}){onTrim(false,it)}
+            val pps=fullWidthPx/clip.duration.coerceAtLeast(.000001)
+            fun align(leading:Boolean,raw:Float,velocity:Float,latch:TimelineSnapLatch):Float {
+                val delta=latch.resolve(raw/pps,mainTrimSnapAnchors(clip,leading),1.0/pps,density.density,velocity,snapStrength)
+                return (delta*pps).toFloat()
+            }
+            if(visibleFrom<=.000001) TimelineTrimHandle(Modifier.align(Alignment.CenterStart),true,clip.id,onTrimBegin,{onTrimPreview?.invoke(true,it)},align={raw,v,latch->align(true,raw,v,latch)}){onTrim(true,it)}
+            if(visibleTo>=.999999) TimelineTrimHandle(Modifier.align(Alignment.CenterEnd),false,clip.id,onTrimBegin,{onTrimPreview?.invoke(false,it)},align={raw,v,latch->align(false,raw,v,latch)}){onTrim(false,it)}
         }
         if (hasOriginalAudio && visibleTo >= .999999) {
             Box(Modifier.align(Alignment.TopEnd).padding(4.dp)
@@ -2351,18 +2356,29 @@ private fun ClipTile(clip: EditClip, media: File, selected: Boolean, width: andr
 }
 
 @Composable
-private fun TimelineTrimHandle(modifier:Modifier,leading:Boolean,id:String,onBegin:()->Unit,onPreview:(Float?)->Unit,onFinish:(Float)->Unit) {
+private fun TimelineTrimHandle(modifier:Modifier,leading:Boolean,id:String,onBegin:()->Unit,onPreview:(Float?)->Unit,align:(Float,Float,TimelineSnapLatch)->Float={raw,_,_->raw},onFinish:(Float)->Unit) {
     val begin=rememberUpdatedState(onBegin)
     val finish=rememberUpdatedState(onFinish)
     val preview=rememberUpdatedState(onPreview)
+    val resolver=rememberUpdatedState(align)
+    val haptics=androidx.compose.ui.platform.LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
     val color=if(dragging)Color(0xFFFF7777)else Accent
     Box(modifier.width(18.dp).fillMaxHeight().testTag("timeline-trim-"+id+(if(leading)"-start" else "-end"))
         .pointerInput(id,leading){
-            var delta=0f
-            try{detectHorizontalDragGestures(onDragStart={delta=0f;dragging=true;begin.value();preview.value(0f)},
-                onDragEnd={dragging=false;preview.value(null);finish.value(delta)},
-                onDragCancel={dragging=false;delta=0f;preview.value(null)}) { change,amount->change.consume();delta+=amount;preview.value(delta) }}finally{preview.value(null)}
+            var delta=0f;var aligned=0f;var lastSample=0L
+            val latch=TimelineSnapLatch()
+            try{detectHorizontalDragGestures(onDragStart={delta=0f;aligned=0f;latch.reset();lastSample=android.os.SystemClock.uptimeMillis();dragging=true;begin.value();preview.value(0f)},
+                onDragEnd={dragging=false;preview.value(null);finish.value(aligned);latch.reset()},
+                onDragCancel={dragging=false;delta=0f;aligned=0f;latch.reset();preview.value(null)}) { change,amount->
+                    change.consume();delta+=amount
+                    val now=android.os.SystemClock.uptimeMillis()
+                    val velocity=amount*1000f/(now-lastSample).coerceIn(1L,120L)
+                    lastSample=now;val previous=latch.latched
+                    aligned=resolver.value(delta,velocity,latch)
+                    if(latch.latched!=null&&previous!=latch.latched)haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    preview.value(aligned)
+                }}finally{preview.value(null)}
         },contentAlignment=Alignment.Center) {
         Box(Modifier.width(4.dp).fillMaxHeight(.72f).background(color,RoundedCornerShape(2.dp)))
     }
@@ -2758,12 +2774,13 @@ internal fun timelinePanel(
     modifier: Modifier,
     selectedTrackId:String?=null,
     collapsedGroups:List<String> = emptyList(),onFitZoom:(Float)->Unit={},onTrimEdge:((String,Boolean,Double)->Unit)?=null,
-    onTrimPreview:((String,Boolean,Double?)->Unit)?=null,onManageTracks:(()->Unit)?=null,
+    onTrimPreview:((String,Boolean,Double?)->Unit)?=null,onLayerTrim:((String,Boolean,Double)->Unit)?=null,onManageTracks:(()->Unit)?=null,
     onLaneDrop:((String,String,Double)->Unit)?=null,onTransition:((String)->Unit)?=null,
 ) {
     val duration = project.duration
     val density = LocalDensity.current
     val anchors = remember(project) { project.timelineAnchors() }
+    val mainBoundaries = remember(project.clips) { project.mainTrimBoundaries() }
     // Linked source audio is a projection of the video, never an additional mixer input.
     val audioFiles = remember(project.id, project.clips.map { it.fileName to it.isImage }) {
         project.clips.filterNot { it.isImage }.associate { it.fileName to repository.mediaFile(project, it) }
@@ -2951,7 +2968,7 @@ internal fun timelinePanel(
                                         visibleFrom=slice.from,visibleTo=slice.to,hasOriginalAudio=audioMetadata[clip.fileName]==true,
                                         onTrim=if(source==null && onTrimEdge!=null&&project.tracks.states["main"]?.locked!=true) { leading,dx -> onTrimEdge(clip.id,leading,dx.toDouble()/pps) } else null,
                                         onTrimPreview={leading,dx->onTrimPreview?.invoke(clip.id,leading,dx?.toDouble()?.div(pps))},
-                                        onTrimBegin=onDragBegin,compoundName=project.validCompounds().firstOrNull{clip.id in it.members}?.name,onSelect={onSelect(clip.id)})
+                                        onTrimBegin=onDragBegin,snapStrength=snapStrength,compoundName=project.validCompounds().firstOrNull{clip.id in it.members}?.name,onSelect={onSelect(clip.id)})
                                 }
                             }
                             if(source!=null && source in project.clips.indices) {
@@ -3025,7 +3042,7 @@ internal fun timelinePanel(
                     SharedTimelineLane(items,label,view,header,if(state.hidden)color.copy(alpha=.35f)else color,laneCallbacks.value,
                         if(audio&&waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],
                         icon,selectedId=selectedLaneId,onSeekMarker=seekMarker,onManage=onManageTracks,
-                        snapStrength=snapStrength,laneId=lane.id,dropHighlighted=dropLane==lane.id,onBounds={laneBounds[lane.id]=it},
+                        snapStrength=snapStrength,trimBoundaries=mainBoundaries,trimLimits={id,leading->project.layerTrimLimits(id,leading)},onTrim=onLayerTrim,laneId=lane.id,dropHighlighted=dropLane==lane.id,onBounds={laneBounds[lane.id]=it},
                         onHover={y->dropLane=editorLanes.firstOrNull{candidate->candidate.kind==lane.kind&&candidate.kind !in collapsedGroups&&project.tracks.states[candidate.id]?.locked!=true&&project.tracks.states[candidate.id]?.hidden!=true&&laneBounds[candidate.id]?.let{y>=it.top&&y<it.bottom}==true}?.id},
                         onDrop=if(onLaneDrop==null)null else {id,shift->val target=dropLane;dropLane=null;if(target!=null)onLaneDrop(id,target,shift)},onDragClear={dropLane=null})
                 }
@@ -3089,9 +3106,12 @@ private data class TimelineLaneItem(val id:String,val title:String,val start:Dou
 private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:TimelineViewport,
     header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,selectedId:String?=null,onSeekMarker:(Double)->Unit={},onManage:(()->Unit)?=null,
     laneId:String?=null,dropHighlighted:Boolean=false,onBounds:(Rect)->Unit={},onHover:(Float)->Unit={},
-    onDrop:((String,Double)->Unit)?=null,onDragClear:()->Unit={},snapStrength:SnapStrength=SnapStrength.OFF) {
+    onDrop:((String,Double)->Unit)?=null,onDragClear:()->Unit={},snapStrength:SnapStrength=SnapStrength.OFF,
+    trimBoundaries:List<Double> = emptyList(),trimLimits:(String,Boolean)->ClosedFloatingPointRange<Double>?={_,_->null},onTrim:((String,Boolean,Double)->Unit)?=null) {
     if(items.isEmpty())return
     var held by remember {mutableStateOf<String?>(null)}
+    var trimGuide by remember {mutableStateOf<Double?>(null)}
+    var trimCursor by remember {mutableStateOf(0.0)}
     var rootTop by remember{mutableFloatStateOf(0f)}
     var grab by remember{mutableFloatStateOf(0f)}
     var delta by remember{mutableStateOf(0.0)}
@@ -3155,10 +3175,28 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
                             }
                             if(item.waveFile!=null)TimelineAudioWaveform(item.waveFile,item.waveFrom,item.waveTo,slice.from,slice.to,color,Modifier.weight(1f).fillMaxWidth(),item.sourceFraction)
                         }
+                        if(selectedId==item.id && held==null && onTrim!=null && item.movable){
+                            fun aligned(leading:Boolean,raw:Float,velocity:Float,latch:TimelineSnapLatch):Float {
+                                val origin=if(leading)item.start else item.end
+                                val bounds=trimLimits(item.id,leading)?:return 0f
+                                val anchors=trimAnchors(trimBoundaries+trimCursor,bounds)
+                                val target=latch.resolve(origin+raw/view.pps,anchors,1.0/view.pps,density.density,velocity,snapStrength).coerceIn(bounds)
+                                return ((target-origin)*view.pps).toFloat()
+                            }
+                            if(slice.from<=.000001 && trimLimits(item.id,true)!=null)
+                                TimelineTrimHandle(Modifier.align(Alignment.CenterStart),true,item.id,
+                                    {trimCursor=view.playhead;base.begin()},{dx->trimGuide=dx?.let{item.start+it/view.pps}},
+                                    align={raw,v,latch->aligned(true,raw,v,latch)}){onTrim(item.id,true,item.start+it/view.pps)}
+                            if(slice.to>=.999999 && trimLimits(item.id,false)!=null)
+                                TimelineTrimHandle(Modifier.align(Alignment.CenterEnd),false,item.id,
+                                    {trimCursor=view.playhead;base.begin()},{dx->trimGuide=dx?.let{item.end+it/view.pps}},
+                                    align={raw,v,latch->aligned(false,raw,v,latch)}){onTrim(item.id,false,item.end+it/view.pps)}
+                        }
                     }
                 }
             }
             Canvas(Modifier.fillMaxSize()){
+                trimGuide?.let{time->val x=view.xAt(time).toFloat();if(x in 0f..size.width)drawLine(Accent,Offset(x,0f),Offset(x,size.height),2.dp.toPx())}
                 for(item in items)for(t in item.keys){
                     val next=(item.start+if(held==item.id)delta else 0.0).coerceIn(0.0,(view.duration-(item.end-item.start)).coerceAtLeast(0.0))
                     val x=view.xAt(t+next-item.start).toFloat()
