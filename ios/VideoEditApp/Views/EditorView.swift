@@ -584,6 +584,8 @@ struct EditorView: View {
     @State var pipTrimID: UUID?
     @State var trimPausedBoundary: (logical: Double, lower: Double)?
     @State var trimLimitReached = false
+    @State var trimBoundarySnap = TimelineKeyframeSnap()
+    @State var trimSnapCursor: Double = 0
     @State var trimDragClipID: UUID?
     @State var trimDragStart: Double = 0
     @State var trimDragEnd: Double = 0

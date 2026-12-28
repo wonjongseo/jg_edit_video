@@ -2586,6 +2586,26 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(TimelineWorkspaceMath.edgeDirection(x: 0, frame: .zero), 0)
     }
 
+    func testTrimMagneticSourceAndLayerBoundaries() {
+        let keys = TimelineTrimSnapPolicy.anchors([0, 5, 5, 10, 15, .nan], lower: 0, upper: 12)
+        XCTAssertEqual(keys, [0, 5, 10])
+        for scale in [25.0, 100.0, 400.0] {
+            var snap = TimelineKeyframeSnap(keys: keys, strength: .weak)
+            let approaching = 5 - 3 / scale
+            XCTAssertEqual(snap.resolve(approaching, pixelsPerSecond: scale, enabled: true, velocity: 20), 5, accuracy: 1e-8)
+            XCTAssertEqual(snap.resolve(5 + 6 / scale, pixelsPerSecond: scale, enabled: true, velocity: 20), 5, accuracy: 1e-8)
+            let away = 5 + 12 / scale
+            XCTAssertEqual(snap.resolve(away, pixelsPerSecond: scale, enabled: true, velocity: 20), away, accuracy: 1e-8)
+            let fast = 10 - 2 / scale
+            XCTAssertEqual(snap.resolve(fast, pixelsPerSecond: scale, enabled: true, velocity: 900), fast, accuracy: 1e-8)
+            XCTAssertEqual(snap.resolve(fast, pixelsPerSecond: scale, enabled: false), fast, accuracy: 1e-8)
+        }
+        // Source rate maps the physical gesture to displayed seconds.
+        var slow = TimelineKeyframeSnap(keys: [20], strength: .weak)
+        XCTAssertEqual(slow.resolve(19.97, pixelsPerSecond: 100, enabled: true), 20, accuracy: 1e-8)
+        XCTAssertEqual(TimelineTrimSnapPolicy.anchors([0, 5, 10], lower: 2, upper: 8), [5])
+    }
+
     func testTimelineTrimEdgeScrollUsesSamePixelSpeedAtEveryZoom() throws {
         for pps in [CGFloat(15), 60, 240] {
             var session = TimelineTrimScrollSession(width: 300, pps: pps)
