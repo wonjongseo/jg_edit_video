@@ -58,6 +58,9 @@ internal fun EditProject.layerTrimLimits(id:String,leading:Boolean):ClosedFloati
     }
     return if(low<=high)low..high else null
 }
+internal fun canonicalTrimEdge(edge:Double,anchors:List<Double>):Double =
+    anchors.filter { it.isFinite() }.minByOrNull { abs(it-edge) }?.takeIf { abs(it-edge)<1e-6 } ?: edge
+
 internal fun trimAnchors(values:List<Double>,limits:ClosedFloatingPointRange<Double>):List<Double> =
     values.filter{it.isFinite()&&it in limits}.distinct().sorted()
 

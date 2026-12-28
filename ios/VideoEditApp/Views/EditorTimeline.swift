@@ -750,9 +750,29 @@ extension EditorView {
             edge = leading ? start : end
             let minimum = min(0.05, max(0, end-start))
             let boundaries = timelineMainSegments.flatMap { [$0.start, $0.start + $0.clip.duration] }
-            keys = TimelineTrimSnapPolicy.anchors([0, editorDuration, trimSnapCursor] + boundaries,
-                                                 lower: leading ? 0 : start + minimum,
-                                                 upper: leading ? end - minimum : editorDuration)
+            var lower = leading ? 0.0 : start + minimum
+            var upper = leading ? end - minimum : editorDuration
+            var sourceLimits: [Double] = []
+            if case .cue(let id) = row.id {
+                guard let cue = audioCue(id: id), let actual = audioRange(cue),
+                      let gap = audioLaneBounds(cue, range: actual), let sourceEnd = audioSourceEnds[cue.file] else { return translation }
+                let rate = max(0.25, cue.speed)
+                let earliest = actual.start - (actual.sourceStart - (audioSourceStarts[cue.file] ?? 0)) / rate
+                let latest = actual.start + max(0, sourceEnd - actual.sourceStart) / rate
+                if leading { lower = max(lower, max(gap.lowerBound, earliest)); sourceLimits = [lower] }
+                else { upper = min(upper, min(gap.upperBound, latest)); sourceLimits = [upper] }
+            } else if case .pip(let id) = row.id, let layer = project.videoLayers?.first(where: { $0.id == id }) {
+                let rate = min(10, max(0.1, layer.clip.speed))
+                if leading {
+                    lower = max(lower, start - (layer.clip.start - (layer.clip.sourceStart ?? 0)) / rate)
+                    sourceLimits = [lower]
+                } else if !layer.clip.isStillImage {
+                    upper = min(upper, start + (layer.clip.sourceDuration - layer.clip.start) / rate)
+                    sourceLimits = [upper]
+                }
+            }
+            keys = TimelineTrimSnapPolicy.anchors([0, editorDuration, trimSnapCursor] + boundaries + sourceLimits,
+                                                 lower: lower, upper: upper)
         }
         var snap = trimBoundarySnap
         if snap.keys != keys { snap = TimelineKeyframeSnap(keys: keys, strength: keyframeSnapStrength) }
@@ -3266,11 +3286,12 @@ extension EditorView {
                 }
                 let delta = Double(translation) * trimDragSecondsPerPoint
                 if leading {
-                    project.clips[index].start = min(trimDragEnd - 0.1, max(project.clips[index].sourceStart ?? 0, trimDragStart + delta))
+                    let minimum = min(0.1, max(0.000001, trimDragEnd - trimDragStart))
+                    project.clips[index].start = min(trimDragEnd - minimum, max(project.clips[index].sourceStart ?? 0, trimDragStart + delta))
                     // 앞부분을 줄이면 뒤 클립의 시간도 당겨지므로 화면 중심을 함께 이동합니다.
                     timelineViewportOffset = trimInitialCenterTime - playhead - (project.clips[index].start - trimDragStart) / max(0.1, min(10, clip.speed))
                 } else {
-                    project.clips[index].setTrimEnd(trimDragEnd + delta)
+                    project.clips[index].setTrimEnd(trimDragEnd + delta, minimum: min(0.1, max(0.000001, trimDragEnd - trimDragStart)))
                 }
                 // 손잡이가 중앙 근처의 표시 영역을 벗어나면 타임라인을 함께 이동합니다.
                 let pps = 60 * timelineZoom
@@ -3278,7 +3299,7 @@ extension EditorView {
                 let start = clipStart(edited)
                 followTrimEdge(start: start, end: start + edited.duration, leading: leading, width: timelineWidth, pps: pps)
                 let hitLimit = leading ? (edited.start <= (edited.sourceStart ?? 0) + 0.0001 || edited.start >= trimDragEnd - 0.1001) : ((!edited.isStillImage && edited.end >= edited.sourceDuration - 0.0001) || edited.end <= trimDragStart + 0.1001)
-                if hitLimit && !trimLimitReached { UISelectionFeedbackGenerator().selectionChanged() }
+                if hitLimit && !trimLimitReached && trimBoundarySnap.latched == nil { UISelectionFeedbackGenerator().selectionChanged() }
                 trimLimitReached = hitLimit
                 let target = leading ? edited.start : max(edited.start, edited.end - min(10, max(0.1, edited.speed)) / 30.0)
                 trimPreviewRequestedTime = target

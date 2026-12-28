@@ -4,6 +4,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TimelineClipEditingTest {
+    @Test fun trimHandlesSnapToSourceAndMainBoundaries() {
+        val a=EditClip(id="a",fileName="a.mp4",start=1.0,end=3.0,sourceDuration=4.0,speed=.5)
+        val b=EditClip(id="b",fileName="b.mp4",end=6.0,sourceDuration=6.0)
+        val text=TextOverlay(id="text",text="caption",start=1.0,end=3.0)
+        val project=EditProject(createdAt="2026-12-28",clips=listOf(a,b),overlays=listOf(text))
+        assertEquals(listOf(0.0,4.0,10.0),project.mainTrimBoundaries())
+        assertEquals(-2.0,mainTrimSnapAnchors(a,true).single(),1e-8)
+        assertEquals(2.0,mainTrimSnapAnchors(a,false).single(),1e-8)
+        val limits=project.layerTrimLimits(text.id,false)!!
+        val anchors=trimAnchors(project.mainTrimBoundaries(),limits)
+        assertEquals(listOf(4.0,10.0),anchors)
+        for(pps in listOf(25.0,100.0,400.0)) {
+            val snap=TimelineSnapLatch()
+            assertEquals(4.0,snap.resolve(4-3/pps,anchors,1/pps,1f,20f,SnapStrength.WEAK),1e-8)
+            assertEquals(4.0,snap.resolve(4+7/pps,anchors,1/pps,1f,20f,SnapStrength.WEAK),1e-8)
+            assertEquals(4+15/pps,snap.resolve(4+15/pps,anchors,1/pps,1f,20f,SnapStrength.WEAK),1e-8)
+            assertEquals(10-2/pps,snap.resolve(10-2/pps,anchors,1/pps,1f,900f,SnapStrength.WEAK),1e-8)
+        }
+        val atBoundary=project.trimLayerTimelineEdge(text.id,false,4.0)
+        assertEquals(4.0,atBoundary.overlays.single().end,1e-8)
+        assertEquals(1.0,atBoundary.overlays.single().start,1e-8)
+        assertEquals(project.clips,atBoundary.clips)
+        assertEquals(0.0,atBoundary.trimLayerTimelineEdge(text.id,true,0.0).overlays.single().start,1e-8)
+        assertEquals(4.0,canonicalTrimEdge(4.00000001,listOf(4.0)),1e-12)
+        val locked=project.updateTrack(project.trackId(text.id)!!,TrackState(locked=true))
+        assertEquals(locked,locked.trimLayerTimelineEdge(text.id,false,4.0))
+    }
+
     @Test fun ultraSlowFreezeCaptureAndLayerSnap() {
         val clip=EditClip(id="a",fileName="a.mp4",end=.5,sourceDuration=.5,speed=.1)
         assertEquals(5.0,clip.duration,1e-6)

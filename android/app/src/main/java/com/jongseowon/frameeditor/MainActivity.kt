@@ -2781,6 +2781,7 @@ internal fun timelinePanel(
     val density = LocalDensity.current
     val anchors = remember(project) { project.timelineAnchors() }
     val mainBoundaries = remember(project.clips) { project.mainTrimBoundaries() }
+    val selectedTrimLimits = remember(project,selectedTrackId) { selectedTrackId?.let { id -> project.layerTrimLimits(id,true) to project.layerTrimLimits(id,false) } }
     // Linked source audio is a projection of the video, never an additional mixer input.
     val audioFiles = remember(project.id, project.clips.map { it.fileName to it.isImage }) {
         project.clips.filterNot { it.isImage }.associate { it.fileName to repository.mediaFile(project, it) }
@@ -3042,7 +3043,7 @@ internal fun timelinePanel(
                     SharedTimelineLane(items,label,view,header,if(state.hidden)color.copy(alpha=.35f)else color,laneCallbacks.value,
                         if(audio&&waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],
                         icon,selectedId=selectedLaneId,onSeekMarker=seekMarker,onManage=onManageTracks,
-                        snapStrength=snapStrength,trimBoundaries=mainBoundaries,trimLimits={id,leading->project.layerTrimLimits(id,leading)},onTrim=onLayerTrim,laneId=lane.id,dropHighlighted=dropLane==lane.id,onBounds={laneBounds[lane.id]=it},
+                        snapStrength=snapStrength,trimBoundaries=mainBoundaries,trimLimits={id,leading->if(id!=selectedTrackId)null else if(leading)selectedTrimLimits?.first else selectedTrimLimits?.second},onTrim=onLayerTrim,laneId=lane.id,dropHighlighted=dropLane==lane.id,onBounds={laneBounds[lane.id]=it},
                         onHover={y->dropLane=editorLanes.firstOrNull{candidate->candidate.kind==lane.kind&&candidate.kind !in collapsedGroups&&project.tracks.states[candidate.id]?.locked!=true&&project.tracks.states[candidate.id]?.hidden!=true&&laneBounds[candidate.id]?.let{y>=it.top&&y<it.bottom}==true}?.id},
                         onDrop=if(onLaneDrop==null)null else {id,shift->val target=dropLane;dropLane=null;if(target!=null)onLaneDrop(id,target,shift)},onDragClear={dropLane=null})
                 }
@@ -3179,18 +3180,18 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
                             fun aligned(leading:Boolean,raw:Float,velocity:Float,latch:TimelineSnapLatch):Float {
                                 val origin=if(leading)item.start else item.end
                                 val bounds=trimLimits(item.id,leading)?:return 0f
-                                val anchors=trimAnchors(trimBoundaries+trimCursor,bounds)
+                                val anchors=trimAnchors(trimBoundaries+listOf(trimCursor,if(leading)bounds.start else bounds.endInclusive),bounds)
                                 val target=latch.resolve(origin+raw/view.pps,anchors,1.0/view.pps,density.density,velocity,snapStrength).coerceIn(bounds)
                                 return ((target-origin)*view.pps).toFloat()
                             }
                             if(slice.from<=.000001 && trimLimits(item.id,true)!=null)
                                 TimelineTrimHandle(Modifier.align(Alignment.CenterStart),true,item.id,
                                     {trimCursor=view.playhead;base.begin()},{dx->trimGuide=dx?.let{item.start+it/view.pps}},
-                                    align={raw,v,latch->aligned(true,raw,v,latch)}){onTrim(item.id,true,item.start+it/view.pps)}
+                                    align={raw,v,latch->aligned(true,raw,v,latch)}){onTrim(item.id,true,canonicalTrimEdge(item.start+it/view.pps,trimBoundaries+listOf(trimCursor)))}
                             if(slice.to>=.999999 && trimLimits(item.id,false)!=null)
                                 TimelineTrimHandle(Modifier.align(Alignment.CenterEnd),false,item.id,
                                     {trimCursor=view.playhead;base.begin()},{dx->trimGuide=dx?.let{item.end+it/view.pps}},
-                                    align={raw,v,latch->aligned(false,raw,v,latch)}){onTrim(item.id,false,item.end+it/view.pps)}
+                                    align={raw,v,latch->aligned(false,raw,v,latch)}){onTrim(item.id,false,canonicalTrimEdge(item.end+it/view.pps,trimBoundaries+listOf(trimCursor)))}
                         }
                     }
                 }
