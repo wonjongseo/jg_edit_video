@@ -322,6 +322,30 @@ fun snapTimelineTime(raw: Double, anchors: List<Double>, secondsPerPixel: Double
     return anchors.filter { it.isFinite() }.minByOrNull { abs(it - raw) }?.takeIf { abs(it - raw) <= tolerance } ?: raw
 }
 
+/** One drag owns one latch; threshold is in dp, not seconds. */
+internal class TimelineSnapLatch {
+    var latched: Double? = null
+        private set
+    private var fast = false
+    fun reset() { latched = null; fast = false }
+    fun resolve(raw: Double, anchors: List<Double>, secondsPerPixel: Double, density: Float,
+                velocity: Float, strength: SnapStrength): Double {
+        if (!raw.isFinite() || secondsPerPixel <= 0 || density <= 0 || strength == SnapStrength.OFF) {
+            reset(); return raw
+        }
+        val speed = abs(velocity) / density
+        if (speed >= 600f) fast = true else if (speed in 0.01f..350f) fast = false
+        if (fast) { latched = null; return raw }
+        val tolerance = secondsPerPixel * strength.radiusDp * density
+        latched?.let { if (it in anchors && abs(raw-it) <= tolerance*2) return it }
+        latched = anchors.filter { it.isFinite() }.minByOrNull { abs(raw-it) }?.takeIf { abs(raw-it) <= tolerance }
+        return latched ?: raw
+    }
+}
+
+internal fun layerCursorAnchors(cursor: Double, length: Double, duration: Double): List<Double> =
+    listOf(cursor, cursor-length).filter { it.isFinite() && it >= 0 && it+length <= duration+1e-7 }.distinct()
+
 /** 선택한 행에 복제하고, 같은 행에서 충돌하는 후속 클립만 이동합니다. */
 fun EditProject.duplicateAudio(id: String): EditProject {
     val source = audio.firstOrNull { it.id == id } ?: return this

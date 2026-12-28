@@ -2839,9 +2839,13 @@ internal fun timelinePanel(
                 updateTarget()
             }
         }
+        val cursorSnap = remember(project.id) { TimelineSnapLatch() }
+        val snapHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
         fun seek(time: Double, velocity: Float = 0f) {
             if (duration <= 0) return
-            val snapped = snapTimelineTime(time,latestAnchors.value,1.0/latestView.value.pps,density.density,velocity,latestSnap.value)
+            val previous = cursorSnap.latched
+            val snapped = cursorSnap.resolve(time,latestAnchors.value,1.0/latestView.value.pps,density.density,velocity,latestSnap.value)
+            if(cursorSnap.latched!=null&&previous!=cursorSnap.latched) snapHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
             latestOnSeek.value((snapped/duration).toFloat().coerceIn(0f,1f))
         }
         var raw by remember(project.id){mutableStateOf(0.0)}
@@ -2850,7 +2854,7 @@ internal fun timelinePanel(
             val position=x-latestView.value.origin
             return layout.visibleIndices(position.toFloat(),position.toFloat()+.001f).firstOrNull()
         }
-        fun begin(){raw=latestPlayhead.value;gestureZoom=latestZoom.value;latestDragBegin.value()}
+        fun begin(){cursorSnap.reset();raw=latestPlayhead.value;gestureZoom=latestZoom.value;latestDragBegin.value()}
         fun pan(amount:Float,velocity:Float){
             raw=(raw-amount/latestView.value.pps).coerceIn(0.0,duration)
             seek(raw,-velocity)
@@ -3021,7 +3025,7 @@ internal fun timelinePanel(
                     SharedTimelineLane(items,label,view,header,if(state.hidden)color.copy(alpha=.35f)else color,laneCallbacks.value,
                         if(audio&&waveformVisible)listOf(54.dp,68.dp,92.dp)[laneDensity.coerceIn(0,2)]else listOf(44.dp,52.dp,64.dp)[laneDensity.coerceIn(0,2)],
                         icon,selectedId=selectedLaneId,onSeekMarker=seekMarker,onManage=onManageTracks,
-                        laneId=lane.id,dropHighlighted=dropLane==lane.id,onBounds={laneBounds[lane.id]=it},
+                        snapStrength=snapStrength,laneId=lane.id,dropHighlighted=dropLane==lane.id,onBounds={laneBounds[lane.id]=it},
                         onHover={y->dropLane=editorLanes.firstOrNull{candidate->candidate.kind==lane.kind&&candidate.kind !in collapsedGroups&&project.tracks.states[candidate.id]?.locked!=true&&project.tracks.states[candidate.id]?.hidden!=true&&laneBounds[candidate.id]?.let{y>=it.top&&y<it.bottom}==true}?.id},
                         onDrop=if(onLaneDrop==null)null else {id,shift->val target=dropLane;dropLane=null;if(target!=null)onLaneDrop(id,target,shift)},onDragClear={dropLane=null})
                 }
@@ -3085,7 +3089,7 @@ private data class TimelineLaneItem(val id:String,val title:String,val start:Dou
 private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:TimelineViewport,
     header:androidx.compose.ui.unit.Dp,color:Color,base:TimelineGestureCallbacks,height:androidx.compose.ui.unit.Dp,icon:androidx.compose.ui.graphics.vector.ImageVector,selectedId:String?=null,onSeekMarker:(Double)->Unit={},onManage:(()->Unit)?=null,
     laneId:String?=null,dropHighlighted:Boolean=false,onBounds:(Rect)->Unit={},onHover:(Float)->Unit={},
-    onDrop:((String,Double)->Unit)?=null,onDragClear:()->Unit={}) {
+    onDrop:((String,Double)->Unit)?=null,onDragClear:()->Unit={},snapStrength:SnapStrength=SnapStrength.OFF) {
     if(items.isEmpty())return
     var held by remember {mutableStateOf<String?>(null)}
     var rootTop by remember{mutableFloatStateOf(0f)}
@@ -3093,6 +3097,22 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
     var delta by remember{mutableStateOf(0.0)}
     val density=LocalDensity.current
     val markerAccent=Accent
+    val latch=remember { TimelineSnapLatch() }
+    val haptics=androidx.compose.ui.platform.LocalHapticFeedback.current
+    var lastX by remember{mutableFloatStateOf(0f)}
+    var lastSample by remember{mutableStateOf(0L)}
+    var anchorCursor by remember{mutableStateOf(0.0)}
+    fun moveHeld(x:Float) {
+        val item=items.firstOrNull{it.id==held}?:return
+        val now=android.os.SystemClock.uptimeMillis()
+        val velocity=(x-lastX)*1000f/(now-lastSample).coerceIn(1L,120L)
+        lastX=x;lastSample=now
+        val raw=item.start+(x-grab)/view.pps
+        val previous=latch.latched
+        val snapped=latch.resolve(raw,layerCursorAnchors(anchorCursor,item.end-item.start,view.duration),1.0/view.pps,density.density,velocity,snapStrength)
+        delta=snapped-item.start
+        if(latch.latched!=null&&previous!=latch.latched)haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    }
     fun hit(x:Float)=items.firstOrNull{item->val t=(x-view.origin)/view.pps;t>=item.start&&t<item.end}
     val callbacks=rememberUpdatedState(base.copy(
         tap={x->hit(x)?.select?.invoke()?:base.tap(x)},canHold={hit(it)?.movable==true},
@@ -3102,16 +3122,16 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
             }else null
             if(marker!=null)onSeekMarker(marker) else hit(point.x)?.select?.invoke()?:base.tap(point.x)
         },
-        holdStart={x->held=hit(x)?.id;grab=x;delta=0.0},
-        holdMove={x->delta=(x-grab)/view.pps},
-        holdMovePosition={point->delta=(point.x-grab)/view.pps;onHover(rootTop+point.y)},
+        holdStart={x->held=hit(x)?.id;grab=x;delta=0.0;lastX=x;lastSample=android.os.SystemClock.uptimeMillis();anchorCursor=view.playhead;latch.reset()},
+        holdMove={x->moveHeld(x)},
+        holdMovePosition={point->moveHeld(point.x);onHover(rootTop+point.y)},
         holdEnd={cancelled->
             val item=items.firstOrNull{it.id==held}
             if(!cancelled&&item!=null){
                 val shift=delta.coerceIn(-item.start,(view.duration-item.end).coerceAtLeast(-item.start))
                 if(onDrop!=null)onDrop(item.id,shift)else item.move(shift)
             }
-            onDragClear();held=null;delta=0.0
+            onDragClear();held=null;delta=0.0;latch.reset()
         }))
     Row(Modifier.fillMaxWidth().height(height)) {
         TimelineTrackLabel(icon,label,header,color,onManage?:{items.firstOrNull()?.select?.invoke();Unit})
