@@ -3393,3 +3393,7 @@
 "ui.export_delete_original_videos" = "删除原始视频";
 "ui.export_original_deletion_warning" = "仅在导出的视频保存成功后删除原始视频。其他项目正在使用的原始视频、编辑副本及导出的视频将保留。请在照片应用中另行确认，FRAME 的撤销功能无法恢复已删除的原始视频。";
 "ui.export_original_deletion_failed" = "导出的视频已保存，但未能删除原始视频。";
+
+"ui.capture_insert_main" = "添加到主轨道";
+"ui.capture_source_frame" = "原始帧";
+"ui.capture_composite_frame" = "合成帧";

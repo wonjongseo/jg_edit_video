@@ -13166,5 +13166,17 @@
   "ui.export_original_deletion_failed": {
     "key": "ui.export_original_deletion_failed",
     "member": "exportOriginalDeletionFailed"
+  },
+  "ui.capture_insert_main": {
+    "key": "ui.capture_insert_main",
+    "member": "captureInsertMain"
+  },
+  "ui.capture_source_frame": {
+    "key": "ui.capture_source_frame",
+    "member": "captureSourceFrame"
+  },
+  "ui.capture_composite_frame": {
+    "key": "ui.capture_composite_frame",
+    "member": "captureCompositeFrame"
   }
 }

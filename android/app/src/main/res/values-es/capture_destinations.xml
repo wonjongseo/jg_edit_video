@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_insert_main">Añadir a la pista principal</string>
+    <string name="capture_source_frame">Fotograma original</string>
+    <string name="capture_composite_frame">Fotograma compuesto</string>
+    <string name="capture_add_overlay">Añadir como superposición</string>
+</resources>

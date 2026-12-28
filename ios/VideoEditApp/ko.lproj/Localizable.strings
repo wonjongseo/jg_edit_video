@@ -3393,3 +3393,7 @@
 "ui.export_delete_original_videos" = "원본 영상 삭제";
 "ui.export_original_deletion_warning" = "내보낸 영상 저장에 성공한 뒤에만 삭제합니다. 다른 프로젝트에서 사용 중인 원본, 앱의 편집용 복사본, 내보낸 영상은 유지됩니다. 사진 앱에서 삭제를 별도로 확인하며 FRAME의 실행 취소로 복구할 수 없습니다.";
 "ui.export_original_deletion_failed" = "내보낸 영상은 저장되었지만 원본 영상은 삭제하지 못했습니다.";
+
+"ui.capture_insert_main" = "메인 영상에 추가";
+"ui.capture_source_frame" = "원본 프레임";
+"ui.capture_composite_frame" = "합성 프레임";

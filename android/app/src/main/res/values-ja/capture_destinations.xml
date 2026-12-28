@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_insert_main">メイン映像に追加</string>
+    <string name="capture_source_frame">元のフレーム</string>
+    <string name="capture_composite_frame">合成フレーム</string>
+    <string name="capture_add_overlay">レイヤーに追加</string>
+</resources>

@@ -3393,3 +3393,7 @@
 "ui.export_delete_original_videos" = "Eliminar vídeos originales";
 "ui.export_original_deletion_warning" = "Los originales se eliminan solo después de guardar el vídeo exportado. Se conservan los originales usados en otros proyectos, las copias de edición y el vídeo exportado. Confirma en Fotos; Deshacer en FRAME no permite recuperar los originales eliminados.";
 "ui.export_original_deletion_failed" = "Se guardó el vídeo exportado, pero no se eliminaron los vídeos originales.";
+
+"ui.capture_insert_main" = "Añadir a la pista principal";
+"ui.capture_source_frame" = "Fotograma original";
+"ui.capture_composite_frame" = "Fotograma compuesto";

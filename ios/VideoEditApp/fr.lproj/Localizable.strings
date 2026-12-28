@@ -3393,3 +3393,7 @@
 "ui.export_delete_original_videos" = "Supprimer les vidéos originales";
 "ui.export_original_deletion_warning" = "Les originaux sont supprimés uniquement après l’enregistrement de la vidéo exportée. Les originaux utilisés dans d’autres projets, les copies de montage et la vidéo exportée sont conservés. Confirmez dans Photos ; Annuler dans FRAME ne restaure pas les originaux supprimés.";
 "ui.export_original_deletion_failed" = "La vidéo exportée a été enregistrée, mais les vidéos originales n’ont pas été supprimées.";
+
+"ui.capture_insert_main" = "Ajouter à la piste principale";
+"ui.capture_source_frame" = "Image originale";
+"ui.capture_composite_frame" = "Image composée";
