@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_insert_main">添加到主轨道</string>
+    <string name="capture_source_frame">原始帧</string>
+    <string name="capture_composite_frame">合成帧</string>
+    <string name="capture_add_overlay">添加为叠加层</string>
+</resources>

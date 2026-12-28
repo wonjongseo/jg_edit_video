@@ -6,7 +6,7 @@ data class SpeedPoint(val source:Double,val speed:Double)
 /** Source-time points survive trimming and splitting. Midpoint steps are shared by renderer and time index. */
 data class ClipSpeedCurve(val points:List<SpeedPoint>,val easing:String="linear") {
     fun normalized():ClipSpeedCurve=copy(points=points.filter { it.source.isFinite()&&it.speed.isFinite()&&it.source>=0 }
-        .distinctBy { it.source }.sortedBy { it.source }.take(32).map { it.copy(speed=it.speed.coerceIn(.25,10.0)) },
+        .distinctBy { it.source }.sortedBy { it.source }.take(32).map { it.copy(speed=it.speed.coerceIn(.1,10.0)) },
         easing=if(easing=="smooth")"smooth" else "linear")
     fun speedAt(source:Double):Double {
         val p=points
@@ -25,7 +25,7 @@ data class SpeedSection(val sourceStart:Double,val sourceEnd:Double,val rate:Dou
 class ClipTimeMap(start:Double,end:Double,speed:Double,curve:ClipSpeedCurve?) {
     private val from=start
     private val to=maxOf(start,end)
-    private val default=speed.takeIf { it.isFinite() }?.coerceIn(.25,10.0)?:1.0
+    private val default=speed.takeIf { it.isFinite() }?.coerceIn(.1,10.0)?:1.0
     val sections:List<SpeedSection>
     init {
         val c=curve?.normalized()?.takeIf { it.points.size>=2 }

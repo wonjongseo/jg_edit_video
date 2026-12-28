@@ -389,6 +389,7 @@ extension EditorView {
     }
 
     func resetTimelineMoveEdge() {
+        timelineLayerSnap = TimelineKeyframeSnap()
         timelineEdgeDirection = 0
         timelineEdgeOffset = 0
         timelineMoveTranslation = 0

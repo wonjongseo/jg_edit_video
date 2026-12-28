@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_insert_main">메인 영상에 추가</string>
+    <string name="capture_source_frame">원본 프레임</string>
+    <string name="capture_composite_frame">합성 프레임</string>
+    <string name="capture_add_overlay">레이어로 추가</string>
+</resources>

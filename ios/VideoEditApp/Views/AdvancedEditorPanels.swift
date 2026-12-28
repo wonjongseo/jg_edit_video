@@ -310,7 +310,7 @@ struct AdvancedVisualControls: View {
                 }
 
             case .speed:
-                EditorRateControls(rate: draft.clip.speed, range: 0.25...2, presets: [0.25, 0.5, 1, 1.5, 2],
+                EditorRateControls(rate: draft.clip.speed, range: 0.1...2, presets: [0.1, 0.25, 0.5, 1, 1.5, 2],
                     tutorialRateTarget: tutorialSpeedTarget) { draft.setLayerSpeed($0) }
 
             default:
@@ -515,12 +515,12 @@ struct AdvancedTimePanel: View {
     let tutorialCurveTarget: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var curve:SpeedCurve
-    @State private var freezeDuration=2.0
+    @State private var freezeDuration=3.0
     @State private var selectedPoint=2
     @State private var reverseSettings = ReverseVideoSettings()
     init(request:AdvancedTimeRequest,tutorialCurveTarget: Bool = false,apply:@escaping (AdvancedTimeChoice)->Void) {
         self.request=request;self.apply=apply;self.tutorialCurveTarget=tutorialCurveTarget
-        _curve=State(initialValue:SpeedCurve(rates:Array(repeating:min(4,max(0.25,request.clip.speed)),count:5)))
+        _curve=State(initialValue:SpeedCurve(rates:Array(repeating:min(4,max(0.1, request.clip.speed)),count:5)))
         _reverseSettings = State(initialValue: request.reverseRetry ?? ReverseVideoSettings())
     }
     var body: some View {
@@ -551,10 +551,10 @@ struct AdvancedTimePanel: View {
                     case .freeze:
                         info("snowflake",AppString.insertsTheCurrentPlaybackFrameAsAStillVideo.rawValue,
                              AppString.noOriginalAudioIsAddedToTheFreezeSegmentFollowingEditsMoveBy_1d3e6c.rawValue)
-                        HStack { Text(AppString.freezeDuration.localized);Spacer();Text(AppString.valueS_8dc5c1.format(freezeDuration)).foregroundStyle(AppTheme.accent) }
-                        Slider(value:$freezeDuration,in:0.5...10,step:0.5).tint(AppTheme.accent)
+                        HStack { Text(AppString.freezeDuration.localized); Spacer(); EditorNumericValueButton(label: AppString.freezeDuration.rawValue, value: freezeDuration, range: 0.5...60, format: "%.1f", multiplier: 1, resetValue: 3, onChange: { freezeDuration = $0 }) }
+                        Slider(value:$freezeDuration,in:0.5...60,step:0.5).tint(AppTheme.accent)
                         HStack {
-                            ForEach([1.0,2,3,5,10],id:\.self) { seconds in
+                            ForEach([1.0,3,5,10,30,60],id:\.self) { seconds in
                                 Button(AppString.valueS_b61c48.format( String(describing: Int(seconds)))) {freezeDuration=seconds}
                                     .font(.caption).buttonStyle(.bordered).tint(freezeDuration==seconds ? AppTheme.accent : AppTheme.secondaryText)
                             }
@@ -600,7 +600,7 @@ struct AdvancedTimePanel: View {
             }
             HStack { Text(AppString.controlPointValue5.format( Int64(selectedPoint + 1)));Spacer();Text(verbatim: String(format:"%.2f×",curve.rates[selectedPoint])).foregroundStyle(AppTheme.accent) }
                 .font(.system(size:13,weight:.semibold))
-            Slider(value:Binding(get:{curve.rates[selectedPoint]},set:{curve.rates[selectedPoint]=$0}),in:0.25...4,step:0.05)
+            Slider(value:Binding(get:{curve.rates[selectedPoint]},set:{curve.rates[selectedPoint]=$0}),in:0.1...4,step:0.05)
                 .tint(AppTheme.accent)
             Text(AppString.dragGraphPointsUpOrDownToChangeTheSpeedOfEachSegment.localized).font(.caption).foregroundStyle(AppTheme.secondaryText)
         }
@@ -612,15 +612,15 @@ struct AdvancedTimePanel: View {
             ZStack(alignment:.topLeading) {
                 RoundedRectangle(cornerRadius:12).fill(AppTheme.elevated)
                 Path { path in
-                    for speed in [0.25,1,2,3,4] {
-                        let y=plot.minY+CGFloat((4-speed)/3.75)*plot.height
+                    for speed in [0.1,1,2,3,4] {
+                        let y=plot.minY+CGFloat((4-speed)/3.9)*plot.height
                         path.move(to:CGPoint(x:plot.minX,y:y));path.addLine(to:CGPoint(x:plot.maxX,y:y))
                     }
                 }.stroke(AppTheme.secondaryText.opacity(0.25),style:StrokeStyle(lineWidth:1,dash:[3,4]))
                 Path { path in
                     for i in 0...100 {
                         let fraction=Double(i)/100
-                        let point=CGPoint(x:plot.minX+CGFloat(fraction)*plot.width,y:plot.minY+CGFloat((4-curve.rate(at:fraction))/3.75)*plot.height)
+                        let point=CGPoint(x:plot.minX+CGFloat(fraction)*plot.width,y:plot.minY+CGFloat((4-curve.rate(at:fraction))/3.9)*plot.height)
                         if i==0 {path.move(to:point)} else {path.addLine(to:point)}
                     }
                 }.stroke(AppTheme.accent,style:StrokeStyle(lineWidth:3,lineCap:.round))
@@ -629,11 +629,11 @@ struct AdvancedTimePanel: View {
                         .overlay(Circle().strokeBorder(AppTheme.accent,lineWidth:2))
                         .frame(width:38,height:38).contentShape(Rectangle())
                         .position(x:plot.minX+CGFloat(index)/4*plot.width,
-                                  y:plot.minY+CGFloat((4-curve.rates[index])/3.75)*plot.height)
+                                  y:plot.minY+CGFloat((4-curve.rates[index])/3.9)*plot.height)
                         .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("speedCurvePlot")).onChanged { value in
                             selectedPoint=index
                             let y=min(1,max(0,Double((value.location.y-plot.minY)/plot.height)))
-                            curve.rates[index]=min(4,max(0.25,((4-y*3.75)*20).rounded()/20))
+                            curve.rates[index]=min(4,max(0.1,((4-y*3.9)*20).rounded()/20))
                         })
                 }
             }.coordinateSpace(name:"speedCurvePlot")

@@ -26,7 +26,7 @@ internal fun SpeedCurveWorkspace(project:EditProject,clip:EditClip,repository:Pr
     var modified by remember(clip){mutableStateOf(false)}
     var easing by remember(clip) { mutableStateOf(original?.easing?:"smooth") }
     var constant by remember(clip) { mutableStateOf(original==null) }
-    var rate by remember(clip) { mutableFloatStateOf(clip.speed.toFloat().coerceIn(.25f,10f)) }
+    var rate by remember(clip) { mutableFloatStateOf(clip.speed.toFloat().coerceIn(.1f,10f)) }
     var selected by remember { mutableIntStateOf(0) }
     val edited=if(!modified)clip else clip.copy(speed=rate.toDouble(),speedCurve=if(constant)null else ClipSpeedCurve(points,easing).normalized())
     var review by remember { mutableStateOf<EditClip?>(null) }
@@ -47,7 +47,8 @@ internal fun SpeedCurveWorkspace(project:EditProject,clip:EditClip,repository:Pr
                 }
                 if(constant){
                     Text(String.format(Locale.US,"%.2f×",rate))
-                    Slider(rate,{rate=it;modified=true},valueRange=.25f..10f)
+                    Slider(rate,{rate=it;modified=true},valueRange=.1f..10f)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) { listOf(.1f,.15f,.25f,.5f,1f,2f,5f,10f).forEach { v -> FilterChip(kotlin.math.abs(rate-v)<.001f,{rate=v;modified=true},{Text(String.format(Locale.US,"%.2f×",v))}) } }
                 }else{
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         listOf(R.string.advanced_speed_rise to listOf(.5, .75,1.0,2.0,3.0),
@@ -57,7 +58,7 @@ internal fun SpeedCurveWorkspace(project:EditProject,clip:EditClip,repository:Pr
                     }
                     val curve=ClipSpeedCurve(points,easing)
                     Canvas(Modifier.fillMaxWidth().height(125.dp)){
-                        fun y(v:Double)=size.height*(1f-((kotlin.math.ln(v/.25)/kotlin.math.ln(40.0)).toFloat().coerceIn(0f,1f)))
+                        fun y(v:Double)=size.height*(1f-((kotlin.math.ln(v/.1)/kotlin.math.ln(100.0)).toFloat().coerceIn(0f,1f)))
                         drawLine(secondary,Offset(0f,y(1.0)),Offset(size.width,y(1.0)),1f)
                         for(i in 0 until 100){
                             fun p(n:Int)=Offset(size.width*n/100f,y(curve.speedAt(clip.start+(clip.end-clip.start)*n/100)))
@@ -70,7 +71,7 @@ internal fun SpeedCurveWorkspace(project:EditProject,clip:EditClip,repository:Pr
                     }
                     val point=points[selected.coerceIn(0,points.lastIndex)]
                     Text(String.format(Locale.US,"%.2f×",point.speed))
-                    Slider(point.speed.toFloat(),{value->modified=true;points=points.mapIndexed { i,p->if(i==selected)p.copy(speed=value.toDouble())else p }},valueRange=.25f..10f)
+                    Slider(point.speed.toFloat(),{value->modified=true;points=points.mapIndexed { i,p->if(i==selected)p.copy(speed=value.toDouble())else p }},valueRange=.1f..10f)
                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         TextButton(enabled=points.size<32 && points.zipWithNext().any{(a,b)->b.source-a.source>.1},onClick={
                             val pair=points.zipWithNext().maxByOrNull{(a,b)->b.source-a.source}

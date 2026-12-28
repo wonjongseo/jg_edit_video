@@ -6,21 +6,21 @@ import AVFoundation
 struct MainClipSpeedDraft: Equatable {
     let original: EditClip
     private(set) var rate: Double
-    static let allowedRates: ClosedRange<Double> = 0.25...10
+    static let allowedRates: ClosedRange<Double> = 0.1...10
     static let rateStep: Double = 0.05
 
     // 트랙의 양 끝과 배속의 양 끝을 동일하게 대응시키고 0.05배 단위로 반올림합니다.
     static func rate(atNormalizedPosition position: Double) -> Double {
         let fraction = position.isFinite ? min(1, max(0, position)) : 0
         // 왼쪽 절반은 일반 배속, 오른쪽 절반은 고배속을 조절합니다.
-        let raw = fraction <= 0.5 ? 0.25 + fraction * 3.5 : 2 + (fraction - 0.5) * 16
+        let raw = fraction <= 0.5 ? 0.1 + fraction * 3.8 : 2 + (fraction - 0.5) * 16
         let value = (raw / rateStep).rounded() * rateStep
         return clamped((value * 100).rounded() / 100)
     }
 
     static func normalizedPosition(forRate rate: Double) -> Double {
         let value = clamped(rate)
-        return value <= 2 ? (value - 0.25) / 3.5 : 0.5 + (value - 2) / 16
+        return value <= 2 ? (value - 0.1) / 3.8 : 0.5 + (value - 2) / 16
     }
 
     init(clip: EditClip) {

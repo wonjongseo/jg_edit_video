@@ -142,6 +142,9 @@ extension EditorView {
         var preferred: [Double] = [], others: [Double] = []
         let segments = timelineMainSegments
         let projectDuration = timelineReadCache.duration
+        if includeOtherTracks && detailPlaybackRange == nil {
+            preferred += segments.filter { compoundInternalGroup == nil || $0.clip.compoundGroupID == compoundInternalGroup }.flatMap { [$0.start, $0.start + $0.clip.duration] }
+        }
         let candidateSegments = includeOtherTracks ? segments :
             (selectedTrack == nil ? segments.first(where: { $0.clip.id == selectedClipID }).map { [$0] } ?? [] : [])
         var seenGroups = Set<UUID>()
@@ -200,6 +203,7 @@ extension EditorView {
                 }
             }
             if selected { preferred += times } else { others += times }
+            if includeOtherTracks && detailPlaybackRange == nil { others += [row.start, row.end] }
         }
         let scope = detailPlaybackRange ?? (0...projectDuration)
         return (preferred.filter { scope.contains($0) }, others.filter { scope.contains($0) })

@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TimelineClipEditingTest {
+    @Test fun ultraSlowFreezeCaptureAndLayerSnap() {
+        val clip=EditClip(id="a",fileName="a.mp4",end=.5,sourceDuration=.5,speed=.1)
+        assertEquals(5.0,clip.duration,1e-6)
+        val project=EditProject(createdAt="2026-12-28",clips=listOf(clip))
+        val frozen=project.insertFreeze("a",.2,"still.png",60.0)!!
+        assertEquals(65.0,frozen.duration,1e-5)
+        assertTrue(frozen.clips[1].isImage)
+        assertEquals(.2,frozen.clips[2].start,1e-7)
+        val still=EditClip(fileName="capture.png",end=3.0,sourceDuration=3.0,isImage=true)
+        val captured=project.insertStillAtCursor(2.0,still)!!
+        assertEquals(8.0,captured.duration,1e-5)
+        assertEquals(still.id,captured.clips[1].id)
+        val latch=TimelineSnapLatch()
+        val anchors=layerCursorAnchors(5.0,2.0,10.0)
+        assertEquals(listOf(5.0,3.0),anchors)
+        assertEquals(3.0,latch.resolve(3.03,anchors,.01,1f,10f,SnapStrength.WEAK),1e-8)
+        assertEquals(3.0,latch.resolve(3.07,anchors,.01,1f,10f,SnapStrength.WEAK),1e-8)
+        assertEquals(3.2,latch.resolve(3.2,anchors,.01,1f,10f,SnapStrength.WEAK),1e-8)
+        assertEquals(5.01,latch.resolve(5.01,anchors,.01,1f,900f,SnapStrength.WEAK),1e-8)
+        assertEquals(5.01,latch.resolve(5.01,anchors,.01,1f,0f,SnapStrength.WEAK),1e-8)
+        assertEquals(5.0,latch.resolve(5.01,anchors,.01,1f,10f,SnapStrength.WEAK),1e-8)
+    }
     @Test fun splitFrontRemovalPreservesSourceAndSelectsSurvivingMiddleClip() {
         val a=EditClip(id="a",fileName="a.mp4",end=3.0004,sourceDuration=3.0004,
             appearance=ClipAppearance(transition="dissolve",transitionTarget="b1",transitionBefore=.1,transitionAfter=.1))

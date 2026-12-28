@@ -92,7 +92,7 @@ enum VideoLayoutPreset: String, CaseIterable, Identifiable {
             var clip = input
             clip.volume = 0
             if self != .free {
-                clip.end = min(clip.end,clip.start + common*min(10,max(0.25,clip.speed)))
+                clip.end = min(clip.end,clip.start + common*min(10,max(0.1, clip.speed)))
                 let cell = cells(splitRatio:splitRatio)[index]
                 var layer = VideoLayer(clip:clip,start:start)
                 layer.layoutCell = cell
@@ -145,7 +145,7 @@ struct VideoLayer: Codable, Identifiable, Equatable {
         let visibleLength = range.upperBound - range.lowerBound
         // 기존 프로젝트에서 영상 끝에 가려져 있던 소스 길이가 이동하면서 늘어나지 않게 합니다.
         if clip.duration > visibleLength + 0.000001 {
-            clip.end = min(clip.end, clip.start + visibleLength * min(10, max(0.25, clip.speed)))
+            clip.end = min(clip.end, clip.start + visibleLength * min(10, max(0.1, clip.speed)))
         }
         start = range.lowerBound
         // PIP의 키프레임은 클립 상대 시간이라 별도의 시간 이동이 필요하지 않습니다.

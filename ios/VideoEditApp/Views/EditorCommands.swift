@@ -132,7 +132,7 @@ extension EditorView {
         guard let clip = project.clips.first(where: { $0.id == clipID }) else { return nil }
         let elapsed = global - clipStart(clip)
         guard elapsed >= 0, elapsed <= clip.duration else { return nil }
-        return clip.start + elapsed * min(10, max(0.25, clip.speed))
+        return clip.start + elapsed * min(10, max(0.1, clip.speed))
     }
 
     func canCut(_ clip: EditClip, margin: Double) -> Bool {

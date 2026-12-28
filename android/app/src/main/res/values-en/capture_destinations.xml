@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_insert_main">Add to main track</string>
+    <string name="capture_source_frame">Original frame</string>
+    <string name="capture_composite_frame">Composited frame</string>
+    <string name="capture_add_overlay">Add as overlay</string>
+</resources>

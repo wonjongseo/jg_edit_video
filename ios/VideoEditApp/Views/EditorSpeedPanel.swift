@@ -22,7 +22,7 @@ struct EditorSpeedPanel: View {
     var body: some View {
         let _ = frameDisplayLocale
         VStack(spacing: 10) {
-            EditorRateControls(rate: draft.rate, range: 0.25...10, presets: [0.25, 0.5, 1, 2, 3, 5, 10], nonlinear: true, tutorialRateTarget: tutorialRateTarget, change: onRateChange)
+            EditorRateControls(rate: draft.rate, range: 0.1...10, presets: [0.1, 0.25, 0.5, 1, 2, 3, 5, 10], nonlinear: true, tutorialRateTarget: tutorialRateTarget, change: onRateChange)
             Text(AppString.valueSValueS.format( draft.originalDuration, draft.proposedDuration))
                 .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(AppTheme.secondaryText)
             HStack(alignment: .center, spacing: 10) {

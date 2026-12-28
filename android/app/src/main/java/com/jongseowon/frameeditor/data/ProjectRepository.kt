@@ -418,7 +418,7 @@ class ProjectRepository(context: Context, practiceDirectory: File? = null) {
         require(project.clips.size<=4096 && project.overlays.size<=4096 && project.audio.size<=4096 && project.videoLayers.size<=4096)
         val clips=project.clips+project.videoLayers.map { it.clip }+project.multicamGroups.flatMap { it.angles.map { angle->angle.clip } }
         require(clips.all { it.start.isFinite() && it.end.isFinite() && it.sourceDuration.isFinite() && it.speed.isFinite() &&
-            it.start>=0 && it.end>it.start && it.end<=it.sourceDuration+.01 && it.speed in .25..10.0 })
+            it.start>=0 && it.end>it.start && it.end<=it.sourceDuration+.01 && it.speed in .1..10.0 })
         require(project.duration.isFinite() && project.duration>=0)
         require(project.audio.all { it.start.isFinite() && it.sourceStart.isFinite() && it.sourceEnd.isFinite() && it.sourceDuration.isFinite() &&
             it.start>=0 && it.sourceStart>=0 && it.sourceEnd>it.sourceStart && it.sourceEnd<=it.sourceDuration+.01 })

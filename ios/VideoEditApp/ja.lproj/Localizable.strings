@@ -3393,3 +3393,7 @@
 "ui.export_delete_original_videos" = "元の動画を削除";
 "ui.export_original_deletion_warning" = "書き出した動画の保存に成功した後にのみ削除します。他のプロジェクトで使用中の元の動画、編集用コピー、書き出した動画は保持されます。写真アプリで別途確認し、FRAMEの取り消しでは復元できません。";
 "ui.export_original_deletion_failed" = "書き出した動画は保存されましたが、元の動画は削除できませんでした。";
+
+"ui.capture_insert_main" = "メイン映像に追加";
+"ui.capture_source_frame" = "元のフレーム";
+"ui.capture_composite_frame" = "合成フレーム";

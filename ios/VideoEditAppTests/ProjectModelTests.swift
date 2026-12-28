@@ -7056,12 +7056,12 @@ final class ProjectModelTests: XCTestCase {
     func testMainClipSpeedSliderMapsAbsoluteTouchToStableRateSteps() {
         let bounds = MainClipSpeedDraft.allowedRates
         XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: -0.1), bounds.lowerBound)
-        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 0), 0.25)
+        XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 0), 0.1)
         XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 1), 10)
         XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 1.1), bounds.upperBound)
         XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: 0.5), 2, accuracy: 0.000001)
-        for tick in 0...195 {
-            let rate = (Double(tick) + 5) / 20
+        for tick in 0...198 {
+            let rate = (Double(tick) + 2) / 20
             let position = MainClipSpeedDraft.normalizedPosition(forRate: rate)
             XCTAssertEqual(MainClipSpeedDraft.rate(atNormalizedPosition: position), rate, accuracy: 0.000001)
         }
@@ -7084,15 +7084,37 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(project.clips[0], clip)
     }
 
+    func testUltraSlowFreezeAndCursorSnap() throws {
+        let clip = EditClip(fileName: "short.mov", sourceDuration: 0.5, end: 0.5)
+        var draft = MainClipSpeedDraft(clip: clip)
+        draft.selectRate(0.1)
+        XCTAssertEqual(draft.proposedDuration, 5, accuracy: 0.000001)
+        var project = EditProject(name: "hold", clips: [clip])
+        XCTAssertTrue(project.applyMainClipSpeed(draft))
+        let slow = project.clips[0]
+        XCTAssertEqual(slow.duration, 5, accuracy: 0.000001)
+        let frozen = DerivedClipEdit.freeze(slow, file: "still.mp4", seconds: 2, duration: 60)
+        XCTAssertTrue(project.insertFreeze(original: slow, frozen: frozen, at: 2))
+        XCTAssertEqual(project.duration, 65, accuracy: 0.000001)
+        XCTAssertTrue(project.clips[1].isStillImage)
+        XCTAssertEqual(project.clips[2].start, 0.2, accuracy: 0.000001)
+        XCTAssertEqual(try XCTUnwrap(project.clips[1].settingPhotoDuration(90)).duration, 90, accuracy: 0.000001)
+        var snap = TimelineKeyframeSnap(keys: [3, 5], strength: .weak)
+        XCTAssertEqual(snap.resolve(3.03, pixelsPerSecond: 100, enabled: true), 3)
+        XCTAssertEqual(snap.resolve(3.07, pixelsPerSecond: 100, enabled: true), 3)
+        XCTAssertEqual(snap.resolve(3.2, pixelsPerSecond: 100, enabled: true), 3.2)
+        XCTAssertEqual(snap.resolve(5.01, pixelsPerSecond: 100, enabled: true, velocity: 900), 5.01)
+    }
+
     func testMainClipSpeedDraftClampsRatesAndRejectsStaleClip() {
         let clip = EditClip(fileName: "video.mov", sourceDuration: 8, end: 8)
         var draft = MainClipSpeedDraft(clip: clip)
         draft.selectRate(11)
         XCTAssertEqual(draft.rate, 10)
         draft.selectRate(0.01)
-        XCTAssertEqual(draft.rate, 0.25)
+        XCTAssertEqual(draft.rate, 0.1)
         draft.selectRate(.infinity)
-        XCTAssertEqual(draft.rate, 0.25)
+        XCTAssertEqual(draft.rate, 0.1)
         var project = EditProject(name: "Stale", clips: [clip])
         project.clips[0].end = 5
         XCTAssertFalse(project.applyMainClipSpeed(draft))

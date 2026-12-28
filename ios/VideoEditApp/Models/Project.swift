@@ -283,7 +283,7 @@ struct EditProject: Identifiable, Codable, Hashable {
                 var layer = videoLayers[index]
                 if layer.locked == true { splitLayers.append(layer); continue }
                 let end = layer.start + layer.clip.duration
-                let rate = min(10, max(0.25, layer.clip.speed))
+                let rate = min(10, max(0.1, layer.clip.speed))
                 if layer.start < range.lowerBound - 0.02, end > range.upperBound + 0.02 {
                     let original = layer
                     let leftDuration = range.lowerBound - layer.start

@@ -673,7 +673,7 @@ internal fun AdvancedEditorTools(
         "번역" -> TranslationDialog(project,{tool="텍스트 추가"},{updated->if(commit(updated)){tool=null;true}else false},initialId=subtitleSource)
         "번역 그룹" -> SubtitleGroupWorkspace(project,subtitleGroupId,{tool="텍스트 추가"},onError,{updated->commit(updated)},{id->subtitleGroupId=id;tool="그룹 재번역"})
         "그룹 재번역" -> project.subtitleGroups().firstOrNull{it.id==subtitleGroupId}?.let{group->TranslationDialog(project,{tool="번역 그룹"},{updated->if(commit(updated)){tool="번역 그룹";true}else false},group=group)}
-        "프레임 캡처" -> FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError)
+        "프레임 캡처" -> FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError,commit)
         "그리기" -> {
             val existing=project.overlays.firstOrNull { it.id==drawingId && it.drawing!=null }
             DrawingEditorWorkspace(project,repository,playhead.toDouble(),existing,{tool=null},onError) { doc ->
