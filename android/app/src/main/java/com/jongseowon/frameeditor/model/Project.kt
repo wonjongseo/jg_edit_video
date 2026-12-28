@@ -292,6 +292,7 @@ internal fun EditProject.followDrawingFrames(previous: EditProject): EditProject
         if(first.start>old.start+eps || first.end<old.end-eps){
             var last=first.end
             for(candidate in clips.drop(i+1)){
+                if(candidate.id !in oldIds && candidate.isImage && candidate.fileName!=old.fileName)continue
                 if(candidate.id in oldIds || candidate.fileName!=old.fileName || candidate.start<last-eps || candidate.end>old.end+eps)break
                 parts+=candidate;last=candidate.end
             }
