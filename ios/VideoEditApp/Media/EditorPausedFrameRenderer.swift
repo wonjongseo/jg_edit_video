@@ -241,7 +241,7 @@ actor EditorPausedFrameRenderer {
         for plane in scene.planes {
             try Task.checkCancellation()
             let elapsed = max(0, target.seconds - plane.start)
-            let speed = plane.sourcePlaybackRate ?? min(10, max(0.25, plane.clip.speed))
+            let speed = plane.sourcePlaybackRate ?? min(10, max(0.1, plane.clip.speed))
             let duration = plane.sourceRange.duration.seconds
             let sourceSeconds = plane.sourceRange.start.seconds + (plane.clip.isStillImage || plane.effectLocalTime != nil ? 0 : min(max(0, duration - 1.0 / 600), elapsed * speed))
             let sourceTime = CMTime(seconds: sourceSeconds, preferredTimescale: 600)

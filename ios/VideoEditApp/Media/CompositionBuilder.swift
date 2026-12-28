@@ -27,7 +27,7 @@ struct CompositionClipTiming {
                requestedEnd.seconds <= available.end.seconds + 0.02)) else {
             throw CompositionError.invalidClipRange(clip.fileName)
         }
-        let speed = min(10, max(0.25, clip.speed))
+        let speed = min(10, max(0.1, clip.speed))
         let duration = clip.isStillImage ? CMTime(seconds: clip.duration, preferredTimescale: 60000)
             : speed == 1 ? range.duration : CMTime(seconds: range.duration.seconds / speed, preferredTimescale: 60000)
         guard duration.isNumeric, duration > .zero else { throw CompositionError.invalidClipRange(clip.fileName) }
@@ -43,7 +43,7 @@ struct CompositionClipTiming {
         }
         let start = clip.isStillImage ? available.start : CMTimeMaximum(available.start, requestedStart)
         let end = clip.isStillImage ? available.end : CMTimeMinimum(available.end, requestedEnd)
-        let speed = min(10, max(0.25, clip.speed))
+        let speed = min(10, max(0.1, clip.speed))
         let sourceDuration = clip.isStillImage ? available.duration
             : CMTimeMinimum(end - start, CMTimeMultiplyByFloat64(remaining, multiplier: speed))
         guard sourceDuration.isNumeric, sourceDuration > .zero else { throw CompositionError.invalidClipRange(clip.fileName) }
@@ -63,7 +63,7 @@ struct CompositionClipTiming {
         guard hasAudio, !clip.isStillImage, let volume = clip.volume, volume.isFinite, volume > 0 else { return nil }
         let cue = AudioCue(file: clip.fileName, label: AppString.videoLayerOriginalAudio.rawValue,
             start: start.seconds, sourceStart: sourceRange.start.seconds, length: sourceRange.duration.seconds,
-            speed: min(10, max(0.25, clip.speed)), volume: volume, kind: "pip")
+            speed: min(10, max(0.1, clip.speed)), volume: volume, kind: "pip")
         return AudioCompositionInput(cue: cue, destination: start, limit: start + outputDuration, requestedSource: sourceRange)
     }
 }

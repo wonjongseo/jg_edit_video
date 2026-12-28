@@ -1133,7 +1133,7 @@ extension EditorView {
                     let waveform = try? await AudioWaveform.read(url: url, sourceRange: clip.start..<clip.end)
                     try Task.checkCancellation()
                     ranges = try await AudioWaveform.activityHighlights(url: url, start: clip.start,
-                        duration: clip.duration, speed: min(10, max(0.25, clip.speed)), waveform: waveform, options: options) {
+                        duration: clip.duration, speed: min(10, max(0.1, clip.speed)), waveform: waveform, options: options) {
                             advancedProgress = $0
                         }
                 } else {
@@ -1144,7 +1144,7 @@ extension EditorView {
                         advancedError = AppString.selectedVideoHasNoOriginalAudioTrackThisFeatureRequiresAVide_5d4ea8.rawValue
                         return
                     }
-                    let speed = min(10, max(0.25, clip.speed))
+                    let speed = min(10, max(0.1, clip.speed))
                     ranges = try await AudioWaveform.analyzeSelection(url: url, start: clip.start,
                         duration: clip.duration, speed: speed, mode: mode, options: options) { advancedProgress = $0 }
                 }
@@ -1225,7 +1225,7 @@ extension EditorView {
         let parser = NumberFormatter()
         parser.locale = FrameLocalization.locale(for: UserDefaults.standard.string(forKey: FrameLocalization.preferenceKey) ?? FrameLocalization.system); parser.numberStyle = .decimal
         guard let seconds = Double(photoDurationDraft) ?? parser.number(from: photoDurationDraft)?.doubleValue,
-              seconds.isFinite, seconds >= 0.1, seconds * max(0.25, old.speed) < Double(Int64.max) / 60_000 else {
+              seconds.isFinite, seconds >= 0.1, seconds * max(0.1, old.speed) < Double(Int64.max) / 60_000 else {
             advancedError = AppString.enterAValidPhotoDuration.rawValue; return
         }
         if !old.isStillImage {
@@ -1361,7 +1361,7 @@ extension EditorView {
                             advancedProgress = (Double(index)+$0)/Double(scope.members.count)
                         }
                         var clip = DerivedClipEdit.retimed(original,file:file,duration:original.duration,type:.reverse,timeMap:{
-                            (original.end-$0)/min(10,max(0.25,original.speed))
+                            (original.end-$0)/min(10,max(0.1, original.speed))
                         },silent:true)
                         clip.sourceDuration = length; clip.compoundPlaybackRate = nil
                         // Move each original outgoing transition to its reversed adjacent boundary.
@@ -1397,7 +1397,7 @@ extension EditorView {
         let original = request.clip
         guard !audioBusy, project.clips.contains(original) else { return }
         if case .curve(let curve) = choice,
-           curve.rates.allSatisfy({ abs($0-min(10, max(0.25, original.speed))) < 0.000001 }) {
+           curve.rates.allSatisfy({ abs($0-min(10, max(0.1, original.speed))) < 0.000001 }) {
             returnToMainClipMenu(clipID: original.id, menu: advancedTimeReturnMenu); return
         }
         pausePlayback()
@@ -1434,7 +1434,7 @@ extension EditorView {
                     guard next.replaceRetime(original:original,updated:clip) else { throw AdvancedMediaError.invalidDuration }
                     mappedCursor = VideoSpeedCursorMapping.time(playhead, start: clipStart(original),
                         oldDuration: original.duration, newDuration: clip.duration, projectDuration: next.duration, ripple: true) { local in
-                            let sourceTime = original.start + local * min(10, max(0.25, original.speed))
+                            let sourceTime = original.start + local * min(10, max(0.1, original.speed))
                             return SpeedCurve.outputTime(sourceTime, segments: segments) * length / max(0.001, expected)
                         }
                     selected = clip.id
@@ -1443,7 +1443,7 @@ extension EditorView {
                         advancedProgress = value
                     }
                     var clip = DerivedClipEdit.retimed(original,file:file,duration:original.duration,type:.reverse,timeMap:{
-                        (original.end-$0)/min(10,max(0.25,original.speed))
+                        (original.end-$0)/min(10,max(0.1, original.speed))
                     },silent:true)
                     clip.sourceDuration = length
                     try Task.checkCancellation()
@@ -1832,7 +1832,7 @@ extension EditorView {
         mainClipSpeedDraft = nil; discardCompoundAdjustment()
         let elapsed = playhead - clipStart(clip)
         let sourceTime = elapsed >= 0 && elapsed < clip.duration
-            ? clip.start + elapsed * min(10, max(0.25, clip.speed)) : clip.start
+            ? clip.start + elapsed * min(10, max(0.1, clip.speed)) : clip.start
         cropEditingTime = clip.physicalSampleTime(min(max(clip.start, clip.end - 1.0/30), max(clip.start, sourceTime)))
         cropEditingLayer = nil
         cropEditingClip = clip
@@ -1842,7 +1842,7 @@ extension EditorView {
         guard !audioBusy, !importing, layer.locked != true, layer.hidden != true, layer.clip.duration > 0 else { return }
         pausePlayback()
         let elapsed = max(0, min(layer.clip.duration, playhead - layer.start))
-        let source = layer.clip.start + elapsed * min(10, max(0.25, layer.clip.speed))
+        let source = layer.clip.start + elapsed * min(10, max(0.1, layer.clip.speed))
         cropEditingTime = layer.clip.physicalSampleTime(min(max(layer.clip.start, layer.clip.end - 1.0/30), source))
         cropEditingLayer = layer
         var edited = layer.clip
@@ -2377,8 +2377,8 @@ extension EditorView {
                 VStack(spacing: EditorInlinePanelMetrics.controlSpacing) {
                     if draft.isSpeed {
                         EditorRateControls(rate: draft.value, range: draft.range,
-                            presets: [0.25, 0.5, 1, 2, 3, 5, 10].filter { draft.range.contains($0) },
-                            nonlinear: draft.range == (0.25...10), tutorialRateTarget: tutorialHighlightsSpeedValue,
+                            presets: [0.1, 0.25, 0.5, 1, 2, 3, 5, 10].filter { draft.range.contains($0) },
+                            nonlinear: draft.range == (0.1...10), tutorialRateTarget: tutorialHighlightsSpeedValue,
                             change: updateCompoundAdjustment)
                         let old = draft.original.reduce(0.0) { $0+$1.duration }
                         Text(AppString.valueSValueS.format(old, old*(draft.original.first?.groupRate ?? 1)/draft.value))
@@ -3201,7 +3201,7 @@ struct ReframeKeyListPanel: View {
                 ForEach($keys, id: \.time) { $key in
                     VStack(alignment: .leading) {
                         HStack {
-                            Text(verbatim: ((key.time-clip.start)/max(0.25,clip.speed)).timeLabel).monospacedDigit()
+                            Text(verbatim: ((key.time-clip.start)/max(0.1, clip.speed)).timeLabel).monospacedDigit()
                             Spacer()
                             Button(role: .destructive) { let time = key.time; keys.removeAll { $0.time == time } } label: { Image(systemName: "trash") }
                         }

@@ -118,7 +118,7 @@ actor AdvancedMediaProcessor {
         let width = Int(selectedSize.width), height = Int(selectedSize.height)
         // 끝 프레임을 패딩하여 컨테이너의 프레임 양자화로 원래 구간이 짧아지지 않도록 합니다.
         let count = max(1,Int(ceil(clip.duration*fps)))+1
-        let rate = min(10, max(0.25, clip.speed))
+        let rate = min(10, max(0.1, clip.speed))
         let bitrate = Int(min(160_000_000, max(1_000_000, Double(width)*Double(height)*fps*0.12)))
         let reserve: Int64 = 128 * 1024 * 1024
         try VideoExporter.checkAvailableSpace(output.deletingLastPathComponent(), minimum: reserve + Int64(Double(count)/fps*Double(bitrate)/8))
@@ -202,7 +202,7 @@ actor AdvancedMediaProcessor {
         generator.maximumSize = CGSize(width:1920,height:1920)
         generator.requestedTimeToleranceBefore = CMTime(seconds:0.04,preferredTimescale:600)
         generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
-        let time = min(max(clip.start,clip.end-1.0/30),clip.start+max(0,local)*min(10, max(0.25, clip.speed)))
+        let time = min(max(clip.start,clip.end-1.0/30),clip.start+max(0,local)*min(10, max(0.1, clip.speed)))
         let (frame,_) = try await generator.image(at:CMTime(seconds:time,preferredTimescale:600))
         try Task.checkCancellation()
         _ = try await StillImageMovieWriter.write(frame:frame,to:output,duration:duration)

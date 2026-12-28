@@ -153,7 +153,7 @@ struct EditClip: Identifiable, Codable, Equatable {
     var transitionBefore: Double? = nil
     var transitionAfter: Double? = nil
 
-    var duration: Double { max(0, end - start) / min(10, max(speed, 0.25)) }
+    var duration: Double { max(0, end - start) / min(10, max(speed, 0.1)) }
     var sourceDuration: Double
     // 사진의 논리 편집 시간과 짧은 영상 캐리어의 물리 시간을 분리합니다.
     // 이전 JSON에서 nil은 일반 영상으로 유지합니다.
@@ -183,7 +183,7 @@ struct EditClip: Identifiable, Codable, Equatable {
     func settingPhotoDuration(_ seconds: Double) -> EditClip? {
         guard isStillImage, seconds.isFinite, seconds >= 0.1,
               start.isFinite, speed.isFinite else { return nil }
-        let rate = min(10, max(0.25, speed))
+        let rate = min(10, max(0.1, speed))
         let endpoint = start + seconds * rate
         guard endpoint.isFinite, endpoint < Double(Int64.max) / 60_000 else { return nil }
         var edited = self
@@ -203,7 +203,7 @@ struct EditClip: Identifiable, Codable, Equatable {
         let to = sourceEnd ?? end
         guard !isStillImage, originalAudioDetached != true, to > from else { return nil }
         var cue = AudioCue(id: id, file: fileName, label: label, start: timelineStart,
-                           sourceStart: from, length: to - from, speed: min(10, max(0.25, speed)),
+                           sourceStart: from, length: to - from, speed: min(10, max(0.1, speed)),
                            volume: volume ?? 1, kind: "original", trackID: laneID)
         originalAudioSettings?.apply(to: &cue)
         return cue
@@ -625,9 +625,9 @@ extension EditProject {
     func compoundRateRange(_ group: UUID) -> ClosedRange<Double>? {
         let members = compoundMembers(for: group)
         guard let first = members.first, first.groupRate.isFinite, first.groupRate > 0 else { return nil }
-        let rates = members.map { min(10, max(0.25, $0.speed)) / first.groupRate }
+        let rates = members.map { min(10, max(0.1, $0.speed)) / first.groupRate }
         guard let fastest = rates.max(), let slowest = rates.min() else { return nil }
-        let lower = max(0.25, 0.25 / slowest), upper = min(10, 10 / fastest)
+        let lower = max(0.1, 0.1 / slowest), upper = min(10, 10 / fastest)
         return lower <= upper ? lower...upper : nil
     }
 
@@ -845,7 +845,7 @@ struct CompoundEditScope: Equatable {
         let clip: EditClip
         let offset: Double
         var end: Double { offset + clip.duration }
-        var rate: Double { min(10, max(0.25, clip.speed)) }
+        var rate: Double { min(10, max(0.1, clip.speed)) }
         func sourceTime(_ local: Double) -> Double { clip.start + (local-offset)*rate }
         func localTime(_ source: Double) -> Double { offset + (source-clip.start)/rate }
     }

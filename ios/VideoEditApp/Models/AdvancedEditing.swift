@@ -17,7 +17,7 @@ struct SpeedCurve: Equatable {
         var length: Double { (sourceEnd-sourceStart)/rate }
     }
     func rate(at fraction: Double) -> Double {
-        let values = rates.count == 5 ? rates.map { $0.isFinite ? min(4,max(0.25,$0)) : 1 } : Array(repeating: 1, count: 5)
+        let values = rates.count == 5 ? rates.map { $0.isFinite ? min(4,max(0.1,$0)) : 1 } : Array(repeating: 1, count: 5)
         let x = min(1,max(0,fraction.isFinite ? fraction : 0))*4
         let index = min(3,Int(x))
         let t = x-Double(index)
@@ -434,7 +434,7 @@ struct AdvancedVisualDraft: Equatable {
             value.visualTracks = preset.tracks(start:0,end:clip.duration,length:seconds,base:base) ?? VisualMotionTracks()
             layer = value
         } else {
-            clip.mainMotion = preset.tracks(start:clip.start,end:clip.end,length:seconds*min(10, max(0.25, clip.speed)))
+            clip.mainMotion = preset.tracks(start:clip.start,end:clip.end,length:seconds*min(10, max(0.1, clip.speed)))
             clip.mainPanRange = nil
         }
     }
@@ -460,7 +460,7 @@ struct AdvancedVisualDraft: Equatable {
     mutating func setMainMotion(_ channel: VisualMotionChannel, point: CGPoint, localTime: Double,
                                 xRange: ClosedRange<Double>, yRange: ClosedRange<Double>? = nil) {
         var tracks = clip.mainMotion ?? VisualMotionTracks()
-        let sourceTime = clip.start + min(clip.duration, max(0, localTime)) * min(10, max(0.25, clip.speed))
+        let sourceTime = clip.start + min(clip.duration, max(0, localTime)) * min(10, max(0.1, clip.speed))
         if channel == .position, tracks.hasIndependentPosition {
             let fallback = tracks.value(at: sourceTime, fallback: VisualMotionValue()).position
             for axis in [VisualMotionChannel.positionX, .positionY] {
@@ -513,9 +513,9 @@ struct AdvancedVisualDraft: Equatable {
     // 배속 변경 시 기존 레이어 키프레임의 상대 시간을 함께 조정합니다.
     mutating func setLayerSpeed(_ value: Double) {
         guard var layer else { return }
-        let next = min(2, max(0.25, value))
+        let next = min(2, max(0.1, value))
         guard next != clip.speed else { return }
-        let ratio = min(10, max(0.25, clip.speed)) / next
+        let ratio = min(10, max(0.1, clip.speed)) / next
         var tracks = layer.visualTracks
         for channel in VisualMotionChannel.allCases {
             tracks[channel] = tracks[channel]?.map { point in
@@ -576,7 +576,7 @@ struct AdvancedVisualDraft: Equatable {
                     if let animationPreset, clip.mainMotion != original.mainMotion || clip.mainPanRange != original.mainPanRange {
                         // 프리셋을 대상 영상의 원본 시간 범위와 배속에 맞춰 다시 생성합니다.
                         target.mainMotion = animationPreset.tracks(start: target.start, end: target.end,
-                            length: animationSeconds * min(10, max(0.25, target.speed)))
+                            length: animationSeconds * min(10, max(0.1, target.speed)))
                         target.mainPanRange = nil
                     }
                     result.clips[i] = target
@@ -624,7 +624,7 @@ struct EditTemplate: Identifiable, Equatable {
             result.clips[i].filterIntensity = 0.85
             result.clips[i].lutFile = nil; result.clips[i].lutIntensity = nil
             result.clips[i].mainMotion = animation.tracks(start:result.clips[i].start,end:result.clips[i].end,
-                length:min(result.clips[i].end-result.clips[i].start,0.75*min(10, max(0.25, result.clips[i].speed))))
+                length:min(result.clips[i].end-result.clips[i].start,0.75*min(10, max(0.1, result.clips[i].speed))))
             result.clips[i].mainPanRange = nil
             if i+1 < result.clips.count {
                 let seconds = min(transitionSeconds,min(result.clips[i].duration,result.clips[i+1].duration)*0.45)
@@ -838,7 +838,7 @@ enum DerivedClipEdit {
         var result = original
         result.fileName = file; result.sourceDuration = duration; result.sourceStart = nil; result.stillImage = nil
         result.start = 0; result.end = duration; result.speed = 1; result.derivedEditType = type
-        let oldRate = min(10, max(0.25, original.speed))
+        let oldRate = min(10, max(0.1, original.speed))
         func mapped(_ value: Double) -> Double { min(duration,max(0,timeMap(value))) }
         if var tracks = original.mainMotion {
             for channel in VisualMotionChannel.allCases {
@@ -878,7 +878,7 @@ enum DerivedClipEdit {
     static func slice(_ clip: EditClip, from start: Double, to end: Double, id: UUID) -> EditClip {
         var result = clip; result.id = id
         if start > 0 || end < clip.duration { result.splitFragment = true }
-        let speed = min(10, max(0.25, clip.speed))
+        let speed = min(10, max(0.1, clip.speed))
         result.start = clip.start+start*speed; result.end = clip.start+end*speed
         if start > 0 { result.fadeIn = nil; result.originalAudioSettings?.fadeInDuration = nil; result.originalAudioSettings?.fadeInCurve = nil }
         if end < clip.duration { result.transitionOut = nil; result.transitionTarget = nil
@@ -895,7 +895,7 @@ enum DerivedClipEdit {
     }
 
     static func freeze(_ clip: EditClip, file: String, seconds: Double, duration: Double) -> EditClip {
-        let source = clip.start+seconds*min(10, max(0.25, clip.speed))
+        let source = clip.start+seconds*min(10, max(0.1, clip.speed))
         var result = retimed(clip,file:file,duration:duration,type:.freeze,timeMap:{ _ in 0 },silent:true)
         result.id = UUID(); result.stillImage = true
         result.visualEffect = nil; result.additionalEffects = nil; result.fadeIn = nil

@@ -290,7 +290,7 @@ enum TimelineVisualKeyTimes {
     static func main(_ clip: EditClip, start: Double) -> [Double] {
         guard let tracks = clip.mainMotion, clip.start.isFinite, clip.end.isFinite,
               clip.end >= clip.start else { return [] }
-        let rate = min(10, max(0.25, clip.speed))
+        let rate = min(10, max(0.1, clip.speed))
         return tracks.times(in: clip.start...clip.end).map {
             $0 == clip.end ? start + clip.duration : start + ($0 - clip.start) / rate
         }

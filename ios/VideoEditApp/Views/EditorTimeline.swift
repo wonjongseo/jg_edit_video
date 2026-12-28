@@ -714,7 +714,7 @@ extension EditorView {
         switch target {
         case .main(let clip, let leading):
             guard trimDragClipID == clip.id, let live = project.clips.first(where: { $0.id == clip.id }) else { return nil }
-            return (leading ? live.start : live.end) / min(10, max(0.25, live.speed))
+            return (leading ? live.start : live.end) / min(10, max(0.1, live.speed))
         case .compound(_, let leading):
             guard let draft = compoundTrimDraft else { return nil }
             return leading ? draft.retained.lowerBound : draft.retained.upperBound
@@ -1678,7 +1678,7 @@ extension EditorView {
             return TimelineMath.movedRange(start: drag.start, end: drag.end, delta: drag.delta, within: gap)
         }
         if case .pip(let id) = row.id, let layer = project.videoLayers?.first(where: { $0.id == id }), let leading = drag.leading {
-            let rate = max(0.25, layer.clip.speed)
+            let rate = max(0.1, layer.clip.speed)
             let minimum = min(0.05, max(0, end - start))
             if leading {
                 let earliest = max(0, start - (layer.clip.start - (layer.clip.sourceStart ?? 0)) / rate)
@@ -2998,15 +2998,15 @@ extension EditorView {
                 if let time = trimPreviewRequestedTime, time != lastTime {
                     lastTime = time
                     let insideOriginal = time >= clip.start && time < clip.end
-                    let composedTime = originalStart + (time - clip.start) / min(10, max(0.25, clip.speed))
+                    let composedTime = originalStart + (time - clip.start) / min(10, max(0.1, clip.speed))
                     if insideOriginal, let compositionGenerator,
                        let (frame, _) = try? await compositionGenerator.image(at: CMTime(seconds: composedTime, preferredTimescale: 600)), !Task.isCancelled {
-                        if trimDragClipID == clip.id { trimPreviewImage = UIImage(cgImage: frame); if let edited = project.clips.first(where: { $0.id == clip.id }) { trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.25, edited.speed))) } }
+                        if trimDragClipID == clip.id { trimPreviewImage = UIImage(cgImage: frame); if let edited = project.clips.first(where: { $0.id == clip.id }) { trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.1, edited.speed))) } }
                     } else if let (frame, _) = try? await generator.image(at: CMTime(seconds: clip.physicalSampleTime(time), preferredTimescale: 600)), !Task.isCancelled {
                         if trimDragClipID == clip.id {
                             trimPreviewImage = trimFrameImage(frame, clip: clip)
                             if let edited = project.clips.first(where: { $0.id == clip.id }) {
-                                trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.25, edited.speed)))
+                                trimOverlayTime = clipStart(edited) + max(0, (time - edited.start) / min(10, max(0.1, edited.speed)))
                             }
                         }
                     }
@@ -3177,7 +3177,7 @@ extension EditorView {
                     trimPausedBoundary = nil
                     trimDragStart = project.clips[index].start
                     trimDragEnd = project.clips[index].end
-                    trimDragSecondsPerPoint = min(10, max(0.25, clip.speed)) / Double(60 * timelineZoom)
+                    trimDragSecondsPerPoint = min(10, max(0.1, clip.speed)) / Double(60 * timelineZoom)
                     trimInitialViewportOffset = timelineViewportOffset
                     trimInitialPlayhead = playhead
                     trimInitialCenterTime = timelineCenterTime
@@ -3188,7 +3188,7 @@ extension EditorView {
                 if leading {
                     project.clips[index].start = min(trimDragEnd - 0.1, max(project.clips[index].sourceStart ?? 0, trimDragStart + delta))
                     // 앞부분을 줄이면 뒤 클립의 시간도 당겨지므로 화면 중심을 함께 이동합니다.
-                    timelineViewportOffset = trimInitialCenterTime - playhead - (project.clips[index].start - trimDragStart) / max(0.25, min(10, clip.speed))
+                    timelineViewportOffset = trimInitialCenterTime - playhead - (project.clips[index].start - trimDragStart) / max(0.1, min(10, clip.speed))
                 } else {
                     project.clips[index].setTrimEnd(trimDragEnd + delta)
                 }
@@ -3200,7 +3200,7 @@ extension EditorView {
                 let hitLimit = leading ? (edited.start <= (edited.sourceStart ?? 0) + 0.0001 || edited.start >= trimDragEnd - 0.1001) : ((!edited.isStillImage && edited.end >= edited.sourceDuration - 0.0001) || edited.end <= trimDragStart + 0.1001)
                 if hitLimit && !trimLimitReached { UISelectionFeedbackGenerator().selectionChanged() }
                 trimLimitReached = hitLimit
-                let target = leading ? edited.start : max(edited.start, edited.end - min(10, max(0.25, edited.speed)) / 30.0)
+                let target = leading ? edited.start : max(edited.start, edited.end - min(10, max(0.1, edited.speed)) / 30.0)
                 trimPreviewRequestedTime = target
                 // 오버레이 시간은 완료된 프레임과 함께 갱신합니다.
     }
@@ -3213,9 +3213,9 @@ extension EditorView {
                     if (abs(edited.start - trimDragStart) > 0.000001 || abs(edited.end - trimDragEnd) > 0.000001), let original = trimUndoSnapshot {
                         pushUndo(original)
                     }
-                    let originalDuration = (trimDragEnd - trimDragStart) / min(10, max(0.25, edited.speed))
+                    let originalDuration = (trimDragEnd - trimDragStart) / min(10, max(0.1, edited.speed))
                     if leading, let index = project.clips.firstIndex(where: { $0.id == clip.id }) {
-                        let shift = (edited.start - trimDragStart) / min(10, max(0.25, edited.speed))
+                        let shift = (edited.start - trimDragStart) / min(10, max(0.1, edited.speed))
                         if edited.visualEffect != nil, edited.effectStart != nil || edited.effectEnd != nil {
                             project.clips[index].effectStart = (edited.effectStart ?? 0) - shift
                             project.clips[index].effectEnd = (edited.effectEnd ?? originalDuration) - shift
