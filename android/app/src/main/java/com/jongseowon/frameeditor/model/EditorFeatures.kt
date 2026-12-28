@@ -311,7 +311,7 @@ data class ExportOptions(val height: Int = 1080, val fpsLimit: Int = 0, val bitr
     }
 }
 
-enum class SnapStrength(val radiusDp: Float) { OFF(0f), WEAK(5f), NORMAL(10f), STRONG(18f) }
+enum class SnapStrength(val radiusDp: Float) { OFF(0f), WEAK(5f), NORMAL(8f), STRONG(12f) }
 
 /** 화면 dp 기반 스냅 허용 범위를 사용하고 빠른 이동은 스냅하지 않습니다. */
 fun snapTimelineTime(raw: Double, anchors: List<Double>, secondsPerPixel: Double, density: Float,

@@ -283,7 +283,7 @@ private fun FrameApp() {
     var showToolOrder by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var toolOrder by remember { mutableStateOf(AndroidToolOrder.decode(preferences.getString(AndroidToolOrder.PREFERENCE_KEY, null))) }
-    var snapStrength by remember { mutableStateOf(runCatching { SnapStrength.valueOf(preferences.getString("keyframeSnap", "NORMAL") ?: "NORMAL") }.getOrDefault(SnapStrength.NORMAL)) }
+    var snapStrength by remember { mutableStateOf(runCatching { SnapStrength.valueOf(preferences.getString("keyframeSnap", "WEAK") ?: "WEAK") }.getOrDefault(SnapStrength.WEAK)) }
     val initialProjects = remember(repository) { runCatching { repository.projects() } }
     val projects = remember { mutableStateListOf<EditProject>().apply { addAll(initialProjects.getOrDefault(emptyList())) } }
     var current by remember { mutableStateOf<EditProject?>(null) }
@@ -3227,7 +3227,7 @@ private fun toolPanel(
                 var speed by remember(selected?.id, selected?.speed) { mutableFloatStateOf((selected?.speed ?: 1.0).toFloat()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.android_shared_ui_016), color = MainText, fontSize = 11.sp)
-                    Slider(value = speed, onValueChange = { speed = it }, modifier = Modifier.weight(1f), valueRange = 0.25f..10f, onValueChangeFinished = { selected?.let { onSpeed(it, speed) } })
+                    Slider(value = speed, onValueChange = { speed = it }, modifier = Modifier.weight(1f), valueRange = 0.1f..10f, onValueChangeFinished = { selected?.let { onSpeed(it, speed) } })
                     Text("${String.format(Locale.US, "%.2g", speed)}×", color = Accent, fontSize = 11.sp, modifier = Modifier.width(40.dp))
                 }
             }

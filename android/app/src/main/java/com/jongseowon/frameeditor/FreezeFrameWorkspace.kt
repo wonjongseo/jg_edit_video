@@ -25,7 +25,7 @@ internal fun FreezeFrameWorkspace(project:EditProject,clip:EditClip,repository:P
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val start=MainClipIndex(project.clips).start(clip.id)?:0.0
-    var seconds by remember{mutableFloatStateOf(2f)}
+    var seconds by remember{mutableFloatStateOf(3f)}
     var source by remember{mutableDoubleStateOf(clip.timeMap.sourceAt(cursor-start))}
     var job by remember{mutableStateOf<Job?>(null)}
     DisposableEffect(Unit){onDispose{job?.cancel()}}
@@ -36,7 +36,8 @@ internal fun FreezeFrameWorkspace(project:EditProject,clip:EditClip,repository:P
             Text(String.format(Locale.US,"%.2f s",source))
             Slider(source.toFloat(),{source=it.toDouble().coerceIn(clip.start,clip.end)},enabled=job==null,valueRange=clip.start.toFloat()..clip.end.toFloat())
             Text(String.format(Locale.US,"%.1f s",seconds))
-            Slider(seconds,{seconds=it},enabled=job==null,valueRange=.5f..10f)
+            Slider(seconds,{seconds=it},enabled=job==null,valueRange=.5f..60f)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){ listOf(1f,3f,5f,10f,30f,60f).forEach { v -> TextButton(enabled=job==null,onClick={seconds=v},contentPadding=PaddingValues(0.dp)){Text(v.toInt().toString())} } }
             Text(stringResource(R.string.parity_completion_freeze_notice),style=MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.advanced_speed_notice),style=MaterialTheme.typography.bodySmall)
             if(job!=null)LinearProgressIndicator(Modifier.fillMaxWidth())
