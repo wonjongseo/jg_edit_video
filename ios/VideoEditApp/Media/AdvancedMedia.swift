@@ -199,15 +199,18 @@ actor AdvancedMediaProcessor {
     func freeze(url: URL, clip: EditClip, at local: Double, duration: Double, output: URL) async throws -> Double {
         let generator = AVAssetImageGenerator(asset:AVURLAsset(url:url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width:1920,height:1920)
+        guard duration.isFinite, (0.5...60).contains(duration) else { throw AdvancedMediaError.invalidDuration }
+        generator.maximumSize = CGSize(width:3840,height:3840)
         generator.requestedTimeToleranceBefore = CMTime(seconds:0.04,preferredTimescale:600)
         generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
         let time = min(max(clip.start,clip.end-1.0/30),clip.start+max(0,local)*min(10, max(0.1, clip.speed)))
         let (frame,_) = try await generator.image(at:CMTime(seconds:time,preferredTimescale:600))
         try Task.checkCancellation()
-        _ = try await StillImageMovieWriter.write(frame:frame,to:output,duration:duration)
+        // The short carrier is looped by the still-image composition path.
+        _ = try await StillImageMovieWriter.write(frame:frame,to:output,duration:3,maximumDimension:min(3840,max(frame.width,frame.height)))
         try Task.checkCancellation()
-        return try await Self.videoDuration(output)
+        _ = try await Self.videoDuration(output)
+        return duration
     }
 
     private static func videoDuration(_ url: URL) async throws -> Double {

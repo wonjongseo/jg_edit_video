@@ -533,7 +533,7 @@ extension EditorView {
                     let next = min(move.duration, max(0, center + step))
                     guard next != center else { continue }
                     timelineViewportOffset = next - playhead
-                    trackDrag = move.previewDrag(center: next)
+                    trackDrag = snappedLayerDrag(move.previewDrag(center: next), pps: move.pps)
                     continue
                 }
                 let pps = 60 * timelineZoom
@@ -548,7 +548,10 @@ extension EditorView {
                 if let id = clipDragID {
                     updateMainReorderPlan(id, delta: timelineMoveTranslation + timelineEdgeOffset)
                 } else {
-                    trackDrag?.delta = timelineMoveTranslation + timelineEdgeOffset
+                    if var drag = trackDrag {
+                    drag.delta = timelineMoveTranslation + timelineEdgeOffset
+                    trackDrag = snappedLayerDrag(drag, pps: pps)
+                }
                 }
             }
         }
@@ -2286,6 +2289,25 @@ extension EditorView {
         }.offset(y: -7)
     }
 
+    func snappedLayerDrag(_ input: TrackDrag, pps: CGFloat, isEnding: Bool = false) -> TrackDrag {
+        guard input.leading == nil, pps > 0, keyframeSnapEnabled else { return input }
+        let length = input.end - input.start
+        let anchors = [playhead, playhead - length].filter { $0 >= 0 && $0 + length <= editorDuration + 0.000001 }
+        let keys = Array(Set(anchors)).sorted()
+        var snap = timelineLayerSnap
+        if snap.keys != keys { snap = TimelineKeyframeSnap(keys: keys, strength: keyframeSnapStrength) }
+        let previous = snap.latched
+        let raw = input.start + input.delta
+        let value = snap.resolve(raw, pixelsPerSecond: Double(pps), enabled: true,
+                                 sampleTime: ProcessInfo.processInfo.systemUptime,
+                                 samplePosition: input.delta * Double(pps), isEnding: isEnding)
+        timelineLayerSnap = snap
+        if snap.latched != nil, previous != snap.latched { UISelectionFeedbackGenerator().selectionChanged() }
+        var result = input
+        result.delta = value - input.start
+        return result
+    }
+
     func updateHeldTimelineClip(_ movement: TimelineHoldMovement, labelWidth: CGFloat, pps: CGFloat) {
         guard var hold = timelineHeldClip, pps > 0 else { return }
         let delta = movement.finger
@@ -2302,7 +2324,7 @@ extension EditorView {
             if !vertical {
                 guard move.hasRoom else { return }
                 let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
-                trackDrag = move.previewDrag(center: center)
+                trackDrag = snappedLayerDrag(move.previewDrag(center: center), pps: move.pps)
                 let viewportX = movement.viewportPosition?.x ?? (hold.anchor.x + delta.x)
                 let x = timelineViewportFrame.minX + viewportX - labelWidth
                 updateTimelineMoveEdge(location: CGPoint(x: x, y: 0), translation: delta.x, pps: move.pps)
@@ -2350,7 +2372,10 @@ extension EditorView {
             guard canMoveTrackClip(row) else { return }
             if trackDrag == nil { trackDrag = TrackDrag(id: row.id, start: row.start, end: row.end, leading: nil) }
             updateTimelineMoveEdge(location: location, translation: delta.x, pps: pps)
-            trackDrag?.delta = timelineMoveTranslation + timelineEdgeOffset
+            if var drag = trackDrag {
+                    drag.delta = timelineMoveTranslation + timelineEdgeOffset
+                    trackDrag = snappedLayerDrag(drag, pps: pps)
+                }
         }
     }
 
@@ -2387,7 +2412,9 @@ extension EditorView {
             guard let drag = trackDrag, drag.id == row.id, canMoveTrackClip(row),
                   let current = studioTracks.first(where: { $0.id == row.id }),
                   abs(current.start - drag.start) < 0.000001, abs(current.end - drag.end) < 0.000001 else { return }
-            trackDrag?.delta = Double(delta.x / pps) + timelineEdgeOffset
+            var finalDrag = drag
+            finalDrag.delta = Double(delta.x / pps) + timelineEdgeOffset
+            trackDrag = snappedLayerDrag(finalDrag, pps: pps, isEnding: true)
             let range = displayRange(current)
             trackDrag = nil
             selectTrack(current)
@@ -2453,7 +2480,11 @@ extension EditorView {
             return
         }
         let center = timelineRenderCenter(width: move.viewportWidth, pps: move.pps)
-        guard let updated = move.applying(to: overlays[index], fingerX: fingerX, center: center, duration: editorDuration) else {
+        var finalMove = move
+        finalMove.fingerX = fingerX
+        let aligned = snappedLayerDrag(finalMove.previewDrag(center: center), pps: move.pps, isEnding: true)
+        let alignedFinger = CGFloat(aligned.delta - center + move.initialCenter) * move.pps
+        guard let updated = move.applying(to: overlays[index], fingerX: alignedFinger, center: center, duration: editorDuration) else {
             let requested = Double(fingerX / move.pps) + center - move.initialCenter
             let atStart = move.original.lowerBound <= 0.000001 && requested < -0.000001
             let atEnd = move.original.upperBound >= move.duration - 0.000001 && requested > 0.000001

@@ -551,10 +551,10 @@ struct AdvancedTimePanel: View {
                     case .freeze:
                         info("snowflake",AppString.insertsTheCurrentPlaybackFrameAsAStillVideo.rawValue,
                              AppString.noOriginalAudioIsAddedToTheFreezeSegmentFollowingEditsMoveBy_1d3e6c.rawValue)
-                        HStack { Text(AppString.freezeDuration.localized);Spacer();Text(AppString.valueS_8dc5c1.format(freezeDuration)).foregroundStyle(AppTheme.accent) }
+                        HStack { Text(AppString.freezeDuration.localized); Spacer(); EditorNumericValueButton(label: AppString.freezeDuration.rawValue, value: freezeDuration, range: 0.5...60, format: "%.1f", multiplier: 1, resetValue: 3, onChange: { freezeDuration = $0 }) }
                         Slider(value:$freezeDuration,in:0.5...60,step:0.5).tint(AppTheme.accent)
                         HStack {
-                            ForEach([1.0,2,3,5,10],id:\.self) { seconds in
+                            ForEach([1.0,3,5,10,30,60],id:\.self) { seconds in
                                 Button(AppString.valueS_b61c48.format( String(describing: Int(seconds)))) {freezeDuration=seconds}
                                     .font(.caption).buttonStyle(.bordered).tint(freezeDuration==seconds ? AppTheme.accent : AppTheme.secondaryText)
                             }
