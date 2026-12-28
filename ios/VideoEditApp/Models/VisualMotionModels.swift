@@ -1052,7 +1052,7 @@ extension EditClip {
     // 메인 영상은 정적 캔버스 배치 이후 모션을 적용합니다. 트림/속도/분할 후에도
     // 같은 원본 프레임에 같은 키가 대응하도록 편집 시간을 원본 시간으로 변환합니다.
     func visualMotion(at localTime: Double) -> VisualMotionValue {
-        let time = start + min(duration,max(0,localTime)) * min(10, max(0.25, speed))
+        let time = start + min(duration,max(0,localTime)) * min(10, max(0.1, speed))
         let fallback = VisualMotionValue(colorValues: motionPropertyFallback)
         return mainMotion?.value(at: time, fallback: fallback) ?? fallback
     }
@@ -1418,7 +1418,7 @@ extension EditClip {
 
     func animatedColor(at localTime: Double) -> EditClip {
         guard let tracks = mainMotion, tracks.colorTracks?.isEmpty == false else { return self }
-        let storage = start + min(duration,max(0,localTime))*min(10,max(0.25,speed))
+        let storage = start + min(duration,max(0,localTime))*min(10,max(0.1, speed))
         let values = tracks.value(at: storage, fallback: VisualMotionValue(colorValues: motionColorFallback)).colorValues
         var result = self
         for channel in VisualMotionChannel.colorChannels where tracks[channel]?.isEmpty == false {

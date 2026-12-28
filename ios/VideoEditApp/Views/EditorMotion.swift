@@ -457,7 +457,7 @@ extension EditorView {
             guard let clip = editorProject.mainClipIndex.clip(id: id), clip.duration > 0.02,
                   let index = editorProject.mainClipIndex.index(of: id) else { return nil }
             return VisualMotionDraft(target:target,label:AppString.videoValue_423d48.format( String(describing: index+1)),timelineStart:clipStart(clip),duration:clip.duration,
-                origin:clip.start,rate:min(10, max(0.25, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange,storageEnd:clip.end)
+                origin:clip.start,rate:min(10, max(0.1, clip.speed)),fallback:VisualMotionValue(colorValues: clip.motionPropertyFallback),tracks:clip.mainMotion ?? VisualMotionTracks(),panRange:clip.mainPanRange,storageEnd:clip.end)
         case .pip(let id):
             guard let layers = project.videoLayers, let index = layers.firstIndex(where:{$0.id == id}) else { return nil }
             let layer = layers[index]

@@ -35,9 +35,14 @@ internal fun FreezeFrameWorkspace(project:EditProject,clip:EditClip,repository:P
             ArtworkFrame(view,repository,clip.timeMap.localAt(source),Modifier.weight(1f).fillMaxWidth(),{_,_->},onError)
             Text(String.format(Locale.US,"%.2f s",source))
             Slider(source.toFloat(),{source=it.toDouble().coerceIn(clip.start,clip.end)},enabled=job==null,valueRange=clip.start.toFloat()..clip.end.toFloat())
-            Text(String.format(Locale.US,"%.1f s",seconds))
-            Slider(seconds,{seconds=it},enabled=job==null,valueRange=.5f..60f)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){ listOf(1f,3f,5f,10f,30f,60f).forEach { v -> TextButton(enabled=job==null,onClick={seconds=v},contentPadding=PaddingValues(0.dp)){Text(v.toInt().toString())} } }
+            var durationInput by remember { mutableStateOf<String?>(null) }
+            OutlinedTextField(value=durationInput?:String.format(Locale.US,"%.1f",seconds),onValueChange={v->
+                durationInput=v
+                v.toFloatOrNull()?.takeIf{it in .5f..60f}?.let{seconds=it}
+            },enabled=job==null,singleLine=true,keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Decimal),
+                suffix={Text("s")},isError=durationInput?.let{it.toFloatOrNull()?.let{n->n !in .5f..60f}?:true}?:false)
+            Slider(seconds,{seconds=it;durationInput=null},enabled=job==null,valueRange=.5f..60f)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){ listOf(1f,3f,5f,10f,30f,60f).forEach { v -> TextButton(enabled=job==null,onClick={seconds=v;durationInput=null},contentPadding=PaddingValues(0.dp)){Text(v.toInt().toString())} } }
             Text(stringResource(R.string.parity_completion_freeze_notice),style=MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.advanced_speed_notice),style=MaterialTheme.typography.bodySmall)
             if(job!=null)LinearProgressIndicator(Modifier.fillMaxWidth())

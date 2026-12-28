@@ -16,7 +16,10 @@ internal fun trimTimelineEdge(clip: EditClip, leading: Boolean, delta: Double): 
         else -> clip.timeMap.sourceAt(local)
     }
     return if(leading) clip.copy(start=source.coerceIn(0.0,clip.end-.05))
-    else clip.copy(end=source.coerceIn(clip.start+.05,maxOf(clip.end,clip.sourceDuration)))
+    else if(clip.isImage) {
+        val end=source.coerceIn(clip.start+.05,clip.start+3600.0*clip.timeMap.rateAt(clip.end))
+        clip.copy(end=end,sourceDuration=maxOf(clip.sourceDuration,end))
+    } else clip.copy(end=source.coerceIn(clip.start+.05,maxOf(clip.end,clip.sourceDuration)))
 }
 
 internal fun fitTimelineZoom(viewportPx:Float, pixelsPerSecond:Float, duration:Double):Float =

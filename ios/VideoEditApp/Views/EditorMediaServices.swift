@@ -682,7 +682,7 @@ enum CaptionRecognitionPolicy {
     }
 
     static func sourceSlice(clip: EditClip, cursor: Double, scope: Range<Double>) -> Range<Double>? {
-        let rate = min(10, max(0.25, clip.speed))
+        let rate = min(10, max(0.1, clip.speed))
         guard cursor.isFinite, clip.start.isFinite, clip.end.isFinite, clip.duration.isFinite else { return nil }
         let a = max(cursor, scope.lowerBound), b = min(cursor + clip.duration, scope.upperBound)
         guard b > a else { return nil }
@@ -694,7 +694,7 @@ enum CaptionRecognitionPolicy {
     static func cues(segments: [(String, Double, Double)], sourceStart: Double, sourceEnd: Double,
                      clipStart: Double, clipDuration: Double, speed: Double, cursor: Double,
                      locale: String, shortSegments: Bool = false) -> [SubtitleCue] {
-        let rate = min(10, max(0.25, speed))
+        let rate = min(10, max(0.1, speed))
         let language = locale.lowercased()
         let compactScript = language.hasPrefix("ja") || language.hasPrefix("zh")
         let chunkEnd = min(cursor + clipDuration, cursor + (sourceEnd - clipStart) / rate)
@@ -1002,7 +1002,7 @@ enum OnDeviceCaptions {
                 guard let slice = CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: cursor, scope: selectedRange),
                       let paddedScope = CaptionRecognitionPolicy.sourceSlice(clip: clip, cursor: cursor, scope: selection),
                       !clip.isStillImage else { continue }
-                let rate = min(10, max(0.25, clip.speed))
+                let rate = min(10, max(0.1, clip.speed))
                 func timeline(_ source: Double) -> Double { cursor + (source - clip.start) / rate }
                 let affectedStart = max(selectedRange.lowerBound, timeline(slice.lowerBound))
                 let affectedEnd = min(selectedRange.upperBound, timeline(slice.upperBound))
