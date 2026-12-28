@@ -78,6 +78,14 @@ enum TimelineMath {
     }
 }
 
+// Trim handles use a frozen original edge and feasible time anchors.
+enum TimelineTrimSnapPolicy {
+    static func anchors(_ values: [Double], lower: Double, upper: Double) -> [Double] {
+        guard lower.isFinite, upper.isFinite, lower <= upper else { return [] }
+        return Array(Set(values.filter { $0.isFinite && $0 >= lower && $0 <= upper })).sorted()
+    }
+}
+
 enum TimelineKeyframeSnapStrength: String, CaseIterable, Identifiable, Hashable {
     case weak, normal, strong
     static let preferenceKey = "editor.timeline.keyframeSnapStrength"
