@@ -6197,6 +6197,16 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(try pixels(XCTUnwrap(cached.frames.first)), try pixels(XCTUnwrap(loop.frames.first)))
     }
 
+    func testTimedColorCatalogKeepsLegacyEffectIDsAndSeparatesNewEntries() {
+        let all = VideoEffectCatalog.entries
+        let timed = all.filter { VideoEffectCatalog.browsable($0, timedColor: true) }
+        let regular = all.filter { VideoEffectCatalog.browsable($0, timedColor: false) }
+        XCTAssertEqual(Set(timed.map(\.id)), VideoEffectCatalog.timedColorIDs)
+        XCTAssertTrue(Set(timed.map(\.id)).isDisjoint(with: Set(regular.map(\.id))))
+        XCTAssertEqual(timed.count + regular.count, all.count)
+        XCTAssertTrue(timed.allSatisfy { VideoEffectCatalog.byID[$0.id] != nil })
+    }
+
     func testExpandedVideoEffectCatalogKeepsOldIDsAndSearchesAcrossCategories() {
         let entries = VideoEffectCatalog.entries
         let legacy: Set<String> = [

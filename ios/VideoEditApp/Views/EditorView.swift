@@ -544,6 +544,7 @@ struct EditorView: View {
     @State var activeTool: EditorPrimaryTool = .trim
     @State var frameArtworkRequest: FrameArtworkRequest?
     @State var showClipMotionMenu = false
+    @State var showTimedColorTransition = false
     @State var layerOrderRequest: LayerOrderRequest?
     @State var mainClipTool: MainClipTool?
     @State var mainClipSpeedDraft: MainClipSpeedDraft?

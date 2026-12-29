@@ -113,7 +113,7 @@ internal fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:
 
 /** Render one paused composition frame to an export-sized surface, never upscale the UI screenshot. */
 @OptIn(UnstableApi::class)
-private suspend fun renderCompositedCapture(context:android.content.Context,project:EditProject,repository:ProjectRepository,time:Double,longEdge:Int):Bitmap =
+internal suspend fun renderCompositedCapture(context:android.content.Context,project:EditProject,repository:ProjectRepository,time:Double,longEdge:Int):Bitmap =
     withContext(Dispatchers.Main.immediate) {
         val base=withContext(Dispatchers.IO){repository.canvasSize(project,720)}
         val shortSide=(longEdge.toDouble()*minOf(base.width,base.height)/maxOf(base.width,base.height)).roundToInt().coerceAtLeast(2)
@@ -124,11 +124,8 @@ private suspend fun renderCompositedCapture(context:android.content.Context,proj
         var produced:Bitmap?=null
         var delivered=false
         val player=try{createPreviewPlayer(context,needsMultiplePreviewInputs(model))}catch(e:Exception){reader.close();throw e}
-        val listener=object:Player.Listener{
-            override fun onPlayerError(error:PlaybackException){result.completeExceptionally(error)}
-        }
-        try {
-            reader.setOnImageAvailableListener({source->
+        var firstFrame=false
+        fun readFrame(source:ImageReader){
                 try {
                     val image=source.acquireLatestImage()
                     if(image!=null)image.use { frame->
@@ -154,7 +151,13 @@ private suspend fun renderCompositedCapture(context:android.content.Context,proj
                         }
                     }
                 }catch(e:Throwable){result.completeExceptionally(e)}
-            },Handler(Looper.getMainLooper()))
+        }
+        val listener=object:Player.Listener{
+            override fun onRenderedFirstFrame(){firstFrame=true;readFrame(reader)}
+            override fun onPlayerError(error:PlaybackException){result.completeExceptionally(error)}
+        }
+        try {
+            reader.setOnImageAvailableListener({source->if(firstFrame)readFrame(source)},Handler(Looper.getMainLooper()))
             player.addListener(listener)
             player.setVideoSurface(reader.surface)
             player.setComposition(ProjectComposition.build(model,repository,preview=false),PreviewSeekPolicy.framePosition(time,project.duration))
@@ -275,7 +278,8 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
                     else renderCompositedCapture(context,project,repository,time,longEdge)
                 capturing=false
                 finish(bitmap,destination)
-            }catch(e:CancellationException){busy=false;capturing=false;throw e}
+            }catch(e:kotlinx.coroutines.TimeoutCancellationException){busy=false;capturing=false;onError(context.getString(R.string.l10n_capture_error))}
+            catch(e:CancellationException){busy=false;capturing=false;throw e}
             catch(e:Exception){busy=false;capturing=false;onError(editorFailure(context,e,R.string.l10n_capture_error))}
         }
     }

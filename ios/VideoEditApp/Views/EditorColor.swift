@@ -413,13 +413,24 @@ extension EditorView {
                 }.tutorialHighlight((tutorialStep == .color || tutorialTip == .effects) && title == .colorAdjust && colorTab != .colorAdjust)
             }
             Button {
-                finishColorMode(keep: true)
-                if colorDraft == nil { beginTimedColorMode() }
+                if let draft = colorDraft, draft.applying(to: project.clips) != project.clips {
+                    showTimedColorTransition = true
+                } else {
+                    finishColorMode(keep: true)
+                    if colorDraft == nil { beginTimedColorMode() }
+                }
             } label: {
                 Label(AppString.timedColorFilters.localized, systemImage: "clock")
                     .font(.caption).lineLimit(2)
             }.disabled(colorDraft == nil)
-        }.padding(.horizontal, 8).padding(.vertical, 3))
+        }.padding(.horizontal, 8).padding(.vertical, 3)
+        .confirmationDialog(AppString.finishFilterEditing.localized, isPresented: $showTimedColorTransition, titleVisibility: .visible) {
+            Button(AppString.apply.localized) {
+                finishColorMode(keep: true)
+                if colorDraft == nil { beginTimedColorMode() }
+            }
+            Button(AppString.cancel.localized, role: .cancel) {}
+        })
     }
 
     @inline(never)
