@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TimelineClipEditingTest {
+    @Test fun compoundTrimCrossesMemberBoundaryAndRetainsSourceOffsets(){
+        val a=EditClip(id="a",fileName="a.mp4",end=4.0,sourceDuration=4.0)
+        val b=EditClip(id="b",fileName="b.mp4",start=2.0,end=8.0,sourceDuration=8.0,speed=.5)
+        val c=EditClip(id="c",fileName="c.mp4",end=2.0,sourceDuration=2.0)
+        val group=CompoundGroup(id="g",name="group",members=listOf(a.id,b.id))
+        val project=EditProject(createdAt="2026-12-29",clips=listOf(a,b,c),compoundGroups=listOf(group))
+        assertEquals(listOf(0.0,4.0),project.compoundTrimAnchors(group,true))
+        assertEquals(listOf(-12.0,0.0),project.compoundTrimAnchors(group,false))
+        val plan=project.trimCompoundEdge(group,true,6.0)!!
+        assertEquals(listOf("b","c"),plan.project.clips.map{it.id})
+        assertEquals(3.0,plan.edgeClip.start,1e-8)
+        assertEquals(10.0,plan.duration,1e-8)
+        assertTrue(plan.project.compoundGroups.isEmpty())
+        assertEquals(4.0,project.trimCompoundEdge(group,false,-12.0)!!.duration,1e-8)
+        assertEquals(project,project.trimCompoundEdge(group,true,0.0)!!.project)
+    }
+
     @Test fun trimHandlesSnapToSourceAndMainBoundaries() {
         val a=EditClip(id="a",fileName="a.mp4",start=1.0,end=3.0,sourceDuration=4.0,speed=.5)
         val b=EditClip(id="b",fileName="b.mp4",end=6.0,sourceDuration=6.0)
