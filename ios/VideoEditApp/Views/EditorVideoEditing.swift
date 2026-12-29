@@ -97,8 +97,8 @@ enum SharedVideoTool: String, CaseIterable, Identifiable, Hashable {
         case .speed: return .speed
         case .rotation: return .rotate
         case .crop: return .crop
-        case .scale: return .scale
-        case .position: return .position
+        case .scale: return .clipScale
+        case .position: return .clipPosition
         case .volume: return .volume
         case .opacity: return .opacity
         case .animation: return .animation
@@ -1009,7 +1009,7 @@ extension EditorView {
                         .tutorialHighlight(tutorialStep == .curve)
                 }
                 mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedVideoTargets.contains { $0.derivedEditType == .reverse }) { prepare(); beginAdvancedTime(.reverse) }.disabled(!selectedVideoTargetsAllowAnalysis)
-                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedVideoTargets.contains { $0.derivedEditType == .freeze }) { prepare(); beginAdvancedTime(.freeze) }.disabled(!selectedVideoTargetsAllowAnalysis)
+                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedVideoTargets.contains { $0.derivedEditType == .freeze }) { prepare(); if selectedCompoundScope != nil { beginAdvancedTime(.freeze) } else { beginFrameArtwork(drawing: false, freeze: true) } }.disabled(!selectedVideoTargetsAllowAnalysis)
             }.id("time")
             EditorActionSection(title: SmartClipEditMode.sectionTitle) {
                 mainClipAction(SmartClipEditMode.silence.displayKey, icon: "waveform.slash", multilineTitle: true) { prepare(); beginSmartClipEdit(.silence) }

@@ -106,13 +106,18 @@ internal fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:
 }
 
 @Composable
-internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectRepository,time:Double,dismiss:()->Unit,onError:(String)->Unit,commit:(EditProject)->Boolean) {
+internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectRepository,initialTime:Double,dismiss:()->Unit,onError:(String)->Unit,commit:(EditProject)->Boolean,initialFreeze:Boolean=false) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var view by remember { mutableStateOf<PlayerView?>(null) }
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var sourceOnly by remember { mutableStateOf(false) }
+    var time by remember { mutableDoubleStateOf(initialTime.coerceIn(0.0,project.duration)) }
+    var freezeMode by remember { mutableStateOf(initialFreeze) }
+    var freezeSeconds by remember { mutableFloatStateOf(3f) }
+    val location=MainClipIndex(project.clips).locate(time)
+    val freezeClip=location?.clip?.takeIf{!it.isImage&&project.validCompounds().none{g->it.id in g.members}}
     var captured by remember { mutableStateOf<Bitmap?>(null) }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         val bitmap=captured;captured=null
@@ -133,7 +138,10 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
             try {
                 withContext(Dispatchers.IO){file.parentFile?.mkdirs();file.outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}}
                 val still=EditClip(fileName=name,end=3.0,sourceDuration=3.0,isImage=true)
-                val updated=if(destination==1)project.insertStillAtCursor(time,still) else {
+                val updated=if(destination==3){
+                    val at=MainClipIndex(project.clips).locate(time)
+                    if(at==null||at.clip.isImage)null else project.insertFreeze(at.clip.id,at.source,name,freezeSeconds.toDouble())
+                }else if(destination==1)project.insertStillAtCursor(time,still) else {
                     val start=time.coerceIn(0.0,(project.duration-.05).coerceAtLeast(0.0))
                     val length=minOf(3.0,project.duration-start)
                     if(length<.05)null else project.copy(videoLayers=project.videoLayers+VideoLayer(clip=still.copy(end=length,sourceDuration=length),start=start))
@@ -145,7 +153,7 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
     }
     fun capture(destination:Int){
         if(busy)return
-        if(sourceOnly){
+        if(sourceOnly||destination==3){
             busy=true
             scope.launch {
                 try{
@@ -182,9 +190,23 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
             }else error("Unsupported preview surface")
         }catch(e:Exception){busy=false;captured?.recycle();captured=null;onError(editorFailure(context,e,R.string.l10n_capture_error))}
     }
-    AndroidEditorWorkspace(onDismissRequest={if(!busy)dismiss()},title={Text(stringResource(R.string.parity_completion_capture))},
+    AndroidEditorWorkspace(onDismissRequest={if(!busy)dismiss()},title={Text(stringResource(R.string.frame_tools))},
         text={Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){
             ArtworkFrame(project,repository,time,Modifier.fillMaxWidth().weight(1f),{v,r->view=v;ready=r},onError)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                FilterChip(!freezeMode,{freezeMode=false},{Text(stringResource(R.string.parity_completion_capture))},enabled=!busy)
+                FilterChip(freezeMode,{freezeMode=true},{Text(stringResource(R.string.parity_completion_freeze))},enabled=!busy&&freezeClip!=null)
+            }
+            if(freezeMode && freezeClip!=null){
+                val start=MainClipIndex(project.clips).start(freezeClip.id)?:0.0
+                Slider(time.toFloat(),{time=it.toDouble()},enabled=!busy,valueRange=start.toFloat()..(start+freezeClip.duration-.00001).coerceAtLeast(start+.000001).toFloat())
+                var input by remember{mutableStateOf<String?>(null)}
+                OutlinedTextField(input?:String.format(java.util.Locale.US,"%.1f",freezeSeconds),{v->input=v;v.toFloatOrNull()?.takeIf{it in .5f..60f}?.let{freezeSeconds=it}},
+                    label={Text(stringResource(R.string.l10n_duration))},enabled=!busy,singleLine=true,keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Decimal))
+                Slider(freezeSeconds,{freezeSeconds=it;input=null},enabled=!busy,valueRange=.5f..60f)
+                Row(Modifier.horizontalScroll(rememberScrollState())){listOf(1f,3f,5f,10f,30f,60f).forEach{v->TextButton(enabled=!busy,onClick={freezeSeconds=v;input=null}){Text(v.toInt().toString())}}}
+            }
+            if(!freezeMode) {
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 FilterChip(!sourceOnly,{sourceOnly=false},{Text(stringResource(R.string.capture_composite_frame))},enabled=!busy)
                 FilterChip(sourceOnly,{sourceOnly=true},{Text(stringResource(R.string.capture_source_frame))},enabled=!busy)
@@ -194,8 +216,9 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
                 OutlinedButton(enabled=(ready||sourceOnly)&&!busy,onClick={capture(1)},modifier=Modifier.weight(1f)){Text(stringResource(R.string.capture_insert_main))}
                 OutlinedButton(enabled=(ready||sourceOnly)&&!busy,onClick={capture(2)},modifier=Modifier.weight(1f)){Text(stringResource(R.string.capture_add_overlay))}
             }
+            }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-        }},confirmButton={TextButton(enabled=(ready||sourceOnly)&&!busy,onClick={capture(0)}){Text(stringResource(R.string.android_shared_ui_031))}},
+        }},confirmButton={TextButton(enabled=!busy&&(if(freezeMode)freezeClip!=null else ready||sourceOnly),onClick={capture(if(freezeMode)3 else 0)}){Text(stringResource(if(freezeMode)R.string.parity_apply else R.string.android_shared_ui_031))}},
         dismissButton={TextButton(enabled=!busy,onClick=dismiss){Text(stringResource(R.string.android_shared_ui_035))}})
 }
 

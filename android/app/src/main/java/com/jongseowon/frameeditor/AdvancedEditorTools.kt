@@ -322,9 +322,9 @@ internal fun AdvancedEditorTools(
             }
         }
         "정지 프레임" -> selected?.let{clip->
-            FreezeFrameWorkspace(project,clip,repository,playhead.toDouble(),{tool=null},onError){updated->
+            FrameCaptureWorkspace(project,repository,playhead.toDouble(),{tool=null},onError,{updated->
                 if(commit(updated)){tool=null;true}else false
-            }
+            },initialFreeze=true)
         }
         "멀티캠" -> MulticamWorkspace(project,selected,repository,{tool=null},onError) { updated ->
             if(commit(updated)){tool=null;true}else false

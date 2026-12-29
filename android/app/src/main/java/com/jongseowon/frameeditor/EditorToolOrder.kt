@@ -36,8 +36,8 @@ internal enum class AndroidToolbarTool(val titleRes: Int) {
     ALIGNMENT(R.string.tool_order_alignment), TIME(R.string.tool_order_time), ADJUST(R.string.tool_order_adjust),
     TEXT_BACKGROUND(R.string.frame_text_background), TEXT_SPACING(R.string.frame_text_spacing), TEXT_OUTLINE(R.string.frame_text_outline),
     TEXT_SHADOW(R.string.frame_text_shadow), TEXT_BOX(R.string.frame_text_box), TEXT_ADVANCED(R.string.frame_text_advanced),
-    VIDEO_ROTATE(R.string.frame_video_rotate), VIDEO_POSITION(R.string.frame_video_position), VIDEO_SCALE(R.string.frame_video_scale), VIDEO_CROP(R.string.frame_video_crop), VIDEO_OPACITY(R.string.frame_video_opacity), MORE(R.string.frame_audio_actions),
-    CANVAS(R.string.parity_canvas), FIT_SIZE(R.string.parity_size), TEXT(R.string.parity_ui_text), FILTER(R.string.parity_ui_filter), MOSAIC(R.string.parity_ui_mosaic), DRAWING(R.string.parity_completion_drawing), CAPTURE(R.string.parity_completion_capture), MULTICAM(R.string.advanced_multicam), FREEZE(R.string.parity_completion_freeze)
+    VIDEO_ROTATE(R.string.frame_video_rotate), VIDEO_POSITION(R.string.clip_position), VIDEO_SCALE(R.string.clip_scale), VIDEO_CROP(R.string.frame_video_crop), VIDEO_OPACITY(R.string.frame_video_opacity), MORE(R.string.frame_audio_actions),
+    CANVAS(R.string.parity_canvas), FIT_SIZE(R.string.canvas_framing), TEXT(R.string.parity_ui_text), FILTER(R.string.parity_ui_filter), MOSAIC(R.string.parity_ui_mosaic), DRAWING(R.string.parity_completion_drawing), CAPTURE(R.string.frame_tools), MULTICAM(R.string.advanced_multicam), FREEZE(R.string.parity_completion_freeze)
 }
 
 internal enum class AndroidToolOrderGroup(val titleRes: Int, val defaults: List<AndroidToolbarTool>) {

@@ -12,6 +12,7 @@ struct FrameArtworkRequest: Identifiable {
     let time: Double
     let drawing: Bool
     let item: CanvasOverlay?
+    var initialFreeze = false
     var project: EditProject { revision.project }
 }
 
@@ -19,11 +20,21 @@ struct FrameArtworkRequest: Identifiable {
 struct FrameCaptureWorkspace: View {
     let request: FrameArtworkRequest
     let library: ProjectLibrary
-    let insert: (URL, Bool) async -> Bool
+    let insert: (URL, Bool, Double, Double?) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var quality: ExportQuality = .p1080
     @State private var jpeg = false
     @State private var sourceOnly = false
+    @State private var freezeMode = false
+    @State private var freezeSeconds = 3.0
+    @State private var selectedTime: Double?
+    private var captureTime: Double { selectedTime ?? request.time }
+    private var freezeClip: EditClip? {
+        guard let clip = request.project.mainClipIndex.clip(at: captureTime), !clip.isStillImage,
+              clip.compoundGroupID == nil, clip.subjectMosaic == nil, clip.subjectReframe == nil,
+              clip.stabilization == nil, clip.interpolationOriginalFile == nil, clip.multicam == nil else { return nil }
+        return clip
+    }
     @State private var image: CGImage?
     @State private var error: String?
     @State private var busy = false
@@ -35,7 +46,7 @@ struct FrameCaptureWorkspace: View {
     @State private var temporaryFiles: [URL] = []
     var body: some View {
         VStack(spacing:12) {
-            EditorWorkspaceHeader(title:AppString.frameCapture.rawValue) {
+            EditorWorkspaceHeader(title:AppString.frameTools.rawValue) {
                 EditorHeaderActionButton(.cancel, label:AppString.close.rawValue) { dismiss() }.disabled(busy)
             } trailing: { EmptyView() }
             ScrollView {
@@ -45,7 +56,26 @@ struct FrameCaptureWorkspace: View {
                         if let image { Image(decorative:image,scale:1).resizable().scaledToFit() }
                         else if rendering { ProgressView().tint(.white) }
                     }.frame(height:260).clipShape(RoundedRectangle(cornerRadius:12))
-                    HStack { Text(AppString.captureTime.localized); Spacer(); Text(verbatim:request.time.timeLabel).monospacedDigit() }
+                    Picker(AppString.frameTools.localized, selection: $freezeMode) {
+                        Text(AppString.frameCapture.localized).tag(false)
+                        Text(AppString.freezeFrame.localized).tag(true).disabled(freezeClip == nil)
+                    }.pickerStyle(.segmented).disabled(busy || freezeClip == nil)
+                    HStack { Text(AppString.captureTime.localized); Spacer(); Text(verbatim:captureTime.timeLabel).monospacedDigit() }
+                    if freezeMode, let clip = freezeClip, let start = request.project.mainClipIndex.start(of: clip.id) {
+                        Slider(value: Binding(get: { captureTime }, set: { selectedTime = $0 }),
+                               in: start...max(start + 0.000001, start + clip.duration - 0.000001))
+                            .disabled(busy)
+                        HStack {
+                            Text(AppString.freezeDuration.localized); Spacer()
+                            EditorNumericValueButton(label: AppString.freezeDuration.rawValue, value: freezeSeconds,
+                                range: 0.5...60, format: "%.1f", multiplier: 1, resetValue: 3, onChange: { freezeSeconds = $0 })
+                        }
+                        Slider(value: $freezeSeconds, in: 0.5...60, step: 0.5).disabled(busy)
+                        HStack { ForEach([1.0,3,5,10,30,60], id: \.self) { value in
+                            Button { freezeSeconds = value } label: { Text(verbatim: String(Int(value))) }
+                                .buttonStyle(.bordered)
+                        } }.disabled(busy)
+                    }
                     HStack {
                         Text(AppString.resolution.localized); Spacer()
                         Picker(AppString.resolution.localized,selection:$quality) {
@@ -55,10 +85,10 @@ struct FrameCaptureWorkspace: View {
                     if let image {
                         Text(verbatim:"\(image.width) × \(image.height)").font(.caption).foregroundStyle(AppTheme.secondaryText)
                     }
-                    Picker(AppString.frameCapture.localized, selection: $sourceOnly) {
+                    if !freezeMode { Picker(AppString.frameCapture.localized, selection: $sourceOnly) {
                         Text(AppString.captureCompositeFrame.localized).tag(false)
                         Text(AppString.captureSourceFrame.localized).tag(true)
-                    }.pickerStyle(.segmented).disabled(busy)
+                    }.pickerStyle(.segmented).disabled(busy) }
                     Picker(AppString.captureFormat.localized,selection:$jpeg) {
                         Text(verbatim:"PNG").tag(false); Text(verbatim:"JPEG").tag(true) // l10n-ignore: standard image format names
                     }.pickerStyle(.segmented).disabled(busy)
@@ -70,6 +100,11 @@ struct FrameCaptureWorkspace: View {
                 }.padding(.horizontal,12)
             }
             HStack(spacing:4) {
+                if freezeMode {
+                    action(.freezeFrame, "snowflake") { url in
+                        if await insert(url, true, captureTime, freezeSeconds) { dismiss() } else { throw ExportError.exportFailed }
+                    }
+                } else {
                 action(.saveToPhotos, "square.and.arrow.down") { url in
                     let status = await PHPhotoLibrary.requestAuthorization(for:.addOnly)
                     guard status == .authorized || status == .limited else { throw ExportError.exportFailed }
@@ -79,12 +114,13 @@ struct FrameCaptureWorkspace: View {
                     showCaptureSnackbar(AppString.savedToPhotos.localized, icon: "checkmark.circle.fill")
                 }
                 action(.captureInsertMain,"film") { url in
-                    if await insert(url, true) { dismiss() } else { throw ExportError.exportFailed }
+                    if await insert(url, true, captureTime, nil) { dismiss() } else { throw ExportError.exportFailed }
                 }
                 action(.addVideoLayer,"plus.rectangle.on.rectangle") { url in
-                    if await insert(url, false) { dismiss() } else { throw ExportError.exportFailed }
+                    if await insert(url, false, captureTime, nil) { dismiss() } else { throw ExportError.exportFailed }
                 }
                 action(.share_ab8864,"square.and.arrow.up") { url in shareURL = url }
+                }
             }.padding(.horizontal,12).padding(.bottom,8)
         }.background(AppTheme.background).interactiveDismissDisabled(busy)
             .overlay(alignment: .top) {
@@ -101,12 +137,13 @@ struct FrameCaptureWorkspace: View {
                 guard !Task.isCancelled, snackbar?.id == id else { return }
                 withAnimation(.easeOut(duration: 0.18)) { snackbar = nil }
             }
-            .task(id: "\(quality.rawValue)|\(retry.uuidString)|\(sourceOnly)") {
+            .onAppear { freezeMode = request.initialFreeze && freezeClip != nil }
+            .task(id: "\(quality.rawValue)|\(retry.uuidString)|\(sourceOnly)|\(freezeMode)|\(captureTime)") {
                 image = nil; error = nil; snackbar = nil; rendering = true
                 do {
                     let rendered: CGImage
-                    if sourceOnly { rendered = try await renderSource() }
-                    else { rendered = try await FrameCaptureService.render(project:request.project,library:library,time:request.time,quality:quality,full:true) }
+                    if sourceOnly || freezeMode { rendered = try await renderSource() }
+                    else { rendered = try await FrameCaptureService.render(project:request.project,library:library,time:captureTime,quality:quality,full:true) }
                     try Task.checkCancellation()
                     image = rendered; rendering = false
                 } catch is CancellationError {} catch { self.error = error.localizedDescription; rendering = false }
@@ -121,13 +158,13 @@ struct FrameCaptureWorkspace: View {
         var start = 0.0
         for (index, clip) in request.project.clips.enumerated() {
             let end = start + clip.duration
-            if request.time < end || index == request.project.clips.count - 1 {
+            if captureTime < end || index == request.project.clips.count - 1 {
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: library.mediaURL(for: clip, projectID: request.project.id)))
                 generator.appliesPreferredTrackTransform = true
                 generator.maximumSize = CGSize(width: CGFloat(quality.longEdge), height: CGFloat(quality.longEdge))
                 generator.requestedTimeToleranceBefore = .zero
                 generator.requestedTimeToleranceAfter = .zero
-                let local = min(clip.duration, max(0, request.time - start))
+                let local = min(clip.duration, max(0, captureTime - start))
                 let source = clip.isStillImage ? 0 : min(max(clip.start, clip.end - 0.001), clip.start + local * min(10, max(0.1, clip.speed)))
                 let (frame, _) = try await generator.image(at: CMTime(seconds: source, preferredTimescale: 60000))
                 return frame
@@ -463,7 +500,7 @@ extension EditorView {
         !timelineScrubActive && trackDrag == nil && trimDragClipID == nil && mainClipSpeedDraft == nil
     }
 
-    func beginFrameArtwork(drawing:Bool,item:CanvasOverlay?=nil) {
+    func beginFrameArtwork(drawing:Bool,item:CanvasOverlay?=nil,freeze:Bool=false) {
         guard frameArtworkAvailable,item?.locked != true,item?.hidden != true else{return}
         pausePlayback()
         var time=min(max(0,playhead),max(0,project.duration-1.0/600))
@@ -471,7 +508,7 @@ extension EditorView {
             let range=item.interval(duration:project.duration)
             if time<range.lowerBound || time>=range.upperBound {time=range.lowerBound}
         }
-        frameArtworkRequest=FrameArtworkRequest(revision:editorProject,time:time,drawing:drawing,item:item)
+        frameArtworkRequest=FrameArtworkRequest(revision:editorProject,time:time,drawing:drawing,item:item,initialFreeze:freeze)
     }
 
     @ViewBuilder func frameArtworkWorkspace(_ request:FrameArtworkRequest) -> some View {
@@ -480,8 +517,8 @@ extension EditorView {
                 commitDrawing(document,request:request)
             }
         } else {
-            FrameCaptureWorkspace(request:request,library:library) { url, main in
-                await insertCapturedFrame(url,request:request,main:main)
+            FrameCaptureWorkspace(request:request,library:library) { url, main, time, seconds in
+                await insertCapturedFrame(url,request:request,main:main,time:time,freezeSeconds:seconds)
             }
         }
     }
@@ -519,7 +556,7 @@ extension EditorView {
         refreshPreview(); return true
     }
 
-    private func insertCapturedFrame(_ url:URL,request:FrameArtworkRequest,main:Bool) async -> Bool {
+    private func insertCapturedFrame(_ url:URL,request:FrameArtworkRequest,main:Bool,time:Double,freezeSeconds:Double?) async -> Bool {
         guard editorProject == request.revision else{return false}
         var imported:[EditClip]=[];var committed=false
         defer { if !committed { for clip in imported {try? FileManager.default.removeItem(at:library.mediaURL(for:clip,projectID:request.project.id))} } }
@@ -538,8 +575,15 @@ extension EditorView {
                 var start = 0.0
                 for (index, clip) in project.clips.enumerated() {
                     let end = start + clip.duration
-                    if request.time < end || index == project.clips.count - 1 {
-                        guard next.insertFreeze(original: clip, frozen: still, at: min(clip.duration,max(0,request.time-start))),
+                    if time < end || index == project.clips.count - 1 {
+                        let local = min(clip.duration,max(0,time-start))
+                        if let seconds = freezeSeconds {
+                            guard !clip.isStillImage, clip.compoundGroupID == nil, (0.5...60).contains(seconds),
+                                  clip.subjectMosaic == nil, clip.subjectReframe == nil, clip.stabilization == nil,
+                                  clip.interpolationOriginalFile == nil, clip.multicam == nil else { return false }
+                            still = DerivedClipEdit.freeze(clip, file: still.fileName, seconds: local, duration: seconds)
+                        }
+                        guard next.insertFreeze(original: clip, frozen: still, at: local),
                               commitEditorChange(next) else { return false }
                         committed = true
                         selectedClipID = still.id; selectedTrack = nil; pipSelection = nil; overlaySelection = nil
@@ -550,7 +594,7 @@ extension EditorView {
                 }
                 return false
             }
-            guard let layers=VideoLayoutPreset.free.layers(from:imported,start:min(request.time,max(0,project.duration-0.05)),projectDuration:project.duration),
+            guard let layers=VideoLayoutPreset.free.layers(from:imported,start:min(time,max(0,project.duration-0.05)),projectDuration:project.duration),
                   let first=layers.first else{return false}
             var next=project;next.videoLayers=(next.videoLayers ?? [])+layers
             guard commitEditorChange(next) else{return false}
