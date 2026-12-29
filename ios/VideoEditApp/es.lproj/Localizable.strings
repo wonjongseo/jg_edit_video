@@ -3397,3 +3397,10 @@
 "ui.capture_insert_main" = "Añadir a la pista principal";
 "ui.capture_source_frame" = "Fotograma original";
 "ui.capture_composite_frame" = "Fotograma compuesto";
+
+"ui.timed_color_filters" = "Filtros de color por intervalo";
+"ui.canvas_framing" = "Encuadre del lienzo";
+"ui.frame_tools" = "Fotograma";
+"ui.clip_motion" = "Movimiento del clip";
+"ui.clip_scale" = "Escala del clip";
+"ui.clip_position" = "Posición del clip";

@@ -13178,5 +13178,29 @@
   "ui.capture_composite_frame": {
     "key": "ui.capture_composite_frame",
     "member": "captureCompositeFrame"
+  },
+  "ui.timed_color_filters": {
+    "key": "ui.timed_color_filters",
+    "member": "timedColorFilters"
+  },
+  "ui.canvas_framing": {
+    "key": "ui.canvas_framing",
+    "member": "canvasFraming"
+  },
+  "ui.frame_tools": {
+    "key": "ui.frame_tools",
+    "member": "frameTools"
+  },
+  "ui.clip_motion": {
+    "key": "ui.clip_motion",
+    "member": "clipMotion"
+  },
+  "ui.clip_scale": {
+    "key": "ui.clip_scale",
+    "member": "clipScale"
+  },
+  "ui.clip_position": {
+    "key": "ui.clip_position",
+    "member": "clipPosition"
   }
 }

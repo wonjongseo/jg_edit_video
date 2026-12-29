@@ -3397,3 +3397,10 @@
 "ui.capture_insert_main" = "メイン映像に追加";
 "ui.capture_source_frame" = "元のフレーム";
 "ui.capture_composite_frame" = "合成フレーム";
+
+"ui.timed_color_filters" = "区間カラーフィルター";
+"ui.canvas_framing" = "キャンバス配置";
+"ui.frame_tools" = "フレーム";
+"ui.clip_motion" = "映像モーション";
+"ui.clip_scale" = "映像の倍率";
+"ui.clip_position" = "映像の位置";

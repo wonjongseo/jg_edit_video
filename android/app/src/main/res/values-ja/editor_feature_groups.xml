@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timed_color_filters">区間カラーフィルター</string>
+    <string name="canvas_framing">キャンバス配置</string>
+    <string name="frame_tools">フレーム</string>
+    <string name="clip_motion">映像モーション</string>
+    <string name="clip_scale">映像の倍率</string>
+    <string name="clip_position">映像の位置</string>
+</resources>

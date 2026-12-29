@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timed_color_filters">区间色彩滤镜</string>
+    <string name="canvas_framing">画布构图</string>
+    <string name="frame_tools">帧</string>
+    <string name="clip_motion">视频运动</string>
+    <string name="clip_scale">视频缩放</string>
+    <string name="clip_position">视频位置</string>
+</resources>

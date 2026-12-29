@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timed_color_filters">Zeitgesteuerte Farbfilter</string>
+    <string name="canvas_framing">Leinwand-Ausrichtung</string>
+    <string name="frame_tools">Einzelbild</string>
+    <string name="clip_motion">Clip-Bewegung</string>
+    <string name="clip_scale">Clip-Skalierung</string>
+    <string name="clip_position">Clip-Position</string>
+</resources>
