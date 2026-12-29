@@ -3,9 +3,10 @@ package com.jongseowon.frameeditor
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
-import android.view.PixelCopy
-import android.view.SurfaceView
-import android.view.TextureView
+import android.graphics.PixelFormat
+import android.media.ImageReader
+import android.media.MediaMetadataRetriever
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -40,6 +41,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
+import kotlin.math.roundToInt
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -105,13 +111,119 @@ internal fun ArtworkFrame(project:EditProject,repository:ProjectRepository,time:
     }
 }
 
+/** Render one paused composition frame to an export-sized surface, never upscale the UI screenshot. */
+@OptIn(UnstableApi::class)
+private suspend fun renderCompositedCapture(context:android.content.Context,project:EditProject,repository:ProjectRepository,time:Double,longEdge:Int):Bitmap =
+    withContext(Dispatchers.Main.immediate) {
+        val base=withContext(Dispatchers.IO){repository.canvasSize(project,720)}
+        val shortSide=(longEdge.toDouble()*minOf(base.width,base.height)/maxOf(base.width,base.height)).roundToInt().coerceAtLeast(2)
+        val model=project.copy(exportOptions=project.exportOptions.copy(height=shortSide,fpsLimit=0,colorMode="sdr"))
+        val size=withContext(Dispatchers.IO){repository.canvasSize(model,shortSide)}
+        val reader=ImageReader.newInstance(size.width,size.height,PixelFormat.RGBA_8888,2)
+        val result=CompletableDeferred<Bitmap>()
+        var produced:Bitmap?=null
+        var delivered=false
+        val player=try{createPreviewPlayer(context,needsMultiplePreviewInputs(model))}catch(e:Exception){reader.close();throw e}
+        val listener=object:Player.Listener{
+            override fun onPlayerError(error:PlaybackException){result.completeExceptionally(error)}
+        }
+        try {
+            reader.setOnImageAvailableListener({source->
+                try {
+                    val image=source.acquireLatestImage()
+                    if(image!=null)image.use { frame->
+                        if(!result.isCompleted){
+                            val plane=frame.planes.single()
+                            require(plane.pixelStride==4)
+                            val bitmap=Bitmap.createBitmap(size.width,size.height,Bitmap.Config.ARGB_8888)
+                            try{
+                                val bytes=ByteArray(size.width*4)
+                                val pixels=IntArray(size.width)
+                                val buffer=plane.buffer
+                                for(y in 0 until size.height){
+                                    buffer.position(y*plane.rowStride);buffer.get(bytes)
+                                    for(x in 0 until size.width){
+                                        val i=x*4
+                                        pixels[x]=android.graphics.Color.argb(bytes[i+3].toInt() and 255,bytes[i].toInt() and 255,bytes[i+1].toInt() and 255,bytes[i+2].toInt() and 255)
+                                    }
+                                    bitmap.setPixels(pixels,0,size.width,0,y,size.width,1)
+                                }
+                                produced=bitmap
+                                if(!result.complete(bitmap)){bitmap.recycle();produced=null}
+                            }catch(e:Throwable){bitmap.recycle();throw e}
+                        }
+                    }
+                }catch(e:Throwable){result.completeExceptionally(e)}
+            },Handler(Looper.getMainLooper()))
+            player.addListener(listener)
+            player.setVideoSurface(reader.surface)
+            player.setComposition(ProjectComposition.build(model,repository,preview=false),PreviewSeekPolicy.framePosition(time,project.duration))
+            player.prepare()
+            val frame=withTimeout(20000){result.await()}
+            delivered=true
+            frame
+        }finally{
+            result.cancel()
+            reader.setOnImageAvailableListener(null,null)
+            player.removeListener(listener)
+            try{player.clearVideoSurface();player.release()}finally{reader.close()}
+            if(!delivered)produced?.recycle()
+        }
+    }
+
+private suspend fun renderSourceCapture(project:EditProject,repository:ProjectRepository,time:Double,longEdge:Int):Bitmap =
+    withContext(Dispatchers.IO){
+        val location=requireNotNull(MainClipIndex(project.clips).locate(time))
+        val clip=location.clip
+        val file=repository.mediaFile(project,clip)
+        val bitmap=if(clip.isImage){
+            val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath,bounds)
+            var sample=1
+            while(maxOf(bounds.outWidth,bounds.outHeight)/sample>longEdge*2)sample*=2
+            val options=android.graphics.BitmapFactory.Options().apply{inSampleSize=sample}
+            val raw=requireNotNull(android.graphics.BitmapFactory.decodeFile(file.absolutePath,options))
+            val orientation=runCatching{android.media.ExifInterface(file.absolutePath).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1)}.getOrDefault(1)
+            val matrix=android.graphics.Matrix()
+            when(orientation){
+                2->matrix.setScale(-1f,1f)
+                3->matrix.setRotate(180f)
+                4->matrix.setScale(1f,-1f)
+                5->{matrix.setRotate(90f);matrix.postScale(-1f,1f)}
+                6->matrix.setRotate(90f)
+                7->{matrix.setRotate(270f);matrix.postScale(-1f,1f)}
+                8->matrix.setRotate(270f)
+            }
+            val corrected=if(matrix.isIdentity)raw else Bitmap.createBitmap(raw,0,0,raw.width,raw.height,matrix,true)
+            if(corrected!==raw)raw.recycle()
+            corrected
+        }else{
+            val reader=MediaMetadataRetriever()
+            try{
+                reader.setDataSource(file.absolutePath)
+                val source=location.source.coerceIn(clip.start,(clip.end-.001).coerceAtLeast(clip.start))
+                val us=(source*1000000).toLong()
+                val w=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?:1920
+                val h=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?:1080
+                val rotation=reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()?:0
+                val scale=minOf(1.0,longEdge.toDouble()/maxOf(w,h).coerceAtLeast(1))
+                requireNotNull(if(Build.VERSION.SDK_INT>=27&&scale<1)reader.getScaledFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST,
+                    maxOf(2,((if(rotation%180==0)w else h)*scale).roundToInt()),maxOf(2,((if(rotation%180==0)h else w)*scale).roundToInt()))
+                    else reader.getFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST))
+            }finally{reader.release()}
+        }
+        val scale=minOf(1.0,longEdge.toDouble()/maxOf(bitmap.width,bitmap.height))
+        if(scale>=1)bitmap else Bitmap.createScaledBitmap(bitmap,maxOf(1,(bitmap.width*scale).roundToInt()),maxOf(1,(bitmap.height*scale).roundToInt()),true).also{if(it!==bitmap)bitmap.recycle()}
+    }
+
 @Composable
 internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectRepository,initialTime:Double,dismiss:()->Unit,onError:(String)->Unit,commit:(EditProject)->Boolean,initialFreeze:Boolean=false) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    var view by remember { mutableStateOf<PlayerView?>(null) }
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
+    var longEdge by remember { mutableIntStateOf(1920) }
     var sourceOnly by remember { mutableStateOf(false) }
     var time by remember { mutableDoubleStateOf(initialTime.coerceIn(0.0,project.duration)) }
     var freezeMode by remember { mutableStateOf(initialFreeze) }
@@ -153,46 +265,38 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
     }
     fun capture(destination:Int){
         if(busy)return
-        if(sourceOnly||destination==3){
-            busy=true
-            scope.launch {
-                try{
-                    val bitmap=withContext(Dispatchers.IO){
-                        val location=requireNotNull(MainClipIndex(project.clips).locate(time))
-                        val clip=location.clip
-                        val file=repository.mediaFile(project,clip)
-                        if(clip.isImage) requireNotNull(android.graphics.BitmapFactory.decodeFile(file.absolutePath)) else {
-                            val r=android.media.MediaMetadataRetriever()
-                            try{
-                                r.setDataSource(file.absolutePath)
-                                val source=location.source.coerceIn(clip.start,(clip.end-.001).coerceAtLeast(clip.start))
-                                requireNotNull(r.getFrameAtTime((source*1_000_000).toLong(),android.media.MediaMetadataRetriever.OPTION_CLOSEST))
-                            }finally{r.release()}
-                        }
-                    }
-                    finish(bitmap,destination)
-                }catch(e:CancellationException){busy=false;throw e}catch(e:Exception){busy=false;onError(editorFailure(context,e,R.string.l10n_capture_error))}
-            }
-            return
+        if(destination==3&&freezeClip==null)return
+        busy=true;capturing=true
+        scope.launch {
+            try{
+                // Dispose the review surface before allocating a second decoder/GL graph.
+                androidx.compose.runtime.withFrameNanos{}
+                val bitmap=if(sourceOnly||destination==3)renderSourceCapture(project,repository,time,longEdge)
+                    else renderCompositedCapture(context,project,repository,time,longEdge)
+                capturing=false
+                finish(bitmap,destination)
+            }catch(e:CancellationException){busy=false;capturing=false;throw e}
+            catch(e:Exception){busy=false;capturing=false;onError(editorFailure(context,e,R.string.l10n_capture_error))}
         }
-        val surface=view?.videoSurfaceView?:return
-        if(!ready||surface.width<=0||surface.height<=0)return
-        busy=true
-        try {
-            if(surface is TextureView){
-                val bitmap=surface.bitmap?:error("Frame unavailable");finish(bitmap,destination)
-            }else if(surface is SurfaceView){
-                val bitmap=Bitmap.createBitmap(surface.width,surface.height,Bitmap.Config.ARGB_8888)
-                PixelCopy.request(surface,bitmap,{result->
-                    if(result==PixelCopy.SUCCESS){finish(bitmap,destination)}
-                    else{bitmap.recycle();busy=false;onError(context.getString(R.string.l10n_capture_error))}
-                },Handler(Looper.getMainLooper()))
-            }else error("Unsupported preview surface")
-        }catch(e:Exception){busy=false;captured?.recycle();captured=null;onError(editorFailure(context,e,R.string.l10n_capture_error))}
     }
     AndroidEditorWorkspace(onDismissRequest={if(!busy)dismiss()},title={Text(stringResource(R.string.frame_tools))},
         text={Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            ArtworkFrame(project,repository,time,Modifier.fillMaxWidth().weight(1f),{v,r->view=v;ready=r},onError)
+            if(capturing)Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){CircularProgressIndicator()}
+            else if(sourceOnly&&!freezeMode){
+                val sourcePreview by produceState<Bitmap?>(null,project,time){
+                    value=null
+                    try{value=renderSourceCapture(project,repository,time,720)}
+                    catch(e:CancellationException){throw e}catch(e:Exception){onError(editorFailure(context,e,R.string.l10n_capture_error))}
+                }
+                Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black),contentAlignment=Alignment.Center){
+                    sourcePreview?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxSize())}?:CircularProgressIndicator()
+                }
+            }else ArtworkFrame(project,repository,time,Modifier.fillMaxWidth().weight(1f),{_,r->ready=r},onError)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                listOf(854,1280,1920,2560,3840).forEach{edge->
+                    FilterChip(longEdge==edge,{longEdge=edge},{Text(edge.toString())},enabled=!busy)
+                }
+            }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 FilterChip(!freezeMode,{freezeMode=false},{Text(stringResource(R.string.parity_completion_capture))},enabled=!busy)
                 FilterChip(freezeMode,{freezeMode=true},{Text(stringResource(R.string.parity_completion_freeze))},enabled=!busy&&freezeClip!=null)
@@ -211,14 +315,13 @@ internal fun FrameCaptureWorkspace(project:EditProject,repository:ProjectReposit
                 FilterChip(!sourceOnly,{sourceOnly=false},{Text(stringResource(R.string.capture_composite_frame))},enabled=!busy)
                 FilterChip(sourceOnly,{sourceOnly=true},{Text(stringResource(R.string.capture_source_frame))},enabled=!busy)
             }
-            if(!sourceOnly)Text(stringResource(R.string.parity_completion_capture_notice),style=MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                OutlinedButton(enabled=(ready||sourceOnly)&&!busy,onClick={capture(1)},modifier=Modifier.weight(1f)){Text(stringResource(R.string.capture_insert_main))}
+                OutlinedButton(enabled=!busy,onClick={capture(1)},modifier=Modifier.weight(1f)){Text(stringResource(R.string.capture_insert_main))}
                 OutlinedButton(enabled=(ready||sourceOnly)&&!busy,onClick={capture(2)},modifier=Modifier.weight(1f)){Text(stringResource(R.string.capture_add_overlay))}
             }
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-        }},confirmButton={TextButton(enabled=!busy&&(if(freezeMode)freezeClip!=null else ready||sourceOnly),onClick={capture(if(freezeMode)3 else 0)}){Text(stringResource(if(freezeMode)R.string.parity_apply else R.string.android_shared_ui_031))}},
+        }},confirmButton={TextButton(enabled=!busy&&(if(freezeMode)freezeClip!=null else true),onClick={capture(if(freezeMode)3 else 0)}){Text(stringResource(if(freezeMode)R.string.parity_apply else R.string.android_shared_ui_031))}},
         dismissButton={TextButton(enabled=!busy,onClick=dismiss){Text(stringResource(R.string.android_shared_ui_035))}})
 }
 
