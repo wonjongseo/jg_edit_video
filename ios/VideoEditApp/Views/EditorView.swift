@@ -623,6 +623,8 @@ struct EditorView: View {
     @AppStorage(TimelineKeyframeSnap.preferenceKey) var keyframeSnapEnabled = TimelineKeyframeSnap.defaultEnabled
     @AppStorage(TimelineKeyframeSnapStrength.preferenceKey) var keyframeSnapStrength = TimelineKeyframeSnapStrength.defaultValue
     @State var timelineKeyframeSnap = TimelineKeyframeSnap()
+    @State var timelineSnapModifierHeld = false
+    var timelineSnapIsEnabled: Bool { keyframeSnapEnabled && !timelineSnapModifierHeld }
     @State var timelineLayerSnap = TimelineKeyframeSnap()
     @State var scrubStart: Double?
     @State var timelineScrubPPS: CGFloat?
