@@ -3118,6 +3118,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
     var delta by remember{mutableStateOf(0.0)}
     val density=LocalDensity.current
     val markerAccent=Accent
+    val trimAccent=Accent
     val latch=remember { TimelineSnapLatch() }
     val haptics=androidx.compose.ui.platform.LocalHapticFeedback.current
     var lastX by remember{mutableFloatStateOf(0f)}
@@ -3197,7 +3198,7 @@ private fun SharedTimelineLane(items:List<TimelineLaneItem>,label:String,view:Ti
                 }
             }
             Canvas(Modifier.fillMaxSize()){
-                trimGuide?.let{time->val x=view.xAt(time).toFloat();if(x in 0f..size.width)drawLine(Accent,Offset(x,0f),Offset(x,size.height),2.dp.toPx())}
+                trimGuide?.let{time->val x=view.xAt(time).toFloat();if(x in 0f..size.width)drawLine(trimAccent,Offset(x,0f),Offset(x,size.height),2.dp.toPx())}
                 for(item in items)for(t in item.keys){
                     val next=(item.start+if(held==item.id)delta else 0.0).coerceIn(0.0,(view.duration-(item.end-item.start)).coerceAtLeast(0.0))
                     val x=view.xAt(t+next-item.start).toFloat()
