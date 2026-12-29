@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timed_color_filters">Filtres couleur par intervalle</string>
+    <string name="canvas_framing">Cadrage du canevas</string>
+    <string name="frame_tools">Image</string>
+    <string name="clip_motion">Mouvement du clip</string>
+    <string name="clip_scale">Échelle du clip</string>
+    <string name="clip_position">Position du clip</string>
+</resources>

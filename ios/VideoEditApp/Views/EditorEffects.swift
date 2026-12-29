@@ -12,11 +12,11 @@ import Vision
 
 // 편집 상태는 EditorView가 단일 소유하며 기능별 메서드만 분리합니다.
 extension EditorView {
-    var fxCategories: [String] { VideoEffectCatalog.categories }
+    var fxCategories: [String] { timedColorCatalog ? [AppString.all.rawValue, AppString.recentlyUsed.rawValue] : VideoEffectCatalog.categories }
 
     var visibleEffectKinds: [String] {
         VideoEffectCatalog.entries(in: browseMemory.effect.searchVisible ? AppString.all.rawValue : browseMemory.effect.category,
-                                   search: browseMemory.effect.searchVisible ? browseMemory.effect.query : "", recent: recentIDs(.effect)).map(\.id)
+                                   search: browseMemory.effect.searchVisible ? browseMemory.effect.query : "", recent: recentIDs(.effect)).filter { VideoEffectCatalog.browsable($0, timedColor: timedColorCatalog) }.map(\.id)
     }
 
     func fxIcon(_ kind: String) -> String {
@@ -46,6 +46,15 @@ extension EditorView {
         browseMemory.effect.query = ""
     }
 
+    func beginTimedColorMode() {
+        beginEffectMode()
+        guard effectDraft != nil else { return }
+        timedColorCatalog = true
+        browseMemory.effect.category = AppString.all.rawValue
+        resetEffectSearch()
+        effectAppliedTab = false
+    }
+
     func beginEffectMode() {
         guard !overlayDraftMode, !canvasMode, !audioMode, !audioBusy, !importing, effectDraft == nil, colorDraft == nil else { return }
         let atPlayhead = editorProject.mainClipIndex.clip(at: playhead)
@@ -61,6 +70,7 @@ extension EditorView {
         if group != nil { selectedClipID = original.id }
         let draft = VideoEffectDraft(clip: original, compoundGroup: group,
             compoundDuration: group == nil ? nil : members.reduce(0) { $0 + $1.duration })
+        timedColorCatalog = false
         effectDraft = draft
         effectSelectedID = browseMemory.appliedEffectSelection[clip.id].flatMap { id in draft.effect(id) == nil ? nil : id } ?? draft.effects.first?.id
         effectSearchFocused = false
@@ -268,7 +278,7 @@ extension EditorView {
     private func isolatedEffectPanel() -> AnyView { AnyView(effectPanel) }
 
     var effectModeHeader: some View {
-        EditorWorkspaceHeader(title: AppString.videoEffects.rawValue, subtitle: effectDraft.map { AppString.selectedVideoValue.format( String(describing: $0.duration.timeLabel)) }) {
+        EditorWorkspaceHeader(title: (timedColorCatalog ? AppString.timedColorFilters : AppString.videoEffects).rawValue, subtitle: effectDraft.map { AppString.selectedVideoValue.format( String(describing: $0.duration.timeLabel)) }) {
             EditorHeaderActionButton(.cancel, label: AppString.cancelEffectEditing.rawValue) { finishEffectMode(keep: false) }
         } trailing: {
             EditorHeaderActionButton(.confirm, label: AppString.videoEffectsApplied.rawValue) { finishEffectMode(keep: true) }

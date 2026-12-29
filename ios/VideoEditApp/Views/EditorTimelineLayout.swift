@@ -1120,6 +1120,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
     let onPanFinish: (CGFloat, CGFloat, Double, Bool) -> Void
     #if targetEnvironment(macCatalyst)
     var macScroll: MacTimelineScrollHandlers? = nil
+    var snapModifierChanged: (Bool) -> Void = { _ in }
     #endif
 
     static func canStartReorder(_ translation: CGPoint) -> Bool {
@@ -1226,6 +1227,7 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
                 wheelStarted = false
                 configuration.macScroll?.finish(wheelZoom)
             }
+            configuration.snapModifierChanged(false)
             scrollView?.removeGestureRecognizer(wheelPan)
             #endif
             scrollView?.removeGestureRecognizer(horizontalPan)
@@ -1321,9 +1323,15 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
             displayLink?.invalidate(); displayLink = nil
             scrollView?.panGestureRecognizer.isEnabled = panWasEnabled
             configuration.onFinish(delta, cancelled)
+            #if targetEnvironment(macCatalyst)
+            configuration.snapModifierChanged(false)
+            #endif
         }
 
         @objc private func handleHold(_ recognizer: UILongPressGestureRecognizer) {
+            #if targetEnvironment(macCatalyst)
+            configuration.snapModifierChanged(recognizer.modifierFlags.contains(.alternate))
+            #endif
             // 창 좌표 대신 회전/분할 창에서도 일정한 스크롤뷰 화면 좌표를 사용합니다.
             // bounds 원점을 빼서 세로 자동 스크롤이 손가락 변위에 섞이지 않게 합니다.
             if let scroll = scrollView {
@@ -1358,6 +1366,8 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
         #if targetEnvironment(macCatalyst)
         @objc private func handleWheel(_ recognizer: UIPanGestureRecognizer) {
             guard let scrollView, let handlers = configuration.macScroll else { return }
+            configuration.snapModifierChanged(recognizer.modifierFlags.contains(.alternate))
+            defer { if !wheelStarted { configuration.snapModifierChanged(false) } }
             let translation = recognizer.translation(in: scrollView)
             let delta = wheelVertical ? translation.y : translation.x
             switch recognizer.state {
@@ -1378,6 +1388,10 @@ struct TimelineTrackHeaderHoldBridge: UIViewRepresentable {
 
         @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
             guard let scrollView else { return }
+            #if targetEnvironment(macCatalyst)
+            configuration.snapModifierChanged(recognizer.modifierFlags.contains(.alternate))
+            defer { if !panStarted { configuration.snapModifierChanged(false) } }
+            #endif
             let translation = recognizer.translation(in: scrollView).x
             let velocity = recognizer.velocity(in: scrollView).x
             let sampleTime = CACurrentMediaTime()

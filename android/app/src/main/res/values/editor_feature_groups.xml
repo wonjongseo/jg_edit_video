@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="timed_color_filters">구간 색감</string>
+    <string name="canvas_framing">캔버스 맞춤</string>
+    <string name="frame_tools">프레임</string>
+    <string name="clip_motion">영상 모션</string>
+    <string name="clip_scale">영상 배율</string>
+    <string name="clip_position">영상 위치</string>
+</resources>

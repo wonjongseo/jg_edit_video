@@ -27,6 +27,25 @@ class AndroidParityRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
 
+    @Test fun compositedCaptureRendersAtRequestedSize(){
+        val dir=File(context.cacheDir,"frame-capture-"+java.util.UUID.randomUUID()).apply{mkdirs()}
+        val source=Bitmap.createBitmap(320,240,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.RED)}
+        try{
+            val repo=ProjectRepository(context,dir)
+            val project=EditProject(createdAt="2026-12-29",clips=listOf(EditClip(fileName="capture.png",end=2.0,sourceDuration=2.0,isImage=true)))
+            val file=repo.assetFile(project,"capture.png")
+            file.parentFile?.mkdirs()
+            file.outputStream().use{assertTrue(source.compress(Bitmap.CompressFormat.PNG,100,it))}
+            repo.save(project)
+            val frame=kotlinx.coroutines.runBlocking{com.jongseowon.frameeditor.renderCompositedCapture(context,project,repo,.5,854)}
+            try{
+                assertTrue(abs(maxOf(frame.width,frame.height)-854)<=4)
+                val center=frame.getPixel(frame.width/2,frame.height/2)
+                assertTrue(Color.red(center)>150&&Color.green(center)<100&&Color.blue(center)<100)
+            }finally{frame.recycle()}
+        }finally{source.recycle();dir.deleteRecursively()}
+    }
+
     @Test fun textBackgroundGradientBorderRenderAndPersist(){
         val style=TextDesign(background=0xFFFF0000L,backgroundGradientEnd=0xFF0000FFL,
             backgroundGradientAngle=0f,backgroundBorderColor=0xFF00FF00L,backgroundBorderWidth=4f)

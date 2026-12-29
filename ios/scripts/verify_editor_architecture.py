@@ -158,7 +158,8 @@ print("QA-17r static Pan & Zoom entry cursor snapshot, exit restore and persiste
 
 # QA-17s/74: 홈·편집기 편집 환경에서 설정하고 모든 스냅 경로에 같은 강도를 전달한다.
 assert 'static let preferenceKey = "editor.timeline.keyframeSnapStrength"' in snap_model
-assert "static let defaultValue: Self = .normal" in snap_model
+assert "static let defaultValue: Self = .weak" in snap_model
+assert "trimBoundarySnap" in timeline and "snappedTrimTranslation" in timeline
 assert "preferredEnter = Self.enterDistance * strength.factor" in snap_model
 assert "preferredRelease = Self.releaseDistance * strength.factor" in snap_model
 assert "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in home and "@AppStorage(TimelineKeyframeSnapStrength.preferenceKey)" in editor

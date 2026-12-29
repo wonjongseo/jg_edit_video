@@ -3397,3 +3397,10 @@
 "ui.capture_insert_main" = "Zur Hauptspur hinzufügen";
 "ui.capture_source_frame" = "Originalbild";
 "ui.capture_composite_frame" = "Komponiertes Bild";
+
+"ui.timed_color_filters" = "Zeitgesteuerte Farbfilter";
+"ui.canvas_framing" = "Leinwand-Ausrichtung";
+"ui.frame_tools" = "Einzelbild";
+"ui.clip_motion" = "Clip-Bewegung";
+"ui.clip_scale" = "Clip-Skalierung";
+"ui.clip_position" = "Clip-Position";

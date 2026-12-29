@@ -3397,3 +3397,10 @@
 "ui.capture_insert_main" = "添加到主轨道";
 "ui.capture_source_frame" = "原始帧";
 "ui.capture_composite_frame" = "合成帧";
+
+"ui.timed_color_filters" = "区间色彩滤镜";
+"ui.canvas_framing" = "画布构图";
+"ui.frame_tools" = "帧";
+"ui.clip_motion" = "视频运动";
+"ui.clip_scale" = "视频缩放";
+"ui.clip_position" = "视频位置";

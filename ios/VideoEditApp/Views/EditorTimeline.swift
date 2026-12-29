@@ -433,11 +433,20 @@ extension EditorView {
                                         updateTimelineViewport(geometry.frame(in: .global), labelWidth: next)
                                     }
                             })
-                        let cursorWidth: CGFloat = timelineKeyframeSnap.latched == nil ? 2 : 4
+                        let cursorWidth: CGFloat = timelineKeyframeSnap.latched == nil && timelineLayerSnap.latched == nil ? 2 : 4
                         Rectangle().fill(AppTheme.accent).frame(width: cursorWidth)
                             .frame(maxHeight: .infinity).offset(x: labelWidth + width / 2 - cursorWidth / 2 - CGFloat(center - playhead) * pps)
                             .transaction { $0.animation = nil; $0.disablesAnimations = true }
                             .allowsHitTesting(false)
+                        if timelineSnapIsEnabled, let guide = trimMagneticGuideTime {
+                            let x = labelWidth + width / 2 - CGFloat(center - guide) * pps
+                            if x >= labelWidth && x <= labelWidth + width {
+                                Rectangle().fill(AppTheme.accent).frame(width: 3)
+                                    .frame(maxHeight: .infinity).offset(x: x - 1.5)
+                                    .transaction { $0.animation = nil; $0.disablesAnimations = true }
+                                    .allowsHitTesting(false)
+                            }
+                        }
                     }
                 }
                 .clipped()
@@ -694,6 +703,7 @@ extension EditorView {
                 }
             })
         #if targetEnvironment(macCatalyst)
+        bridge.snapModifierChanged = { held in timelineSnapModifierHeld = held }
         bridge.macScroll = MacTimelineScrollHandlers(
             canBegin: { macCanEditTimeline && !compoundSelecting },
             begin: { zoom in macBeginWheel(zoom: zoom, width: width, pps: pps) },
@@ -722,7 +732,7 @@ extension EditorView {
 
     private func snappedTrimTranslation(_ target: TimelinePanTrim, translation: CGFloat, pps: CGFloat,
                                         velocity: CGFloat?, sampleTime: Double?, isEnding: Bool) -> CGFloat {
-        guard keyframeSnapEnabled else { trimBoundarySnap = TimelineKeyframeSnap(); return translation }
+        guard timelineSnapIsEnabled else { trimBoundarySnap = TimelineKeyframeSnap(); return translation }
         let edge: Double
         let keys: [Double]
         switch target {
@@ -787,6 +797,20 @@ extension EditorView {
     }
 
     // 메인 원본 트림은 배속을 반영한 시간, 그 외 레이어는 프로젝트 시간으로 비교합니다.
+    private var trimMagneticGuideTime: Double? {
+        guard trimBoundarySnap.latched != nil, let target = timelinePanTrim else { return nil }
+        switch target {
+        case .track:
+            return trimBoundarySnap.latched
+        case .main(let clip, let leading):
+            guard let live = project.clips.first(where: { $0.id == clip.id }) else { return nil }
+            return clipStart(live) + (leading ? 0 : live.duration)
+        case .compound(_, let leading):
+            guard let draft = compoundTrimDraft else { return nil }
+            return draft.start + (leading ? 0 : draft.retained.upperBound - draft.retained.lowerBound)
+        }
+    }
+
     func activeTrimBoundary(_ target: TimelinePanTrim) -> Double? {
         switch target {
         case .main(let clip, let leading):
@@ -2365,7 +2389,7 @@ extension EditorView {
     }
 
     func snappedLayerDrag(_ input: TrackDrag, pps: CGFloat, isEnding: Bool = false) -> TrackDrag {
-        guard input.leading == nil, pps > 0, keyframeSnapEnabled else { return input }
+        guard input.leading == nil, pps > 0, timelineSnapIsEnabled else { timelineLayerSnap = TimelineKeyframeSnap(); return input }
         let length = input.end - input.start
         let anchors = [playhead, playhead - length].filter { $0 >= 0 && $0 + length <= editorDuration + 0.000001 }
         let keys = Array(Set(anchors)).sorted()

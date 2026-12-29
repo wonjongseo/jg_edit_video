@@ -228,7 +228,7 @@ extension EditorView {
         let raw = start - Double(translation / scale)
         let previous = timelineKeyframeSnap.latched
         var snap = timelineKeyframeSnap
-        let result = snap.resolve(raw, pixelsPerSecond: Double(scale), enabled: keyframeSnapEnabled,
+        let result = snap.resolve(raw, pixelsPerSecond: Double(scale), enabled: timelineSnapIsEnabled,
                                   velocity: velocity.map { Double($0) }, sampleTime: sampleTime,
                                   samplePosition: Double(translation), isEnding: isEnding)
         timelineKeyframeSnap = snap

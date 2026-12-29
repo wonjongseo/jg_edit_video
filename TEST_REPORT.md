@@ -1136,3 +1136,7 @@ Android EXPORT-VALIDATION-13 (2026-12-26): finalized MP4 container duration is r
 ## 2026-12-28 — 타임라인 트림 자석 및 중복 기능 조사
 
 코드와 Apple/Android 모델 회귀 사례 추가. 최신 브랜치의 CI/실기기 결과는 아직 확인 전. Android 신규 레이어 손잡이의 제스처 충돌·실제 프레임 렌더링 및 Catalyst 마우스 입력 확인 필요. 기능 중복 조사 결과는 별도 문서에 기록, 사용자 승인 없는 메뉴 삭제·기존 데이터 변환 없음.
+
+## 2026-12-29 — 편집 기능 통합 및 자석 후속
+
+이전 PR #6: iPad SDK 성공, iPhone 취소, Apple 정적 검증 기본 자력 .normal 기대값 불일치, Android 문자열 s 미번역 및 Compose Canvas 내부 Accent 호출 컴파일 실패. 이번 브랜치에서 원인 코드/검증 계약 수정. 중간 Apple 정적 검증의 이전 FIT_SIZE 리소스 기대값도 수정. 중간 Android 로컬라이제이션/도구 배치/셰이더 검사 성공을 확인했으나 최종 커밋 전체 CI, Android 오프스크린 GPU, Catalyst Option, 실제 기기 제스처 및 내보내기 검증은 아직 미완료. 자동 테스트 추가를 통과로 간주하지 않는다.

@@ -70,7 +70,7 @@ enum EditorToolOrderCatalog {
     }
     static let groups: [EditorToolOrderGroup: [EditorToolbarItem]] = [
         .global: EditorVideoMenuCatalog.globalTools.map { icon, tool in
-            EditorToolbarItem(command: .primary(tool), title: tool == .trim ? .edit : tool.titleKey, icon: icon)
+            EditorToolbarItem(command: .primary(tool), title: tool == .trim ? .edit : tool == .capture ? .frameTools : tool.titleKey, icon: icon)
         } + [extra(.selectedVideoDelete, .deleteMainClip, "trash")],
         .mainVideo: [photoDuration, extra(.editCompoundMembers, .p1EditMembers, "square.stack")] + video.filter { $0.command != .video(.delete) && $0.command != .video(.volume) } + [extra(.multiSelect, .p1MultiSelect, "checkmark.circle"), extra(.compoundDelete, .delete, "trash")],
         .pipVideo: [photoDuration] + video,

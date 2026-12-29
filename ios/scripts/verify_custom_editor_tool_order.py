@@ -120,7 +120,8 @@ assert "PhotoDurationDialog" in advanced
 
 # New canvas tools must be localized and routed, not merely present in the order.
 assert "CANVAS(R.string.parity_canvas)" in android_order
-assert "FIT_SIZE(R.string.parity_size)" in android_order
+assert "FIT_SIZE(R.string.canvas_framing)" in android_order
+assert "R.string.canvas_framing" in advanced
 assert 'AndroidToolbarTool.CANVAS -> "비율"' in advanced
 assert 'AndroidToolbarTool.FIT_SIZE -> "크기"' in advanced
 assert 'CanvasRatioWorkspace(project,repository,playhead.toDouble()' in advanced

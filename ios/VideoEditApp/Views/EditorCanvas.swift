@@ -311,7 +311,7 @@ extension EditorView {
             HStack(spacing: 5) {
                 fxTabButton(AppString.aspectRatio_4f2b88.rawValue, icon: "rectangle", active: canvasTab == .ratio) { canvasTab = .ratio }
                     .tutorialHighlight((tutorialTip == .canvas || tutorialStep == .reframe) && canvasTab != .ratio)
-                fxTabButton(AppString.scaleAndPosition.rawValue, icon: "arrow.up.left.and.arrow.down.right", active: canvasTab == .scaleAndPosition) { canvasTab = .scaleAndPosition }
+                fxTabButton(AppString.canvasFraming.rawValue, icon: "arrow.up.left.and.arrow.down.right", active: canvasTab == .scaleAndPosition) { canvasTab = .scaleAndPosition }
                 fxTabButton(AppString.background_d643b2.rawValue, icon: "square.on.square", active: canvasTab == .background) { canvasTab = .background }
             }.padding(.horizontal, 8).padding(.vertical, 3)
             if canvasTab == .scaleAndPosition { EditorResetRow { resetCanvasPlacement() } }

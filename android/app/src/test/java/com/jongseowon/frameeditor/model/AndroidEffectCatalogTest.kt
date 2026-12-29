@@ -18,4 +18,13 @@ class AndroidEffectCatalogTest {
             assertTrue(shader.contains("mix(original.rgb"))
         }
     }
+    @Test fun timedColorEntriesKeepLegacyIdsAndDoNotDuplicateNewBrowsing() {
+        val all=AndroidEffectCatalog.entries
+        val timed=all.filter{AndroidEffectCatalog.browsable(it,true)}
+        val regular=all.filter{AndroidEffectCatalog.browsable(it,false)}
+        assertEquals(AndroidEffectCatalog.timedColorIds,timed.map{it.id}.toSet())
+        assertTrue(timed.map{it.id}.toSet().intersect(regular.map{it.id}.toSet()).isEmpty())
+        assertEquals(all.size,timed.size+regular.size)
+        assertTrue(timed.all{AndroidEffectCatalog.byId[it.id]!=null})
+    }
 }

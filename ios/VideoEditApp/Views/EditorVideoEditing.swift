@@ -97,8 +97,8 @@ enum SharedVideoTool: String, CaseIterable, Identifiable, Hashable {
         case .speed: return .speed
         case .rotation: return .rotate
         case .crop: return .crop
-        case .scale: return .scale
-        case .position: return .position
+        case .scale: return .clipScale
+        case .position: return .clipPosition
         case .volume: return .volume
         case .opacity: return .opacity
         case .animation: return .animation
@@ -830,7 +830,7 @@ extension EditorView {
                     }
                 case .video(let tool):
                     if layer != nil || tool != .delete || compoundInternalGroup != nil {
-                    mainClipAction(tool.displayKey, icon: tool.icon, destructive: tool == .delete,
+                    mainClipAction(layer == nil && tool == .animation ? AppString.clipMotion.rawValue : tool.displayKey, icon: tool.icon, destructive: tool == .delete,
                                    applied: tool.isApplied(to: clip, layer: layer)) {
                         performSharedVideoTool(tool, clip: clip, layer: layer)
                     }.disabled(!canUseSharedVideoTool(tool, clip: clip, layer: layer))
@@ -905,7 +905,9 @@ extension EditorView {
             case .position: beginAdvancedVisual(.position)
             case .volume: beginAdvancedVisual(.volume)
             case .opacity: beginAdvancedVisual(.opacity)
-            case .animation: beginAdvancedVisual(.animation)
+            case .animation:
+                if isTutorialPractice { beginAdvancedVisual(.animation) }
+                else { showClipMotionMenu = true }
             case .mask: beginAdvancedVisual(.mask)
             case .duplicate: duplicateClip(clip)
             case .delete: removeClip(clip)
@@ -1000,13 +1002,18 @@ extension EditorView {
             sharedVideoMoreControls(prepare: prepare).id("visual")
             EditorActionSection(title: AppString.timeAndMotion.rawValue) {
                 p1InterpolationAction(prepare: prepare)
-                mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedCompoundScope?.members.first?.compoundAppearance?.panRange != nil || selectedClip?.mainPanRange != nil) {
-                    prepare(); if let clip = selectedClip { beginPanZoomEditor(clip) }
-                }.disabled(selectedClip == nil || importing)
-                mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedVideoTargets.contains { $0.derivedEditType == .curve }) { prepare(); beginAdvancedTime(.curve) }.disabled(!selectedVideoTargetsAllowAnalysis)
-                    .tutorialHighlight(tutorialStep == .curve)
+                if selectedCompoundScope != nil || isTutorialPractice || tutorialInteractionActive {
+                    mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedCompoundScope?.members.first?.compoundAppearance?.panRange != nil || selectedClip?.mainPanRange != nil) {
+                        prepare(); if let clip = selectedClip { beginPanZoomEditor(clip) }
+                    }.disabled(selectedClip == nil || importing)
+                }
+                // Compound scopes have a distinct group speed control; retain that shortcut.
+                if selectedCompoundScope != nil || tutorialStep == .curve {
+                    mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedVideoTargets.contains { $0.derivedEditType == .curve }) { prepare(); beginAdvancedTime(.curve) }.disabled(!selectedVideoTargetsAllowAnalysis)
+                        .tutorialHighlight(tutorialStep == .curve)
+                }
                 mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedVideoTargets.contains { $0.derivedEditType == .reverse }) { prepare(); beginAdvancedTime(.reverse) }.disabled(!selectedVideoTargetsAllowAnalysis)
-                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedVideoTargets.contains { $0.derivedEditType == .freeze }) { prepare(); beginAdvancedTime(.freeze) }.disabled(!selectedVideoTargetsAllowAnalysis)
+                mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedVideoTargets.contains { $0.derivedEditType == .freeze }) { prepare(); if selectedCompoundScope != nil { beginAdvancedTime(.freeze) } else { beginFrameArtwork(drawing: false, freeze: true) } }.disabled(!selectedVideoTargetsAllowAnalysis)
             }.id("time")
             EditorActionSection(title: SmartClipEditMode.sectionTitle) {
                 mainClipAction(SmartClipEditMode.silence.displayKey, icon: "waveform.slash", multilineTitle: true) { prepare(); beginSmartClipEdit(.silence) }
