@@ -165,6 +165,9 @@ enum VideoEffectCatalog {
         Entry(id: "sparkle_overlay", title: AppString.twinklingStars.rawValue, detail: AppString.tinyStarsTwinkleOnTheImage.rawValue, icon: "sparkles", animated: true, category: .frame),
     ]
 
+    // Existing IDs and render behavior stay intact; only new-item browsing changes.
+    static let timedColorIDs: Set<String> = ["mono", "noir", "fade", "warm", "cool", "sepia", "vivid"]
+    static func browsable(_ entry: Entry, timedColor: Bool) -> Bool { timedColorIDs.contains(entry.id) == timedColor }
     static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
     static let popularIDs = ["glitch", "shake", "pulse_zoom", "vhs", "camcorder_vhs", "bloom", "rgb_split", "dream", "motion_blur",
                              "noise", "light_leak", "teal_orange", "impact_zoom", "kaleidoscope", "floating_bokeh", "cinema_bars"]

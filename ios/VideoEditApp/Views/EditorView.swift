@@ -419,6 +419,7 @@ struct EditorView: View {
     @State var effectBrowseID: UUID?
     @FocusState var effectSearchFocused: Bool
     @State var effectAppliedTab = false
+    @State var timedColorCatalog = false
     @State var effectEditError: String?
     @State var effectReturnPosition: (time: Double, offset: Double)?
     @State var effectRefreshTask: Task<Void, Never>?

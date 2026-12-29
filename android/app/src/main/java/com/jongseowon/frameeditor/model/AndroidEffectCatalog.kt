@@ -127,5 +127,7 @@ object AndroidEffectCatalog {
         Entry("sparkle_overlay", "frame", true)
     )
     val byId = entries.associateBy { it.id }
+    val timedColorIds = setOf("mono","noir","fade","warm","cool","sepia","vivid")
+    fun browsable(entry:Entry,timedColor:Boolean)= (entry.id in timedColorIds)==timedColor
     val categories = entries.map { it.category }.distinct()
 }

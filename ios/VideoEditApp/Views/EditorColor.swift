@@ -412,6 +412,13 @@ extension EditorView {
                     if colorTab != title { colorSearchFocused = false; colorTab = title }
                 }.tutorialHighlight((tutorialStep == .color || tutorialTip == .effects) && title == .colorAdjust && colorTab != .colorAdjust)
             }
+            Button {
+                finishColorMode(keep: true)
+                if colorDraft == nil { beginTimedColorMode() }
+            } label: {
+                Label(AppString.timedColorFilters.localized, systemImage: "clock")
+                    .font(.caption).lineLimit(2)
+            }.disabled(colorDraft == nil)
         }.padding(.horizontal, 8).padding(.vertical, 3))
     }
 

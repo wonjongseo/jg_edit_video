@@ -231,7 +231,7 @@ internal fun AdvancedEditorTools(
                 AndroidToolbarTool.SPLIT,AndroidToolbarTool.TRIM_START,AndroidToolbarTool.TRIM_END,AndroidToolbarTool.DUPLICATE,AndroidToolbarTool.DELETE ->
                     TextButton(modifier=highlight.width(56.dp).height(46.dp),contentPadding=PaddingValues(2.dp),enabled=selected!=null&&(entry!=AndroidToolbarTool.DELETE||project.clips.size>1),onClick={onBasicAction(entry)}){AndroidEditorToolTile(entry)}
                 AndroidToolbarTool.EDIT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.BASIC); basicTool("편집") }) { AndroidEditorToolTile(entry) }
-                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO);pause();basicTool("속도") }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
+                AndroidToolbarTool.SPEED -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = selected != null && selected.isImage!=true, onClick = { onTutorialTip(AndroidTutorialTopic.VIDEO);pause();if(practiceProgress!=null)basicTool("속도")else{basicTool("");tool="속도 곡선"} }) { AndroidEditorToolTile(entry, selected?.isToolApplied("속도") == true) }
                 AndroidToolbarTool.TEXT -> TextButton(modifier = highlight.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), enabled = !mediaBusy && reverseJob == null && project.duration > 0, onClick = { pause(); basicTool(""); if(practiceProgress!=null)onText() else {onLayerCreation();tool="텍스트 추가"} }) { AndroidEditorToolTile(entry) }
                 AndroidToolbarTool.ADD -> TextButton(enabled = practiceProgress == null, modifier = Modifier.width(56.dp).height(46.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp), onClick = onImport) { AndroidEditorToolTile(entry) }
                 else -> {
@@ -429,9 +429,9 @@ internal fun AdvancedEditorTools(
         "영상 더보기" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.frame_audio_actions))},text={
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 val items=listOf(
-                    R.string.parity_ui_mosaic to "모자이크",R.string.tool_order_effects to "효과",R.string.parity_ui_filter to "필터",
-                    R.string.parity_size to "크기",R.string.tool_order_pan_zoom to "Pan & Zoom",R.string.frame_speed_curve to "속도 곡선",
-                    R.string.tool_order_reverse to "역재생",R.string.parity_completion_freeze to "정지 프레임",
+                    R.string.parity_ui_mosaic to "모자이크",
+                    R.string.canvas_framing to "크기",R.string.tool_order_pan_zoom to "Pan & Zoom",
+                    R.string.tool_order_reverse to "역재생",
                     R.string.tool_order_keyframes to "키프레임",R.string.tool_order_smart to SmartMode.SECTION_TITLE,
                     R.string.tool_order_transition to "화면전환",R.string.tool_order_volume to "음량",R.string.advanced_multicam to "멀티캠",
                     R.string.frame_chroma_key to "크로마키",R.string.frame_person_cutout to "배경 제거",R.string.frame_stabilization to "손떨림 보정",R.string.frame_frame_blend to "프레임 혼합",R.string.frame_compound to "복합 클립")
@@ -1219,7 +1219,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "불투명도" -> draft.copy(pose=draft.pose.copy(opacity=1f),keys=draft.keys.map{it.copy(pose=it.pose.copy(opacity=1f))})
                     "위치" -> draft.copy(pose=draft.pose.copy(x=0f,y=0f))
                     "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
-                    "필터" -> if(effectPage==1)draft.copy(brightness=0f,contrast=0f,blur=0f)else draft.copy(filter="none",lutFile=null,lutIntensity=1f)
+                    "필터" -> when(effectPage){1->draft.copy(brightness=0f,contrast=0f,blur=0f);3->draft.copy(videoEffects=draft.videoEffects.filterNot{it.kind in AndroidEffectCatalog.timedColorIds});else->draft.copy(filter="none",lutFile=null,lutIntensity=1f)}
                     "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
                     "효과" -> draft.copy(videoEffects=emptyList())
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
@@ -1275,12 +1275,13 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     }
                 }
                 "필터" -> {
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                        listOf(R.string.parity_ui_filter,R.string.tool_order_adjust,R.string.l10n_my_filters).forEachIndexed{index,label->
-                            FilterChip(selected=effectPage==index,onClick={effectPage=index},label={Text(stringResource(label),fontSize=11.sp)},modifier=Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        listOf(R.string.parity_ui_filter,R.string.tool_order_adjust,R.string.l10n_my_filters,R.string.timed_color_filters).forEachIndexed{index,label->
+                            FilterChip(selected=effectPage==index,onClick={effectPage=index},label={Text(stringResource(label),fontSize=11.sp)})
                         }
                     }
                     when(effectPage){
+                        3 -> AndroidEffectStackEditor(clip,draft.videoEffects,timedColor=true){draft=draft.copy(videoEffects=it)}
                         0 -> AndroidFilterGrid(draft.filter,source=filterSample){draft=draft.copy(filter=it,lutFile=null)}
                         1 -> {
                             RangeControl(stringResource(R.string.l10n_brightness),draft.brightness,-1f..1f,resetValue=0f){draft=draft.copy(brightness=it)}

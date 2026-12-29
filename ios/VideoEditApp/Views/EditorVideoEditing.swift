@@ -1003,8 +1003,11 @@ extension EditorView {
                 mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedCompoundScope?.members.first?.compoundAppearance?.panRange != nil || selectedClip?.mainPanRange != nil) {
                     prepare(); if let clip = selectedClip { beginPanZoomEditor(clip) }
                 }.disabled(selectedClip == nil || importing)
-                mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedVideoTargets.contains { $0.derivedEditType == .curve }) { prepare(); beginAdvancedTime(.curve) }.disabled(!selectedVideoTargetsAllowAnalysis)
-                    .tutorialHighlight(tutorialStep == .curve)
+                // Compound scopes have a distinct group speed control; retain that shortcut.
+                if selectedCompoundScope != nil || tutorialStep == .curve {
+                    mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedVideoTargets.contains { $0.derivedEditType == .curve }) { prepare(); beginAdvancedTime(.curve) }.disabled(!selectedVideoTargetsAllowAnalysis)
+                        .tutorialHighlight(tutorialStep == .curve)
+                }
                 mainClipAction(.reverse, icon: "arrow.uturn.backward", applied: selectedVideoTargets.contains { $0.derivedEditType == .reverse }) { prepare(); beginAdvancedTime(.reverse) }.disabled(!selectedVideoTargetsAllowAnalysis)
                 mainClipAction(.freezeFrame, icon: "snowflake", applied: selectedVideoTargets.contains { $0.derivedEditType == .freeze }) { prepare(); beginAdvancedTime(.freeze) }.disabled(!selectedVideoTargetsAllowAnalysis)
             }.id("time")

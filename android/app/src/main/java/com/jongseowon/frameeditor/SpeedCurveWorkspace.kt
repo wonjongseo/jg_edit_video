@@ -33,7 +33,7 @@ internal fun SpeedCurveWorkspace(project:EditProject,clip:EditClip,repository:Pr
     val accent=MaterialTheme.colorScheme.primary
     val secondary=MaterialTheme.colorScheme.onSurfaceVariant
     fun preset(values:List<Double>){points=values.mapIndexed { i,v->SpeedPoint(clip.start+(clip.end-clip.start)*i/(values.size-1),v) };constant=false;selected=0;modified=true}
-    AndroidEditorWorkspace(onDismissRequest=dismiss,title={Text(stringResource(R.string.advanced_speed_curve))},text={
+    AndroidEditorWorkspace(onDismissRequest=dismiss,title={Text(stringResource(R.string.tool_order_speed))},text={
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val preview=review
             if(preview!=null){
