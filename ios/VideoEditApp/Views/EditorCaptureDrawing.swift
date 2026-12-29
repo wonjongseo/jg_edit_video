@@ -30,7 +30,7 @@ struct FrameCaptureWorkspace: View {
     @State private var selectedTime: Double?
     private var captureTime: Double { selectedTime ?? request.time }
     private var freezeClip: EditClip? {
-        guard let clip = request.project.mainClipIndex.clip(at: captureTime), !clip.isStillImage,
+        guard let clip = request.revision.mainClipIndex.clip(at: captureTime), !clip.isStillImage,
               clip.compoundGroupID == nil, clip.subjectMosaic == nil, clip.subjectReframe == nil,
               clip.stabilization == nil, clip.interpolationOriginalFile == nil, clip.multicam == nil else { return nil }
         return clip
@@ -61,7 +61,7 @@ struct FrameCaptureWorkspace: View {
                         Text(AppString.freezeFrame.localized).tag(true).disabled(freezeClip == nil)
                     }.pickerStyle(.segmented).disabled(busy || freezeClip == nil)
                     HStack { Text(AppString.captureTime.localized); Spacer(); Text(verbatim:captureTime.timeLabel).monospacedDigit() }
-                    if freezeMode, let clip = freezeClip, let start = request.project.mainClipIndex.start(of: clip.id) {
+                    if freezeMode, let clip = freezeClip, let start = request.revision.mainClipIndex.start(of: clip.id) {
                         Slider(value: Binding(get: { captureTime }, set: { selectedTime = $0 }),
                                in: start...max(start + 0.000001, start + clip.duration - 0.000001))
                             .disabled(busy)

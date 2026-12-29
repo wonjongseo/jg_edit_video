@@ -830,7 +830,7 @@ extension EditorView {
                     }
                 case .video(let tool):
                     if layer != nil || tool != .delete || compoundInternalGroup != nil {
-                    mainClipAction(tool.displayKey, icon: tool.icon, destructive: tool == .delete,
+                    mainClipAction(layer == nil && tool == .animation ? AppString.clipMotion.rawValue : tool.displayKey, icon: tool.icon, destructive: tool == .delete,
                                    applied: tool.isApplied(to: clip, layer: layer)) {
                         performSharedVideoTool(tool, clip: clip, layer: layer)
                     }.disabled(!canUseSharedVideoTool(tool, clip: clip, layer: layer))
@@ -905,7 +905,9 @@ extension EditorView {
             case .position: beginAdvancedVisual(.position)
             case .volume: beginAdvancedVisual(.volume)
             case .opacity: beginAdvancedVisual(.opacity)
-            case .animation: beginAdvancedVisual(.animation)
+            case .animation:
+                if isTutorialPractice { beginAdvancedVisual(.animation) }
+                else { showClipMotionMenu = true }
             case .mask: beginAdvancedVisual(.mask)
             case .duplicate: duplicateClip(clip)
             case .delete: removeClip(clip)
@@ -1000,9 +1002,11 @@ extension EditorView {
             sharedVideoMoreControls(prepare: prepare).id("visual")
             EditorActionSection(title: AppString.timeAndMotion.rawValue) {
                 p1InterpolationAction(prepare: prepare)
-                mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedCompoundScope?.members.first?.compoundAppearance?.panRange != nil || selectedClip?.mainPanRange != nil) {
-                    prepare(); if let clip = selectedClip { beginPanZoomEditor(clip) }
-                }.disabled(selectedClip == nil || importing)
+                if selectedCompoundScope != nil || isTutorialPractice || tutorialInteractionActive {
+                    mainClipAction(.panZoom_b19a3b, icon: "viewfinder", applied: selectedCompoundScope?.members.first?.compoundAppearance?.panRange != nil || selectedClip?.mainPanRange != nil) {
+                        prepare(); if let clip = selectedClip { beginPanZoomEditor(clip) }
+                    }.disabled(selectedClip == nil || importing)
+                }
                 // Compound scopes have a distinct group speed control; retain that shortcut.
                 if selectedCompoundScope != nil || tutorialStep == .curve {
                     mainClipAction(.speedCurve, icon: "waveform.path", applied: selectedVideoTargets.contains { $0.derivedEditType == .curve }) { prepare(); beginAdvancedTime(.curve) }.disabled(!selectedVideoTargetsAllowAnalysis)

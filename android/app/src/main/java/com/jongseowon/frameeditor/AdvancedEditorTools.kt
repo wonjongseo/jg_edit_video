@@ -284,12 +284,12 @@ internal fun AdvancedEditorTools(
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.FILTER, AndroidToolbarTool.MOSAIC -> AndroidTutorialTopic.EFFECTS
                             else -> AndroidTutorialTopic.VIDEO
                         }
-                        pause(); if(!contextual)basicTool(""); if(entry==AndroidToolbarTool.PIP){videoId=null;onLayerCreation()}; tool = name
+                        pause(); if(!contextual)basicTool(""); if(entry==AndroidToolbarTool.PIP){videoId=null;onLayerCreation()}; tool = if(entry==AndroidToolbarTool.ANIMATION&&practiceProgress==null)"영상 모션" else name
                     }) {
                         when (entry) {
                             AndroidToolbarTool.EFFECTS, AndroidToolbarTool.VOLUME, AndroidToolbarTool.ANIMATION,
                             AndroidToolbarTool.TRANSITION, AndroidToolbarTool.MASK, AndroidToolbarTool.PAN_ZOOM,
-                            AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AndroidEditorToolTile(entry, selected?.isToolApplied(name) == true)
+                            AndroidToolbarTool.KEYFRAMES, AndroidToolbarTool.REVERSE -> AndroidEditorToolTile(entry, selected?.isToolApplied(name) == true,if(entry==AndroidToolbarTool.ANIMATION&&practiceProgress==null)R.string.clip_motion else null)
                             AndroidToolbarTool.FILTER -> AndroidEditorToolTile(entry, selected?.appearance?.filter?.let { it != "none" } == true)
                             AndroidToolbarTool.MOSAIC -> AndroidEditorToolTile(entry, selected?.appearance?.let { it.mosaic > 0f || it.mosaicRegions.isNotEmpty() } == true)
                             AndroidToolbarTool.CANVAS, AndroidToolbarTool.FIT_SIZE -> AndroidEditorToolTile(entry)
@@ -426,15 +426,22 @@ internal fun AdvancedEditorTools(
             }
         },confirmButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}},
             dismissButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.editor_back))}})
+        "영상 모션" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.clip_motion))},text={
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                listOf(R.string.tool_order_animation to "애니메이션",R.string.tool_order_pan_zoom to "Pan & Zoom",R.string.tool_order_keyframes to "키프레임").forEach{(label,route)->
+                    OutlinedButton(onClick={tool=route},modifier=Modifier.fillMaxWidth()){Text(stringResource(label))}
+                }
+            }
+        },confirmButton={TextButton(onClick={tool=null}){Text(stringResource(R.string.parity_close))}})
         "영상 더보기" -> AndroidEditorWorkspace(onDismissRequest={tool=null},title={Text(stringResource(R.string.frame_audio_actions))},text={
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 val items=listOf(
                     R.string.parity_ui_mosaic to "모자이크",
-                    R.string.canvas_framing to "크기",R.string.tool_order_pan_zoom to "Pan & Zoom",
+                    R.string.canvas_framing to "크기",
                     R.string.tool_order_reverse to "역재생",
-                    R.string.tool_order_keyframes to "키프레임",R.string.tool_order_smart to SmartMode.SECTION_TITLE,
+                    R.string.tool_order_smart to SmartMode.SECTION_TITLE,
                     R.string.tool_order_transition to "화면전환",R.string.tool_order_volume to "음량",R.string.advanced_multicam to "멀티캠",
-                    R.string.frame_chroma_key to "크로마키",R.string.frame_person_cutout to "배경 제거",R.string.frame_stabilization to "손떨림 보정",R.string.frame_frame_blend to "프레임 혼합",R.string.frame_compound to "복합 클립")
+                    R.string.frame_chroma_key to "크로마키",R.string.frame_person_cutout to "배경 제거",R.string.frame_stabilization to "손떨림 보정",R.string.frame_frame_blend to "프레임 혼합",R.string.frame_compound to "복합 클립") + if(practiceProgress!=null)listOf(R.string.tool_order_pan_zoom to "Pan & Zoom",R.string.tool_order_keyframes to "키프레임",R.string.frame_speed_curve to "속도 곡선",R.string.parity_completion_freeze to "정지 프레임")else emptyList()
                 items.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         row.forEach { (label,route) ->
@@ -812,7 +819,7 @@ private fun androidEditorToolIcon(entry: AndroidToolbarTool): ImageVector = when
 }
 
 @Composable
-private fun AndroidEditorToolTile(entry: AndroidToolbarTool, applied: Boolean = false) {
+private fun AndroidEditorToolTile(entry: AndroidToolbarTool, applied: Boolean = false,titleOverride:Int?=null) {
     val color = if (applied) MaterialTheme.colorScheme.primary else LocalContentColor.current
     Column(Modifier.fillMaxWidth().then(if (applied) Modifier.semantics { stateDescription = "✓" } else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -821,7 +828,7 @@ private fun AndroidEditorToolTile(entry: AndroidToolbarTool, applied: Boolean = 
             else Icon(androidEditorToolIcon(entry), null, tint = color, modifier = Modifier.size(18.dp))
             if (applied) Icon(Icons.Rounded.Check, null, tint = color, modifier = Modifier.align(Alignment.TopEnd).size(10.dp))
         }
-        Text(stringResource(entry.titleRes), fontSize = 10.sp, lineHeight = 11.sp,
+        Text(stringResource(titleOverride?:entry.titleRes), fontSize = 10.sp, lineHeight = 11.sp,
             color = color, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -1221,7 +1228,7 @@ private fun ClipAppearanceDialog(project: EditProject, clip: EditClip, mode: Str
                     "배율" -> draft.copy(pose=draft.pose.copy(scale=1f,scaleX=1f,scaleY=1f))
                     "필터" -> when(effectPage){1->draft.copy(brightness=0f,contrast=0f,blur=0f);3->draft.copy(videoEffects=draft.videoEffects.filterNot{it.kind in AndroidEffectCatalog.timedColorIds});else->draft.copy(filter="none",lutFile=null,lutIntensity=1f)}
                     "모자이크" -> draft.copy(mosaic = 0f, mosaicRegions = emptyList())
-                    "효과" -> draft.copy(videoEffects=emptyList())
+                    "효과" -> draft.copy(videoEffects=draft.videoEffects.filter{it.kind in AndroidEffectCatalog.timedColorIds})
                     "음량" -> draft.copy(volume = 1f, fadeIn = 0.0, fadeOut = 0.0)
                     "애니메이션" -> draft.copy(animationIn = "none", animationOut = "none", animationLoop = "none", animationSeconds = .5).also { playing = false }
                     "화면전환" -> draft.copy(transition = "none", transitionSeconds = .5,transitionBefore=null,transitionAfter=null,transitionTarget=nextClip?.id)

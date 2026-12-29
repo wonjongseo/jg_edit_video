@@ -543,6 +543,7 @@ struct EditorView: View {
     @State var exportError: String?
     @State var activeTool: EditorPrimaryTool = .trim
     @State var frameArtworkRequest: FrameArtworkRequest?
+    @State var showClipMotionMenu = false
     @State var layerOrderRequest: LayerOrderRequest?
     @State var mainClipTool: MainClipTool?
     @State var mainClipSpeedDraft: MainClipSpeedDraft?
@@ -1128,6 +1129,16 @@ struct EditorView: View {
     @inline(never)
     private func editorMediaImportContent(_ content: AnyView) -> AnyView {
         AnyView(content
+        .confirmationDialog(AppString.clipMotion.localized, isPresented: $showClipMotionMenu, titleVisibility: .visible) {
+            Button(AppString.animation.localized) { beginAdvancedVisual(.animation) }
+            Button(AppString.panZoom_b19a3b.localized) {
+                if let clip = prepareMainClipToolTarget() { beginPanZoomEditor(clip) }
+            }
+            Button(AppString.keyframes.localized) {
+                if let clip = prepareMainClipToolTarget() { beginMotionEditor(target: .main(clip.id)) }
+            }
+            Button(AppString.cancel.localized, role: .cancel) {}
+        }
         .confirmationDialog(AppString.importMedia.localized, isPresented: $showMacAddSource, titleVisibility: .visible) {
             Button(EditorPlatformUI.isDesktop ? AppString.chooseFromFinder.localized : AppString.chooseFromFiles.localized) { showMacAddImporter = true }
             Button(AppString.photoLibrary.localized) { showAddPicker = true }
