@@ -72,11 +72,11 @@ def main():
     selected_music = selected_catalog(source / "BuiltInMusic", source.parent / "FullMusicSelection.txt")
     full_tracks = full_music["tracks"]
     counts = Counter(t["category_id"] for t in full_tracks)
-    require(len(full_tracks) == 100 and len(counts) == 20 and set(counts.values()) == {5},
-            "Full 음악은 20개 카테고리 각 5곡")
+    require(len(full_tracks) == 100 and dict(counts) == {'vlog': 20, 'calm': 15, 'happy': 15, 'travel': 10, 'cinematic': 10, 'energetic': 10, 'nostalgic': 5, 'cute': 5, 'mystery': 5, 'business': 5},
+            "Full Stable Audio HQ 100곡 카테고리 불일치")
     edition = full_music.get("edition")
-    require(edition in {"original_100", "original_studio_100"}, "알 수 없는 BGM 에디션")
-    numbers = range(101, 201) if edition == "original_studio_100" else range(1, 101)
+    require(edition in {"stable_audio_hq_100"}, "알 수 없는 BGM 에디션")
+    numbers = range(201, 301)
     require([t["id"] for t in full_tracks] == [f"frame_original_bgm_v1_{n:02}" for n in numbers],
             "100곡 원본 ID 또는 정렬 순서 변경")
     require(all(len({json.dumps(t["category"], sort_keys=True) for t in full_tracks if t["category_id"] == key}) == 1
@@ -84,7 +84,7 @@ def main():
     require(len(lite_music["tracks"]) == 5 and len({t["category_id"] for t in lite_music["tracks"]}) == 5,
             "Lite 음악은 대표 5곡")
     require(all(t in full_music["tracks"] for t in lite_music["tracks"]), "Lite 음악은 Full과 동일한 원본 ID/메타데이터")
-    lite_numbers = ("101", "106", "116", "126", "136") if edition == "original_studio_100" else ("01", "05", "07", "11", "15")
+    lite_numbers = ('201', '221', '251', '261', '271')
     require({t["id"] for t in lite_music["tracks"]} == {"frame_original_bgm_v1_" + n for n in lite_numbers},
             "Lite 선별 음악 변경")
     full_music_bytes = verify_music(source / "BuiltInMusic", full_music)

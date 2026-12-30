@@ -4777,7 +4777,7 @@ final class ProjectModelTests: XCTestCase {
         let categories = try rows.map { try XCTUnwrap($0["category_id"] as? String) }
         let count = rows.count
         #if JG_LITE_RESOURCES
-        XCTAssertEqual(ids, ["01", "05", "07", "11", "15"].map { "frame_original_bgm_v1_" + $0 })
+        XCTAssertEqual(ids, ["201", "221", "251", "261", "271"].map { "frame_original_bgm_v1_" + $0 })
         #else
         XCTAssertLessThanOrEqual(count, 100)
         #endif
@@ -4799,13 +4799,13 @@ final class ProjectModelTests: XCTestCase {
         XCTAssertEqual(AudioCatalog.byFileName["frame_sfx_57.caf"]?.id, "sfx-57")
         XCTAssertTrue(AudioCatalog.effects.allSatisfy { $0.fileName.hasPrefix("frame_sfx_recorded_") })
         XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "전체", search: "").count, count)
-        let morning = ids.contains("frame_original_bgm_v1_01") ? ["frame_original_bgm_v1_01"] : []
-        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "vlog", search: "아침 Morning 朝").map(\.id),
+        let morning = ids.contains("frame_original_bgm_v1_201") ? ["frame_original_bgm_v1_201"] : []
+        XCTAssertEqual(AudioCatalog.filtered(kind: .music, category: "vlog", search: "아침 Coffee 朝").map(\.id),
                        morning)
         XCTAssertTrue(AudioCatalog.filtered(kind: .music, category: "travel", search: "햇살").isEmpty)
         let balloon = "frame_recorded_sfx_v1_403570"
         XCTAssertTrue(AudioCatalog.filtered(kind: .effect, category: "전체", search: "풍선 風船 Balloon").contains { $0.id == balloon })
-        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["frame_original_bgm_v1_01", "sfx-팝", balloon, balloon, "music-0"]).map(\.id),
+        XCTAssertEqual(AudioCatalog.filtered(kind: nil, category: "전체", search: "", ids: ["frame_original_bgm_v1_201", "sfx-팝", balloon, balloon, "music-0"]).map(\.id),
                        morning + [balloon])
         XCTAssertEqual(AudioCatalog.removingRetiredAudioIDs(from: "music-0|sfx-팝|music-49|" + balloon), balloon)
     }
@@ -4882,14 +4882,14 @@ final class ProjectModelTests: XCTestCase {
                                AudioCatalog.musicResourceURL(for: try XCTUnwrap(AudioCatalog.music.first { $0.id == entry.id })))
             }
         }
-        if let morning = AudioCatalog.music.first(where: { $0.id == "frame_original_bgm_v1_01" }) {
-            XCTAssertEqual(morning.displayTitle(language: "ko-KR"), "아침의 작은 행복")
-            XCTAssertEqual(morning.displayTitle(language: "ja-JP"), "朝の小さな幸せ")
-            XCTAssertEqual(morning.displayTitle(language: "en-US"), "Morning Little Things")
-            XCTAssertEqual(morning.displayTitle(language: "zh_Hans_CN"), "清晨的小幸福")
-            XCTAssertEqual(morning.displayTitle(language: "fr"), "Les petits bonheurs du matin")
+        if let morning = AudioCatalog.music.first(where: { $0.id == "frame_original_bgm_v1_201" }) {
+            XCTAssertEqual(morning.displayTitle(language: "ko-KR"), "아침 커피")
+            XCTAssertEqual(morning.displayTitle(language: "ja-JP"), "朝のコーヒー")
+            XCTAssertEqual(morning.displayTitle(language: "en-US"), "Morning Coffee")
+            XCTAssertEqual(morning.displayTitle(language: "zh_Hans_CN"), "晨间咖啡")
+            XCTAssertEqual(morning.displayTitle(language: "fr"), "Café du matin")
             XCTAssertEqual(morning.displayCategory(language: "es"), "Videoblog")
-            XCTAssertTrue(morning.matches("清晨 matin Morgen"))
+            XCTAssertTrue(morning.matches("晨间 matin Morgen"))
         }
         XCTAssertEqual(AudioCatalog.loadMusicCatalog(from: root, language: "xx"), en)
         XCTAssertEqual(ko.map(\.id), ja.map(\.id))
