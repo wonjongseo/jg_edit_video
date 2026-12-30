@@ -1140,3 +1140,8 @@ Android EXPORT-VALIDATION-13 (2026-12-26): finalized MP4 container duration is r
 ## 2026-12-29 — 편집 기능 통합 및 자석 후속
 
 이전 PR #6: iPad SDK 성공, iPhone 취소, Apple 정적 검증 기본 자력 .normal 기대값 불일치, Android 문자열 s 미번역 및 Compose Canvas 내부 Accent 호출 컴파일 실패. 이번 브랜치에서 원인 코드/검증 계약 수정. 중간 Apple 정적 검증의 이전 FIT_SIZE 리소스 기대값도 수정. 중간 Android 로컬라이제이션/도구 배치/셰이더 검사 성공을 확인했으나 최종 커밋 전체 CI, Android 오프스크린 GPU, Catalyst Option, 실제 기기 제스처 및 내보내기 검증은 아직 미완료. 자동 테스트 추가를 통과로 간주하지 않는다.
+
+## 2026-12-30 — Stable Audio HQ BGM 교체
+
+- Full/Android 100곡, Apple Lite 5곡, 새 ID 201–300, 기존 효과음·프로젝트 복사본 유지. 상세 `ios/BGM_LIBRARY.md`.
+- 로컬 변환/디코딩·길이·해시 검증 수행. 정적 회귀 게이트는 별도 실행. SDK/실기기 청취·추가·재실행·내보내기·배포 용량 및 상업 라이선스 확인은 미완료.
